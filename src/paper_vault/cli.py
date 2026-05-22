@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from .bibtex import BibEntry
+from .config import get_settings
+from .repository import PaperRepository
+
+app = typer.Typer(
+    help="Paper Vault CLI",
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+
+
+def get_repo() -> PaperRepository:
+    settings = get_settings()
+    repo = PaperRepository(settings.data_dir)
+    repo.init_layout()
+    return repo
+
+
+@app.callback(invoke_without_command=True)
+def root(ctx: typer.Context) -> None:
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit(code=0)
+
+
+@app.command()
+def init() -> None:
+    """Initialize project data layout."""
+    repo = get_repo()
+    repo.init_layout()
+    typer.echo(f"Paper data directory ready: {repo.papers_dir}")
+
+
+@app.command()
+def add(
+    key: str,
+    title: Annotated[str, typer.Option(help="Paper title")] = "",
+    author: Annotated[str, typer.Option(help="BibTeX author field")] = "",
+    year: Annotated[str, typer.Option(help="Year")]= "",
+    entry_type: Annotated[str, typer.Option("--type", help="BibTeX entry type")]= "article",
+    field: Annotated[
+        list[str],
+        typer.Option("--field", help="Extra field in name=value format, can repeat"),
+    ] = [],
+    overwrite: Annotated[bool, typer.Option(help="Overwrite existing key")] = True,
+) -> None:
+    """Add or update one paper record by fields."""
+    repo = get_repo()
+    fields: dict[str, str] = {}
+
+    if title:
+        fields["title"] = title
+    if author:
+        fields["author"] = author
+    if year:
+        fields["year"] = year
+
+    for item in field:
+        if "=" not in item:
+            raise typer.BadParameter(f"Invalid --field format: {item}")
+        name, value = item.split("=", 1)
+        name = name.strip().lower()
+        value = value.strip()
+        if not name:
+            raise typer.BadParameter(f"Invalid field name in: {item}")
+        fields[name] = value
+
+    if not fields:
+        raise typer.BadParameter("At least one field is required.")
+
+    entry = BibEntry(entry_type=entry_type.lower(), key=key.strip(), fields=fields, raw="")
+    from .bibtex import build_entry_text
+
+    entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
+    ok = repo.save_entry(entry, overwrite=overwrite)
+
+    if ok:
+        typer.echo(f"Saved paper: {key}")
+    else:
+        typer.echo(f"Skipped existing paper: {key}")
+
+
+@app.command("list")
+def list_papers() -> None:
+    """List all paper keys with brief metadata."""
+    repo = get_repo()
+    records = repo.iter_records()
+    if not records:
+        typer.echo("No papers found.")
+        return
+
+    for rec in records:
+        title = rec.fields.get("title", "")
+        author = rec.fields.get("author", "")
+        year = rec.fields.get("year", "")
+        typer.echo(f"- {rec.key}: {title} | {author} | {year}")
+
+
+@app.command()
+def show(key: str) -> None:
+    """Show one paper detail and file locations."""
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        raise typer.Exit(code=1)
+
+    typer.echo(f"Key: {rec.key}")
+    typer.echo(f"Type: {rec.entry_type}")
+    for name in sorted(rec.fields):
+        typer.echo(f"{name}: {rec.fields[name]}")
+
+    meta_file = repo.meta_file(key)
+    attach_dir = repo.attachments_dir(key)
+    typer.echo(f"meta: {meta_file}")
+    typer.echo(f"attachments: {attach_dir}")
+
+
+@app.command()
+def search(
+    query: Annotated[str | None, typer.Argument(help="Full-text query")] = None,
+    year: Annotated[str | None, typer.Option(help="Filter by year")] = None,
+    author: Annotated[str | None, typer.Option(help="Filter by author")] = None,
+    title: Annotated[str | None, typer.Option(help="Filter by title")] = None,
+) -> None:
+    """Search papers on file-level metadata."""
+    repo = get_repo()
+    records = repo.search(query=query, year=year, author=author, title=title)
+    if not records:
+        typer.echo("No papers matched.")
+        return
+
+    for rec in records:
+        typer.echo(f"- {rec.key}: {rec.fields.get('title', '')}")
+
+
+@app.command()
+def attach(
+    key: str,
+    file_path: Path,
+    name: Annotated[str | None, typer.Option(help="Optional target filename")] = None,
+) -> None:
+    """Attach a file (pdf or any format) to an existing paper."""
+    repo = get_repo()
+    target = repo.attach_file(key=key, source_path=file_path, output_name=name)
+    typer.echo(f"Attached: {target}")
+
+
+@app.command("import-bib")
+def import_bib(
+    bib_file: Path,
+    overwrite: Annotated[bool, typer.Option(help="Overwrite existing keys")] = False,
+) -> None:
+    """Import entries from a BibTeX file."""
+    repo = get_repo()
+    result = repo.import_bib_file(bib_file=bib_file, overwrite=overwrite)
+
+    typer.echo(f"Imported: {result.imported}")
+    typer.echo(f"Skipped: {result.skipped}")
+    if result.errors:
+        typer.echo("Errors:")
+        for err in result.errors:
+            typer.echo(f"- {err}")
+
+
+@app.command("export-bib")
+def export_bib(
+    output_file: Path,
+    query: Annotated[str | None, typer.Option(help="Full-text query")] = None,
+    year: Annotated[str | None, typer.Option(help="Filter by year")] = None,
+    author: Annotated[str | None, typer.Option(help="Filter by author")] = None,
+    title: Annotated[str | None, typer.Option(help="Filter by title")] = None,
+    key: Annotated[list[str], typer.Option("--key", help="Explicit key, repeatable")] = [],
+) -> None:
+    """Export selected papers into a single BibTeX file."""
+    repo = get_repo()
+    count = repo.export_bib_file(
+        output_file=output_file,
+        query=query,
+        year=year,
+        author=author,
+        title=title,
+        keys=key or None,
+    )
+    typer.echo(f"Exported entries: {count}")
+    typer.echo(f"Output: {output_file}")
+
+
+@app.command(hidden=True)
+def keys(prefix: Annotated[str | None, typer.Argument()] = None) -> None:
+    """Print keys for shell completion."""
+    repo = get_repo()
+    for key in repo.list_keys():
+        if prefix and not key.startswith(prefix):
+            continue
+        typer.echo(key)
+
+
+def main() -> None:
+    app()
