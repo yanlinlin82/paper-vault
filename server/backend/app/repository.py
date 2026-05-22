@@ -30,6 +30,13 @@ class PaperRepository:
         entries = parse_entries(raw)
         return entries[0] if entries else None
 
+    def save_attachment(self, key: str, filename: str, data: bytes) -> Path:
+        attach_dir = self.attachments_dir(key)
+        attach_dir.mkdir(parents=True, exist_ok=True)
+        target = attach_dir / filename
+        target.write_bytes(data)
+        return target
+
     def list_attachments(self, key: str) -> list[dict]:
         attach_dir = self.attachments_dir(key)
         if not attach_dir.exists():

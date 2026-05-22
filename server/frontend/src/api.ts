@@ -1,6 +1,6 @@
-import type { Paper, Stats } from './types';
+import type { Paper, Stats } from "./types";
 
-const BASE = '/api';
+const BASE = "/api";
 
 export async function fetchPapers(params?: {
   query?: string;
@@ -9,12 +9,12 @@ export async function fetchPapers(params?: {
   title?: string;
 }): Promise<Paper[]> {
   const search = new URLSearchParams();
-  if (params?.query) search.set('query', params.query);
-  if (params?.year) search.set('year', params.year);
-  if (params?.author) search.set('author', params.author);
-  if (params?.title) search.set('title', params.title);
+  if (params?.query) search.set("query", params.query);
+  if (params?.year) search.set("year", params.year);
+  if (params?.author) search.set("author", params.author);
+  if (params?.title) search.set("title", params.title);
   const qs = search.toString();
-  const url = `${BASE}/papers${qs ? '?' + qs : ''}`;
+  const url = `${BASE}/papers${qs ? "?" + qs : ""}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
@@ -32,6 +32,37 @@ export async function fetchStats(): Promise<Stats> {
   return res.json();
 }
 
+export async function downloadPdf(key: string): Promise<DownloadResult> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/download`,
+    { method: "POST" },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function uploadAttachment(
+  key: string,
+  file: File,
+): Promise<{ status: string; name: string; size: number }> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/attachments`,
+    { method: "POST", body: form },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 export function attachmentUrl(key: string, filename: string): string {
   return `${BASE}/attachments/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
+}
+
+export interface DownloadResult {
+  status: "ok" | "auth_required" | "error";
+  files: { name: string; source: string; label: string }[];
+  auth_url?: { url: string; source: string; label: string };
+  message: string;
+  errors?: string[];
 }

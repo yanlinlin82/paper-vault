@@ -1,5 +1,3 @@
-import type { Paper } from '../types';
-
 interface Props {
   value: string;
   onChange: (value: string) => void;

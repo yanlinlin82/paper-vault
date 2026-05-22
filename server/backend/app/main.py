@@ -3,10 +3,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
+from .downloader import download_paper_pdf
 from .repository import PaperRepository
 
 app = FastAPI(title="Paper Vault API")
@@ -54,6 +55,34 @@ def get_paper(key: str) -> dict | None:
     }
 
 
+@app.post("/api/papers/{key}/download")
+def download_attachment(key: str):
+    """Try to download the full-text PDF for a paper."""
+    repo = get_repo()
+    entry = repo.load(key)
+    if entry is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+
+    attach_dir = repo.attachments_dir(key)
+    result = download_paper_pdf(entry, attach_dir)
+    return result
+
+
+@app.post("/api/papers/{key}/attachments")
+async def upload_attachment(key: str, file: UploadFile):
+    """Upload an attachment file for a paper."""
+    repo = get_repo()
+    entry = repo.load(key)
+    if entry is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+
+    data = await file.read()
+    filename = file.filename or "attachment.pdf"
+    repo.save_attachment(key, filename, data)
+
+    return {"status": "ok", "name": filename, "size": len(data)}
+
+
 @app.get("/api/papers/{key}/attachments")
 def list_attachments(key: str) -> list[dict]:
     repo = get_repo()
@@ -66,8 +95,6 @@ def serve_attachment(key: str, filename: str):
     attach_dir = repo.attachments_dir(key)
     file_path = attach_dir / filename
     if not file_path.exists() or not file_path.is_file():
-        from fastapi.responses import JSONResponse
-
         return JSONResponse({"error": "File not found"}, status_code=404)
 
     media_type = _guess_media_type(filename)
