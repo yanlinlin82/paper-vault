@@ -1,17 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
-import type { Paper, Stats } from './types';
-import { fetchPapers, fetchStats } from './api';
-import Sidebar from './components/Sidebar';
-import PaperList from './components/PaperList';
-import PaperDetail from './components/PaperDetail';
-import SearchBar from './components/SearchBar';
-import './App.css';
+import { useState, useEffect, useCallback } from "react";
+import type { Paper, Stats } from "./types";
+import { fetchPapers, fetchStats } from "./api";
+import Sidebar from "./components/Sidebar";
+import PaperList from "./components/PaperList";
+import PaperDetail from "./components/PaperDetail";
+import SearchBar from "./components/SearchBar";
+import "./App.css";
 
 export default function App() {
   const [papers, setPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState("");
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,9 +22,9 @@ export default function App() {
       const params: Record<string, string> = {};
       if (searchQuery) params.query = searchQuery;
       if (filterYear) params.year = filterYear;
-      if (filterType) params.author = ''; // we use different filter
+      if (filterType) params.author = ""; // we use different filter
       const data = await fetchPapers(
-        searchQuery ? { query: searchQuery } : undefined
+        searchQuery ? { query: searchQuery } : undefined,
       );
       // Apply client-side year/type filter after fetching
       let filtered = data;
@@ -36,7 +36,7 @@ export default function App() {
       }
       setPapers(filtered);
     } catch (e) {
-      console.error('Failed to load papers:', e);
+      console.error("Failed to load papers:", e);
       setPapers([]);
     } finally {
       setLoading(false);
@@ -48,7 +48,9 @@ export default function App() {
   }, [loadPapers]);
 
   useEffect(() => {
-    fetchStats().then(setStats).catch(() => {});
+    fetchStats()
+      .then(setStats)
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -79,7 +81,15 @@ export default function App() {
           onSelect={setSelectedKey}
           loading={loading}
         />
-        <PaperDetail paper={selectedPaper} />
+        <PaperDetail
+          paper={selectedPaper}
+          onRefresh={() => {
+            loadPapers();
+            fetchStats()
+              .then(setStats)
+              .catch(() => {});
+          }}
+        />
       </div>
     </div>
   );
