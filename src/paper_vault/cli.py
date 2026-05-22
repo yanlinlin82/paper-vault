@@ -7,6 +7,7 @@ import typer
 
 from .bibtex import BibEntry
 from .config import get_settings
+from .doi import get_bib_entry_from_doi, is_doi, try_download_pdf
 from .repository import PaperRepository
 
 app = typer.Typer(
@@ -42,48 +43,122 @@ def add(
     key: str,
     title: Annotated[str, typer.Option(help="Paper title")] = "",
     author: Annotated[str, typer.Option(help="BibTeX author field")] = "",
-    year: Annotated[str, typer.Option(help="Year")]= "",
-    entry_type: Annotated[str, typer.Option("--type", help="BibTeX entry type")]= "article",
+    year: Annotated[str, typer.Option(help="Year")] = "",
+    entry_type: Annotated[str, typer.Option("--type", help="BibTeX entry type")] = "article",
     field: Annotated[
         list[str],
         typer.Option("--field", help="Extra field in name=value format, can repeat"),
     ] = [],
     overwrite: Annotated[bool, typer.Option(help="Overwrite existing key")] = True,
+    doi: Annotated[str | None, typer.Option(help="DOI to fetch metadata from")] = None,
+    no_download: Annotated[
+        bool, typer.Option("--no-download", help="Skip PDF download attempt")
+    ] = False,
 ) -> None:
-    """Add or update one paper record by fields."""
+    """Add or update one paper record.
+
+    Provide manual fields (--title, --author, etc.) or use --doi to fetch
+    metadata automatically from CrossRef.  When --doi is given, the KEY
+    argument is still used as the bib key; if omitted the key is
+    auto-generated from the DOI metadata.
+
+    If KEY itself looks like a DOI (starts with "10."), it is treated as
+    if passed via --doi.
+    """
     repo = get_repo()
-    fields: dict[str, str] = {}
 
-    if title:
-        fields["title"] = title
-    if author:
-        fields["author"] = author
-    if year:
-        fields["year"] = year
+    # --- resolve DOI ------------------------------------------------------
+    doi_value = doi or (key.strip() if is_doi(key) else None)
+    auto_key = False
 
-    for item in field:
-        if "=" not in item:
-            raise typer.BadParameter(f"Invalid --field format: {item}")
-        name, value = item.split("=", 1)
-        name = name.strip().lower()
-        value = value.strip()
-        if not name:
-            raise typer.BadParameter(f"Invalid field name in: {item}")
-        fields[name] = value
+    if doi_value and not doi:
+        # KEY looks like a DOI -- auto-generate the bib key from metadata
+        doi_value = key.strip()
+        auto_key = True
 
-    if not fields:
-        raise typer.BadParameter("At least one field is required.")
+    if doi_value:
+        typer.echo(f"Fetching metadata for DOI: {doi_value}")
+        try:
+            entry = get_bib_entry_from_doi(doi_value)
+        except Exception as exc:
+            typer.echo(f"Failed to fetch DOI metadata: {exc}")
+            raise typer.Exit(code=1) from exc
 
-    entry = BibEntry(entry_type=entry_type.lower(), key=key.strip(), fields=fields, raw="")
-    from .bibtex import build_entry_text
+        if auto_key:
+            key = entry.key
+            typer.echo(f"Auto-generated key: {key}")
+        else:
+            # Use the user-provided key, but keep the fetched fields
+            entry.key = key.strip()
+            from .bibtex import build_entry_text
 
-    entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
+            entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
+
+        # Override with any explicit CLI options
+        if title:
+            entry.fields["title"] = title
+        if author:
+            entry.fields["author"] = author
+        if year:
+            entry.fields["year"] = year
+        if entry_type:
+            entry.entry_type = entry_type.lower()
+
+        for item in field:
+            if "=" not in item:
+                raise typer.BadParameter(f"Invalid --field format: {item}")
+            name, value = item.split("=", 1)
+            entry.fields[name.strip().lower()] = value.strip()
+
+        from .bibtex import build_entry_text
+
+        entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
+    else:
+        # --- manual fields -------------------------------------------------
+        fields: dict[str, str] = {}
+
+        if title:
+            fields["title"] = title
+        if author:
+            fields["author"] = author
+        if year:
+            fields["year"] = year
+
+        for item in field:
+            if "=" not in item:
+                raise typer.BadParameter(f"Invalid --field format: {item}")
+            name, value = item.split("=", 1)
+            name = name.strip().lower()
+            value = value.strip()
+            if not name:
+                raise typer.BadParameter(f"Invalid field name in: {item}")
+            fields[name] = value
+
+        if not fields:
+            raise typer.BadParameter("At least one field is required.")
+
+        entry = BibEntry(entry_type=entry_type.lower(), key=key.strip(), fields=fields, raw="")
+        from .bibtex import build_entry_text
+
+        entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
+
+    # --- save -------------------------------------------------------------
     ok = repo.save_entry(entry, overwrite=overwrite)
 
     if ok:
-        typer.echo(f"Saved paper: {key}")
+        typer.echo(f"Saved paper: {entry.key}")
+
+        # --- PDF download -------------------------------------------------
+        if doi_value and not no_download:
+            attach_dir = repo.attachments_dir(entry.key)
+            typer.echo("Attempting to download PDF...")
+            pdf_path = try_download_pdf(doi_value, attach_dir)
+            if pdf_path:
+                typer.echo(f"Downloaded PDF: {pdf_path}")
+            else:
+                typer.echo("Could not download PDF (no open-access version found).")
     else:
-        typer.echo(f"Skipped existing paper: {key}")
+        typer.echo(f"Skipped existing paper: {entry.key}")
 
 
 @app.command("list")

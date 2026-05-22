@@ -1,9 +1,11 @@
+from __future__ import annotations
+
 from pathlib import Path
+from unittest.mock import patch
 
 from typer.testing import CliRunner
 
 from paper_vault.cli import app
-
 
 runner = CliRunner()
 
@@ -44,7 +46,66 @@ def test_cli_add_list_show_search(tmp_path: Path, monkeypatch) -> None:
     assert "smith2024" in search_result.output
 
 
-def test_cli_import_and_export(tmp_path: Path, monkeypatch) -> None:
+def test_cli_add_via_doi(tmp_path: Path, monkeypatch) -> None:
+    data_dir = tmp_path / "vault-data"
+    monkeypatch.setenv("PAPER_VAULT_DATA_DIR", str(data_dir))
+
+    mock_message = {
+        "title": ["A Great Paper from DOI"],
+        "author": [{"given": "Jane", "family": "Doe"}],
+        "issued": {"date-parts": [[2025]]},
+        "container-title": ["A Journal"],
+        "DOI": "10.1000/great-paper",
+        "URL": "https://doi.org/10.1000/great-paper",
+        "type": "journal-article",
+        "link": [],
+    }
+
+    with patch("paper_vault.doi._fetch_json") as mock_fetch:
+        mock_fetch.return_value = {"message": mock_message}
+
+        result = runner.invoke(app, ["add", "10.1000/great-paper"])
+
+    assert result.exit_code == 0
+    assert "Fetching metadata for DOI: 10.1000/great-paper" in result.output
+    assert "Auto-generated key: doe2025" in result.output
+    assert "Saved paper: doe2025" in result.output
+
+    # Verify the paper was saved
+    show_result = runner.invoke(app, ["show", "doe2025"])
+    assert show_result.exit_code == 0
+    assert "A Great Paper from DOI" in show_result.output
+    assert "Doe, Jane" in show_result.output
+    assert "doi: 10.1000/great-paper" in show_result.output
+
+
+def test_cli_add_via_doi_with_explicit_key(tmp_path: Path, monkeypatch) -> None:
+    """When --doi is given with an explicit KEY, the key is preserved."""
+    data_dir = tmp_path / "vault-data"
+    monkeypatch.setenv("PAPER_VAULT_DATA_DIR", str(data_dir))
+
+    mock_message = {
+        "title": ["Another Paper"],
+        "author": [{"given": "John", "family": "Smith"}],
+        "issued": {"date-parts": [[2024]]},
+        "DOI": "10.1000/another",
+        "type": "journal-article",
+        "link": [],
+    }
+
+    with patch("paper_vault.doi._fetch_json") as mock_fetch:
+        mock_fetch.return_value = {"message": mock_message}
+
+        result = runner.invoke(
+            app,
+            ["add", "my-custom-key", "--doi", "10.1000/another"],
+        )
+
+    assert result.exit_code == 0
+    assert "Saved paper: my-custom-key" in result.output
+
+
+def test_import_and_export(tmp_path: Path, monkeypatch) -> None:
     data_dir = tmp_path / "vault-data"
     monkeypatch.setenv("PAPER_VAULT_DATA_DIR", str(data_dir))
 
