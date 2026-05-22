@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 from typing import Annotated
 
@@ -9,6 +11,8 @@ from .bibtex import BibEntry
 from .config import get_settings
 from .doi import get_bib_entry_from_doi, is_doi, try_download_pdf
 from .repository import PaperRepository
+
+SERVER_DIR = Path(__file__).resolve().parent.parent.parent / "server"
 
 app = typer.Typer(
     help="Paper Vault CLI",
@@ -274,6 +278,51 @@ def keys(prefix: Annotated[str | None, typer.Argument()] = None) -> None:
         if prefix and not key.startswith(prefix):
             continue
         typer.echo(key)
+
+
+@app.command()
+def server(
+    dev_port: Annotated[
+        int | None,
+        typer.Option("--dev-port", envvar="DEV_PORT", help="Host port for the web UI"),
+    ] = None,
+) -> None:
+    """Start the web UI via Docker Compose.
+
+    The web UI is served on a single port (default 8000).
+    Use --dev-port or set the DEV_PORT environment variable to change it.
+    """
+    compose_file = SERVER_DIR / "docker-compose.yml"
+    if not compose_file.exists():
+        typer.echo(f"docker-compose.yml not found at {compose_file}", err=True)
+        raise typer.Exit(code=1)
+
+    port = dev_port or 8000
+
+    typer.echo("Starting Paper Vault server...")
+    typer.echo(f"  Compose file: {compose_file}")
+    typer.echo(f"  Data dir:     {get_settings().data_dir.resolve()}")
+    typer.echo()
+    typer.echo(f"  Web UI: http://localhost:{port}")
+    typer.echo()
+    typer.echo("Press Ctrl+C to stop.")
+    typer.echo()
+
+    env = os.environ.copy()
+    env["DEV_PORT"] = str(port)
+
+    try:
+        subprocess.run(
+            ["docker", "compose", "-f", str(compose_file), "up", "--build"],
+            check=True,
+            env=env,
+        )
+    except subprocess.CalledProcessError as exc:
+        typer.echo(f"Server exited with code {exc.returncode}", err=True)
+        raise typer.Exit(code=exc.returncode) from exc
+    except FileNotFoundError:
+        typer.echo("docker command not found. Is Docker installed?", err=True)
+        raise typer.Exit(code=1) from None
 
 
 def main() -> None:

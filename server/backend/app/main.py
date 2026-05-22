@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+
+from .repository import PaperRepository
+
+app = FastAPI(title="Paper Vault API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+DATA_DIR = Path(os.getenv("PAPER_VAULT_DATA_DIR", "/data"))
+
+
+def get_repo() -> PaperRepository:
+    return PaperRepository(DATA_DIR)
+
+
+@app.get("/api/papers")
+def list_papers(
+    query: str | None = Query(None),
+    year: str | None = Query(None),
+    author: str | None = Query(None),
+    title: str | None = Query(None),
+) -> list[dict]:
+    repo = get_repo()
+    if query or year or author or title:
+        return repo.search(query=query, year=year, author=author, title=title)
+    return repo.iter_records()
+
+
+@app.get("/api/papers/{key}")
+def get_paper(key: str) -> dict | None:
+    repo = get_repo()
+    entry = repo.load(key)
+    if entry is None:
+        return None
+
+    return {
+        "key": entry.key,
+        "entry_type": entry.entry_type,
+        **entry.fields,
+        "raw_bib": entry.raw,
+        "attachments": repo.list_attachments(key),
+    }
+
+
+@app.get("/api/papers/{key}/attachments")
+def list_attachments(key: str) -> list[dict]:
+    repo = get_repo()
+    return repo.list_attachments(key)
+
+
+@app.get("/api/attachments/{key}/{filename:path}", response_model=None)
+def serve_attachment(key: str, filename: str):
+    repo = get_repo()
+    attach_dir = repo.attachments_dir(key)
+    file_path = attach_dir / filename
+    if not file_path.exists() or not file_path.is_file():
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse({"error": "File not found"}, status_code=404)
+
+    media_type = _guess_media_type(filename)
+    return FileResponse(str(file_path), media_type=media_type)
+
+
+@app.get("/api/stats")
+def get_stats() -> dict:
+    repo = get_repo()
+    records = repo.iter_records()
+
+    total = len(records)
+    by_type: dict[str, int] = {}
+    by_year: dict[str, int] = {}
+
+    for rec in records:
+        t = rec.get("entry_type", "unknown")
+        by_type[t] = by_type.get(t, 0) + 1
+
+        y = rec.get("year", "unknown")
+        by_year[y] = by_year.get(y, 0) + 1
+
+    return {
+        "total": total,
+        "by_type": by_type,
+        "by_year": by_year,
+    }
+
+
+def _guess_media_type(filename: str) -> str:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    return {
+        "pdf": "application/pdf",
+        "png": "image/png",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "gif": "image/gif",
+    }.get(ext, "application/octet-stream")

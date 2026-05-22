@@ -49,5 +49,9 @@ paper-export() {
     _paper_vault_run export-bib "$@"
 }
 
+paper-server() {
+    _paper_vault_run server "$@"
+}
+
 complete -F _paper_vault_complete_keys paper-show
 complete -F _paper_vault_complete_keys paper-attach
