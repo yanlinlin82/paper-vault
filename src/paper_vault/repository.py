@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from .bibtex import BibEntry, build_entry_text, parse_entries
+from .models import ImportResult, PaperRecord
+
+
+class PaperRepository:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.papers_dir = self.root / "papers"
+
+    def init_layout(self) -> None:
+        self.papers_dir.mkdir(parents=True, exist_ok=True)
+
+    def key_dir(self, key: str) -> Path:
+        return self.papers_dir / key
+
+    def meta_file(self, key: str) -> Path:
+        return self.key_dir(key) / "meta.bib"
+
+    def attachments_dir(self, key: str) -> Path:
+        return self.key_dir(key) / "attachments"
+
+    def list_keys(self) -> list[str]:
+        if not self.papers_dir.exists():
+            return []
+        keys = [item.name for item in self.papers_dir.iterdir() if item.is_dir()]
+        return sorted(keys)
+
+    def exists(self, key: str) -> bool:
+        return self.meta_file(key).exists()
+
+    def save_entry(self, entry: BibEntry, overwrite: bool = True) -> bool:
+        key_dir = self.key_dir(entry.key)
+        key_dir.mkdir(parents=True, exist_ok=True)
+        meta_file = self.meta_file(entry.key)
+
+        if meta_file.exists() and not overwrite:
+            return False
+
+        meta_file.write_text(entry.raw.strip() + "\n", encoding="utf-8")
+        return True
+
+    def save_fields(self, key: str, entry_type: str, fields: dict[str, str], overwrite: bool = True) -> bool:
+        key_dir = self.key_dir(key)
+        key_dir.mkdir(parents=True, exist_ok=True)
+        meta_file = self.meta_file(key)
+
+        if meta_file.exists() and not overwrite:
+            return False
+
+        text = build_entry_text(entry_type=entry_type, key=key, fields=fields)
+        meta_file.write_text(text + "\n", encoding="utf-8")
+        return True
+
+    def load(self, key: str) -> PaperRecord | None:
+        meta_file = self.meta_file(key)
+        if not meta_file.exists():
+            return None
+
+        raw = meta_file.read_text(encoding="utf-8")
+        entries = parse_entries(raw)
+        if not entries:
+            return None
+
+        entry = entries[0]
+        return PaperRecord(
+            key=entry.key,
+            entry_type=entry.entry_type,
+            fields=entry.fields,
+            raw_bib=entry.raw,
+            directory=self.key_dir(key),
+        )
+
+    def iter_records(self) -> list[PaperRecord]:
+        result: list[PaperRecord] = []
+        for key in self.list_keys():
+            item = self.load(key)
+            if item is not None:
+                result.append(item)
+        return result
+
+    def search(
+        self,
+        query: str | None = None,
+        year: str | None = None,
+        author: str | None = None,
+        title: str | None = None,
+    ) -> list[PaperRecord]:
+        query_l = (query or "").lower().strip()
+        year_l = (year or "").lower().strip()
+        author_l = (author or "").lower().strip()
+        title_l = (title or "").lower().strip()
+
+        records = self.iter_records()
+        matched: list[PaperRecord] = []
+        for rec in records:
+            haystack = "\n".join(
+                [
+                    rec.key,
+                    rec.fields.get("title", ""),
+                    rec.fields.get("author", ""),
+                    rec.fields.get("year", ""),
+                    rec.raw_bib,
+                ]
+            ).lower()
+
+            if query_l and query_l not in haystack:
+                continue
+            if year_l and year_l not in rec.fields.get("year", "").lower():
+                continue
+            if author_l and author_l not in rec.fields.get("author", "").lower():
+                continue
+            if title_l and title_l not in rec.fields.get("title", "").lower():
+                continue
+            matched.append(rec)
+
+        return matched
+
+    def attach_file(self, key: str, source_path: Path, output_name: str | None = None) -> Path:
+        if not source_path.exists() or not source_path.is_file():
+            raise FileNotFoundError(f"Attachment not found: {source_path}")
+
+        record = self.load(key)
+        if record is None:
+            raise FileNotFoundError(f"Paper key not found: {key}")
+
+        attach_dir = self.attachments_dir(key)
+        attach_dir.mkdir(parents=True, exist_ok=True)
+
+        target_name = output_name or source_path.name
+        target = attach_dir / target_name
+        shutil.copy2(source_path, target)
+        return target
+
+    def import_bib_file(self, bib_file: Path, overwrite: bool = False) -> ImportResult:
+        if not bib_file.exists() or not bib_file.is_file():
+            raise FileNotFoundError(f"Bib file not found: {bib_file}")
+
+        content = bib_file.read_text(encoding="utf-8")
+        entries = parse_entries(content)
+
+        imported = 0
+        skipped = 0
+        errors: list[str] = []
+
+        for idx, entry in enumerate(entries, start=1):
+            try:
+                ok = self.save_entry(entry, overwrite=overwrite)
+                if ok:
+                    imported += 1
+                else:
+                    skipped += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"entry#{idx} key={entry.key}: {exc}")
+
+        return ImportResult(imported=imported, skipped=skipped, errors=errors)
+
+    def export_bib_file(
+        self,
+        output_file: Path,
+        query: str | None = None,
+        year: str | None = None,
+        author: str | None = None,
+        title: str | None = None,
+        keys: list[str] | None = None,
+    ) -> int:
+        if keys:
+            selected: list[PaperRecord] = []
+            for key in keys:
+                rec = self.load(key)
+                if rec is not None:
+                    selected.append(rec)
+        else:
+            selected = self.search(query=query, year=year, author=author, title=title)
+
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        text = "\n\n".join(rec.raw_bib.strip() for rec in selected).strip()
+        output_file.write_text((text + "\n") if text else "", encoding="utf-8")
+        return len(selected)
