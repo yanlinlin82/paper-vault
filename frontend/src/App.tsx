@@ -10,6 +10,8 @@ import {
   deletePaperPermanently,
   emptyTrash,
 } from "./api";
+import { parseHash, buildHash } from "./urlState";
+import type { View } from "./urlState";
 import Sidebar from "./components/Sidebar";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
@@ -26,7 +28,6 @@ const MAX_LIST = 600;
 
 const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
 const LS_KEY_LIST = "paper-vault:listWidth";
-const LS_KEY_SELECTED = "paper-vault:selectedKey";
 
 function loadNumber(key: string, fallback: number): number {
   try {
@@ -37,29 +38,29 @@ function loadNumber(key: string, fallback: number): number {
   }
 }
 
-function loadString(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
+/* ── Initialise state from URL hash ─────────────────────────────── */
 
-type View = "library" | "trash";
+const initialURL = parseHash();
 
 export default function App() {
-  const [view, setView] = useState<View>("library");
+  const [view, setView] = useState<View>(initialURL.view);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
-  const [selectedKey, setSelectedKey] = useState<string | null>(() =>
-    loadString(LS_KEY_SELECTED),
+  const [selectedKey, setSelectedKey] = useState<string | null>(
+    initialURL.selectedKey,
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterYear, setFilterYear] = useState<string | null>(null);
-  const [filterType, setFilterType] = useState<string | null>(null);
-  const [filterLabel, setFilterLabel] = useState<string | null>(null);
+  const [filterYear, setFilterYear] = useState<string | null>(
+    initialURL.filterYear,
+  );
+  const [filterType, setFilterType] = useState<string | null>(
+    initialURL.filterType,
+  );
+  const [filterLabel, setFilterLabel] = useState<string | null>(
+    initialURL.filterLabel,
+  );
   const [loading, setLoading] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     loadNumber(LS_KEY_SIDEBAR, 220),
@@ -68,6 +69,9 @@ export default function App() {
     loadNumber(LS_KEY_LIST, 380),
   );
   const [showAddDialog, setShowAddDialog] = useState(false);
+
+  /* ── Guard against re-entrant hash updates ─────────────────────── */
+  const syncingFromHash = useRef(false);
 
   const restoreSelectedRef = useRef(false);
 
@@ -158,7 +162,7 @@ export default function App() {
     }
   }, [view, papers, trashPapers, selectedKey]);
 
-  // ── Persist panel widths and selection ─────────────────────────────
+  // ── Persist panel widths ────────────────────────────────────────
 
   useEffect(() => {
     localStorage.setItem(LS_KEY_SIDEBAR, String(sidebarWidth));
@@ -168,13 +172,41 @@ export default function App() {
     localStorage.setItem(LS_KEY_LIST, String(listWidth));
   }, [listWidth]);
 
+  // ── Sync URL hash → state (browser back/forward) ───────────────
+
   useEffect(() => {
-    if (selectedKey) {
-      localStorage.setItem(LS_KEY_SELECTED, selectedKey);
-    } else {
-      localStorage.removeItem(LS_KEY_SELECTED);
+    const onHashChange = () => {
+      syncingFromHash.current = true;
+      const u = parseHash();
+      setView(u.view);
+      setFilterYear(u.filterYear);
+      setFilterType(u.filterType);
+      setFilterLabel(u.filterLabel);
+      setSelectedKey(u.selectedKey);
+      // Clear search when navigating back/forward
+      setSearchQuery("");
+      syncingFromHash.current = false;
+    };
+
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  // ── Sync state → URL hash (user clicks) ────────────────────────
+
+  useEffect(() => {
+    if (syncingFromHash.current) return; // don't echo back
+    const hash = buildHash({
+      view,
+      filterYear,
+      filterType,
+      filterLabel,
+      selectedKey,
+    });
+    if (window.location.hash !== hash) {
+      window.location.hash = hash;
     }
-  }, [selectedKey]);
+  }, [view, filterYear, filterType, filterLabel, selectedKey]);
 
   // ── Actions ─────────────────────────────────────────────────────
 
