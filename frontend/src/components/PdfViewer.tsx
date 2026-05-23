@@ -107,7 +107,6 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
   const freeInputRef = useRef<HTMLTextAreaElement>(null);
   const noteInputRef = useRef<HTMLTextAreaElement>(null);
   const pageInputRef = useRef<HTMLInputElement>(null);
-  const scrollRestoredRef = useRef(false);
   const lastScrollTopRef = useRef(0);
   const pageSizesRef = useRef<Map<number, { width: number; height: number }>>(
     new Map(),
@@ -441,9 +440,16 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     };
   }, [scrollKey]);
 
-  /* ---- Save on cleanup (closure captures OLD scrollKey) ---- */
+  /* ---- Save on cleanup or when url/scrollKey changes (paper switch) ---- */
   useEffect(() => {
     const key = scrollKey;
+    // Save the current scroll position immediately so it's recorded before
+    // the component re-renders with a new paper's scrollKey.
+    const el = scrollRef.current;
+    if (el) {
+      lastScrollTopRef.current = el.scrollTop;
+      localStorage.setItem(key, String(el.scrollTop));
+    }
     return () => {
       localStorage.setItem(key, String(lastScrollTopRef.current));
     };
@@ -457,7 +463,6 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     setRotation(0);
     setLoading(true);
     setPopup(null);
-    scrollRestoredRef.current = false;
   }, [url, zoomKey]);
 
   /* ---- Track container width ---- */
@@ -498,29 +503,27 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
   useEffect(() => {
     if (loading || numPages === 0) return;
 
-    let retryCount = 0;
-    let timers: ReturnType<typeof setTimeout>[] = [];
     let stopped = false;
+    let timers: ReturnType<typeof setTimeout>[] = [];
 
     const tryRestore = () => {
-      if (stopped || scrollRestoredRef.current) return;
+      if (stopped) return;
       const el = scrollRef.current;
       if (!el) return;
       const saved = localStorage.getItem(scrollKey);
-      if (!saved) {
-        scrollRestoredRef.current = true;
-        return;
-      }
+      if (!saved) return;
       const target = Number(saved);
-      el.scrollTop = target;
-      if (el.scrollTop === target || retryCount >= 6) {
-        scrollRestoredRef.current = true;
+      if (target <= 0) return;
+
+      // Only set if the container has enough scrollable height
+      if (el.scrollHeight > target || el.scrollHeight > el.clientHeight) {
+        el.scrollTop = target;
       }
-      retryCount++;
     };
 
-    // Try multiple times with increasing delays as pages render
-    [50, 150, 350, 700, 1200, 2000].forEach((ms) => {
+    // Try many times with geometric backoff as pages render
+    const delays = [50, 100, 200, 400, 800, 1200, 2000, 3000, 5000];
+    delays.forEach((ms) => {
       const t = setTimeout(tryRestore, ms);
       timers.push(t);
     });

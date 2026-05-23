@@ -781,7 +781,6 @@ export default function PaperDetail({
         </div>
       )}
 
-      {/* Tabs */}
       <Tabs
         tabs={tabs}
         defaultTab={hasPdf ? "read" : "info"}

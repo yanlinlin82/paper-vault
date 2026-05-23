@@ -13,6 +13,12 @@ interface Props {
    * When true, all tab contents stay mounted (hidden with CSS)
    * instead of being unmounted when inactive. This avoids
    * aborting async operations (e.g. PDF.js worker tasks).
+   *
+   * Hidden panes use `visibility: hidden` + `position: absolute`
+   * instead of `display: none`, ensuring child components (e.g.
+   * react-pdf canvas elements) retain their dimensions and never
+   * trigger resize-triggered re-renders. This also preserves
+   * scroll positions across tab switches.
    */
   keepMounted?: boolean;
 }
@@ -38,7 +44,11 @@ export default function Tabs({ tabs, defaultTab, keepMounted }: Props) {
           ? tabs.map((tab) => (
               <div
                 key={tab.id}
-                style={{ display: activeId === tab.id ? "" : "none" }}
+                className={
+                  activeId === tab.id
+                    ? "tab-pane tab-pane--active"
+                    : "tab-pane tab-pane--hidden"
+                }
               >
                 {tab.content}
               </div>

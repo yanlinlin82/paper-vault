@@ -481,6 +481,24 @@ body,
     flex: 1;
     overflow-y: auto;
     min-height: 0;
+    position: relative;
+}
+
+/* Tab panes for keepMounted mode.
+   Active pane is in normal flow and fills tabs-content height.
+   Hidden panes use visibility+absolute so child components
+   (e.g. react-pdf canvases) retain their dimensions and never
+   trigger resize-triggered re-renders or scroll-position loss. */
+.tab-pane--active {
+    height: 100%;
+}
+
+.tab-pane--hidden {
+    visibility: hidden;
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
 }
 
 /* ===== PDF Viewer (pdf.js) ===== */
