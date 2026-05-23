@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   type MouseEvent,
 } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
@@ -72,6 +73,8 @@ interface PopupState {
 
 export default function PdfViewer({ url, filename, paperKey }: Props) {
   const [numPages, setNumPages] = useState<number>(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState("1");
   const [zoom, setZoom] = useState(1.0);
   const [rotation, setRotation] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -100,6 +103,23 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
   const popupRef = useRef<HTMLDivElement>(null);
   const freeInputRef = useRef<HTMLTextAreaElement>(null);
   const noteInputRef = useRef<HTMLTextAreaElement>(null);
+  const pageInputRef = useRef<HTMLInputElement>(null);
+  const scrollRestoredRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
+  const pageSizesRef = useRef<Map<number, { width: number; height: number }>>(
+    new Map(),
+  );
+  const [layoutTick, setLayoutTick] = useState(0);
+
+  // Persistence keys
+  const scrollKey = useMemo(
+    () => `pdf-scroll:${paperKey}:${filename}`,
+    [paperKey, filename],
+  );
+  const zoomKey = useMemo(
+    () => `pdf-zoom:${paperKey}:${filename}`,
+    [paperKey, filename],
+  );
 
   /* ---- Load annotations ---- */
   useEffect(() => {
@@ -205,17 +225,16 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
 
   const denormalizeRects = useCallback(
     (rects: AnnotationRect[], pageNumber: number) => {
-      const refEl = getRefEl(pageNumber);
-      if (!refEl) return rects;
-      const rr = refEl.getBoundingClientRect();
+      const size = pageSizesRef.current.get(pageNumber);
+      if (!size) return rects;
       return rects.map((r) => ({
-        left: r.left * rr.width,
-        top: r.top * rr.height,
-        width: r.width * rr.width,
-        height: r.height * rr.height,
+        left: r.left * size.width,
+        top: r.top * size.height,
+        width: r.width * size.width,
+        height: r.height * size.height,
       }));
     },
-    [getRefEl],
+    [],
   );
 
   const getPageNumberFromEl = useCallback((el: Node | null): number | null => {
@@ -405,14 +424,38 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     closePopup();
   }, [popup, deleteAnnotation, closePopup]);
 
+  /* ---- Save scroll position on every scroll event (synchronous) ---- */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      lastScrollTopRef.current = el.scrollTop;
+      localStorage.setItem(scrollKey, String(el.scrollTop));
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+    };
+  }, [scrollKey]);
+
+  /* ---- Save on cleanup (closure captures OLD scrollKey) ---- */
+  useEffect(() => {
+    const key = scrollKey;
+    return () => {
+      localStorage.setItem(key, String(lastScrollTopRef.current));
+    };
+  }, [url, scrollKey]);
+
   /* ---- Reset when URL changes ---- */
   useEffect(() => {
-    setZoom(1.0);
+    // Restore saved zoom or default to 1.0
+    const savedZoom = localStorage.getItem(zoomKey);
+    setZoom(savedZoom ? Number(savedZoom) : 1.0);
     setRotation(0);
     setLoading(true);
     setPopup(null);
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [url]);
+    scrollRestoredRef.current = false;
+  }, [url, zoomKey]);
 
   /* ---- Track container width ---- */
   useEffect(() => {
@@ -424,6 +467,77 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  /* ---- Save / restore zoom ---- */
+  useEffect(() => {
+    localStorage.setItem(zoomKey, String(zoom));
+  }, [zoom, zoomKey]);
+
+  /* ---- Keep pageSizesRef in sync after every layout ---- */
+  useLayoutEffect(() => {
+    let changed = false;
+    for (const [pn, wrapper] of pageRefs.current) {
+      const canvas = wrapper.querySelector<HTMLElement>("canvas");
+      if (canvas) {
+        const w = canvas.offsetWidth;
+        const h = canvas.offsetHeight;
+        const prev = pageSizesRef.current.get(pn);
+        if (!prev || prev.width !== w || prev.height !== h) {
+          pageSizesRef.current.set(pn, { width: w, height: h });
+          changed = true;
+        }
+      }
+    }
+    if (changed) setLayoutTick((n) => n + 1);
+  });
+
+  /* ---- Restore scroll after pages render ---- */
+  useEffect(() => {
+    if (loading || numPages === 0) return;
+
+    let retryCount = 0;
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    let stopped = false;
+
+    const tryRestore = () => {
+      if (stopped || scrollRestoredRef.current) return;
+      const el = scrollRef.current;
+      if (!el) return;
+      const saved = localStorage.getItem(scrollKey);
+      if (!saved) {
+        scrollRestoredRef.current = true;
+        return;
+      }
+      const target = Number(saved);
+      el.scrollTop = target;
+      if (el.scrollTop === target || retryCount >= 6) {
+        scrollRestoredRef.current = true;
+      }
+      retryCount++;
+    };
+
+    // Try multiple times with increasing delays as pages render
+    [50, 150, 350, 700, 1200, 2000].forEach((ms) => {
+      const t = setTimeout(tryRestore, ms);
+      timers.push(t);
+    });
+
+    // Watch the inner container for height changes as pages render
+    const innerEl = containerRef.current;
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const ro = new ResizeObserver(() => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(tryRestore, 30);
+    });
+    if (innerEl) ro.observe(innerEl);
+
+    return () => {
+      stopped = true;
+      timers.forEach(clearTimeout);
+      if (resizeTimer) clearTimeout(resizeTimer);
+      ro.disconnect();
+    };
+  }, [loading, numPages, scrollKey]);
 
   /* ---- Focus note / free input when popup opens ---- */
   useEffect(() => {
@@ -449,6 +563,91 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     },
     [closePopup, confirmHighlight, confirmFree, saveNote, popup],
   );
+
+  /* ---- Page navigation ---- */
+  const goToPage = useCallback(
+    (page: number) => {
+      const target = Math.max(1, Math.min(page, numPages));
+      if (target < 1 || target > numPages) return;
+      setCurrentPage(target);
+      setPageInput(String(target));
+      const pageEl = pageRefs.current.get(target);
+      if (pageEl) {
+        pageEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    [numPages],
+  );
+
+  const nextPage = useCallback(() => {
+    goToPage(currentPage + 1);
+  }, [currentPage, goToPage]);
+
+  const prevPage = useCallback(() => {
+    goToPage(currentPage - 1);
+  }, [currentPage, goToPage]);
+
+  const handlePageInputKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") {
+        const p = parseInt(pageInput, 10);
+        if (!isNaN(p)) goToPage(p);
+        pageInputRef.current?.blur();
+      }
+    },
+    [pageInput, goToPage],
+  );
+
+  /* ---- Track visible page while scrolling ---- */
+  useEffect(() => {
+    if (numPages === 0) return;
+    const ratios = new Map<number, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const el = entry.target as HTMLElement;
+          const pn = el.getAttribute("data-page-number");
+          if (pn) ratios.set(Number(pn), entry.intersectionRatio);
+        }
+        let bestPage = currentPage;
+        let bestRatio = 0;
+        for (const [page, ratio] of ratios) {
+          if (ratio > bestRatio) {
+            bestRatio = ratio;
+            bestPage = page;
+          }
+        }
+        if (bestRatio > 0) {
+          setCurrentPage(bestPage);
+          setPageInput(String(bestPage));
+        }
+      },
+      { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] },
+    );
+    // Observe all page wrappers
+    for (const [pn, el] of pageRefs.current) {
+      observer.observe(el);
+    }
+    // Also observe new wrappers as they appear via MutationObserver
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return () => observer.disconnect();
+    const mo = new MutationObserver(() => {
+      for (const [pn, el] of pageRefs.current) {
+        if (!ratios.has(pn)) observer.observe(el);
+      }
+    });
+    mo.observe(scrollEl, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      mo.disconnect();
+    };
+  }, [numPages, currentPage]);
+
+  /* ---- Reset page when URL changes ---- */
+  useEffect(() => {
+    setCurrentPage(1);
+    setPageInput("1");
+  }, [url]);
 
   /* ---- Zoom / Rotate ---- */
   const zoomIn = () => setZoom((z) => Math.min(z + 0.25, 4.0));
@@ -515,7 +714,7 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
         );
       });
     },
-    [annotationsByPage, denormalizeRects, handleHighlightClick],
+    [annotationsByPage, denormalizeRects, handleHighlightClick, layoutTick],
   );
 
   /* ---- Render free annotation markers for a given page ---- */
@@ -525,9 +724,8 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
       const frees = anns.filter((a): a is FreeAnnotation => a.type === "free");
       if (frees.length === 0) return null;
 
-      const refEl = getRefEl(pageNum);
-      if (!refEl) return null;
-      const rr = refEl.getBoundingClientRect();
+      const size = pageSizesRef.current.get(pageNum);
+      if (!size) return null;
 
       return frees.map((f) => (
         <div
@@ -586,8 +784,38 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
         <span className="pdf-filename" title={filename}>
           {filename}
         </span>
+        <div className="pdf-nav">
+          <button
+            className="btn btn-small"
+            onClick={prevPage}
+            disabled={loading || currentPage <= 1}
+            title="Previous page"
+          >
+            ◀
+          </button>
+          <span className="pdf-nav-input">
+            <input
+              ref={pageInputRef}
+              className="pdf-page-input"
+              type="text"
+              inputMode="numeric"
+              value={pageInput}
+              onChange={(e) => setPageInput(e.target.value)}
+              onKeyDown={handlePageInputKeyDown}
+              disabled={loading}
+            />
+            <span className="pdf-nav-sep">/ {loading ? "..." : numPages}</span>
+          </span>
+          <button
+            className="btn btn-small"
+            onClick={nextPage}
+            disabled={loading || currentPage >= numPages}
+            title="Next page"
+          >
+            ▶
+          </button>
+        </div>
         <div className="pdf-pages-info">
-          {loading ? "..." : `${numPages} page${numPages !== 1 ? "s" : ""}`}
           {annLoaded && store.annotations.length > 0 && (
             <span className="pdf-ann-count">
               {store.annotations.length} annotation

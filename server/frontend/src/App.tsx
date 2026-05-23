@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { Paper, Stats } from "./types";
 import {
   fetchPapers,
@@ -25,6 +25,7 @@ const MAX_LIST = 600;
 
 const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
 const LS_KEY_LIST = "paper-vault:listWidth";
+const LS_KEY_SELECTED = "paper-vault:selectedKey";
 
 function loadNumber(key: string, fallback: number): number {
   try {
@@ -32,6 +33,14 @@ function loadNumber(key: string, fallback: number): number {
     return v !== null ? Number(v) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function loadString(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
   }
 }
 
@@ -43,7 +52,9 @@ export default function App() {
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(() =>
+    loadString(LS_KEY_SELECTED),
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string | null>(null);
@@ -55,6 +66,8 @@ export default function App() {
     loadNumber(LS_KEY_LIST, 380),
   );
   const [showAddDialog, setShowAddDialog] = useState(false);
+
+  const restoreSelectedRef = useRef(false);
 
   // ── Load active papers ──────────────────────────────────────────
 
@@ -121,7 +134,20 @@ export default function App() {
     }
   }, [view, loadTrash]);
 
-  // Clear selection when it no longer matches the current view
+  // Restore selected paper after initial load, then clear selection if invalid
+  useEffect(() => {
+    if (loading || papers.length === 0) return;
+    if (
+      selectedKey &&
+      !papers.find((p) => p.key === selectedKey) &&
+      !restoreSelectedRef.current
+    ) {
+      setSelectedKey(null);
+    }
+    restoreSelectedRef.current = true;
+  }, [loading, papers, selectedKey]);
+
+  // Also clear selection when view changes if paper not found
   useEffect(() => {
     const currentPapers = view === "trash" ? trashPapers : papers;
     if (selectedKey && !currentPapers.find((p) => p.key === selectedKey)) {
@@ -129,7 +155,7 @@ export default function App() {
     }
   }, [view, papers, trashPapers, selectedKey]);
 
-  // ── Persist panel widths ──────────────────────────────────────────
+  // ── Persist panel widths and selection ─────────────────────────────
 
   useEffect(() => {
     localStorage.setItem(LS_KEY_SIDEBAR, String(sidebarWidth));
@@ -138,6 +164,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(LS_KEY_LIST, String(listWidth));
   }, [listWidth]);
+
+  useEffect(() => {
+    if (selectedKey) {
+      localStorage.setItem(LS_KEY_SELECTED, selectedKey);
+    } else {
+      localStorage.removeItem(LS_KEY_SELECTED);
+    }
+  }, [selectedKey]);
 
   // ── Actions ─────────────────────────────────────────────────────
 
