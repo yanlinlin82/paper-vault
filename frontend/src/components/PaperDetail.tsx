@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { marked } from "marked";
 import type { Paper } from "../types";
 import {
   attachmentUrl,
@@ -9,11 +10,18 @@ import {
   addPaperLabel,
   removePaperLabel,
   fetchConfig,
+  translatePaper,
+  fetchAiData,
 } from "../api";
 import type { DownloadResult } from "../api";
 import type { LabelInfo } from "../types";
 import { labelColorClass } from "../labelColors";
+import AiPanel from "./AiPanel";
 import PdfViewer from "./PdfViewer";
+
+function md(text: string): { __html: string } {
+  return { __html: marked.parse(text, { async: false }) as string };
+}
 import Tabs from "./Tabs";
 
 interface Props {
@@ -42,6 +50,14 @@ export default function PaperDetail({
   const [pendingLabels, setPendingLabels] = useState<string[]>([]);
   const [newLabelName, setNewLabelName] = useState("");
   const [showPdfPath, setShowPdfPath] = useState<string | null>(null);
+
+  /* ---- AI translation state ---- */
+  const [transResult, setTransResult] = useState<{
+    title: string;
+    abstract: string;
+  } | null>(null);
+  const [transLoading, setTransLoading] = useState(false);
+  const [transError, setTransError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -85,7 +101,7 @@ export default function PaperDetail({
     };
   }, []);
 
-  // Reset download state when switching papers
+  // Reset download & translation state when switching papers
   useEffect(() => {
     setDlState(null);
     setDlLoading(false);
@@ -98,6 +114,9 @@ export default function PaperDetail({
       popupRef.current.close();
     }
     popupRef.current = null;
+    setTransResult(null);
+    setTransLoading(false);
+    setTransError("");
   }, [paper?.key]);
 
   /* ---- label popover: pending-changes model ---- */
@@ -182,6 +201,40 @@ export default function PaperDetail({
       handleClosePopover();
     }
   }, [paper, pendingLabels, onRefresh, handleClosePopover]);
+
+  /* ---- AI translate ---- */
+
+  useEffect(() => {
+    if (!paper) return;
+    fetchAiData(paper.key)
+      .then((data) => {
+        const t = data.translate as
+          | { result: { title: string; abstract: string } }
+          | undefined;
+        if (t?.result) {
+          setTransResult(t.result);
+        }
+      })
+      .catch(() => {});
+  }, [paper?.key]);
+
+  const handleTranslate = useCallback(async () => {
+    if (!paper) return;
+    setTransLoading(true);
+    setTransError("");
+    try {
+      const data = await translatePaper({
+        key: paper.key,
+        title: paper.title || "",
+        abstract: paper.abstract || "",
+      });
+      setTransResult(data);
+    } catch (e: unknown) {
+      setTransError(e instanceof Error ? e.message : "Translation failed");
+    } finally {
+      setTransLoading(false);
+    }
+  }, [paper]);
 
   /* ---- early return for null paper ---- */
   if (!paper) {
@@ -401,6 +454,71 @@ export default function PaperDetail({
         </div>
       )}
 
+      {/* AI Translation */}
+      <div className="detail-section">
+        <div className="detail-section-title">
+          Translation
+          {!transResult && !transLoading && (
+            <button
+              className="btn btn-small"
+              onClick={handleTranslate}
+              style={{ marginLeft: "8px" }}
+            >
+              Translate
+            </button>
+          )}
+          {transLoading && (
+            <span
+              className="ai-panel-muted"
+              style={{
+                marginLeft: "8px",
+                fontWeight: "normal",
+                fontSize: "12px",
+              }}
+            >
+              Translating...
+            </span>
+          )}
+        </div>
+        {transError && (
+          <div
+            className="ai-panel-error"
+            style={{ fontSize: "12px", marginBottom: "8px" }}
+          >
+            {transError}
+          </div>
+        )}
+        {transResult && (
+          <div className="detail-translation">
+            <div className="detail-translate-field">
+              <div className="detail-translate-label">Title</div>
+              <div
+                className="detail-translate-text"
+                dangerouslySetInnerHTML={md(transResult.title)}
+              />
+              <div
+                className="detail-translate-label"
+                style={{ marginTop: "8px" }}
+              >
+                Abstract
+              </div>
+              <div
+                className="detail-translate-text"
+                dangerouslySetInnerHTML={md(transResult.abstract)}
+              />
+            </div>
+            <button
+              className="btn btn-small"
+              onClick={handleTranslate}
+              disabled={transLoading}
+              style={{ marginTop: "8px" }}
+            >
+              {transLoading ? "Translating..." : "Re-translate"}
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Metadata */}
       <div className="detail-section">
         <div className="detail-section-title">Details</div>
@@ -486,6 +604,7 @@ export default function PaperDetail({
         ]
       : []),
     { id: "bibtex", label: "BibTeX", content: bibtexContent },
+    { id: "ai", label: "AI", content: <AiPanel paper={paper} /> },
   ];
 
   return (
