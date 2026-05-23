@@ -110,6 +110,15 @@ class PaperRepository:
 
         entry = entries[0]
         meta = self._load_meta(key)
+        added_at = meta.get("added_at")
+        # Backfill added_at for papers created before tracking was added
+        if added_at is None:
+            mfile = self._meta_file(key)
+            if mfile.exists():
+                mtime = datetime.fromtimestamp(mfile.stat().st_mtime, tz=timezone.utc)
+                added_at = mtime.isoformat()
+                meta["added_at"] = added_at
+                self._save_meta(key, meta)
         return PaperRecord(
             key=entry.key,
             entry_type=entry.entry_type,
@@ -117,7 +126,7 @@ class PaperRepository:
             raw_bib=entry.raw,
             directory=self.key_dir(key),
             labels=self.get_paper_labels(entry.key),
-            added_at=meta.get("added_at"),
+            added_at=added_at,
             last_read_at=meta.get("last_read_at"),
         )
 

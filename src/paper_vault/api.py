@@ -291,10 +291,12 @@ def add_paper_label(key: str, label: str) -> dict:
     rec = repo.load(key)
     if rec is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
+    # Auto-create the label if it doesn't exist yet
+    repo.create_label(label)
     ok = repo.add_paper_label(key, label)
     if not ok:
         return JSONResponse(
-            {"error": f"Label '{label}' not found or already applied"},
+            {"error": f"Label '{label}' already applied"},
             status_code=409,
         )
     return {"status": "ok", "labels": repo.get_paper_labels(key)}
@@ -321,6 +323,7 @@ def get_stats() -> dict:
     total = len(records)
     by_type: dict[str, int] = {}
     by_year: dict[str, int] = {}
+    starred = 0
 
     for rec in records:
         t = rec.entry_type or "unknown"
@@ -329,10 +332,14 @@ def get_stats() -> dict:
         y = rec.fields.get("year", "unknown")
         by_year[y] = by_year.get(y, 0) + 1
 
+        if "starred" in rec.labels:
+            starred += 1
+
     return {
         "total": total,
         "by_type": by_type,
         "by_year": by_year,
+        "starred": starred,
     }
 
 

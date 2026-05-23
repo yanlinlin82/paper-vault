@@ -323,6 +323,22 @@ export default function PaperDetail({
   );
 
   /* ---- info tab content ---- */
+  function formatDate(iso: string | undefined): string | undefined {
+    if (!iso) return undefined;
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
+  }
+
   const metaFields: [string, string | undefined][] = [
     ["Key", paper.key],
     ["Type", paper.entry_type],
@@ -333,6 +349,8 @@ export default function PaperDetail({
     ["Issue", paper.number],
     ["Pages", paper.pages],
     ["Publisher", paper.publisher],
+    ["Added", formatDate(paper.added_at)],
+    ["Last Read", formatDate(paper.last_read_at)],
   ];
 
   const infoContent = (
@@ -475,6 +493,23 @@ export default function PaperDetail({
                   Cancel
                 </button>
               )}
+              {/* Star button */}
+              <button
+                className={`star-btn ${paper.labels.includes("starred") ? "starred" : ""}`}
+                title={paper.labels.includes("starred") ? "Unstar" : "Star"}
+                onClick={async () => {
+                  try {
+                    if (paper.labels.includes("starred")) {
+                      await removePaperLabel(paper.key, "starred");
+                    } else {
+                      await addPaperLabel(paper.key, "starred");
+                    }
+                    onRefresh();
+                  } catch {}
+                }}
+              >
+                {paper.labels.includes("starred") ? "\u2605" : "\u2606"}
+              </button>
               {/* Labels button + popover */}
               <div className="label-toolbar-wrap">
                 <button

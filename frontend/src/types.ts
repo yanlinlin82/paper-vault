@@ -73,4 +73,5 @@ export interface Stats {
   total: number;
   by_type: Record<string, number>;
   by_year: Record<string, number>;
+  starred: number;
 }
