@@ -5,6 +5,7 @@ import {
   fetchStats,
   fetchTrashedPapers,
   fetchTrashStats,
+  touchPaper,
   trashPaper,
   restorePaper,
   deletePaperPermanently,
@@ -61,6 +62,9 @@ export default function App() {
   const [filterLabel, setFilterLabel] = useState<string | null>(
     initialURL.filterLabel,
   );
+  const [filterPreset, setFilterPreset] = useState<string | null>(
+    initialURL.filterPreset ?? null,
+  );
   const [loading, setLoading] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     loadNumber(LS_KEY_SIDEBAR, 220),
@@ -83,6 +87,7 @@ export default function App() {
       const params: Record<string, string> = {};
       if (searchQuery) params.query = searchQuery;
       if (filterLabel) params.label = filterLabel;
+      if (filterPreset) params.preset = filterPreset;
       const data = await fetchPapers(params);
       let filtered = data;
       if (filterYear) {
@@ -98,7 +103,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, filterYear, filterType, filterLabel]);
+  }, [searchQuery, filterYear, filterType, filterLabel, filterPreset]);
 
   // ── Load trashed papers ─────────────────────────────────────────
 
@@ -182,6 +187,7 @@ export default function App() {
       setFilterYear(u.filterYear);
       setFilterType(u.filterType);
       setFilterLabel(u.filterLabel);
+      setFilterPreset(u.filterPreset);
       setSelectedKey(u.selectedKey);
       // Clear search when navigating back/forward
       setSearchQuery("");
@@ -201,6 +207,7 @@ export default function App() {
       filterYear,
       filterType,
       filterLabel,
+      filterPreset,
       selectedKey,
     });
     if (window.location.hash !== hash) {
@@ -211,7 +218,6 @@ export default function App() {
   // ── Actions ─────────────────────────────────────────────────────
 
   const handleRefreshAll = useCallback(async () => {
-    setSelectedKey(null);
     if (view === "trash") {
       await loadTrash();
     } else {
@@ -223,9 +229,28 @@ export default function App() {
   const handleTrash = useCallback(
     async (key: string) => {
       await trashPaper(key);
-      await handleRefreshAll();
+      // Optimistic local update: avoid full reload with loading spinner
+      const trashed = papers.find((p) => p.key === key);
+      setPapers((prev) => prev.filter((p) => p.key !== key));
+      setTrashCount((prev) => prev + 1);
+      setSelectedKey(null);
+      if (trashed && stats) {
+        const byYear = { ...stats.by_year };
+        if (trashed.year && byYear[trashed.year] != null) {
+          byYear[trashed.year] -= 1;
+        }
+        const byType = { ...stats.by_type };
+        if (byType[trashed.entry_type] != null) {
+          byType[trashed.entry_type] -= 1;
+        }
+        setStats({
+          total: stats.total - 1,
+          by_year: byYear,
+          by_type: byType,
+        });
+      }
     },
-    [handleRefreshAll],
+    [papers, stats],
   );
 
   const handleRestore = useCallback(
@@ -256,7 +281,16 @@ export default function App() {
     setFilterYear(null);
     setFilterType(null);
     setFilterLabel(null);
+    setFilterPreset(null);
   }, []);
+
+  // ── Touch (mark as read) when a paper is selected ──────────────
+
+  useEffect(() => {
+    if (selectedKey && view === "library") {
+      touchPaper(selectedKey).catch(() => {});
+    }
+  }, [selectedKey, view]);
 
   // ── Derived state ───────────────────────────────────────────────
 
@@ -294,9 +328,11 @@ export default function App() {
           filterYear={filterYear}
           filterType={filterType}
           filterLabel={filterLabel}
+          filterPreset={filterPreset}
           onFilterYear={setFilterYear}
           onFilterType={setFilterType}
           onFilterLabel={setFilterLabel}
+          onFilterPreset={setFilterPreset}
           onViewChange={handleViewChange}
           style={{ width: sidebarWidth }}
         />
@@ -311,7 +347,6 @@ export default function App() {
           papers={currentPapers}
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
-          onTrash={view === "library" ? handleTrash : undefined}
           onRestore={view === "trash" ? handleRestore : undefined}
           onDeleteForever={view === "trash" ? handleDeleteForever : undefined}
           onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}

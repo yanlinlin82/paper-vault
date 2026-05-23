@@ -5,6 +5,7 @@ export interface URLState {
   filterYear: string | null;
   filterType: string | null;
   filterLabel: string | null;
+  filterPreset: string | null;
   selectedKey: string | null;
 }
 
@@ -19,6 +20,7 @@ export function parseHash(): URLState {
       filterYear: null,
       filterType: null,
       filterLabel: null,
+      filterPreset: null,
       selectedKey: null,
     };
   }
@@ -32,6 +34,7 @@ export function parseHash(): URLState {
   let filterLabel: string | null = null;
   let filterYear: string | null = null;
   let filterType: string | null = null;
+  let filterPreset: string | null = null;
 
   if (segment === "trash") {
     view = "trash";
@@ -45,48 +48,60 @@ export function parseHash(): URLState {
   } else if (segment === "type") {
     filterType = parts[1] || null;
     selectedKey = parts[2] || null;
+  } else if (segment === "preset") {
+    filterPreset = parts[1] || null;
+    selectedKey = parts[2] ? decodeURIComponent(parts[2]) : null;
   } else if (segment === "all") {
     selectedKey = parts[1] ? decodeURIComponent(parts[1]) : null;
   }
   // else unknown segment → default view
 
-  return { view, filterYear, filterType, filterLabel, selectedKey };
+  return {
+    view,
+    filterYear,
+    filterType,
+    filterLabel,
+    filterPreset,
+    selectedKey,
+  };
 }
 
 /**
  * Build a URL hash string from app state.
  */
 export function buildHash(state: URLState): string {
-  const { view, filterLabel, filterYear, filterType, selectedKey } = state;
+  const {
+    view,
+    filterLabel,
+    filterYear,
+    filterType,
+    filterPreset,
+    selectedKey,
+  } = state;
 
   if (view === "trash") {
-    return selectedKey
-      ? `#trash/${encodeURIComponent(selectedKey)}`
-      : "#trash";
+    return selectedKey ? `#trash/${encodeURIComponent(selectedKey)}` : "#trash";
   }
 
   if (filterLabel) {
     const base = `#label/${encodeURIComponent(filterLabel)}`;
-    return selectedKey
-      ? `${base}/${encodeURIComponent(selectedKey)}`
-      : base;
+    return selectedKey ? `${base}/${encodeURIComponent(selectedKey)}` : base;
   }
 
   if (filterYear) {
     const base = `#year/${encodeURIComponent(filterYear)}`;
-    return selectedKey
-      ? `${base}/${encodeURIComponent(selectedKey)}`
-      : base;
+    return selectedKey ? `${base}/${encodeURIComponent(selectedKey)}` : base;
   }
 
   if (filterType) {
     const base = `#type/${encodeURIComponent(filterType)}`;
-    return selectedKey
-      ? `${base}/${encodeURIComponent(selectedKey)}`
-      : base;
+    return selectedKey ? `${base}/${encodeURIComponent(selectedKey)}` : base;
   }
 
-  return selectedKey
-    ? `#all/${encodeURIComponent(selectedKey)}`
-    : "#all";
+  if (filterPreset) {
+    const base = `#preset/${encodeURIComponent(filterPreset)}`;
+    return selectedKey ? `${base}/${encodeURIComponent(selectedKey)}` : base;
+  }
+
+  return selectedKey ? `#all/${encodeURIComponent(selectedKey)}` : "#all";
 }

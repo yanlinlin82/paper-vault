@@ -8,6 +8,7 @@ export async function fetchPapers(params?: {
   author?: string;
   title?: string;
   label?: string;
+  preset?: string;
 }): Promise<Paper[]> {
   const search = new URLSearchParams();
   if (params?.query) search.set("query", params.query);
@@ -15,6 +16,7 @@ export async function fetchPapers(params?: {
   if (params?.author) search.set("author", params.author);
   if (params?.title) search.set("title", params.title);
   if (params?.label) search.set("label", params.label);
+  if (params?.preset) search.set("preset", params.preset);
   const qs = search.toString();
   const url = `${BASE}/papers${qs ? "?" + qs : ""}`;
   const res = await fetch(url);
@@ -59,6 +61,13 @@ export async function uploadAttachment(
 
 export function attachmentUrl(key: string, filename: string): string {
   return `${BASE}/attachments/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
+}
+
+export async function touchPaper(key: string): Promise<void> {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/touch`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
 export async function trashPaper(key: string): Promise<void> {

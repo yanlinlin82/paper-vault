@@ -37,6 +37,8 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "raw_bib": rec.raw_bib,
         "attachments": repo.list_attachments(rec.key),
         "labels": rec.labels,
+        "added_at": rec.added_at,
+        "last_read_at": rec.last_read_at,
     }
 
 
@@ -54,6 +56,8 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "raw_bib": rec.raw_bib,
         "attachments": files,
         "labels": rec.labels,
+        "added_at": rec.added_at,
+        "last_read_at": rec.last_read_at,
     }
 
 
@@ -64,10 +68,18 @@ def list_papers(
     author: str | None = Query(None),
     title: str | None = Query(None),
     label: str | None = Query(None),
+    preset: str | None = Query(None),
 ) -> list[dict]:
     repo = get_repo()
-    if query or year or author or title or label:
-        records = repo.search(query=query, year=year, author=author, title=title, label=label)
+    if query or year or author or title or label or preset:
+        records = repo.search(
+            query=query,
+            year=year,
+            author=author,
+            title=title,
+            label=label,
+            preset=preset,
+        )
     else:
         records = repo.iter_records()
     return [_record_to_dict(r, repo) for r in records]
@@ -322,6 +334,17 @@ def get_stats() -> dict:
         "by_type": by_type,
         "by_year": by_year,
     }
+
+
+@app.post("/api/papers/{key}/touch")
+def touch_paper(key: str):
+    """Mark a paper as recently read."""
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    repo.update_last_read(key)
+    return {"status": "ok"}
 
 
 @app.post("/api/papers/{key}/trash")

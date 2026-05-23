@@ -12,6 +12,8 @@ class PaperRecord:
     raw_bib: str
     directory: Path
     labels: list[str] = field(default_factory=list)
+    added_at: str | None = None  # ISO-8601 timestamp of creation
+    last_read_at: str | None = None  # ISO-8601 timestamp of last read
 
 
 @dataclass(slots=True)

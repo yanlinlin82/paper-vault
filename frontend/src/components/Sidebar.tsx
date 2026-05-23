@@ -11,9 +11,11 @@ interface Props {
   filterYear: string | null;
   filterType: string | null;
   filterLabel: string | null;
+  filterPreset: string | null;
   onFilterYear: (year: string | null) => void;
   onFilterType: (type: string | null) => void;
   onFilterLabel: (label: string | null) => void;
+  onFilterPreset: (preset: string | null) => void;
   onViewChange: (view: "library" | "trash") => void;
   style?: CSSProperties;
 }
@@ -57,9 +59,11 @@ export default function Sidebar({
   filterYear,
   filterType,
   filterLabel,
+  filterPreset,
   onFilterYear,
   onFilterType,
   onFilterLabel,
+  onFilterPreset,
   onViewChange,
   style,
 }: Props) {
@@ -69,12 +73,10 @@ export default function Sidebar({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (view === "library") {
-      fetchLabels()
-        .then(setLabels)
-        .catch(() => {});
-    }
-  }, [view, stats]);
+    fetchLabels()
+      .then(setLabels)
+      .catch(() => {});
+  }, [stats]);
 
   const years = stats
     ? Object.entries(stats.by_year).sort(([a], [b]) => Number(b) - Number(a))
@@ -103,6 +105,7 @@ export default function Sidebar({
     onViewChange("library");
     onFilterYear(null);
     onFilterType(null);
+    onFilterPreset(null);
     onFilterLabel(filterLabel === label ? null : label);
   };
 
@@ -119,7 +122,18 @@ export default function Sidebar({
   };
 
   const isAllActive =
-    view === "library" && !filterYear && !filterType && !filterLabel;
+    view === "library" &&
+    !filterYear &&
+    !filterType &&
+    !filterLabel &&
+    !filterPreset;
+
+  const isPresetActive = (preset: string) =>
+    view === "library" &&
+    filterPreset === preset &&
+    !filterYear &&
+    !filterType &&
+    !filterLabel;
 
   /* ---- Render tree node ---- */
   const renderTree = (nodes: TreeNode[], depth: number): React.ReactNode[] => {
@@ -169,70 +183,108 @@ export default function Sidebar({
       });
   };
 
+  const handlePresetClick = (preset: string) => {
+    onViewChange("library");
+    onFilterYear(null);
+    onFilterType(null);
+    onFilterLabel(null);
+    onFilterPreset(filterPreset === preset ? null : preset);
+  };
+
+  const handleTrashClick = () => {
+    onViewChange("trash");
+  };
+
+  const handleAllPapersClick = () => {
+    onViewChange("library");
+    onFilterYear(null);
+    onFilterType(null);
+    onFilterLabel(null);
+    onFilterPreset(null);
+  };
+
   return (
     <aside className="sidebar" style={style}>
-      {/* My Library */}
+      {/* Library */}
       <div className="sidebar-section">
         <div className="sidebar-section-title">Library</div>
         <button
           className={`sidebar-item ${isAllActive ? "active" : ""}`}
-          onClick={() => {
-            onViewChange("library");
-            onFilterYear(null);
-            onFilterType(null);
-            onFilterLabel(null);
-          }}
+          onClick={handleAllPapersClick}
         >
           <span>All Papers</span>
           {stats && <span className="count">{stats.total}</span>}
         </button>
+        <button
+          className={`sidebar-item ${isPresetActive("starred") ? "active" : ""}`}
+          onClick={() => handlePresetClick("starred")}
+        >
+          <span>Starred</span>
+        </button>
+        <button
+          className={`sidebar-item ${isPresetActive("recent_added") ? "active" : ""}`}
+          onClick={() => handlePresetClick("recent_added")}
+        >
+          <span>Recent Added</span>
+        </button>
+        <button
+          className={`sidebar-item ${isPresetActive("recent_read") ? "active" : ""}`}
+          onClick={() => handlePresetClick("recent_read")}
+        >
+          <span>Recent Read</span>
+        </button>
+        <button
+          className={`sidebar-item ${view === "trash" ? "active" : ""}`}
+          onClick={handleTrashClick}
+        >
+          <span>Trash</span>
+          {trashCount > 0 && <span className="count">{trashCount}</span>}
+        </button>
       </div>
 
       {/* Labels */}
-      {view === "library" && (
-        <div className="sidebar-section">
-          <div className="sidebar-section-title">
-            <span>Labels</span>
-            <button
-              className="btn-icon"
-              title="Create label"
-              onClick={() => setShowCreateInput(true)}
-            >
-              +
+      <div className="sidebar-section">
+        <div className="sidebar-section-title">
+          <span>Labels</span>
+          <button
+            className="btn-icon"
+            title="Create label"
+            onClick={() => setShowCreateInput(true)}
+          >
+            +
+          </button>
+        </div>
+        {showCreateInput && (
+          <div className="sidebar-create-input">
+            <input
+              type="text"
+              placeholder="Label name (use / for hierarchy)"
+              value={newLabelName}
+              onChange={(e) => setNewLabelName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCreateLabel();
+                if (e.key === "Escape") {
+                  setShowCreateInput(false);
+                  setNewLabelName("");
+                }
+              }}
+              autoFocus
+            />
+            <button className="btn btn-small" onClick={handleCreateLabel}>
+              Add
             </button>
           </div>
-          {showCreateInput && (
-            <div className="sidebar-create-input">
-              <input
-                type="text"
-                placeholder="Label name (use / for hierarchy)"
-                value={newLabelName}
-                onChange={(e) => setNewLabelName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreateLabel();
-                  if (e.key === "Escape") {
-                    setShowCreateInput(false);
-                    setNewLabelName("");
-                  }
-                }}
-                autoFocus
-              />
-              <button className="btn btn-small" onClick={handleCreateLabel}>
-                Add
-              </button>
-            </div>
-          )}
-          {labels.length === 0 && !showCreateInput && (
-            <div className="sidebar-empty-hint">No labels yet</div>
-          )}
-          {labels.length > 0 && (
-            <div className="sidebar-tree">{renderTree(tree, 0)}</div>
-          )}
-        </div>
-      )}
+        )}
+        {labels.length === 0 && !showCreateInput && (
+          <div className="sidebar-empty-hint">No labels yet</div>
+        )}
+        {labels.length > 0 && (
+          <div className="sidebar-tree">{renderTree(tree, 0)}</div>
+        )}
+      </div>
 
       {/* By Year */}
-      {view === "library" && years.length > 0 && (
+      {years.length > 0 && (
         <div className="sidebar-section">
           <div className="sidebar-section-title">Year</div>
           {years.map(([year, count]) => (
@@ -243,6 +295,7 @@ export default function Sidebar({
                 onViewChange("library");
                 onFilterYear(filterYear === year ? null : year);
                 onFilterLabel(null);
+                onFilterPreset(null);
               }}
             >
               <span>{year}</span>
@@ -253,7 +306,7 @@ export default function Sidebar({
       )}
 
       {/* By Type */}
-      {view === "library" && types.length > 0 && (
+      {types.length > 0 && (
         <div className="sidebar-section">
           <div className="sidebar-section-title">Type</div>
           {types.map(([type, count]) => (
@@ -264,6 +317,7 @@ export default function Sidebar({
                 onViewChange("library");
                 onFilterType(filterType === type ? null : type);
                 onFilterLabel(null);
+                onFilterPreset(null);
               }}
             >
               <span>{type}</span>
@@ -272,21 +326,6 @@ export default function Sidebar({
           ))}
         </div>
       )}
-
-      {/* Divider */}
-      <div className="sidebar-divider" />
-
-      {/* Trash */}
-      <div className="sidebar-section">
-        <div className="sidebar-section-title">Trash</div>
-        <button
-          className={`sidebar-item ${view === "trash" ? "active" : ""}`}
-          onClick={() => onViewChange("trash")}
-        >
-          <span>Trash</span>
-          {trashCount > 0 && <span className="count">{trashCount}</span>}
-        </button>
-      </div>
     </aside>
   );
 }
