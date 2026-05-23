@@ -295,6 +295,34 @@ export async function removePaperLabel(
   return data.labels;
 }
 
+/* ===== Star API ===== */
+
+export async function setStar(
+  key: string,
+  color: string,
+): Promise<{ star: string }> {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/star`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ color }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function removeStar(key: string): Promise<void> {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/star`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
 export interface AppConfig {
   localDataDir: string;
   localDataDirHost: string;

@@ -15,6 +15,7 @@ export interface Paper {
   raw_bib: string;
   attachments: Attachment[];
   labels: string[];
+  star?: string | null;
   added_at?: string;
   last_read_at?: string;
 }

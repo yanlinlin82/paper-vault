@@ -11,6 +11,8 @@ import {
   createLabel,
   addPaperLabel,
   removePaperLabel,
+  setStar,
+  removeStar,
   fetchConfig,
   translatePaper,
   fetchAiData,
@@ -18,6 +20,7 @@ import {
 import type { DownloadResult } from "../api";
 import type { LabelInfo, Attachment } from "../types";
 import { labelColorClass } from "../labelColors";
+import { getStarDef, nextStarColor, starChar } from "../starColors";
 import AiPanel from "./AiPanel";
 import PdfViewer from "./PdfViewer";
 import Tabs from "./Tabs";
@@ -89,6 +92,7 @@ export default function PaperDetail({
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const labelPopoverRef = useRef<HTMLDivElement>(null);
   const pathCodeRef = useRef<HTMLElement>(null);
+  const lastStarClickRef = useRef<Record<string, number>>({});
 
   // Sync applied labels when paper changes (for tags row rendering)
   // Pending labels are managed separately
@@ -985,20 +989,38 @@ export default function PaperDetail({
               )}
               {/* Star button */}
               <button
-                className={`star-btn ${paper.labels.includes("starred") ? "starred" : ""}`}
-                title={paper.labels.includes("starred") ? "Unstar" : "Star"}
+                className={`star-btn ${paper.star ? "starred" : ""}`}
+                style={
+                  paper.star
+                    ? { color: getStarDef(paper.star).color }
+                    : undefined
+                }
+                title={
+                  paper.star
+                    ? `${getStarDef(paper.star).label} (click to unstar, quick double-click to change)`
+                    : "Star"
+                }
                 onClick={async () => {
                   try {
-                    if (paper.labels.includes("starred")) {
-                      await removePaperLabel(paper.key, "starred");
+                    const now = Date.now();
+                    if (!paper.star) {
+                      await setStar(paper.key, "yellow");
                     } else {
-                      await addPaperLabel(paper.key, "starred");
+                      const lastClick =
+                        lastStarClickRef.current[paper.key] || 0;
+                      if (now - lastClick < 1000) {
+                        const next = nextStarColor(paper.star);
+                        await setStar(paper.key, next);
+                      } else {
+                        await removeStar(paper.key);
+                      }
                     }
+                    lastStarClickRef.current[paper.key] = now;
                     onRefresh();
                   } catch {}
                 }}
               >
-                {paper.labels.includes("starred") ? "\u2605" : "\u2606"}
+                {starChar(paper.star)}
               </button>
               {/* Labels button + popover */}
               <div className="label-toolbar-wrap">
@@ -1040,15 +1062,18 @@ export default function PaperDetail({
       </div>
 
       {/* Label tags row (below toolbar) */}
-      {view === "library" && (paper?.labels?.length ?? 0) > 0 && (
-        <div className="detail-label-tags-row">
-          {(paper?.labels ?? []).map((lbl) => (
-            <span key={lbl} className={`label-tag ${labelColorClass(lbl)}`}>
-              {lbl}
-            </span>
-          ))}
-        </div>
-      )}
+      {view === "library" &&
+        (paper?.labels?.filter((l) => l !== "starred").length ?? 0) > 0 && (
+          <div className="detail-label-tags-row">
+            {(paper?.labels ?? [])
+              .filter((lbl) => lbl !== "starred")
+              .map((lbl) => (
+                <span key={lbl} className={`label-tag ${labelColorClass(lbl)}`}>
+                  {lbl}
+                </span>
+              ))}
+          </div>
+        )}
 
       {/* Download status */}
       {dlState && (

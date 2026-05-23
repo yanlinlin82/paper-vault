@@ -1710,11 +1710,12 @@ body,
 }
 
 .star-btn.starred {
-    color: #f5a623;
+    opacity: 1;
 }
 
 .star-btn.starred:hover {
-    color: #d4891e;
+    opacity: 0.8;
+    transform: scale(1.15);
 }
 
 /* ---- Toolbar labels button + badge count ---- */

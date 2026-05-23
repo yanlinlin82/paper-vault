@@ -133,13 +133,23 @@ class PaperRepository:
                 added_at = mtime.isoformat()
                 meta["added_at"] = added_at
                 self._save_meta(key, meta)
+        # Backward compat: if paper has "starred" label, migrate to star field
+        star = meta.get("star")
+        labels = self.get_paper_labels(entry.key)
+        if star is None and "starred" in labels:
+            star = "yellow"
+            meta["star"] = star
+            self._save_meta(key, meta)
+            self.remove_paper_label(key, "starred")
+            labels = self.get_paper_labels(entry.key)
         return PaperRecord(
             key=entry.key,
             entry_type=entry.entry_type,
             fields=entry.fields,
             raw_bib=entry.raw,
             directory=self.key_dir(key),
-            labels=self.get_paper_labels(entry.key),
+            labels=labels,
+            star=star,
             added_at=added_at,
             last_read_at=meta.get("last_read_at"),
         )
@@ -170,7 +180,7 @@ class PaperRepository:
         if label_l:
             records = self.search_by_label(label_l)
         elif preset == "starred":
-            records = self.search_by_label("starred")
+            records = self.search_by_star()
         elif preset == "recent_added":
             records = self.search_recent_added()
         elif preset == "recent_read":
@@ -243,7 +253,7 @@ class PaperRepository:
         )
 
     def list_labels(self) -> list[LabelInfo]:
-        """List all labels with paper counts."""
+        """List all labels with paper counts. Excludes reserved label 'starred'."""
         data = self._load_labels_data()
         label_names: list[str] = data.get("labels", [])
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
@@ -251,12 +261,19 @@ class PaperRepository:
         counts: dict[str, int] = {}
         for lbls in paper_labels.values():
             for lbl in lbls:
-                counts[lbl] = counts.get(lbl, 0) + 1
+                if lbl != "starred":
+                    counts[lbl] = counts.get(lbl, 0) + 1
 
-        return [LabelInfo(name=name, count=counts.get(name, 0)) for name in sorted(label_names)]
+        return [
+            LabelInfo(name=name, count=counts.get(name, 0))
+            for name in sorted(label_names)
+            if name != "starred"
+        ]
 
     def create_label(self, name: str) -> bool:
-        """Create a new label. Returns False if it already exists."""
+        """Create a new label. Returns False if it already exists or is reserved."""
+        if name == "starred":
+            return False
         data = self._load_labels_data()
         labels: list[str] = data.get("labels", [])
         if name in labels:
@@ -342,6 +359,34 @@ class PaperRepository:
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         matching_keys = [k for k, v in paper_labels.items() if label in v]
         return [rec for rec in self.iter_records() if rec.key in matching_keys]
+
+    def search_by_star(self) -> list[PaperRecord]:
+        """Get all papers that are starred."""
+        result: list[PaperRecord] = []
+        for rec in self.iter_records():
+            if rec.star:
+                result.append(rec)
+        return result
+
+    def set_star(self, key: str, color: str) -> bool:
+        """Set the star color for a paper. Returns True if saved."""
+        meta = self._load_meta(key)
+        if not meta and not self._meta_file(key).parent.exists():
+            return False
+        meta["star"] = color
+        saved = self._save_meta(key, meta)
+        # Also remove legacy "starred" label if present
+        if saved:
+            self.remove_paper_label(key, "starred")
+        return saved
+
+    def remove_star(self, key: str) -> bool:
+        """Remove the star from a paper. Returns True if saved."""
+        meta = self._load_meta(key)
+        if not meta:
+            return False
+        meta.pop("star", None)
+        return self._save_meta(key, meta)
 
     def search_recent_added(self, days: int = 30) -> list[PaperRecord]:
         """Get papers added within the last N days."""
@@ -443,12 +488,22 @@ class PaperRepository:
         if not entries:
             return None
         entry = entries[0]
+        # Load star from meta.json if it exists in trash
+        star = None
+        trash_meta_file = self.trash_dir / key / "meta.json"
+        if trash_meta_file.exists():
+            try:
+                trash_meta = json.loads(trash_meta_file.read_text(encoding="utf-8"))
+                star = trash_meta.get("star")
+            except (json.JSONDecodeError, OSError):
+                pass
         return PaperRecord(
             key=entry.key,
             entry_type=entry.entry_type,
             fields=entry.fields,
             raw_bib=entry.raw,
             directory=self.trash_dir / key,
+            star=star,
         )
 
     def iter_trashed_records(self) -> list[PaperRecord]:
