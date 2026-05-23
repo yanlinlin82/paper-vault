@@ -96,6 +96,9 @@ export default function App() {
       if (filterType) {
         filtered = filtered.filter((p) => p.entry_type === filterType);
       }
+      filtered.sort((a, b) =>
+        (b.added_at || "").localeCompare(a.added_at || ""),
+      );
       setPapers(filtered);
     } catch (e) {
       console.error("Failed to load papers:", e);
@@ -162,6 +165,7 @@ export default function App() {
   // Also clear selection when view changes if paper not found
   useEffect(() => {
     const currentPapers = view === "trash" ? trashPapers : papers;
+    if (currentPapers.length === 0) return;
     if (selectedKey && !currentPapers.find((p) => p.key === selectedKey)) {
       setSelectedKey(null);
     }
