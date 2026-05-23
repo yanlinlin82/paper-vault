@@ -7,7 +7,7 @@ const fs = require("fs");
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
-const VITE_PORT = 5173;
+const VITE_PORT = parseInt(process.env.DEV_PORT || "9000", 10);
 
 let mainWindow = null;
 let pythonProcess = null;
@@ -235,7 +235,7 @@ function createWindow() {
             "default-src 'self'; " +
               "script-src 'self' 'unsafe-inline'; " +
               "style-src 'self' 'unsafe-inline'; " +
-              "connect-src 'self' ws://127.0.0.1:5173; " +
+              `connect-src 'self' ws://127.0.0.1:${VITE_PORT}; ` +
               "img-src 'self' data:; " +
               "worker-src 'self' blob:",
           ],
