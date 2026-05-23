@@ -1,7 +1,17 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import type { Paper } from "../types";
-import { attachmentUrl, downloadPdf, uploadAttachment } from "../api";
+import {
+  attachmentUrl,
+  downloadPdf,
+  uploadAttachment,
+  fetchLabels,
+  createLabel,
+  addPaperLabel,
+  removePaperLabel,
+} from "../api";
 import type { DownloadResult } from "../api";
+import type { LabelInfo } from "../types";
+import { labelColorClass } from "../labelColors";
 import PdfViewer from "./PdfViewer";
 import Tabs from "./Tabs";
 
@@ -26,9 +36,43 @@ export default function PaperDetail({
   const [dlLoading, setDlLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [polling, setPolling] = useState(false);
+  const [allLabels, setAllLabels] = useState<LabelInfo[]>([]);
+  const [showLabelPopover, setShowLabelPopover] = useState(false);
+  const [pendingLabels, setPendingLabels] = useState<string[]>([]);
+  const [newLabelName, setNewLabelName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const labelPopoverRef = useRef<HTMLDivElement>(null);
+
+  // Sync applied labels when paper changes (for tags row rendering)
+  // Pending labels are managed separately
+
+  // Load available labels and init pending state when popover opens
+  useEffect(() => {
+    if (showLabelPopover && paper && view === "library") {
+      fetchLabels()
+        .then(setAllLabels)
+        .catch(() => {});
+      setPendingLabels([...(paper?.labels ?? [])]);
+      setNewLabelName("");
+    }
+  }, [showLabelPopover, paper?.key, view]);
+
+  // Close popover on outside click (acts as cancel)
+  useEffect(() => {
+    if (!showLabelPopover) return;
+    const handleClick = (e: MouseEvent) => {
+      if (
+        labelPopoverRef.current &&
+        !labelPopoverRef.current.contains(e.target as Node)
+      ) {
+        handleClosePopover();
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showLabelPopover]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -54,6 +98,62 @@ export default function PaperDetail({
     popupRef.current = null;
   }, [paper?.key]);
 
+  /* ---- label popover: pending-changes model ---- */
+
+  const handleClosePopover = useCallback(() => {
+    setShowLabelPopover(false);
+    setNewLabelName("");
+    setPendingLabels([]);
+  }, []);
+
+  // Toggle a label in the pending set only (no API call yet)
+  const handleTogglePending = useCallback((label: string) => {
+    setPendingLabels((prev) =>
+      prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label],
+    );
+  }, []);
+
+  // Create a new label on the server and add it to pending
+  const handleCreateAndAddPending = useCallback(async () => {
+    const name = newLabelName.trim();
+    if (!name) return;
+    // Add to pending immediately
+    setPendingLabels((prev) => (prev.includes(name) ? prev : [...prev, name]));
+    setNewLabelName("");
+    try {
+      await createLabel(name);
+      const updated = await fetchLabels();
+      setAllLabels(updated);
+    } catch {
+      // If creation failed, revert from pending
+      setPendingLabels((prev) => prev.filter((l) => l !== name));
+    }
+  }, [newLabelName]);
+
+  // Apply all pending changes at once
+  const handleApplyLabels = useCallback(async () => {
+    if (!paper) return;
+    const currentLabels = paper.labels ?? [];
+    const toAdd = pendingLabels.filter((l) => !currentLabels.includes(l));
+    const toRemove = currentLabels.filter((l) => !pendingLabels.includes(l));
+
+    try {
+      // Batch all changes
+      const ops = [
+        ...toAdd.map((l) => addPaperLabel(paper.key, l)),
+        ...toRemove.map((l) => removePaperLabel(paper.key, l)),
+      ];
+      await Promise.all(ops);
+      onRefresh();
+    } catch {
+      // Revert pending on failure
+      setPendingLabels([...currentLabels]);
+    } finally {
+      handleClosePopover();
+    }
+  }, [paper, pendingLabels, onRefresh, handleClosePopover]);
+
+  /* ---- early return for null paper ---- */
   if (!paper) {
     return (
       <div className="paper-detail">
@@ -152,6 +252,75 @@ export default function PaperDetail({
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
+
+  /* ---- Labels popover ---- */
+  const appliedCount = paper?.labels?.length ?? 0;
+
+  const labelPopover = showLabelPopover && view === "library" && (
+    <div className="label-popover" ref={labelPopoverRef}>
+      <div className="label-popover-header">
+        <span className="label-popover-title">Label paper</span>
+      </div>
+      <div className="label-popover-body">
+        {/* All labels as checkboxes */}
+        {allLabels.length === 0 && (
+          <div className="label-popover-empty">
+            No labels yet. Create one below.
+          </div>
+        )}
+        {allLabels.length > 0 && (
+          <div className="label-popover-section">
+            {allLabels.map((li) => (
+              <label key={li.name} className="label-popover-item">
+                <input
+                  type="checkbox"
+                  checked={pendingLabels.includes(li.name)}
+                  onChange={() => handleTogglePending(li.name)}
+                />
+                <span className="label-popover-item-name">{li.name}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        {/* Create new label */}
+        <div className="label-popover-create">
+          <input
+            type="text"
+            placeholder="Create new label..."
+            value={newLabelName}
+            onChange={(e) => setNewLabelName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleCreateAndAddPending();
+            }}
+            autoFocus
+          />
+          {newLabelName.trim() && (
+            <button
+              className="btn btn-small"
+              onClick={handleCreateAndAddPending}
+            >
+              Add
+            </button>
+          )}
+        </div>
+        {/* Action buttons */}
+        <div className="label-popover-actions">
+          <button
+            className="btn btn-small btn-cancel"
+            onClick={handleClosePopover}
+          >
+            Cancel
+          </button>
+          <button
+            className="btn btn-primary btn-small"
+            onClick={handleApplyLabels}
+          >
+            Apply
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   /* ---- info tab content ---- */
   const metaFields: [string, string | undefined][] = [
@@ -306,6 +475,19 @@ export default function PaperDetail({
                   Cancel
                 </button>
               )}
+              {/* Labels button + popover */}
+              <div className="label-toolbar-wrap">
+                <button
+                  className="btn btn-secondary label-toolbar-btn"
+                  onClick={() => setShowLabelPopover((v) => !v)}
+                >
+                  Labels
+                  {appliedCount > 0 && (
+                    <span className="label-toolbar-count">{appliedCount}</span>
+                  )}
+                </button>
+                {labelPopover}
+              </div>
             </>
           )}
         </div>
@@ -331,6 +513,17 @@ export default function PaperDetail({
           )}
         </div>
       </div>
+
+      {/* Label tags row (below toolbar) */}
+      {view === "library" && (paper?.labels?.length ?? 0) > 0 && (
+        <div className="detail-label-tags-row">
+          {(paper?.labels ?? []).map((lbl) => (
+            <span key={lbl} className={`label-tag ${labelColorClass(lbl)}`}>
+              {lbl}
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Download status */}
       {dlState && (

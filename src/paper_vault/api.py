@@ -36,6 +36,7 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         **rec.fields,
         "raw_bib": rec.raw_bib,
         "attachments": repo.list_attachments(rec.key),
+        "labels": rec.labels,
     }
 
 
@@ -52,6 +53,7 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         **rec.fields,
         "raw_bib": rec.raw_bib,
         "attachments": files,
+        "labels": rec.labels,
     }
 
 
@@ -61,10 +63,11 @@ def list_papers(
     year: str | None = Query(None),
     author: str | None = Query(None),
     title: str | None = Query(None),
+    label: str | None = Query(None),
 ) -> list[dict]:
     repo = get_repo()
-    if query or year or author or title:
-        records = repo.search(query=query, year=year, author=author, title=title)
+    if query or year or author or title or label:
+        records = repo.search(query=query, year=year, author=author, title=title, label=label)
     else:
         records = repo.iter_records()
     return [_record_to_dict(r, repo) for r in records]
@@ -83,6 +86,7 @@ def get_paper(key: str) -> dict | None:
         **rec.fields,
         "raw_bib": rec.raw_bib,
         "attachments": repo.list_attachments(key),
+        "labels": repo.get_paper_labels(key),
     }
 
 
@@ -202,6 +206,99 @@ def create_paper(data: dict):
         "raw_bib": raw_bib,
         "attachments": repo.list_attachments(key),
     }
+
+
+# ── Labels API ────────────────────────────────────────────────
+
+
+@app.get("/api/labels")
+def list_labels() -> list[dict]:
+    repo = get_repo()
+    return [{"name": li.name, "count": li.count} for li in repo.list_labels()]
+
+
+@app.post("/api/labels")
+def create_label(data: dict) -> dict:
+    name = (data.get("name") or "").strip()
+    if not name:
+        return JSONResponse({"error": "Label name required"}, status_code=400)
+    repo = get_repo()
+    ok = repo.create_label(name)
+    if not ok:
+        return JSONResponse({"error": f"Label '{name}' already exists"}, status_code=409)
+    return {"status": "ok", "name": name}
+
+
+@app.put("/api/labels/{label}")
+def rename_label(label: str, data: dict) -> dict:
+    new_name = (data.get("name") or "").strip()
+    if not new_name:
+        return JSONResponse({"error": "New label name required"}, status_code=400)
+    repo = get_repo()
+    ok = repo.rename_label(label, new_name)
+    if not ok:
+        return JSONResponse(
+            {"error": f"Cannot rename: '{label}' not found or '{new_name}' already exists"},
+            status_code=409,
+        )
+    return {"status": "ok", "old_name": label, "name": new_name}
+
+
+@app.delete("/api/labels/{label}")
+def delete_label(label: str) -> dict:
+    repo = get_repo()
+    ok = repo.delete_label(label)
+    if not ok:
+        return JSONResponse({"error": f"Label '{label}' not found"}, status_code=404)
+    return {"status": "ok"}
+
+
+@app.post("/api/papers/{key}/labels")
+def set_paper_labels(key: str, data: dict) -> dict:
+    """Set the labels for a paper (replaces all existing labels)."""
+    labels = data.get("labels", [])
+    if not isinstance(labels, list):
+        return JSONResponse({"error": "labels must be a list"}, status_code=400)
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    # Remove all current labels
+    for lbl in rec.labels:
+        repo.remove_paper_label(key, lbl)
+    # Add new labels
+    for lbl in labels:
+        repo.add_paper_label(key, lbl)
+    return {"status": "ok", "labels": labels}
+
+
+@app.post("/api/papers/{key}/labels/{label}")
+def add_paper_label(key: str, label: str) -> dict:
+    """Add a single label to a paper."""
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    ok = repo.add_paper_label(key, label)
+    if not ok:
+        return JSONResponse(
+            {"error": f"Label '{label}' not found or already applied"},
+            status_code=409,
+        )
+    return {"status": "ok", "labels": repo.get_paper_labels(key)}
+
+
+@app.delete("/api/papers/{key}/labels/{label}")
+def remove_paper_label(key: str, label: str) -> dict:
+    """Remove a single label from a paper."""
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    ok = repo.remove_paper_label(key, label)
+    if not ok:
+        return JSONResponse({"error": f"Label '{label}' not applied"}, status_code=404)
+    return {"status": "ok", "labels": repo.get_paper_labels(key)}
 
 
 @app.get("/api/stats")

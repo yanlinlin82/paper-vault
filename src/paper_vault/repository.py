@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 from .bibtex import BibEntry, build_entry_text, parse_entries
-from .models import ImportResult, PaperRecord
+from .models import ImportResult, LabelInfo, PaperRecord
 
 
 class PaperRepository:
@@ -76,6 +76,7 @@ class PaperRepository:
             fields=entry.fields,
             raw_bib=entry.raw,
             directory=self.key_dir(key),
+            labels=self.get_paper_labels(entry.key),
         )
 
     def iter_records(self) -> list[PaperRecord]:
@@ -92,13 +93,19 @@ class PaperRepository:
         year: str | None = None,
         author: str | None = None,
         title: str | None = None,
+        label: str | None = None,
     ) -> list[PaperRecord]:
         query_l = (query or "").lower().strip()
         year_l = (year or "").lower().strip()
         author_l = (author or "").lower().strip()
         title_l = (title or "").lower().strip()
+        label_l = (label or "").strip()
 
-        records = self.iter_records()
+        if label_l:
+            records = self.search_by_label(label_l)
+        else:
+            records = self.iter_records()
+
         matched: list[PaperRecord] = []
         for rec in records:
             haystack = "\n".join(
@@ -138,6 +145,131 @@ class PaperRepository:
         target = attach_dir / target_name
         shutil.copy2(source_path, target)
         return target
+
+    # ── Labels ─────────────────────────────────────────────────────
+
+    def _labels_file(self) -> Path:
+        return self.root / "labels.json"
+
+    def _load_labels_data(self) -> dict:
+        path = self._labels_file()
+        if not path.exists():
+            return {"labels": [], "paper_labels": {}}
+        try:
+            import json
+
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return {"labels": [], "paper_labels": {}}
+
+    def _save_labels_data(self, data: dict) -> None:
+        import json
+
+        self._labels_file().write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    def list_labels(self) -> list[LabelInfo]:
+        """List all labels with paper counts."""
+        data = self._load_labels_data()
+        label_names: list[str] = data.get("labels", [])
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+
+        counts: dict[str, int] = {}
+        for lbls in paper_labels.values():
+            for lbl in lbls:
+                counts[lbl] = counts.get(lbl, 0) + 1
+
+        return [LabelInfo(name=name, count=counts.get(name, 0)) for name in sorted(label_names)]
+
+    def create_label(self, name: str) -> bool:
+        """Create a new label. Returns False if it already exists."""
+        data = self._load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if name in labels:
+            return False
+        labels.append(name)
+        data["labels"] = sorted(labels)
+        self._save_labels_data(data)
+        return True
+
+    def rename_label(self, old_name: str, new_name: str) -> bool:
+        """Rename a label. Returns False if old_name doesn't exist or new_name already exists."""
+        data = self._load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if old_name not in labels or new_name in labels:
+            return False
+        labels.remove(old_name)
+        labels.append(new_name)
+        data["labels"] = sorted(labels)
+
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        for key in paper_labels:
+            if old_name in paper_labels[key]:
+                paper_labels[key].remove(old_name)
+                paper_labels[key].append(new_name)
+        self._save_labels_data(data)
+        return True
+
+    def delete_label(self, name: str) -> bool:
+        """Delete a label and remove it from all papers."""
+        data = self._load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if name not in labels:
+            return False
+        labels.remove(name)
+        data["labels"] = sorted(labels)
+
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        for key in list(paper_labels):
+            if name in paper_labels[key]:
+                paper_labels[key].remove(name)
+        self._save_labels_data(data)
+        return True
+
+    def get_paper_labels(self, key: str) -> list[str]:
+        """Get the labels for a specific paper."""
+        data = self._load_labels_data()
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        return paper_labels.get(key, [])
+
+    def add_paper_label(self, key: str, label: str) -> bool:
+        """Add a label to a paper. Returns False if label doesn't exist or already applied."""
+        data = self._load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if label not in labels:
+            return False
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        current = paper_labels.get(key, [])
+        if label in current:
+            return False
+        current.append(label)
+        paper_labels[key] = current
+        self._save_labels_data(data)
+        return True
+
+    def remove_paper_label(self, key: str, label: str) -> bool:
+        """Remove a label from a paper. Returns False if label not applied."""
+        data = self._load_labels_data()
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        current = paper_labels.get(key, [])
+        if label not in current:
+            return False
+        current.remove(label)
+        if current:
+            paper_labels[key] = current
+        else:
+            paper_labels.pop(key, None)
+        self._save_labels_data(data)
+        return True
+
+    def search_by_label(self, label: str) -> list[PaperRecord]:
+        """Get all papers that have a specific label."""
+        data = self._load_labels_data()
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        matching_keys = [k for k, v in paper_labels.items() if label in v]
+        return [rec for rec in self.iter_records() if rec.key in matching_keys]
 
     # ── Trash ──────────────────────────────────────────────────────
 
@@ -266,6 +398,7 @@ class PaperRepository:
         year: str | None = None,
         author: str | None = None,
         title: str | None = None,
+        label: str | None = None,
         keys: list[str] | None = None,
     ) -> int:
         if keys:
@@ -275,7 +408,7 @@ class PaperRepository:
                 if rec is not None:
                     selected.append(rec)
         else:
-            selected = self.search(query=query, year=year, author=author, title=title)
+            selected = self.search(query=query, year=year, author=author, title=title, label=label)
 
         output_file.parent.mkdir(parents=True, exist_ok=True)
         text = "\n\n".join(rec.raw_bib.strip() for rec in selected).strip()
