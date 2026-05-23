@@ -21,7 +21,10 @@ import type {
 } from "../types";
 import { fetchAnnotations, saveAnnotations } from "../api";
 
-pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+// Load the PDF.js worker from a local copy of react-pdf's bundled
+// pdfjs-dist (avoids CORS issues in Electron and version mismatches).
+// The worker is copied to public/ via the postinstall script.
+pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
 interface Props {
   url: string;

@@ -4,9 +4,11 @@ WORKDIR /app
 
 # Copy only package.json to leverage Docker cache
 COPY package.json ./
-RUN npm install && npm cache clean --force
+RUN npm install && npm cache clean --force && \
+    chmod -R a+rwX /app/node_modules
 
 EXPOSE 5173
 
 # Re-run npm install at startup so updated package.json mounts take effect
-CMD ["sh", "-c", "npm install 2>/dev/null && npm run dev -- --host 0.0.0.0"]
+# HOME=/tmp ensures npm works without a user home directory (non-root runtime)
+CMD ["sh", "-c", "HOME=/tmp npm install 2>/dev/null && npm run dev -- --host 0.0.0.0"]

@@ -1,0 +1,14 @@
+{
+  "name": "paper-vault",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Paper Vault - Desktop Application",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "postinstall": "cd frontend && npm install"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  }
+}

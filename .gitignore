@@ -3,3 +3,8 @@ __pycache__/
 /data/
 node_modules/
 frontend/dist/
+
+# Electron
+out/
+release/
+electron/out/

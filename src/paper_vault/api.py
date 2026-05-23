@@ -351,7 +351,11 @@ def touch_paper(key: str):
     rec = repo.load(key)
     if rec is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
-    repo.update_last_read(key)
+    try:
+        repo.update_last_read(key)
+    except PermissionError:
+        # meta.json may be owned by a different user (e.g., Docker as root)
+        pass
     return {"status": "ok"}
 
 
