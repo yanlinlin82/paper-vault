@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: true,
-    port: 5173,
+    port: parseInt(process.env.DEV_PORT || "9000", 10),
     proxy: {
       "/api": {
         target: process.env.VITE_API_URL || "http://localhost:8000",

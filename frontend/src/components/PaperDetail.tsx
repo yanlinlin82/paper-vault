@@ -61,6 +61,8 @@ export default function PaperDetail({
   const [pendingLabels, setPendingLabels] = useState<string[]>([]);
   const [newLabelName, setNewLabelName] = useState("");
   const [showPdfPath, setShowPdfPath] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /* ---- Attachment upload dialog ---- */
   const [showUploadDialog, setShowUploadDialog] = useState(false);
@@ -120,6 +122,7 @@ export default function PaperDetail({
   useEffect(() => {
     return () => {
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
       if (popupRef.current && !popupRef.current.closed)
         popupRef.current.close();
     };
@@ -197,7 +200,14 @@ export default function PaperDetail({
       if (!config.localDataDirHost) return;
       const filePath = `${config.localDataDirHost}/papers/${paper!.key}/attachments/${att.name}`;
       setShowPdfPath(filePath);
-      navigator.clipboard.writeText(filePath).catch(() => {});
+      navigator.clipboard
+        .writeText(filePath)
+        .then(() => {
+          setCopied(true);
+          if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+          copiedTimerRef.current = setTimeout(() => setCopied(false), 3000);
+        })
+        .catch(() => {});
       setTimeout(() => setShowPdfPath(null), 15000);
     } catch (e: unknown) {
       console.error("Failed to get attachment path:", e);
@@ -1075,6 +1085,9 @@ export default function PaperDetail({
           <code className="file-path-code">{showPdfPath}</code>
         </div>
       )}
+
+      {/* Copied toast */}
+      {copied && <div className="copy-toast">Copied!</div>}
 
       {uploadDialog}
 
