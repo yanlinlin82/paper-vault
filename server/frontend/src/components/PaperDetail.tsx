@@ -7,10 +7,21 @@ import Tabs from "./Tabs";
 
 interface Props {
   paper: Paper | null;
+  view: "library" | "trash";
+  onTrash?: () => void;
+  onRestore?: () => void;
+  onDeleteForever?: () => void;
   onRefresh: () => void;
 }
 
-export default function PaperDetail({ paper, onRefresh }: Props) {
+export default function PaperDetail({
+  paper,
+  view,
+  onTrash,
+  onRestore,
+  onDeleteForever,
+  onRefresh,
+}: Props) {
   const [dlState, setDlState] = useState<DownloadResult | null>(null);
   const [dlLoading, setDlLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -262,34 +273,61 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
 
       {/* Toolbar */}
       <div className="detail-toolbar">
-        <button
-          className="btn btn-primary"
-          onClick={startDownload}
-          disabled={dlLoading || polling}
-        >
-          {dlLoading
-            ? "Checking..."
-            : polling
-              ? "Authenticating..."
-              : hasPdf
-                ? "Re-download PDF"
-                : "Download PDF"}
-        </button>
-        <button className="btn btn-secondary" onClick={handleFilePick}>
-          {uploading ? "Uploading..." : "Upload PDF"}
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
-          style={{ display: "none" }}
-          onChange={handleFileUpload}
-        />
-        {polling && (
-          <button className="btn btn-small" onClick={stopPolling}>
-            Cancel
-          </button>
-        )}
+        <div className="detail-toolbar-left">
+          {view === "library" && (
+            <>
+              <button
+                className="btn btn-primary"
+                onClick={startDownload}
+                disabled={dlLoading || polling}
+              >
+                {dlLoading
+                  ? "Checking..."
+                  : polling
+                    ? "Authenticating..."
+                    : hasPdf
+                      ? "Re-download PDF"
+                      : "Download PDF"}
+              </button>
+              <button className="btn btn-secondary" onClick={handleFilePick}>
+                {uploading ? "Uploading..." : "Upload PDF"}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
+                style={{ display: "none" }}
+                onChange={handleFileUpload}
+              />
+              {polling && (
+                <button className="btn btn-small" onClick={stopPolling}>
+                  Cancel
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        <div className="detail-toolbar-right">
+          {view === "library" && onTrash && (
+            <button className="btn btn-danger" onClick={onTrash}>
+              Move to trash
+            </button>
+          )}
+          {view === "trash" && (
+            <>
+              {onRestore && (
+                <button className="btn btn-secondary" onClick={onRestore}>
+                  Restore
+                </button>
+              )}
+              {onDeleteForever && (
+                <button className="btn btn-danger" onClick={onDeleteForever}>
+                  Delete forever
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Download status */}

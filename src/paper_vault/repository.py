@@ -11,6 +11,7 @@ class PaperRepository:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.papers_dir = self.root / "papers"
+        self.trash_dir = self.root / "trash"
 
     def init_layout(self) -> None:
         self.papers_dir.mkdir(parents=True, exist_ok=True)
@@ -44,7 +45,9 @@ class PaperRepository:
         meta_file.write_text(entry.raw.strip() + "\n", encoding="utf-8")
         return True
 
-    def save_fields(self, key: str, entry_type: str, fields: dict[str, str], overwrite: bool = True) -> bool:
+    def save_fields(
+        self, key: str, entry_type: str, fields: dict[str, str], overwrite: bool = True
+    ) -> bool:
         key_dir = self.key_dir(key)
         key_dir.mkdir(parents=True, exist_ok=True)
         meta_file = self.meta_file(key)
@@ -135,6 +138,44 @@ class PaperRepository:
         target = attach_dir / target_name
         shutil.copy2(source_path, target)
         return target
+
+    # ── Trash ──────────────────────────────────────────────────────
+
+    def trash_key_dir(self, key: str) -> Path:
+        return self.trash_dir / key
+
+    def list_trashed_keys(self) -> list[str]:
+        if not self.trash_dir.exists():
+            return []
+        return sorted(item.name for item in self.trash_dir.iterdir() if item.is_dir())
+
+    def trash_paper(self, key: str) -> bool:
+        """Move a paper from papers/ to trash/. Returns True on success."""
+        src = self.key_dir(key)
+        if not src.exists():
+            return False
+        dst = self.trash_dir / key
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        return True
+
+    def restore_paper(self, key: str) -> bool:
+        """Move a paper from trash/ back to papers/. Returns True on success."""
+        src = self.trash_dir / key
+        if not src.exists():
+            return False
+        dst = self.key_dir(key)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        return True
+
+    def delete_paper_permanently(self, key: str) -> bool:
+        """Permanently delete a paper from trash/. Returns True on success."""
+        src = self.trash_dir / key
+        if not src.exists():
+            return False
+        shutil.rmtree(src)
+        return True
 
     def import_bib_file(self, bib_file: Path, overwrite: bool = False) -> ImportResult:
         if not bib_file.exists() or not bib_file.is_file():

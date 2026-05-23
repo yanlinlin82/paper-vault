@@ -1,6 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
 import type { Paper, Stats } from "./types";
-import { fetchPapers, fetchStats } from "./api";
+import {
+  fetchPapers,
+  fetchStats,
+  fetchTrashedPapers,
+  fetchTrashStats,
+  trashPaper,
+  restorePaper,
+  deletePaperPermanently,
+  emptyTrash,
+} from "./api";
 import Sidebar from "./components/Sidebar";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
@@ -13,9 +22,14 @@ const MAX_SIDEBAR = 400;
 const MIN_LIST = 200;
 const MAX_LIST = 600;
 
+type View = "library" | "trash";
+
 export default function App() {
+  const [view, setView] = useState<View>("library");
   const [papers, setPapers] = useState<Paper[]>([]);
+  const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [trashCount, setTrashCount] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterYear, setFilterYear] = useState<string | null>(null);
@@ -24,17 +38,14 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(220);
   const [listWidth, setListWidth] = useState(380);
 
+  // ── Load active papers ──────────────────────────────────────────
+
   const loadPapers = useCallback(async () => {
     setLoading(true);
     try {
-      const params: Record<string, string> = {};
-      if (searchQuery) params.query = searchQuery;
-      if (filterYear) params.year = filterYear;
-      if (filterType) params.author = ""; // we use different filter
       const data = await fetchPapers(
         searchQuery ? { query: searchQuery } : undefined,
       );
-      // Apply client-side year/type filter after fetching
       let filtered = data;
       if (filterYear) {
         filtered = filtered.filter((p) => p.year === filterYear);
@@ -51,23 +62,109 @@ export default function App() {
     }
   }, [searchQuery, filterYear, filterType]);
 
-  useEffect(() => {
-    loadPapers();
-  }, [loadPapers]);
+  // ── Load trashed papers ─────────────────────────────────────────
 
-  useEffect(() => {
-    fetchStats()
-      .then(setStats)
-      .catch(() => {});
+  const loadTrash = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchTrashedPapers();
+      setTrashPapers(data);
+    } catch (e) {
+      console.error("Failed to load trash:", e);
+      setTrashPapers([]);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  // ── Load stats ──────────────────────────────────────────────────
+
+  const loadStats = useCallback(async () => {
+    try {
+      const [s, t] = await Promise.all([fetchStats(), fetchTrashStats()]);
+      setStats(s);
+      setTrashCount(t.total);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // ── Initial loads ───────────────────────────────────────────────
+
   useEffect(() => {
-    if (selectedKey && !papers.find((p) => p.key === selectedKey)) {
+    loadPapers();
+    loadStats();
+  }, [loadPapers, loadStats]);
+
+  // When switching to trash view, load trashed papers
+  useEffect(() => {
+    if (view === "trash") {
+      loadTrash();
+    }
+  }, [view, loadTrash]);
+
+  // Clear selection when it no longer matches the current view
+  useEffect(() => {
+    const currentPapers = view === "trash" ? trashPapers : papers;
+    if (selectedKey && !currentPapers.find((p) => p.key === selectedKey)) {
       setSelectedKey(null);
     }
-  }, [papers, selectedKey]);
+  }, [view, papers, trashPapers, selectedKey]);
 
-  const selectedPaper = papers.find((p) => p.key === selectedKey) ?? null;
+  // ── Actions ─────────────────────────────────────────────────────
+
+  const handleRefreshAll = useCallback(async () => {
+    setSelectedKey(null);
+    if (view === "trash") {
+      await loadTrash();
+    } else {
+      await loadPapers();
+    }
+    await loadStats();
+  }, [view, loadPapers, loadTrash, loadStats]);
+
+  const handleTrash = useCallback(
+    async (key: string) => {
+      await trashPaper(key);
+      await handleRefreshAll();
+    },
+    [handleRefreshAll],
+  );
+
+  const handleRestore = useCallback(
+    async (key: string) => {
+      await restorePaper(key);
+      await handleRefreshAll();
+    },
+    [handleRefreshAll],
+  );
+
+  const handleDeleteForever = useCallback(
+    async (key: string) => {
+      await deletePaperPermanently(key);
+      await handleRefreshAll();
+    },
+    [handleRefreshAll],
+  );
+
+  const handleEmptyTrash = useCallback(async () => {
+    await emptyTrash();
+    await handleRefreshAll();
+  }, [handleRefreshAll]);
+
+  const handleViewChange = useCallback((v: View) => {
+    setView(v);
+    setSelectedKey(null);
+    setSearchQuery("");
+    setFilterYear(null);
+    setFilterType(null);
+  }, []);
+
+  // ── Derived state ───────────────────────────────────────────────
+
+  const currentPapers = view === "trash" ? trashPapers : papers;
+  const selectedPaper =
+    currentPapers.find((p) => p.key === selectedKey) ?? null;
 
   return (
     <div className="app">
@@ -78,10 +175,13 @@ export default function App() {
       <div className="app-body">
         <Sidebar
           stats={stats}
+          view={view}
+          trashCount={trashCount}
           filterYear={filterYear}
           filterType={filterType}
           onFilterYear={setFilterYear}
           onFilterType={setFilterType}
+          onViewChange={handleViewChange}
           style={{ width: sidebarWidth }}
         />
         <ResizableHandle
@@ -92,9 +192,13 @@ export default function App() {
           }
         />
         <PaperList
-          papers={papers}
+          papers={currentPapers}
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
+          onTrash={view === "library" ? handleTrash : undefined}
+          onRestore={view === "trash" ? handleRestore : undefined}
+          onDeleteForever={view === "trash" ? handleDeleteForever : undefined}
+          onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}
           loading={loading}
           style={{ width: listWidth }}
         />
@@ -107,12 +211,23 @@ export default function App() {
         />
         <PaperDetail
           paper={selectedPaper}
-          onRefresh={() => {
-            loadPapers();
-            fetchStats()
-              .then(setStats)
-              .catch(() => {});
-          }}
+          view={view}
+          onTrash={
+            view === "library" && selectedKey
+              ? () => handleTrash(selectedKey)
+              : undefined
+          }
+          onRestore={
+            view === "trash" && selectedKey
+              ? () => handleRestore(selectedKey)
+              : undefined
+          }
+          onDeleteForever={
+            view === "trash" && selectedKey
+              ? () => handleDeleteForever(selectedKey)
+              : undefined
+          }
+          onRefresh={handleRefreshAll}
         />
       </div>
     </div>
