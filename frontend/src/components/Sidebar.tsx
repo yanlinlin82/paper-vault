@@ -220,6 +220,9 @@ export default function Sidebar({
           onClick={() => handlePresetClick("starred")}
         >
           <span>Starred</span>
+          {stats && stats.starred > 0 && (
+            <span className="count">{stats.starred}</span>
+          )}
         </button>
         <button
           className={`sidebar-item ${isPresetActive("recent_added") ? "active" : ""}`}

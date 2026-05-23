@@ -247,6 +247,7 @@ export default function App() {
           total: stats.total - 1,
           by_year: byYear,
           by_type: byType,
+          starred: stats.starred - (trashed.labels.includes("starred") ? 1 : 0),
         });
       }
     },
@@ -350,6 +351,7 @@ export default function App() {
           onRestore={view === "trash" ? handleRestore : undefined}
           onDeleteForever={view === "trash" ? handleDeleteForever : undefined}
           onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}
+          onStarToggle={handleRefreshAll}
           loading={loading}
           style={{ width: listWidth }}
         />
