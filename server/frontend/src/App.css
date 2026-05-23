@@ -470,6 +470,46 @@ body,
     font-size: 11px;
 }
 
+.pdf-nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.pdf-nav-input {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 11px;
+    color: #ccc;
+}
+
+.pdf-page-input {
+    width: 36px;
+    padding: 1px 4px;
+    border: 1px solid #666;
+    border-radius: 3px;
+    font-size: 11px;
+    text-align: center;
+    background: #555;
+    color: #eee;
+    outline: none;
+}
+
+.pdf-page-input:focus {
+    border-color: var(--accent);
+}
+
+.pdf-page-input:disabled {
+    opacity: 0.4;
+}
+
+.pdf-nav-sep {
+    font-size: 11px;
+    color: #888;
+}
+
 .pdf-pages-info,
 .pdf-zoom,
 .pdf-rotate {
