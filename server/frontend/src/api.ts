@@ -92,6 +92,38 @@ export async function fetchTrashStats(): Promise<{ total: number }> {
   return res.json();
 }
 
+export async function lookupPaper(id: string): Promise<Paper> {
+  const res = await fetch(`${BASE}/papers/lookup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function createPaper(data: {
+  key: string;
+  entry_type: string;
+  fields: Record<string, string>;
+  raw_bib: string;
+  download_pdf?: boolean;
+}): Promise<Paper> {
+  const res = await fetch(`${BASE}/papers`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function emptyTrash(): Promise<void> {
   const res = await fetch(`${BASE}/trash/empty`, { method: "POST" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

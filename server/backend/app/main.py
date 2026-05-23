@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from .downloader import download_paper_pdf
+from .lookup import lookup_id
 from .repository import PaperRepository
 
 app = FastAPI(title="Paper Vault API")
@@ -99,6 +100,72 @@ def serve_attachment(key: str, filename: str):
 
     media_type = _guess_media_type(filename)
     return FileResponse(str(file_path), media_type=media_type)
+
+
+@app.post("/api/papers/lookup")
+def lookup_paper(data: dict):
+    """Look up metadata for a DOI/PMID/PMCID/arXiv ID."""
+    raw_id = (data.get("id") or "").strip()
+    if not raw_id:
+        return JSONResponse({"error": "No ID provided"}, status_code=400)
+    try:
+        entry = lookup_id(raw_id)
+        return {
+            "key": entry.key,
+            "entry_type": entry.entry_type,
+            **entry.fields,
+            "raw_bib": entry.raw,
+            "attachments": [],
+        }
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"error": f"Lookup failed: {exc}"}, status_code=502)
+
+
+@app.post("/api/papers")
+def create_paper(data: dict):
+    """Save a new paper from provided bib data."""
+    key = (data.get("key") or "").strip()
+    entry_type = (data.get("entry_type") or "").strip()
+    fields = data.get("fields", {})
+    raw_bib = (data.get("raw_bib") or "").strip()
+
+    if not key or not raw_bib:
+        return JSONResponse({"error": "key and raw_bib required"}, status_code=400)
+
+    from .bibtex import BibEntry
+
+    entry = BibEntry(
+        entry_type=entry_type or "article",
+        key=key,
+        fields=fields,
+        raw=raw_bib,
+    )
+
+    repo = get_repo()
+    repo.save_entry(entry)
+
+    # Optionally download PDF
+    if data.get("download_pdf"):
+        doi = fields.get("doi", "")
+        if doi:
+            try:
+                attach_dir = repo.papers_dir / key / "attachments"
+                attach_dir.mkdir(parents=True, exist_ok=True)
+                from .downloader import download_paper_pdf
+
+                download_paper_pdf(entry, attach_dir)
+            except Exception:
+                pass
+
+    return {
+        "key": key,
+        "entry_type": entry_type,
+        **fields,
+        "raw_bib": raw_bib,
+        "attachments": repo.list_attachments(key),
+    }
 
 
 @app.get("/api/stats")

@@ -34,6 +34,14 @@ class PaperRepository:
         entries = parse_entries(raw)
         return entries[0] if entries else None
 
+    def save_entry(self, entry: BibEntry) -> bool:
+        """Save a BibEntry to the papers directory. Returns True."""
+        key_dir = self.papers_dir / entry.key
+        key_dir.mkdir(parents=True, exist_ok=True)
+        meta = key_dir / "meta.bib"
+        meta.write_text(entry.raw.strip() + "\n", encoding="utf-8")
+        return True
+
     def save_attachment(self, key: str, filename: str, data: bytes) -> Path:
         attach_dir = self.attachments_dir(key)
         attach_dir.mkdir(parents=True, exist_ok=True)
