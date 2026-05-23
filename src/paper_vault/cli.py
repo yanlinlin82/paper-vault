@@ -394,6 +394,11 @@ def server(
 
     env = os.environ.copy()
     env["DEV_PORT"] = str(port)
+    # Auto-detect the host-side data directory so the
+    # "Show PDF file" button can open the folder locally.
+    data_dir = (Path.cwd() / "data").resolve()
+    if data_dir.is_dir():
+        env["PAPER_VAULT_LOCAL_DATA_DIR"] = str(data_dir)
 
     try:
         subprocess.run(

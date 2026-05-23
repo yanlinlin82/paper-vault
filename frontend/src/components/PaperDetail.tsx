@@ -8,6 +8,7 @@ import {
   createLabel,
   addPaperLabel,
   removePaperLabel,
+  fetchConfig,
 } from "../api";
 import type { DownloadResult } from "../api";
 import type { LabelInfo } from "../types";
@@ -40,6 +41,7 @@ export default function PaperDetail({
   const [showLabelPopover, setShowLabelPopover] = useState(false);
   const [pendingLabels, setPendingLabels] = useState<string[]>([]);
   const [newLabelName, setNewLabelName] = useState("");
+  const [showPdfPath, setShowPdfPath] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -129,6 +131,25 @@ export default function PaperDetail({
       setPendingLabels((prev) => prev.filter((l) => l !== name));
     }
   }, [newLabelName]);
+
+  /* ---- show in folder ---- */
+  const handleShowPdfFile = useCallback(async () => {
+    const att = paper?.attachments?.find((a) =>
+      a.name.toLowerCase().endsWith(".pdf"),
+    );
+    if (!att) return;
+    try {
+      const { localDataDirHost } = await fetchConfig();
+      if (!localDataDirHost) return;
+
+      const filePath = `${localDataDirHost}/papers/${paper!.key}/attachments/${att.name}`;
+      setShowPdfPath(filePath);
+      navigator.clipboard.writeText(filePath).catch(() => {});
+      setTimeout(() => setShowPdfPath(null), 15000);
+    } catch (e: unknown) {
+      console.error("Failed to get attachment path:", e);
+    }
+  }, [paper?.key]);
 
   // Apply all pending changes at once
   const handleApplyLabels = useCallback(async () => {
@@ -478,6 +499,15 @@ export default function PaperDetail({
                       ? "Re-download PDF"
                       : "Download PDF"}
               </button>
+              {hasPdf && (
+                <button
+                  className="btn btn-secondary"
+                  onClick={handleShowPdfFile}
+                  title="Open the folder containing this PDF in your file manager"
+                >
+                  Show PDF file
+                </button>
+              )}
               <button className="btn btn-secondary" onClick={handleFilePick}>
                 {uploading ? "Uploading..." : "Upload PDF"}
               </button>
@@ -609,6 +639,14 @@ export default function PaperDetail({
               </ul>
             </details>
           )}
+        </div>
+      )}
+
+      {/* Show PDF file path hint */}
+      {showPdfPath && (
+        <div className="detail-alert detail-alert--path">
+          <p className="detail-path-header">PDF file location:</p>
+          <code className="file-path-code">{showPdfPath}</code>
         </div>
       )}
 

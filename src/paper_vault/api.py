@@ -22,7 +22,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DATA_DIR = Path(os.getenv("PAPER_VAULT_DATA_DIR", "/data"))
+DATA_DIR = Path(os.getenv("PAPER_VAULT_DATA_DIR", "/data")).resolve()
+LOCAL_DATA_DIR = os.getenv("PAPER_VAULT_LOCAL_DATA_DIR", "")
 
 
 def get_repo() -> PaperRepository:
@@ -441,6 +442,15 @@ def delete_annotations(key: str, filename: str):
     if ann_path.exists():
         ann_path.unlink()
     return {"status": "ok"}
+
+
+@app.get("/api/config")
+def get_config() -> dict:
+    """Return frontend-relevant configuration values."""
+    return {
+        "localDataDir": str(DATA_DIR),
+        "localDataDirHost": LOCAL_DATA_DIR,
+    }
 
 
 def _guess_media_type(filename: str) -> str:
