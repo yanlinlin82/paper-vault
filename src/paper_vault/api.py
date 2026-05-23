@@ -259,7 +259,11 @@ def lookup_paper(data: dict):
 
 @app.post("/api/papers")
 def create_paper(data: dict):
-    """Save a new paper from provided bib data."""
+    """Save a new paper from provided bib data.
+
+    If the key already exists, a unique suffix (``-1``, ``-2``, ...) is
+    appended automatically to avoid overwriting an existing paper.
+    """
     key = (data.get("key") or "").strip()
     entry_type = (data.get("entry_type") or "").strip()
     fields = data.get("fields", {})
@@ -278,6 +282,20 @@ def create_paper(data: dict):
     )
 
     repo = get_repo()
+
+    # Deduplicate key if already exists
+    original_key = key
+    counter = 1
+    while repo.exists(key):
+        key = f"{original_key}-{counter}"
+        counter += 1
+
+    if key != original_key:
+        entry.key = key
+        # Update the key in the raw BibTeX string:
+        #   @type{oldkey,  -->  @type{newkey,
+        entry.raw = entry.raw.replace(f"{{{original_key},", f"{{{key},", 1)
+
     repo.save_entry(entry)
 
     # Optionally download PDF
@@ -295,7 +313,7 @@ def create_paper(data: dict):
         "key": key,
         "entry_type": entry_type,
         **fields,
-        "raw_bib": raw_bib,
+        "raw_bib": entry.raw,
         "attachments": repo.list_attachments(key),
     }
 
