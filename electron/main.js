@@ -8,11 +8,36 @@ const fs = require("fs");
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
 const VITE_PORT = parseInt(process.env.DEV_PORT || "9000", 10);
+const STATE_FILE = path.join(app.getPath("userData"), "window-state.json");
 
 let mainWindow = null;
 let pythonProcess = null;
 let viteProcess = null;
 let apiPort = 0;
+let isQuitting = false;
+
+/* ------------------------------------------------------------------ */
+/*  Window state persistence                                          */
+/* ------------------------------------------------------------------ */
+
+function loadWindowState() {
+  try {
+    if (fs.existsSync(STATE_FILE)) {
+      return JSON.parse(fs.readFileSync(STATE_FILE, "utf-8"));
+    }
+  } catch (e) {
+    console.error("[electron] Failed to load window state:", e.message);
+  }
+  return null;
+}
+
+function saveWindowState(state) {
+  try {
+    fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), "utf-8");
+  } catch (e) {
+    console.error("[electron] Failed to save window state:", e.message);
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /*  Find a free TCP port                                              */
@@ -214,8 +239,8 @@ function startVite() {
 /* ------------------------------------------------------------------ */
 
 function createWindow() {
-  // Set Content-Security-Policy to suppress Electron's security warning
-  mainWindow = new BrowserWindow({
+  const saved = loadWindowState();
+  const windowOpts = {
     width: 1400,
     height: 900,
     webPreferences: {
@@ -223,7 +248,22 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
     },
-  });
+  };
+
+  // Restore previous bounds
+  if (saved && saved.bounds) {
+    windowOpts.x = saved.bounds.x;
+    windowOpts.y = saved.bounds.y;
+    windowOpts.width = saved.bounds.width;
+    windowOpts.height = saved.bounds.height;
+  }
+
+  mainWindow = new BrowserWindow(windowOpts);
+
+  // Restore maximized state
+  if (saved && saved.isMaximized) {
+    mainWindow.maximize();
+  }
 
   // Add CSP header to all responses served to this window
   mainWindow.webContents.session.webRequest.onHeadersReceived(
@@ -244,11 +284,38 @@ function createWindow() {
     },
   );
 
-  mainWindow.loadURL(`http://127.0.0.1:${VITE_PORT}`);
+  // Restore previous page state by including the hash in the initial URL
+  const hash = saved && saved.hash ? saved.hash : "";
+  mainWindow.loadURL(`http://127.0.0.1:${VITE_PORT}${hash}`);
 
   if (process.env.NODE_ENV === "development") {
     mainWindow.webContents.openDevTools();
   }
+
+  // Save window state on close
+  mainWindow.on("close", async (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      isQuitting = true;
+
+      const bounds = mainWindow.getBounds();
+      const isMaximized = mainWindow.isMaximized();
+      const state = { bounds, isMaximized };
+
+      // Capture current URL hash from the renderer
+      try {
+        const hash = await mainWindow.webContents.executeJavaScript(
+          "window.location.hash",
+        );
+        if (hash) state.hash = hash;
+      } catch {
+        // Ignore — renderer may already be gone
+      }
+
+      saveWindowState(state);
+      mainWindow.destroy();
+    }
+  });
 
   mainWindow.on("closed", () => {
     mainWindow = null;

@@ -213,7 +213,7 @@ export default function App() {
     if (window.location.hash !== hash) {
       window.location.hash = hash;
     }
-  }, [view, filterYear, filterType, filterLabel, selectedKey]);
+  }, [view, filterYear, filterType, filterLabel, filterPreset, selectedKey]);
 
   // ── Actions ─────────────────────────────────────────────────────
 
