@@ -97,6 +97,33 @@ uv run paper-vault export-bib ./exports/author-smith.bib --author Smith
 uv run paper-vault export-bib ./exports/selected.bib --key smith2024transformers --key lee2023survey
 ```
 
+## Running Modes
+
+Paper Vault 提供两种运行模式：**Docker Compose**（浏览器访问）和 **Electron**（桌面应用）。
+
+### Docker Compose（Web 模式）
+
+启动 Python API 后端和 Vite 前端开发服务器：
+
+```bash
+docker compose up
+```
+
+启动后访问 `http://localhost:8000`（可通过 `DEV_PORT` 环境变量自定义端口）。数据目录 `data/` 以 volume 挂载，修改实时生效。
+
+> 开发环境使用 `Dockerfile.dev`，附带 HMR。生产部署请参考 `frontend/Dockerfile` 的 nginx 方案。
+
+### Electron（桌面模式）
+
+在本机启动一个桌面窗口，自动拉起 Python 后端和前端服务器，无需 Docker。
+
+```bash
+npm install
+npm start
+```
+
+`npm install` 会自动安装前端和 Electron 依赖。数据目录默认为 `data/`，可通过 `PAPER_VAULT_DATA_DIR` 环境变量覆盖。
+
 ## Bash Shortcuts (paper-xxx)
 
 可直接 source 脚本：
