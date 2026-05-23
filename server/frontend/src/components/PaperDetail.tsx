@@ -168,6 +168,14 @@ export default function PaperDetail({
 
   const infoContent = (
     <div className="detail-info">
+      {/* Title & Authors */}
+      <div className="detail-info-header">
+        <div className="detail-info-title">{paper.title || "(no title)"}</div>
+        {paper.author && (
+          <div className="detail-info-authors">{paper.author}</div>
+        )}
+      </div>
+
       {/* Abstract */}
       {paper.abstract && (
         <div className="detail-section">
@@ -244,6 +252,7 @@ export default function PaperDetail({
 
   /* ---- tabs ---- */
   const tabs = [
+    { id: "info", label: "Info", content: infoContent },
     ...(hasPdf
       ? [
           {
@@ -259,19 +268,11 @@ export default function PaperDetail({
           },
         ]
       : []),
-    { id: "info", label: "Info", content: infoContent },
     { id: "bibtex", label: "BibTeX", content: bibtexContent },
   ];
 
   return (
     <div className="paper-detail">
-      {/* Header */}
-      <div className="detail-header">
-        <div className="detail-title">{paper.title || "(no title)"}</div>
-        {paper.author && <div className="detail-authors">{paper.author}</div>}
-        {paper.journal && <div className="detail-journal">{paper.journal}</div>}
-      </div>
-
       {/* Toolbar */}
       <div className="detail-toolbar">
         <div className="detail-toolbar-left">
@@ -384,7 +385,7 @@ export default function PaperDetail({
       )}
 
       {/* Tabs */}
-      <Tabs tabs={tabs} defaultTab={hasPdf ? "read" : "info"} />
+      <Tabs tabs={tabs} defaultTab={hasPdf ? "read" : "info"} key={paper.key} />
     </div>
   );
 }
