@@ -88,6 +88,7 @@ export default function PaperDetail({
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const labelPopoverRef = useRef<HTMLDivElement>(null);
+  const pathCodeRef = useRef<HTMLElement>(null);
 
   // Sync applied labels when paper changes (for tags row rendering)
   // Pending labels are managed separately
@@ -102,6 +103,17 @@ export default function PaperDetail({
       setNewLabelName("");
     }
   }, [showLabelPopover, paper?.key, view]);
+
+  // Auto-select path text when dialog opens
+  useEffect(() => {
+    if (showPdfPath && pathCodeRef.current) {
+      const range = document.createRange();
+      range.selectNodeContents(pathCodeRef.current);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+  }, [showPdfPath]);
 
   // Close popover on outside click (acts as cancel)
   useEffect(() => {
@@ -196,7 +208,7 @@ export default function PaperDetail({
         return;
       }
 
-      // Web/Docker: show the host-side path as a tooltip
+      // Web/Docker: show the host-side path in a dialog
       if (!config.localDataDirHost) return;
       const filePath = `${config.localDataDirHost}/papers/${paper!.key}/attachments/${att.name}`;
       setShowPdfPath(filePath);
@@ -208,11 +220,23 @@ export default function PaperDetail({
           copiedTimerRef.current = setTimeout(() => setCopied(false), 3000);
         })
         .catch(() => {});
-      setTimeout(() => setShowPdfPath(null), 15000);
     } catch (e: unknown) {
       console.error("Failed to get attachment path:", e);
     }
   }, [paper?.key, paper?.attachments]);
+
+  /* ---- copy path ---- */
+  const handleCopyPath = useCallback(() => {
+    if (!showPdfPath) return;
+    navigator.clipboard
+      .writeText(showPdfPath)
+      .then(() => {
+        setCopied(true);
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopied(false), 3000);
+      })
+      .catch(() => {});
+  }, [showPdfPath]);
 
   /* ---- upload dialog ---- */
   const handleOpenUploadDialog = () => {
@@ -1078,11 +1102,39 @@ export default function PaperDetail({
         </div>
       )}
 
-      {/* Show PDF file path hint */}
+      {/* Show PDF file path dialog */}
       {showPdfPath && (
-        <div className="detail-alert detail-alert--path">
-          <p className="detail-path-header">PDF file location:</p>
-          <code className="file-path-code">{showPdfPath}</code>
+        <div
+          className="path-dialog-overlay"
+          onClick={() => setShowPdfPath(null)}
+        >
+          <div className="path-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="path-dialog-header">
+              <span>PDF file location</span>
+              <button
+                className="btn btn-small btn-cancel"
+                onClick={() => setShowPdfPath(null)}
+              >
+                X
+              </button>
+            </div>
+            <div className="path-dialog-body">
+              <code className="file-path-code" ref={pathCodeRef}>
+                {showPdfPath}
+              </code>
+            </div>
+            <div className="path-dialog-actions">
+              <button
+                className="btn btn-secondary"
+                onClick={() => setShowPdfPath(null)}
+              >
+                Close
+              </button>
+              <button className="btn btn-primary" onClick={handleCopyPath}>
+                Copy
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
