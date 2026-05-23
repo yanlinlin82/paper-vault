@@ -43,6 +43,7 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "raw_bib": rec.raw_bib,
         "attachments": repo.list_attachments(rec.key),
         "labels": rec.labels,
+        "star": rec.star,
         "added_at": rec.added_at,
         "last_read_at": rec.last_read_at,
     }
@@ -79,6 +80,7 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "raw_bib": rec.raw_bib,
         "attachments": files,
         "labels": rec.labels,
+        "star": rec.star,
         "added_at": rec.added_at,
         "last_read_at": rec.last_read_at,
     }
@@ -385,6 +387,8 @@ def set_paper_labels(key: str, data: dict) -> dict:
 @app.post("/api/papers/{key}/labels/{label}")
 def add_paper_label(key: str, label: str) -> dict:
     """Add a single label to a paper."""
+    if label == "starred":
+        return JSONResponse({"error": "'starred' is a reserved name"}, status_code=400)
     repo = get_repo()
     rec = repo.load(key)
     if rec is None:
@@ -413,6 +417,36 @@ def remove_paper_label(key: str, label: str) -> dict:
     return {"status": "ok", "labels": repo.get_paper_labels(key)}
 
 
+# ── Star API ─────────────────────────────────────────────────
+
+
+@app.post("/api/papers/{key}/star")
+def set_star(key: str, data: dict) -> dict:
+    """Set the star color for a paper."""
+    color = data.get("color", "yellow")
+    valid_colors = {"yellow", "orange", "red", "purple", "blue", "green"}
+    if color not in valid_colors:
+        return JSONResponse(
+            {"error": f"Invalid star color. Must be one of: {', '.join(sorted(valid_colors))}"},
+            status_code=400,
+        )
+    repo = get_repo()
+    ok = repo.set_star(key, color)
+    if not ok:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    return {"status": "ok", "star": color}
+
+
+@app.delete("/api/papers/{key}/star")
+def remove_star(key: str) -> dict:
+    """Remove the star from a paper."""
+    repo = get_repo()
+    ok = repo.remove_star(key)
+    if not ok:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    return {"status": "ok", "star": None}
+
+
 @app.get("/api/stats")
 def get_stats() -> dict:
     repo = get_repo()
@@ -430,7 +464,7 @@ def get_stats() -> dict:
         y = rec.fields.get("year", "unknown")
         by_year[y] = by_year.get(y, 0) + 1
 
-        if "starred" in rec.labels:
+        if rec.star:
             starred += 1
 
     return {

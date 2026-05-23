@@ -1,7 +1,9 @@
+import { useRef } from "react";
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
 import { labelColorClass } from "../labelColors";
-import { addPaperLabel, removePaperLabel } from "../api";
+import { setStar, removeStar } from "../api";
+import { getStarDef, nextStarColor, starChar } from "../starColors";
 
 interface Props {
   papers: Paper[];
@@ -15,6 +17,9 @@ interface Props {
   style?: CSSProperties;
 }
 
+/** Rapid-click window for cycling star colors (ms). */
+const STAR_CYCLE_WINDOW = 1000;
+
 export default function PaperList({
   papers,
   selectedKey,
@@ -26,6 +31,8 @@ export default function PaperList({
   loading,
   style,
 }: Props) {
+  const lastStarClickRef = useRef<Record<string, number>>({});
+
   if (loading) {
     return (
       <div className="paper-list" style={style}>
@@ -61,7 +68,8 @@ export default function PaperList({
         )}
       </div>
       {papers.map((paper) => {
-        const isStarred = paper.labels.includes("starred");
+        const isStarred = !!paper.star;
+        const starDef = paper.star ? getStarDef(paper.star) : null;
         const hasBodyPdf = paper.attachments.some(
           (a) => a.is_body || a.name.toLowerCase().endsWith(".pdf"),
         );
@@ -95,20 +103,39 @@ export default function PaperList({
               {!onRestore && !onDeleteForever && (
                 <button
                   className={`star-btn ${isStarred ? "starred" : ""}`}
-                  title={isStarred ? "Unstar" : "Star"}
+                  style={starDef ? { color: starDef.color } : undefined}
+                  title={
+                    isStarred
+                      ? starDef
+                        ? `${starDef.label} (click to unstar, quick double-click to change)`
+                        : "Unstar"
+                      : "Star"
+                  }
                   onClick={async (e) => {
                     e.stopPropagation();
                     try {
-                      if (isStarred) {
-                        await removePaperLabel(paper.key, "starred");
+                      const now = Date.now();
+                      if (!paper.star) {
+                        // Not starred → star it yellow
+                        await setStar(paper.key, "yellow");
                       } else {
-                        await addPaperLabel(paper.key, "starred");
+                        const lastClick =
+                          lastStarClickRef.current[paper.key] || 0;
+                        if (now - lastClick < STAR_CYCLE_WINDOW) {
+                          // Rapid follow-up click → cycle to next color
+                          const next = nextStarColor(paper.star);
+                          await setStar(paper.key, next);
+                        } else {
+                          // Normal click → unstar
+                          await removeStar(paper.key);
+                        }
                       }
+                      lastStarClickRef.current[paper.key] = now;
                       onStarToggle?.();
                     } catch {}
                   }}
                 >
-                  {isStarred ? "\u2605" : "\u2606"}
+                  {starChar(paper.star)}
                 </button>
               )}
             </div>

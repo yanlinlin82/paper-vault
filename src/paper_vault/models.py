@@ -12,6 +12,7 @@ class PaperRecord:
     raw_bib: str
     directory: Path
     labels: list[str] = field(default_factory=list)
+    star: str | None = None  # star color: yellow, orange, red, purple, blue, green
     added_at: str | None = None  # ISO-8601 timestamp of creation
     last_read_at: str | None = None  # ISO-8601 timestamp of last read
 

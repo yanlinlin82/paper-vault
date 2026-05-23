@@ -251,7 +251,7 @@ export default function App() {
           total: stats.total - 1,
           by_year: byYear,
           by_type: byType,
-          starred: stats.starred - (trashed.labels.includes("starred") ? 1 : 0),
+          starred: stats.starred - (trashed.star ? 1 : 0),
         });
       }
     },
