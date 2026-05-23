@@ -21,6 +21,46 @@ export interface Attachment {
   size: number;
 }
 
+/* ===== Annotation types ===== */
+
+export interface AnnotationRect {
+  left: number; // fraction of page width (0-1)
+  top: number; // fraction of page height (0-1)
+  width: number; // fraction of page width (0-1)
+  height: number; // fraction of page height (0-1)
+}
+
+export interface TextHighlight {
+  id: string;
+  type: "highlight";
+  pageNumber: number;
+  rects: AnnotationRect[];
+  text: string;
+  color: string;
+  note?: string;
+  created: string;
+  updated: string;
+}
+
+export interface FreeAnnotation {
+  id: string;
+  type: "free";
+  pageNumber: number;
+  x: number; // fraction of page width (0-1)
+  y: number; // fraction of page height (0-1)
+  text: string;
+  color: string;
+  created: string;
+  updated: string;
+}
+
+export type Annotation = TextHighlight | FreeAnnotation;
+
+export interface AnnotationStore {
+  formatVersion: number;
+  annotations: Annotation[];
+}
+
 export interface Stats {
   total: number;
   by_type: Record<string, number>;

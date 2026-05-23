@@ -253,6 +253,7 @@ export default function PaperDetail({
               <PdfViewer
                 url={attachmentUrl(paper.key, pdfAttachment!.name)}
                 filename={pdfAttachment!.name}
+                paperKey={paper.key}
               />
             ),
           },

@@ -1,4 +1,4 @@
-import type { Paper, Stats } from "./types";
+import type { AnnotationStore, Paper, Stats } from "./types";
 
 const BASE = "/api";
 
@@ -127,6 +127,44 @@ export async function createPaper(data: {
 export async function emptyTrash(): Promise<void> {
   const res = await fetch(`${BASE}/trash/empty`, { method: "POST" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function fetchAnnotations(
+  key: string,
+  filename: string,
+): Promise<AnnotationStore | null> {
+  const res = await fetch(
+    `${BASE}/annotations/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`,
+  );
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function saveAnnotations(
+  key: string,
+  filename: string,
+  data: AnnotationStore,
+): Promise<boolean> {
+  const res = await fetch(
+    `${BASE}/annotations/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    },
+  );
+  return res.ok;
+}
+
+export async function deleteAnnotationsFile(
+  key: string,
+  filename: string,
+): Promise<boolean> {
+  const res = await fetch(
+    `${BASE}/annotations/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`,
+    { method: "DELETE" },
+  );
+  return res.ok;
 }
 
 export interface DownloadResult {

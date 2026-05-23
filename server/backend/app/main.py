@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -240,6 +241,43 @@ def empty_trash():
     repo = get_repo()
     count = repo.empty_trash()
     return {"status": "ok", "deleted": count}
+
+
+@app.get("/api/annotations/{key}/{filename:path}")
+def get_annotations(key: str, filename: str):
+    """Load annotations for a PDF attachment."""
+    repo = get_repo()
+    attach_dir = repo.attachments_dir(key)
+    ann_path = attach_dir / f"{filename}.annotations.json"
+    if not ann_path.exists():
+        return {"formatVersion": 1, "annotations": []}
+    try:
+        data = json.loads(ann_path.read_text(encoding="utf-8"))
+        return data
+    except (json.JSONDecodeError, OSError):
+        return {"formatVersion": 1, "annotations": []}
+
+
+@app.put("/api/annotations/{key}/{filename:path}")
+def save_annotations(key: str, filename: str, data: dict):
+    """Save annotations for a PDF attachment."""
+    repo = get_repo()
+    attach_dir = repo.attachments_dir(key)
+    attach_dir.mkdir(parents=True, exist_ok=True)
+    ann_path = attach_dir / f"{filename}.annotations.json"
+    ann_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return {"status": "ok"}
+
+
+@app.delete("/api/annotations/{key}/{filename:path}")
+def delete_annotations(key: str, filename: str):
+    """Delete annotations file for a PDF attachment."""
+    repo = get_repo()
+    attach_dir = repo.attachments_dir(key)
+    ann_path = attach_dir / f"{filename}.annotations.json"
+    if ann_path.exists():
+        ann_path.unlink()
+    return {"status": "ok"}
 
 
 def _guess_media_type(filename: str) -> str:
