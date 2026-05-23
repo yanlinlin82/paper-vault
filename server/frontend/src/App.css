@@ -16,8 +16,6 @@
         -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu,
         Cantarell, sans-serif;
     --font-mono: "SF Mono", "Fira Code", "Consolas", monospace;
-    --sidebar-width: 220px;
-    --list-width: 380px;
     --header-height: 48px;
 }
 
@@ -72,8 +70,7 @@ body,
 
 /* ===== Sidebar ===== */
 .sidebar {
-    width: var(--sidebar-width);
-    min-width: var(--sidebar-width);
+    min-width: 140px;
     background: var(--bg-secondary);
     border-right: 1px solid var(--border-color);
     overflow-y: auto;
@@ -133,8 +130,7 @@ body,
 
 /* ===== Paper List ===== */
 .paper-list {
-    width: var(--list-width);
-    min-width: var(--list-width);
+    min-width: 200px;
     border-right: 1px solid var(--border-color);
     overflow-y: auto;
     background: var(--bg-primary);
@@ -215,6 +211,23 @@ body,
     justify-content: center;
     height: 100%;
     color: var(--text-muted);
+}
+
+/* ===== Resize Handles ===== */
+.resize-handle {
+    flex-shrink: 0;
+    width: 6px;
+    cursor: col-resize;
+    background: transparent;
+    position: relative;
+    z-index: 1;
+    transition: background 0.15s;
+    margin: 0 -1px;
+}
+
+.resize-handle:hover,
+.resize-handle:active {
+    background: var(--accent);
 }
 
 /* ===== Paper Detail ===== */
@@ -435,6 +448,11 @@ body,
     align-items: center;
     padding: 16px 0;
     gap: 16px;
+}
+
+.pdf-canvas-inner {
+    width: 100%;
+    max-width: 100%;
 }
 
 .pdf-page-wrapper {

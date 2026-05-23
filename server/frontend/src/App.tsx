@@ -5,7 +5,13 @@ import Sidebar from "./components/Sidebar";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
 import SearchBar from "./components/SearchBar";
+import ResizableHandle from "./components/ResizableHandle";
 import "./App.css";
+
+const MIN_SIDEBAR = 140;
+const MAX_SIDEBAR = 400;
+const MIN_LIST = 200;
+const MAX_LIST = 600;
 
 export default function App() {
   const [papers, setPapers] = useState<Paper[]>([]);
@@ -15,6 +21,8 @@ export default function App() {
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(220);
+  const [listWidth, setListWidth] = useState(380);
 
   const loadPapers = useCallback(async () => {
     setLoading(true);
@@ -74,12 +82,28 @@ export default function App() {
           filterType={filterType}
           onFilterYear={setFilterYear}
           onFilterType={setFilterType}
+          style={{ width: sidebarWidth }}
+        />
+        <ResizableHandle
+          onResize={(delta) =>
+            setSidebarWidth((w) =>
+              Math.max(MIN_SIDEBAR, Math.min(MAX_SIDEBAR, w + delta)),
+            )
+          }
         />
         <PaperList
           papers={papers}
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
           loading={loading}
+          style={{ width: listWidth }}
+        />
+        <ResizableHandle
+          onResize={(delta) =>
+            setListWidth((w) =>
+              Math.max(MIN_LIST, Math.min(MAX_LIST, w + delta)),
+            )
+          }
         />
         <PaperDetail
           paper={selectedPaper}
