@@ -539,6 +539,171 @@ body,
     background: rgba(66, 133, 244, 0.35);
 }
 
+.pdf-ann-count {
+    margin-left: 8px;
+    font-size: 10px;
+    color: #888;
+    background: #555;
+    padding: 1px 6px;
+    border-radius: 8px;
+}
+
+.pdf-annotation-toggle {
+    display: flex;
+    align-items: center;
+}
+
+.pdf-annotation-toggle .btn-active {
+    background: #4caf50 !important;
+    color: #fff !important;
+    border-color: #4caf50 !important;
+}
+
+/* ---- Annotation overlay layer (inside each page wrapper) ---- */
+.pdf-annotation-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+}
+
+/* ---- Free annotation markers ---- */
+.pdf-free-annotation {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    max-width: 240px;
+}
+
+.pdf-free-marker {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.pdf-free-label {
+    font-size: 11px;
+    line-height: 1.3;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.7);
+    padding: 2px 6px;
+    border-radius: 3px;
+    border-left: 3px solid;
+    max-width: 200px;
+    word-wrap: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* ---- Popup overlay (dismisses popup on click outside) ---- */
+.pdf-popup-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+}
+
+.pdf-popup {
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    padding: 10px;
+    width: 260px;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.pdf-popup-colors {
+    display: flex;
+    gap: 4px;
+    justify-content: center;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #eee;
+}
+
+.pdf-popup-color-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.1s;
+}
+
+.pdf-popup-color-btn:hover {
+    transform: scale(1.15);
+}
+
+.pdf-popup-color-btn.selected {
+    border-color: #333;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.15);
+    transform: scale(1.15);
+}
+
+.pdf-popup-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pdf-popup-text-preview {
+    font-size: 11px;
+    color: #555;
+    line-height: 1.3;
+    font-style: italic;
+    max-height: 48px;
+    overflow-y: auto;
+    padding: 2px 4px;
+    background: #f9f9f9;
+    border-radius: 3px;
+}
+
+.pdf-popup-textarea {
+    width: 100%;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-family: inherit;
+    resize: vertical;
+    color: #333;
+    background: #fff;
+    outline: none;
+}
+
+.pdf-popup-textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
+}
+
+.pdf-popup-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.pdf-popup-actions-right {
+    display: flex;
+    gap: 6px;
+}
+
+.pdf-highlight-overlay {
+    transition: opacity 0.1s;
+}
+
+.pdf-highlight-overlay:hover {
+    opacity: 0.55 !important;
+}
+
 .pdf-loading,
 .pdf-error {
     padding: 40px;

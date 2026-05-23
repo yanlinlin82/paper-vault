@@ -23,6 +23,18 @@ const MAX_SIDEBAR = 400;
 const MIN_LIST = 200;
 const MAX_LIST = 600;
 
+const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
+const LS_KEY_LIST = "paper-vault:listWidth";
+
+function loadNumber(key: string, fallback: number): number {
+  try {
+    const v = localStorage.getItem(key);
+    return v !== null ? Number(v) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 type View = "library" | "trash";
 
 export default function App() {
@@ -36,8 +48,12 @@ export default function App() {
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [sidebarWidth, setSidebarWidth] = useState(220);
-  const [listWidth, setListWidth] = useState(380);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    loadNumber(LS_KEY_SIDEBAR, 220),
+  );
+  const [listWidth, setListWidth] = useState(() =>
+    loadNumber(LS_KEY_LIST, 380),
+  );
   const [showAddDialog, setShowAddDialog] = useState(false);
 
   // ── Load active papers ──────────────────────────────────────────
@@ -112,6 +128,16 @@ export default function App() {
       setSelectedKey(null);
     }
   }, [view, papers, trashPapers, selectedKey]);
+
+  // ── Persist panel widths ──────────────────────────────────────────
+
+  useEffect(() => {
+    localStorage.setItem(LS_KEY_SIDEBAR, String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    localStorage.setItem(LS_KEY_LIST, String(listWidth));
+  }, [listWidth]);
 
   // ── Actions ─────────────────────────────────────────────────────
 

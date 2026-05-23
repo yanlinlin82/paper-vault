@@ -1,74 +1,584 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import {
+  useState,
+  useRef,
+  useCallback,
+  useEffect,
+  useMemo,
+  type MouseEvent,
+} from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 
-// Load pdf.js built-in CSS for text layer / annotation layer
 import "react-pdf/dist/Page/TextLayer.css";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 
-// Load pdf.js worker from CDN
+import type {
+  AnnotationStore,
+  Annotation,
+  TextHighlight,
+  FreeAnnotation,
+  AnnotationRect,
+} from "../types";
+import { fetchAnnotations, saveAnnotations } from "../api";
+
 pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
 
 interface Props {
   url: string;
   filename: string;
+  paperKey: string;
 }
 
-export default function PdfViewer({ url, filename }: Props) {
+const ANNOTATION_COLORS = [
+  "#FFEB3B", // yellow (default)
+  "#4CAF50", // green
+  "#2196F3", // blue
+  "#F44336", // red
+  "#FF9800", // orange
+  "#9C27B0", // purple
+  "#00BCD4", // cyan
+  "#E91E63", // pink
+];
+
+let _idCounter = 0;
+function uid(): string {
+  _idCounter += 1;
+  return `ann_${Date.now()}_${_idCounter}`;
+}
+
+function nowISO(): string {
+  return new Date().toISOString();
+}
+
+/* ================================================================
+   Floating popup for creating / editing annotations
+   ================================================================ */
+
+interface PopupState {
+  mode: "new-highlight" | "new-free" | "edit-highlight";
+  pageNumber: number;
+  x: number; // viewport x
+  y: number; // viewport y
+  /** For new-highlight: the rects before normalisation */
+  rawRects?: { left: number; top: number; width: number; height: number }[];
+  /** The selected text */
+  selectedText?: string;
+  /** Existing annotation ID (for edit) */
+  annotationId?: string;
+}
+
+/* ================================================================
+   Component
+   ================================================================ */
+
+export default function PdfViewer({ url, filename, paperKey }: Props) {
   const [numPages, setNumPages] = useState<number>(0);
   const [zoom, setZoom] = useState(1.0);
   const [rotation, setRotation] = useState(0);
   const [loading, setLoading] = useState(true);
   const [containerWidth, setContainerWidth] = useState(0);
+  const [showAnnotations, setShowAnnotations] = useState(true);
+
+  // Annotation state
+  const [store, setStore] = useState<AnnotationStore>({
+    formatVersion: 1,
+    annotations: [],
+  });
+  const [annLoaded, setAnnLoaded] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Popup state
+  const [popup, setPopup] = useState<PopupState | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [freeText, setFreeText] = useState("");
+  const [selectedColor, setSelectedColor] = useState(ANNOTATION_COLORS[0]);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const pageElRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const popupRef = useRef<HTMLDivElement>(null);
+  const freeInputRef = useRef<HTMLTextAreaElement>(null);
+  const noteInputRef = useRef<HTMLTextAreaElement>(null);
 
-  const onLoadSuccess = useCallback(
-    ({ numPages: total }: { numPages: number }) => {
-      setNumPages(total);
-      setLoading(false);
+  /* ---- Load annotations ---- */
+  useEffect(() => {
+    let cancelled = false;
+    setAnnLoaded(false);
+    setStore({ formatVersion: 1, annotations: [] });
+
+    fetchAnnotations(paperKey, filename).then((data) => {
+      if (cancelled) return;
+      if (data && data.annotations) {
+        setStore(data);
+      }
+      setAnnLoaded(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [paperKey, filename]);
+
+  /* ---- Debounced auto-save ---- */
+  useEffect(() => {
+    if (!dirty || !annLoaded) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveAnnotations(paperKey, filename, store).then((ok) => {
+        if (ok) setDirty(false);
+      });
+    }, 800);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [store, dirty, annLoaded, paperKey, filename]);
+
+  /* ---- Helpers to mutate store ---- */
+  const addAnnotation = useCallback((ann: Annotation) => {
+    setStore((prev) => ({
+      ...prev,
+      annotations: [...prev.annotations, ann],
+    }));
+    setDirty(true);
+  }, []);
+
+  const updateAnnotation = useCallback(
+    (id: string, patch: Partial<Annotation>) => {
+      setStore((prev) => ({
+        ...prev,
+        annotations: prev.annotations.map((a) =>
+          a.id === id
+            ? ({ ...a, ...patch, updated: nowISO() } as Annotation)
+            : a,
+        ),
+      }));
+      setDirty(true);
     },
     [],
   );
 
-  const onLoadError = useCallback(() => {
-    setLoading(false);
+  const deleteAnnotation = useCallback((id: string) => {
+    setStore((prev) => ({
+      ...prev,
+      annotations: prev.annotations.filter((a) => a.id !== id),
+    }));
+    setDirty(true);
   }, []);
 
-  // Reset when URL changes
+  /**
+   * Get the reference element for coordinate mapping.
+   * Uses the text layer if available (best match for selection coords),
+   * falls back to the page wrapper.
+   */
+  const getRefEl = useCallback((pageNumber: number): HTMLElement | null => {
+    const wrapper = pageRefs.current.get(pageNumber);
+    if (!wrapper) return null;
+    // Text layer is absolutely positioned inside the page and is the
+    // exact coordinate space that selection getClientRects() returns.
+    const textLayer = wrapper.querySelector<HTMLElement>(".textLayer");
+    if (textLayer) return textLayer;
+    // Fallback: use the Page's internal container
+    const pageEl = pageElRefs.current.get(pageNumber);
+    if (pageEl) return pageEl;
+    return wrapper;
+  }, []);
+
+  /* ---- Map viewport client rects → page-relative normalised rects ---- */
+  const normalizeRects = useCallback(
+    (
+      raw: { left: number; top: number; width: number; height: number }[],
+      pageNumber: number,
+    ): AnnotationRect[] => {
+      const refEl = getRefEl(pageNumber);
+      if (!refEl) return [];
+      const rr = refEl.getBoundingClientRect();
+      return raw.map((r) => ({
+        left: (r.left - rr.left) / rr.width,
+        top: (r.top - rr.top) / rr.height,
+        width: r.width / rr.width,
+        height: r.height / rr.height,
+      }));
+    },
+    [getRefEl],
+  );
+
+  const denormalizeRects = useCallback(
+    (rects: AnnotationRect[], pageNumber: number) => {
+      const refEl = getRefEl(pageNumber);
+      if (!refEl) return rects;
+      const rr = refEl.getBoundingClientRect();
+      return rects.map((r) => ({
+        left: r.left * rr.width,
+        top: r.top * rr.height,
+        width: r.width * rr.width,
+        height: r.height * rr.height,
+      }));
+    },
+    [getRefEl],
+  );
+
+  const getPageNumberFromEl = useCallback((el: Node | null): number | null => {
+    while (el) {
+      if (el instanceof HTMLElement) {
+        const pn = el.getAttribute("data-page-number");
+        if (pn) return Number(pn);
+      }
+      el = el.parentNode;
+    }
+    return null;
+  }, []);
+
+  /* ---- Handle mouseup → selection detection ---- */
+  const handleMouseUp = useCallback(
+    (e: MouseEvent) => {
+      // Ignore if popup is open
+      if (popup) return;
+
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+        return;
+      }
+
+      // Determine which page the selection is in
+      let pageNumber: number | null = null;
+      if (sel.rangeCount > 0) {
+        pageNumber = getPageNumberFromEl(sel.getRangeAt(0).startContainer);
+      }
+      if (!pageNumber) return;
+
+      // Collect client rects from all ranges
+      const rawRects: {
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+      }[] = [];
+      for (let i = 0; i < sel.rangeCount; i++) {
+        const range = sel.getRangeAt(i);
+        const crs = range.getClientRects();
+        for (let j = 0; j < crs.length; j++) {
+          const cr = crs[j];
+          rawRects.push({
+            left: cr.left,
+            top: cr.top,
+            width: cr.width,
+            height: cr.height,
+          });
+        }
+      }
+
+      if (rawRects.length === 0) return;
+
+      const selectedText = sel.toString().trim();
+
+      // Compute the average position for the popup
+      const avgX =
+        rawRects.reduce((s, r) => s + r.left + r.width / 2, 0) /
+        rawRects.length;
+      const minY = Math.min(...rawRects.map((r) => r.top));
+
+      setSelectedColor(ANNOTATION_COLORS[0]);
+      setNoteText("");
+      setPopup({
+        mode: "new-highlight",
+        pageNumber,
+        x: avgX,
+        y: minY - 8,
+        rawRects,
+        selectedText,
+      });
+    },
+    [popup, getPageNumberFromEl],
+  );
+
+  /* ---- Handle double-click → free annotation ---- */
+  const handleDoubleClick = useCallback(
+    (e: MouseEvent) => {
+      if (popup) return;
+
+      const pageNumber = getPageNumberFromEl(e.target as Node);
+      if (!pageNumber) return;
+
+      const pageEl = pageRefs.current.get(pageNumber);
+      if (!pageEl) return;
+
+      const pr = pageEl.getBoundingClientRect();
+      setSelectedColor(ANNOTATION_COLORS[0]);
+      setFreeText("");
+      setPopup({
+        mode: "new-free",
+        pageNumber,
+        x: e.clientX,
+        y: e.clientY,
+      });
+    },
+    [popup, getPageNumberFromEl],
+  );
+
+  /* ---- Close popup ---- */
+  const closePopup = useCallback(() => {
+    setPopup(null);
+    window.getSelection()?.removeAllRanges();
+  }, []);
+
+  /* ---- Confirm new highlight ---- */
+  const confirmHighlight = useCallback(() => {
+    if (!popup || popup.mode !== "new-highlight" || !popup.rawRects) return;
+    const rects = normalizeRects(popup.rawRects, popup.pageNumber);
+    if (rects.length === 0) return;
+    const ann: TextHighlight = {
+      id: uid(),
+      type: "highlight",
+      pageNumber: popup.pageNumber,
+      rects,
+      text: popup.selectedText || "",
+      color: selectedColor,
+      note: noteText || undefined,
+      created: nowISO(),
+      updated: nowISO(),
+    };
+    addAnnotation(ann);
+    closePopup();
+  }, [
+    popup,
+    normalizeRects,
+    selectedColor,
+    noteText,
+    addAnnotation,
+    closePopup,
+  ]);
+
+  /* ---- Confirm new free annotation ---- */
+  const confirmFree = useCallback(() => {
+    if (!popup || popup.mode !== "new-free" || !freeText.trim()) return;
+    const refEl = getRefEl(popup.pageNumber);
+    if (!refEl) return;
+    const rr = refEl.getBoundingClientRect();
+    const ann: FreeAnnotation = {
+      id: uid(),
+      type: "free",
+      pageNumber: popup.pageNumber,
+      x: (popup.x - rr.left) / rr.width,
+      y: (popup.y - rr.top) / rr.height,
+      text: freeText.trim(),
+      color: selectedColor,
+      created: nowISO(),
+      updated: nowISO(),
+    };
+    addAnnotation(ann);
+    closePopup();
+  }, [popup, freeText, selectedColor, addAnnotation, closePopup, getRefEl]);
+
+  /* ---- Save edited highlight note ---- */
+  const saveNote = useCallback(() => {
+    if (!popup || popup.mode !== "edit-highlight" || !popup.annotationId)
+      return;
+    updateAnnotation(popup.annotationId, {
+      note: noteText || undefined,
+    } as Partial<TextHighlight>);
+    closePopup();
+  }, [popup, noteText, updateAnnotation, closePopup]);
+
+  /* ---- Click on highlight to edit ---- */
+  const handleHighlightClick = useCallback(
+    (ann: TextHighlight, e: MouseEvent) => {
+      e.stopPropagation();
+      setSelectedColor(ann.color);
+      setNoteText(ann.note || "");
+      setPopup({
+        mode: "edit-highlight",
+        pageNumber: ann.pageNumber,
+        x: e.clientX,
+        y: e.clientY,
+        annotationId: ann.id,
+        selectedText: ann.text,
+      });
+    },
+    [],
+  );
+
+  /* ---- Delete from edit popup ---- */
+  const handleDeleteFromPopup = useCallback(() => {
+    if (!popup || !popup.annotationId) return;
+    deleteAnnotation(popup.annotationId);
+    closePopup();
+  }, [popup, deleteAnnotation, closePopup]);
+
+  /* ---- Reset when URL changes ---- */
   useEffect(() => {
     setZoom(1.0);
     setRotation(0);
     setLoading(true);
+    setPopup(null);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [url]);
 
-  // Track container width for fit-to-width
+  /* ---- Track container width ---- */
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-
     const measure = () => setContainerWidth(el.clientWidth);
     measure();
-
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
+  /* ---- Focus note / free input when popup opens ---- */
+  useEffect(() => {
+    if (popup?.mode === "edit-highlight" && noteInputRef.current) {
+      noteInputRef.current.focus();
+    }
+    if (popup?.mode === "new-free" && freeInputRef.current) {
+      freeInputRef.current.focus();
+    }
+  }, [popup]);
+
+  /* ---- Keyboard handlers ---- */
+  const handlePopupKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closePopup();
+      }
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        if (popup?.mode === "new-highlight") confirmHighlight();
+        if (popup?.mode === "new-free") confirmFree();
+        if (popup?.mode === "edit-highlight") saveNote();
+      }
+    },
+    [closePopup, confirmHighlight, confirmFree, saveNote, popup],
+  );
+
+  /* ---- Zoom / Rotate ---- */
   const zoomIn = () => setZoom((z) => Math.min(z + 0.25, 4.0));
   const zoomOut = () => setZoom((z) => Math.max(z - 0.25, 0.25));
   const zoomFit = () => setZoom(1.0);
-
   const rotateLeft = () => setRotation((r) => (r - 90) % 360);
   const rotateRight = () => setRotation((r) => (r + 90) % 360);
 
-  // Build page array once loading is done
+  /* ---- Derived: page numbers & annotations per page ---- */
   const pageNumbers = Array.from({ length: numPages }, (_, i) => i + 1);
-
-  // Calculate page width: fit-to-width (zoom=1.0) or zoomed
   const pageWidth =
     containerWidth > 0 ? Math.round(containerWidth * zoom) : undefined;
 
+  const annotationsByPage = useMemo(() => {
+    const map = new Map<number, Annotation[]>();
+    for (const ann of store.annotations) {
+      const list = map.get(ann.pageNumber) || [];
+      list.push(ann);
+      map.set(ann.pageNumber, list);
+    }
+    return map;
+  }, [store.annotations]);
+
+  /* ---- Render highlight overlays for a given page ---- */
+  const renderHighlightOverlays = useCallback(
+    (pageNum: number) => {
+      const anns = annotationsByPage.get(pageNum) || [];
+      const highlights = anns.filter(
+        (a): a is TextHighlight => a.type === "highlight",
+      );
+      if (highlights.length === 0) return null;
+
+      return highlights.map((h) => {
+        const pixelRects = denormalizeRects(h.rects, pageNum);
+        return (
+          <div
+            key={h.id}
+            className="pdf-highlight-group"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {pixelRects.map((r, i) => (
+              <div
+                key={i}
+                className="pdf-highlight-overlay"
+                data-annotation-id={h.id}
+                onClick={(e) => handleHighlightClick(h, e)}
+                style={{
+                  position: "absolute",
+                  left: r.left,
+                  top: r.top,
+                  width: r.width,
+                  height: r.height,
+                  backgroundColor: h.color,
+                  opacity: 0.35,
+                  pointerEvents: "auto",
+                  cursor: "pointer",
+                  borderRadius: "1px",
+                  mixBlendMode: "multiply",
+                }}
+                title={h.note ? `${h.text.slice(0, 80)} — ${h.note}` : h.text}
+              />
+            ))}
+          </div>
+        );
+      });
+    },
+    [annotationsByPage, denormalizeRects, handleHighlightClick],
+  );
+
+  /* ---- Render free annotation markers for a given page ---- */
+  const renderFreeAnnotations = useCallback(
+    (pageNum: number) => {
+      const anns = annotationsByPage.get(pageNum) || [];
+      const frees = anns.filter((a): a is FreeAnnotation => a.type === "free");
+      if (frees.length === 0) return null;
+
+      const refEl = getRefEl(pageNum);
+      if (!refEl) return null;
+      const rr = refEl.getBoundingClientRect();
+
+      return frees.map((f) => (
+        <div
+          key={f.id}
+          className="pdf-free-annotation"
+          style={{
+            position: "absolute",
+            left: `${f.x * 100}%`,
+            top: `${f.y * 100}%`,
+            transform: "translate(-50%, -100%)",
+            pointerEvents: "auto",
+            cursor: "pointer",
+            zIndex: 10,
+          }}
+          title={f.text}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedColor(f.color);
+            setNoteText(f.text);
+            setPopup({
+              mode: "edit-highlight",
+              pageNumber: f.pageNumber,
+              x: e.clientX,
+              y: e.clientY,
+              annotationId: f.id,
+              selectedText: f.text,
+            });
+          }}
+        >
+          <div className="pdf-free-marker" style={{ backgroundColor: f.color }}>
+            <svg width="16" height="16" viewBox="0 0 16 16">
+              <circle cx="8" cy="8" r="6" fill={f.color} opacity="0.8" />
+            </svg>
+          </div>
+          <div
+            className="pdf-free-label"
+            style={{
+              borderLeftColor: f.color,
+            }}
+          >
+            {f.text}
+          </div>
+        </div>
+      ));
+    },
+    [annotationsByPage, getRefEl, setPopup],
+  );
+
+  /* ================================================================
+     Render
+     ================================================================ */
   return (
     <div className="pdf-viewer">
       {/* Toolbar */}
@@ -78,6 +588,21 @@ export default function PdfViewer({ url, filename }: Props) {
         </span>
         <div className="pdf-pages-info">
           {loading ? "..." : `${numPages} page${numPages !== 1 ? "s" : ""}`}
+          {annLoaded && store.annotations.length > 0 && (
+            <span className="pdf-ann-count">
+              {store.annotations.length} annotation
+              {store.annotations.length !== 1 ? "s" : ""}
+            </span>
+          )}
+        </div>
+        <div className="pdf-annotation-toggle">
+          <button
+            className={`btn btn-small ${showAnnotations ? "btn-active" : ""}`}
+            onClick={() => setShowAnnotations((v) => !v)}
+            title={showAnnotations ? "Hide annotations" : "Show annotations"}
+          >
+            {showAnnotations ? "Annot ON" : "Annot OFF"}
+          </button>
         </div>
         <div className="pdf-zoom">
           <button className="btn btn-small" onClick={zoomOut} title="Zoom out">
@@ -125,12 +650,20 @@ export default function PdfViewer({ url, filename }: Props) {
       </div>
 
       {/* Scrollable canvas area */}
-      <div className="pdf-canvas-area" ref={scrollRef}>
+      <div
+        className="pdf-canvas-area"
+        ref={scrollRef}
+        onMouseUp={handleMouseUp}
+        onDoubleClick={handleDoubleClick}
+      >
         <div className="pdf-canvas-inner" ref={containerRef}>
           <Document
             file={url}
-            onLoadSuccess={onLoadSuccess}
-            onLoadError={onLoadError}
+            onLoadSuccess={({ numPages: total }) => {
+              setNumPages(total);
+              setLoading(false);
+            }}
+            onLoadError={() => setLoading(false)}
             loading={<div className="pdf-loading">Loading PDF...</div>}
             error={<div className="pdf-error">Failed to load PDF.</div>}
           >
@@ -138,6 +671,11 @@ export default function PdfViewer({ url, filename }: Props) {
               <div
                 key={pageNum}
                 className="pdf-page-wrapper"
+                data-page-number={pageNum}
+                ref={(el) => {
+                  if (el) pageRefs.current.set(pageNum, el);
+                  else pageRefs.current.delete(pageNum);
+                }}
                 style={{ transform: `rotate(${rotation}deg)` }}
               >
                 <Page
@@ -146,11 +684,148 @@ export default function PdfViewer({ url, filename }: Props) {
                   renderTextLayer={true}
                   renderAnnotationLayer={false}
                 />
+                {/* Annotation overlays */}
+                {showAnnotations && (
+                  <div className="pdf-annotation-layer">
+                    {renderHighlightOverlays(pageNum)}
+                    {renderFreeAnnotations(pageNum)}
+                  </div>
+                )}
               </div>
             ))}
           </Document>
         </div>
       </div>
+
+      {/* Floating popup for creating / editing annotations */}
+      {popup && (
+        <div
+          className="pdf-popup-overlay"
+          onClick={closePopup}
+          onKeyDown={handlePopupKeyDown}
+        >
+          <div
+            ref={popupRef}
+            className="pdf-popup"
+            style={{
+              position: "fixed",
+              left: Math.max(8, Math.min(popup.x, window.innerWidth - 280)),
+              top: Math.max(8, popup.y - 220),
+              zIndex: 1000,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Color picker */}
+            <div className="pdf-popup-colors">
+              {ANNOTATION_COLORS.map((c) => (
+                <button
+                  key={c}
+                  className={`pdf-popup-color-btn ${selectedColor === c ? "selected" : ""}`}
+                  style={{ backgroundColor: c }}
+                  onClick={() => setSelectedColor(c)}
+                  title={c}
+                />
+              ))}
+            </div>
+
+            {/* New highlight */}
+            {popup.mode === "new-highlight" && (
+              <div className="pdf-popup-body">
+                {popup.selectedText && (
+                  <div className="pdf-popup-text-preview">
+                    "{popup.selectedText.slice(0, 120)}
+                    {popup.selectedText.length > 120 ? "..." : ""}"
+                  </div>
+                )}
+                <textarea
+                  ref={noteInputRef}
+                  className="pdf-popup-textarea"
+                  placeholder="Add a note (optional)..."
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  rows={2}
+                />
+                <div className="pdf-popup-actions">
+                  <button className="btn btn-small" onClick={closePopup}>
+                    Cancel
+                  </button>
+                  <button
+                    className="btn btn-primary btn-small"
+                    onClick={confirmHighlight}
+                  >
+                    Highlight
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* New free annotation */}
+            {popup.mode === "new-free" && (
+              <div className="pdf-popup-body">
+                <textarea
+                  ref={freeInputRef}
+                  className="pdf-popup-textarea"
+                  placeholder="Type annotation text..."
+                  value={freeText}
+                  onChange={(e) => setFreeText(e.target.value)}
+                  rows={3}
+                />
+                <div className="pdf-popup-actions">
+                  <button className="btn btn-small" onClick={closePopup}>
+                    Cancel
+                  </button>
+                  <button
+                    className="btn btn-primary btn-small"
+                    onClick={confirmFree}
+                    disabled={!freeText.trim()}
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Edit highlight / free annotation */}
+            {popup.mode === "edit-highlight" && (
+              <div className="pdf-popup-body">
+                {popup.selectedText && (
+                  <div className="pdf-popup-text-preview">
+                    "{popup.selectedText.slice(0, 120)}
+                    {popup.selectedText.length > 120 ? "..." : ""}"
+                  </div>
+                )}
+                <textarea
+                  ref={noteInputRef}
+                  className="pdf-popup-textarea"
+                  placeholder="Edit note..."
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  rows={2}
+                />
+                <div className="pdf-popup-actions">
+                  <button
+                    className="btn btn-danger btn-small"
+                    onClick={handleDeleteFromPopup}
+                  >
+                    Delete
+                  </button>
+                  <div className="pdf-popup-actions-right">
+                    <button className="btn btn-small" onClick={closePopup}>
+                      Cancel
+                    </button>
+                    <button
+                      className="btn btn-primary btn-small"
+                      onClick={saveNote}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
