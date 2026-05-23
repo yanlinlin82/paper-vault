@@ -15,6 +15,7 @@ import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
 import SearchBar from "./components/SearchBar";
 import AddPaperDialog from "./components/AddPaperDialog";
+import ThemeToggle from "./components/ThemeToggle";
 import ResizableHandle from "./components/ResizableHandle";
 import "./App.css";
 
@@ -236,6 +237,7 @@ export default function App() {
       <header className="app-header">
         <h1>Paper Vault</h1>
         <SearchBar value={searchQuery} onChange={setSearchQuery} />
+        <ThemeToggle />
         <button
           className="btn btn-primary"
           onClick={() => setShowAddDialog(true)}
