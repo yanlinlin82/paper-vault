@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .bibtex import BibEntry, build_entry_text, parse_entries
@@ -12,6 +14,28 @@ class PaperRepository:
         self.root = root
         self.papers_dir = self.root / "papers"
         self.trash_dir = self.root / "trash"
+
+    # ── Paper metadata (meta.json) ────────────────────────────
+
+    def _meta_file(self, key: str) -> Path:
+        return self.key_dir(key) / "meta.json"
+
+    def _load_meta(self, key: str) -> dict:
+        path = self._meta_file(key)
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return {}
+
+    def _save_meta(self, key: str, data: dict) -> None:
+        self._meta_file(key).write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    # ───────────────────────────────────────────────────────────
 
     def init_layout(self) -> None:
         self.papers_dir.mkdir(parents=True, exist_ok=True)
@@ -39,10 +63,18 @@ class PaperRepository:
         key_dir.mkdir(parents=True, exist_ok=True)
         meta_file = self.meta_file(entry.key)
 
+        is_new = not meta_file.exists()
+
         if meta_file.exists() and not overwrite:
             return False
 
         meta_file.write_text(entry.raw.strip() + "\n", encoding="utf-8")
+
+        # Set added_at timestamp for new papers
+        if is_new:
+            now = datetime.now(timezone.utc).isoformat()
+            self._save_meta(entry.key, {"added_at": now})
+
         return True
 
     def save_fields(
@@ -52,11 +84,18 @@ class PaperRepository:
         key_dir.mkdir(parents=True, exist_ok=True)
         meta_file = self.meta_file(key)
 
+        is_new = not meta_file.exists()
+
         if meta_file.exists() and not overwrite:
             return False
 
         text = build_entry_text(entry_type=entry_type, key=key, fields=fields)
         meta_file.write_text(text + "\n", encoding="utf-8")
+
+        if is_new:
+            now = datetime.now(timezone.utc).isoformat()
+            self._save_meta(key, {"added_at": now})
+
         return True
 
     def load(self, key: str) -> PaperRecord | None:
@@ -70,6 +109,7 @@ class PaperRepository:
             return None
 
         entry = entries[0]
+        meta = self._load_meta(key)
         return PaperRecord(
             key=entry.key,
             entry_type=entry.entry_type,
@@ -77,6 +117,8 @@ class PaperRepository:
             raw_bib=entry.raw,
             directory=self.key_dir(key),
             labels=self.get_paper_labels(entry.key),
+            added_at=meta.get("added_at"),
+            last_read_at=meta.get("last_read_at"),
         )
 
     def iter_records(self) -> list[PaperRecord]:
@@ -94,6 +136,7 @@ class PaperRepository:
         author: str | None = None,
         title: str | None = None,
         label: str | None = None,
+        preset: str | None = None,
     ) -> list[PaperRecord]:
         query_l = (query or "").lower().strip()
         year_l = (year or "").lower().strip()
@@ -103,6 +146,12 @@ class PaperRepository:
 
         if label_l:
             records = self.search_by_label(label_l)
+        elif preset == "starred":
+            records = self.search_by_label("starred")
+        elif preset == "recent_added":
+            records = self.search_recent_added()
+        elif preset == "recent_read":
+            records = self.search_recent_read()
         else:
             records = self.iter_records()
 
@@ -270,6 +319,44 @@ class PaperRepository:
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         matching_keys = [k for k, v in paper_labels.items() if label in v]
         return [rec for rec in self.iter_records() if rec.key in matching_keys]
+
+    def search_recent_added(self, days: int = 30) -> list[PaperRecord]:
+        """Get papers added within the last N days."""
+        from datetime import timedelta
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        result: list[PaperRecord] = []
+        for rec in self.iter_records():
+            if rec.added_at:
+                try:
+                    added = datetime.fromisoformat(rec.added_at)
+                    if added >= cutoff:
+                        result.append(rec)
+                except (ValueError, TypeError):
+                    pass
+        return result
+
+    def search_recent_read(self, days: int = 30) -> list[PaperRecord]:
+        """Get papers read within the last N days."""
+        from datetime import timedelta
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        result: list[PaperRecord] = []
+        for rec in self.iter_records():
+            if rec.last_read_at:
+                try:
+                    read_at = datetime.fromisoformat(rec.last_read_at)
+                    if read_at >= cutoff:
+                        result.append(rec)
+                except (ValueError, TypeError):
+                    pass
+        return result
+
+    def update_last_read(self, key: str) -> None:
+        """Update the last_read_at timestamp for a paper."""
+        meta = self._load_meta(key)
+        meta["last_read_at"] = datetime.now(timezone.utc).isoformat()
+        self._save_meta(key, meta)
 
     # ── Trash ──────────────────────────────────────────────────────
 

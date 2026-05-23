@@ -6,7 +6,6 @@ interface Props {
   papers: Paper[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
-  onTrash?: (key: string) => void;
   onRestore?: (key: string) => void;
   onDeleteForever?: (key: string) => void;
   onEmptyTrash?: () => void;
@@ -18,7 +17,6 @@ export default function PaperList({
   papers,
   selectedKey,
   onSelect,
-  onTrash,
   onRestore,
   onDeleteForever,
   onEmptyTrash,
@@ -69,7 +67,7 @@ export default function PaperList({
           <div className="item-meta">
             {paper.year && <span className="item-year">{paper.year}</span>}
             {paper.author && <span>{truncateAuthors(paper.author, 40)}</span>}
-            <span className="item-type">{paper.entry_type}</span>
+            <span className="item-type-badge">{paper.entry_type}</span>
           </div>
           {paper.labels.length > 0 && (
             <div className="item-labels">
@@ -83,17 +81,8 @@ export default function PaperList({
               ))}
             </div>
           )}
-          {(onTrash || onRestore || onDeleteForever) && (
+          {(onRestore || onDeleteForever) && (
             <div className="item-actions" onClick={(e) => e.stopPropagation()}>
-              {onTrash && (
-                <button
-                  className="btn btn-small item-action-btn"
-                  onClick={() => onTrash(paper.key)}
-                  title="Move to trash"
-                >
-                  Trash
-                </button>
-              )}
               {onRestore && (
                 <button
                   className="btn btn-small item-action-btn"
