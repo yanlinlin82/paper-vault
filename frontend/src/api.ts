@@ -272,6 +272,83 @@ export async function fetchConfig(): Promise<AppConfig> {
   return data;
 }
 
+/* ===== AI / DeepSeek API ===== */
+
+export interface AiConfig {
+  configured: boolean;
+  source: string | null;
+  error?: string;
+}
+
+export async function fetchAiConfig(): Promise<AiConfig> {
+  const res = await fetch(`${BASE}/ai/config`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function translatePaper(data: {
+  key: string;
+  title: string;
+  abstract: string;
+  target_lang?: string;
+}): Promise<{ title: string; abstract: string }> {
+  const res = await fetch(`${BASE}/ai/translate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function summarizePaper(data: {
+  key: string;
+  title: string;
+  abstract?: string;
+  content?: string;
+}): Promise<{ summary: string }> {
+  const res = await fetch(`${BASE}/ai/summarize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function chatAboutPaper(data: {
+  key: string;
+  title: string;
+  abstract?: string;
+  history: { role: string; content: string }[];
+  question: string;
+}): Promise<{ answer: string }> {
+  const res = await fetch(`${BASE}/ai/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function fetchAiData(
+  key: string,
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`${BASE}/ai/data/${encodeURIComponent(key)}`);
+  if (!res.ok) return {};
+  return res.json();
+}
+
 export interface DownloadResult {
   status: "ok" | "auth_required" | "error";
   files: { name: string; source: string; label: string }[];

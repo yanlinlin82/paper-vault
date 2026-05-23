@@ -476,6 +476,40 @@ class PaperRepository:
                 )
         return files
 
+    # ── AI data ───────────────────────────────────────────
+
+    def ai_data_file(self, key: str) -> Path:
+        return self.key_dir(key) / "ai-data.json"
+
+    def load_ai_data(self, key: str) -> dict:
+        """Load persisted AI data (translations, summaries, chat)."""
+        path = self.ai_data_file(key)
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return {}
+
+    def save_ai_data(self, key: str, data: dict) -> bool:
+        """Save AI data for a paper. Merges with existing data."""
+        existing = self.load_ai_data(key)
+        existing.update(data)
+        path = self.ai_data_file(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.write_text(
+                json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            try:
+                path.chmod(0o666)
+            except PermissionError:
+                pass
+            return True
+        except PermissionError:
+            return False
+
     def import_bib_file(self, bib_file: Path, overwrite: bool = False) -> ImportResult:
         if not bib_file.exists() or not bib_file.is_file():
             raise FileNotFoundError(f"Bib file not found: {bib_file}")

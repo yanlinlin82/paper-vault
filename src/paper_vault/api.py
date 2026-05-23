@@ -2,15 +2,20 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
 
+from paper_vault.ai import chat_about_paper, summarize_paper, translate_title_abstract
+from paper_vault.ai import check_config as ai_check_config
 from paper_vault.downloader import download_paper_pdf
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
+from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_attachment
 from paper_vault.repository import PaperRepository
 
 app = FastAPI(title="Paper Vault API")
@@ -455,6 +460,108 @@ def get_config() -> dict:
         "localDataDir": str(DATA_DIR),
         "localDataDirHost": LOCAL_DATA_DIR,
     }
+
+
+# ── AI endpoints ──────────────────────────────────────────────────
+
+
+@app.get("/api/ai/config")
+def ai_config() -> dict:
+    """Check whether DeepSeek is configured (no key leak)."""
+    return ai_check_config()
+
+
+class TranslateRequest(BaseModel):
+    key: str
+    title: str
+    abstract: str
+    target_lang: str = "Chinese"
+
+
+@app.post("/api/ai/translate")
+def ai_translate(req: TranslateRequest) -> dict:
+    """Translate paper title and abstract, and persist result."""
+    repo = get_repo()
+    try:
+        result = translate_title_abstract(req.title, req.abstract, target_lang=req.target_lang)
+        repo.save_ai_data(
+            req.key,
+            {"translate": {"result": result, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        )
+        return result
+    except RuntimeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+class SummarizeRequest(BaseModel):
+    key: str
+    title: str
+    abstract: str = ""
+    content: str = ""
+
+
+@app.post("/api/ai/summarize")
+def ai_summarize(req: SummarizeRequest) -> dict:
+    """Generate a structured summary and persist result.
+
+    If no explicit content is provided, tries to extract text from
+    the paper's PDF attachment automatically.
+    """
+    repo = get_repo()
+    try:
+        content = req.content
+        if not content:
+            attach_dir = repo.attachments_dir(req.key)
+            pdf_file = find_pdf_attachment(attach_dir)
+            if pdf_file:
+                content = extract_text_from_pdf(pdf_file)
+        summary = summarize_paper(req.title, req.abstract, content)
+        repo.save_ai_data(
+            req.key,
+            {"summary": {"result": summary, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        )
+        return {"summary": summary}
+    except RuntimeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+class ChatRequest(BaseModel):
+    key: str
+    title: str
+    abstract: str = ""
+    history: list[dict[str, str]] = []
+    question: str
+
+
+@app.post("/api/ai/chat")
+def ai_chat(req: ChatRequest) -> dict:
+    """Answer a follow-up question and persist conversation."""
+    repo = get_repo()
+    try:
+        answer = chat_about_paper(req.title, req.abstract, req.history, req.question)
+        # Build full message list including new question and answer
+        all_messages = list(req.history)
+        all_messages.append({"role": "user", "content": req.question})
+        all_messages.append({"role": "assistant", "content": answer})
+        repo.save_ai_data(
+            req.key,
+            {
+                "chat": {
+                    "messages": all_messages,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+            },
+        )
+        return {"answer": answer}
+    except RuntimeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.get("/api/ai/data/{key}")
+def ai_data(key: str) -> dict:
+    """Load persisted AI data for a paper."""
+    repo = get_repo()
+    return repo.load_ai_data(key)
 
 
 def _guess_media_type(filename: str) -> str:
