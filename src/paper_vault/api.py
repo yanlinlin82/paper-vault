@@ -88,6 +88,7 @@ def list_papers(
         )
     else:
         records = repo.iter_records()
+    records.sort(key=lambda r: r.added_at or "", reverse=True)
     return [_record_to_dict(r, repo) for r in records]
 
 
