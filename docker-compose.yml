@@ -9,6 +9,9 @@ services:
       - ./src:/app/src
     restart: unless-stopped
     command: uvicorn paper_vault.api:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      - PAPER_VAULT_DATA_DIR=/data
+      - PAPER_VAULT_LOCAL_DATA_DIR=${PAPER_VAULT_LOCAL_DATA_DIR:-}
 
   frontend:
     build:

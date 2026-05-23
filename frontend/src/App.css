@@ -943,6 +943,32 @@ body,
     opacity: 0.7;
 }
 
+.detail-alert--path {
+    background: var(--bg-secondary);
+    border-color: var(--accent);
+    color: var(--text-primary);
+    border-left: 3px solid var(--accent);
+}
+
+.detail-path-header {
+    margin: 0 0 8px 0;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.file-path-code {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    padding: 6px 10px;
+    border-radius: 4px;
+    word-break: break-all;
+    user-select: all;
+    display: block;
+    line-height: 1.5;
+}
+
 /* ===== Auth box ===== */
 .detail-auth-box {
     margin-top: 4px;

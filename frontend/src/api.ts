@@ -255,6 +255,23 @@ export async function removePaperLabel(
   return data.labels;
 }
 
+export interface AppConfig {
+  localDataDir: string;
+  localDataDirHost: string;
+  canOpenFolder: boolean;
+}
+
+let _configCache: AppConfig | null = null;
+
+export async function fetchConfig(): Promise<AppConfig> {
+  if (_configCache) return _configCache;
+  const res = await fetch(`${BASE}/config`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data: AppConfig = await res.json();
+  _configCache = data;
+  return data;
+}
+
 export interface DownloadResult {
   status: "ok" | "auth_required" | "error";
   files: { name: string; source: string; label: string }[];
