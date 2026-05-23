@@ -29,11 +29,23 @@ class PaperRepository:
         except (json.JSONDecodeError, OSError):
             return {}
 
-    def _save_meta(self, key: str, data: dict) -> None:
-        self._meta_file(key).write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+    def _save_meta(self, key: str, data: dict) -> bool:
+        """Save meta.json for a paper. Returns True on success."""
+        path = self._meta_file(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.write_text(
+                json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            # Make file readable/writable by all users (electron + docker coexistence)
+            try:
+                path.chmod(0o666)
+            except PermissionError:
+                pass  # Non-fatal: can't chmod file owned by another user
+            return True
+        except PermissionError:
+            return False
 
     # ───────────────────────────────────────────────────────────
 
@@ -361,11 +373,11 @@ class PaperRepository:
                     pass
         return result
 
-    def update_last_read(self, key: str) -> None:
-        """Update the last_read_at timestamp for a paper."""
+    def update_last_read(self, key: str) -> bool:
+        """Update the last_read_at timestamp for a paper. Returns True on success."""
         meta = self._load_meta(key)
         meta["last_read_at"] = datetime.now(timezone.utc).isoformat()
-        self._save_meta(key, meta)
+        return self._save_meta(key, meta)
 
     # ── Trash ──────────────────────────────────────────────────────
 

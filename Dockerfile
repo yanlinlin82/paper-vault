@@ -7,7 +7,8 @@ WORKDIR /app
 COPY pyproject.toml README.md uv.lock .
 COPY src/ ./src/
 
-RUN uv sync --no-dev --extra server --frozen
+RUN uv sync --no-dev --extra server --frozen && \
+    chmod -R a+rX /app/.venv /app/src
 
 ENV PATH="/app/.venv/bin:$PATH"
 

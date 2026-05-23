@@ -4,6 +4,7 @@ services:
       context: .
     expose:
       - "8000"
+    user: "${UID:-1000}:${GID:-1000}"
     volumes:
       - ./data:/data
       - ./src:/app/src
@@ -19,6 +20,7 @@ services:
       dockerfile: Dockerfile.dev
     ports:
       - "${DEV_PORT:-8000}:5173"
+    user: "${UID:-1000}:${GID:-1000}"
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/index.html:/app/index.html

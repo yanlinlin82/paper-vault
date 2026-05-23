@@ -139,10 +139,19 @@ export default function PaperDetail({
     );
     if (!att) return;
     try {
-      const { localDataDirHost } = await fetchConfig();
-      if (!localDataDirHost) return;
+      const config = await fetchConfig();
 
-      const filePath = `${localDataDirHost}/papers/${paper!.key}/attachments/${att.name}`;
+      // Electron: open the native file manager directly
+      const electronAPI = (window as any).electronAPI;
+      if (electronAPI?.isElectron) {
+        const filePath = `${config.localDataDir}/papers/${paper!.key}/attachments/${att.name}`;
+        electronAPI.showItemInFolder(filePath);
+        return;
+      }
+
+      // Web/Docker: show the host-side path as a tooltip
+      if (!config.localDataDirHost) return;
+      const filePath = `${config.localDataDirHost}/papers/${paper!.key}/attachments/${att.name}`;
       setShowPdfPath(filePath);
       navigator.clipboard.writeText(filePath).catch(() => {});
       setTimeout(() => setShowPdfPath(null), 15000);
