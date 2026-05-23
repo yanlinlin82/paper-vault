@@ -124,6 +124,57 @@ def get_stats() -> dict:
     }
 
 
+@app.post("/api/papers/{key}/trash")
+def trash_paper(key: str):
+    """Move a paper to trash."""
+    repo = get_repo()
+    ok = repo.trash_paper(key)
+    if not ok:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    return {"status": "ok"}
+
+
+@app.post("/api/trash/{key}/restore")
+def restore_paper(key: str):
+    """Restore a paper from trash."""
+    repo = get_repo()
+    ok = repo.restore_paper(key)
+    if not ok:
+        return JSONResponse({"error": "Paper not found in trash"}, status_code=404)
+    return {"status": "ok"}
+
+
+@app.delete("/api/trash/{key}")
+def delete_paper_permanently(key: str):
+    """Permanently delete a paper from trash."""
+    repo = get_repo()
+    ok = repo.delete_paper_permanently(key)
+    if not ok:
+        return JSONResponse({"error": "Paper not found in trash"}, status_code=404)
+    return {"status": "ok"}
+
+
+@app.get("/api/trash")
+def list_trashed_papers() -> list[dict]:
+    repo = get_repo()
+    return repo.iter_trashed_records()
+
+
+@app.get("/api/trash/stats")
+def trash_stats() -> dict:
+    repo = get_repo()
+    keys = repo.list_trashed_keys()
+    return {"total": len(keys)}
+
+
+@app.post("/api/trash/empty")
+def empty_trash():
+    """Permanently delete all trashed papers."""
+    repo = get_repo()
+    count = repo.empty_trash()
+    return {"status": "ok", "deleted": count}
+
+
 def _guess_media_type(filename: str) -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     return {

@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from .bibtex import BibEntry, parse_entries
 
 
 class PaperRepository:
-    """Read-only repository that mirrors the CLI's data layout."""
+    """Repository for paper data with trash support."""
 
     def __init__(self, root: Path) -> None:
         self.papers_dir = root / "papers"
+        self.trash_dir = root / "trash"
+
+    # ── Active papers ──────────────────────────────────────────────
 
     def list_keys(self) -> list[str]:
         if not self.papers_dir.exists():
@@ -91,6 +95,68 @@ class PaperRepository:
 
         return matched
 
+    # ── Trash ──────────────────────────────────────────────────────
+
+    def trash_key_dir(self, key: str) -> Path:
+        return self.trash_dir / key
+
+    def load_trashed(self, key: str) -> BibEntry | None:
+        meta = self.trash_dir / key / "meta.bib"
+        if not meta.exists():
+            return None
+        raw = meta.read_text(encoding="utf-8")
+        entries = parse_entries(raw)
+        return entries[0] if entries else None
+
+    def list_trashed_keys(self) -> list[str]:
+        if not self.trash_dir.exists():
+            return []
+        return sorted(item.name for item in self.trash_dir.iterdir() if item.is_dir())
+
+    def iter_trashed_records(self) -> list[dict]:
+        result: list[dict] = []
+        for key in self.list_trashed_keys():
+            entry = self.load_trashed(key)
+            if entry is not None:
+                result.append(_trashed_entry_to_dict(key, entry, self))
+        return result
+
+    def trash_paper(self, key: str) -> bool:
+        """Move a paper from papers/ to trash/. Returns True on success."""
+        src = self.papers_dir / key
+        if not src.exists():
+            return False
+        dst = self.trash_dir / key
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        return True
+
+    def restore_paper(self, key: str) -> bool:
+        """Move a paper from trash/ back to papers/. Returns True on success."""
+        src = self.trash_dir / key
+        if not src.exists():
+            return False
+        dst = self.papers_dir / key
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        return True
+
+    def delete_paper_permanently(self, key: str) -> bool:
+        """Permanently delete a paper from trash/. Returns True on success."""
+        src = self.trash_dir / key
+        if not src.exists():
+            return False
+        shutil.rmtree(src)
+        return True
+
+    def empty_trash(self) -> int:
+        """Permanently delete all trashed papers. Returns count deleted."""
+        count = 0
+        for key in self.list_trashed_keys():
+            shutil.rmtree(self.trash_dir / key)
+            count += 1
+        return count
+
 
 def _entry_to_dict(key: str, entry: BibEntry, repo: PaperRepository) -> dict:
     return {
@@ -99,4 +165,20 @@ def _entry_to_dict(key: str, entry: BibEntry, repo: PaperRepository) -> dict:
         **entry.fields,
         "raw_bib": entry.raw,
         "attachments": repo.list_attachments(key),
+    }
+
+
+def _trashed_entry_to_dict(key: str, entry: BibEntry, repo: PaperRepository) -> dict:
+    attach_dir = repo.trash_dir / key / "attachments"
+    files: list[dict] = []
+    if attach_dir.exists():
+        for item in sorted(attach_dir.iterdir()):
+            if item.is_file():
+                files.append({"name": item.name, "size": item.stat().st_size})
+    return {
+        "key": entry.key,
+        "entry_type": entry.entry_type,
+        **entry.fields,
+        "raw_bib": entry.raw,
+        "attachments": files,
     }

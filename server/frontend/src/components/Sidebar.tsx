@@ -3,19 +3,25 @@ import type { Stats } from "../types";
 
 interface Props {
   stats: Stats | null;
+  view: "library" | "trash";
+  trashCount: number;
   filterYear: string | null;
   filterType: string | null;
   onFilterYear: (year: string | null) => void;
   onFilterType: (type: string | null) => void;
+  onViewChange: (view: "library" | "trash") => void;
   style?: CSSProperties;
 }
 
 export default function Sidebar({
   stats,
+  view,
+  trashCount,
   filterYear,
   filterType,
   onFilterYear,
   onFilterType,
+  onViewChange,
   style,
 }: Props) {
   const years = stats
@@ -31,8 +37,9 @@ export default function Sidebar({
       <div className="sidebar-section">
         <div className="sidebar-section-title">Library</div>
         <button
-          className={`sidebar-item ${!filterYear && !filterType ? "active" : ""}`}
+          className={`sidebar-item ${view === "library" && !filterYear && !filterType ? "active" : ""}`}
           onClick={() => {
+            onViewChange("library");
             onFilterYear(null);
             onFilterType(null);
           }}
@@ -43,14 +50,17 @@ export default function Sidebar({
       </div>
 
       {/* By Year */}
-      {years.length > 0 && (
+      {view === "library" && years.length > 0 && (
         <div className="sidebar-section">
           <div className="sidebar-section-title">Year</div>
           {years.map(([year, count]) => (
             <button
               key={year}
               className={`sidebar-item ${filterYear === year ? "active" : ""}`}
-              onClick={() => onFilterYear(filterYear === year ? null : year)}
+              onClick={() => {
+                onViewChange("library");
+                onFilterYear(filterYear === year ? null : year);
+              }}
             >
               <span>{year}</span>
               <span className="count">{count}</span>
@@ -60,14 +70,17 @@ export default function Sidebar({
       )}
 
       {/* By Type */}
-      {types.length > 0 && (
+      {view === "library" && types.length > 0 && (
         <div className="sidebar-section">
           <div className="sidebar-section-title">Type</div>
           {types.map(([type, count]) => (
             <button
               key={type}
               className={`sidebar-item ${filterType === type ? "active" : ""}`}
-              onClick={() => onFilterType(filterType === type ? null : type)}
+              onClick={() => {
+                onViewChange("library");
+                onFilterType(filterType === type ? null : type);
+              }}
             >
               <span>{type}</span>
               <span className="count">{count}</span>
@@ -75,6 +88,21 @@ export default function Sidebar({
           ))}
         </div>
       )}
+
+      {/* Divider */}
+      <div className="sidebar-divider" />
+
+      {/* Trash */}
+      <div className="sidebar-section">
+        <div className="sidebar-section-title">Trash</div>
+        <button
+          className={`sidebar-item ${view === "trash" ? "active" : ""}`}
+          onClick={() => onViewChange("trash")}
+        >
+          <span>Trash</span>
+          {trashCount > 0 && <span className="count">{trashCount}</span>}
+        </button>
+      </div>
     </aside>
   );
 }

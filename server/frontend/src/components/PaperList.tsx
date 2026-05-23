@@ -5,6 +5,10 @@ interface Props {
   papers: Paper[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
+  onTrash?: (key: string) => void;
+  onRestore?: (key: string) => void;
+  onDeleteForever?: (key: string) => void;
+  onEmptyTrash?: () => void;
   loading: boolean;
   style?: CSSProperties;
 }
@@ -13,6 +17,10 @@ export default function PaperList({
   papers,
   selectedKey,
   onSelect,
+  onTrash,
+  onRestore,
+  onDeleteForever,
+  onEmptyTrash,
   loading,
   style,
 }: Props) {
@@ -27,7 +35,9 @@ export default function PaperList({
   if (papers.length === 0) {
     return (
       <div className="paper-list" style={style}>
-        <div className="paper-list-empty">No papers found</div>
+        <div className="paper-list-empty">
+          {onEmptyTrash ? "Trash is empty" : "No papers found"}
+        </div>
       </div>
     );
   }
@@ -38,6 +48,15 @@ export default function PaperList({
         <span>
           {papers.length} paper{papers.length !== 1 ? "s" : ""}
         </span>
+        {onEmptyTrash && (
+          <button
+            className="btn btn-small trash-empty-btn"
+            onClick={onEmptyTrash}
+            title="Empty trash"
+          >
+            Empty trash
+          </button>
+        )}
       </div>
       {papers.map((paper) => (
         <div
@@ -51,6 +70,37 @@ export default function PaperList({
             {paper.author && <span>{truncateAuthors(paper.author, 40)}</span>}
             <span className="item-type">{paper.entry_type}</span>
           </div>
+          {(onTrash || onRestore || onDeleteForever) && (
+            <div className="item-actions" onClick={(e) => e.stopPropagation()}>
+              {onTrash && (
+                <button
+                  className="btn btn-small item-action-btn"
+                  onClick={() => onTrash(paper.key)}
+                  title="Move to trash"
+                >
+                  Trash
+                </button>
+              )}
+              {onRestore && (
+                <button
+                  className="btn btn-small item-action-btn"
+                  onClick={() => onRestore(paper.key)}
+                  title="Restore from trash"
+                >
+                  Restore
+                </button>
+              )}
+              {onDeleteForever && (
+                <button
+                  className="btn btn-small item-action-btn item-action-btn--danger"
+                  onClick={() => onDeleteForever(paper.key)}
+                  title="Delete permanently"
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ))}
     </div>

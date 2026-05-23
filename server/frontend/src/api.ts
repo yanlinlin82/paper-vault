@@ -59,6 +59,44 @@ export function attachmentUrl(key: string, filename: string): string {
   return `${BASE}/attachments/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
 }
 
+export async function trashPaper(key: string): Promise<void> {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/trash`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function restorePaper(key: string): Promise<void> {
+  const res = await fetch(`${BASE}/trash/${encodeURIComponent(key)}/restore`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function deletePaperPermanently(key: string): Promise<void> {
+  const res = await fetch(`${BASE}/trash/${encodeURIComponent(key)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function fetchTrashedPapers(): Promise<Paper[]> {
+  const res = await fetch(`${BASE}/trash`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchTrashStats(): Promise<{ total: number }> {
+  const res = await fetch(`${BASE}/trash/stats`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function emptyTrash(): Promise<void> {
+  const res = await fetch(`${BASE}/trash/empty`, { method: "POST" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
 export interface DownloadResult {
   status: "ok" | "auth_required" | "error";
   files: { name: string; source: string; label: string }[];
