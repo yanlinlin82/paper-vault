@@ -14,6 +14,7 @@ import Sidebar from "./components/Sidebar";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
 import SearchBar from "./components/SearchBar";
+import AddPaperDialog from "./components/AddPaperDialog";
 import ResizableHandle from "./components/ResizableHandle";
 import "./App.css";
 
@@ -37,6 +38,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(220);
   const [listWidth, setListWidth] = useState(380);
+  const [showAddDialog, setShowAddDialog] = useState(false);
 
   // ── Load active papers ──────────────────────────────────────────
 
@@ -171,7 +173,22 @@ export default function App() {
       <header className="app-header">
         <h1>Paper Vault</h1>
         <SearchBar value={searchQuery} onChange={setSearchQuery} />
+        <button
+          className="btn btn-primary"
+          onClick={() => setShowAddDialog(true)}
+        >
+          + Add
+        </button>
       </header>
+      {showAddDialog && (
+        <AddPaperDialog
+          onClose={() => setShowAddDialog(false)}
+          onAdded={() => {
+            setShowAddDialog(false);
+            handleRefreshAll();
+          }}
+        />
+      )}
       <div className="app-body">
         <Sidebar
           stats={stats}
