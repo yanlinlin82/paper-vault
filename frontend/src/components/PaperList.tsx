@@ -62,6 +62,27 @@ export default function PaperList({
       </div>
       {papers.map((paper) => {
         const isStarred = paper.labels.includes("starred");
+        const hasBodyPdf = paper.attachments.some(
+          (a) => a.is_body || a.name.toLowerCase().endsWith(".pdf"),
+        );
+        const hasOtherAttachments = paper.attachments.length > 0 && !hasBodyPdf;
+        let attachmentIcon = null;
+        if (hasBodyPdf) {
+          attachmentIcon = (
+            <span
+              className="item-attachment-icon has-pdf"
+              title="Has full text"
+            >
+              PDF
+            </span>
+          );
+        } else if (hasOtherAttachments) {
+          attachmentIcon = (
+            <span className="item-attachment-icon" title="Has attachments">
+              ATT
+            </span>
+          );
+        }
         return (
           <div
             key={paper.key}
@@ -69,6 +90,7 @@ export default function PaperList({
             onClick={() => onSelect(paper.key)}
           >
             <div className="item-title-row">
+              {attachmentIcon}
               <div className="item-title">{paper.title || paper.key}</div>
               {!onRestore && !onDeleteForever && (
                 <button
