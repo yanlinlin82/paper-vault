@@ -8,9 +8,10 @@ from fastapi import FastAPI, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from .downloader import download_paper_pdf
-from .lookup import lookup_id
-from .repository import PaperRepository
+from paper_vault.downloader import download_paper_pdf
+from paper_vault.lookup import lookup_id
+from paper_vault.models import PaperRecord
+from paper_vault.repository import PaperRepository
 
 app = FastAPI(title="Paper Vault API")
 
@@ -28,6 +29,32 @@ def get_repo() -> PaperRepository:
     return PaperRepository(DATA_DIR)
 
 
+def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
+    return {
+        "key": rec.key,
+        "entry_type": rec.entry_type,
+        **rec.fields,
+        "raw_bib": rec.raw_bib,
+        "attachments": repo.list_attachments(rec.key),
+    }
+
+
+def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
+    attach_dir = repo.trash_dir / rec.key / "attachments"
+    files: list[dict] = []
+    if attach_dir.exists():
+        for item in sorted(attach_dir.iterdir()):
+            if item.is_file():
+                files.append({"name": item.name, "size": item.stat().st_size})
+    return {
+        "key": rec.key,
+        "entry_type": rec.entry_type,
+        **rec.fields,
+        "raw_bib": rec.raw_bib,
+        "attachments": files,
+    }
+
+
 @app.get("/api/papers")
 def list_papers(
     query: str | None = Query(None),
@@ -37,22 +64,24 @@ def list_papers(
 ) -> list[dict]:
     repo = get_repo()
     if query or year or author or title:
-        return repo.search(query=query, year=year, author=author, title=title)
-    return repo.iter_records()
+        records = repo.search(query=query, year=year, author=author, title=title)
+    else:
+        records = repo.iter_records()
+    return [_record_to_dict(r, repo) for r in records]
 
 
 @app.get("/api/papers/{key}")
 def get_paper(key: str) -> dict | None:
     repo = get_repo()
-    entry = repo.load(key)
-    if entry is None:
+    rec = repo.load(key)
+    if rec is None:
         return None
 
     return {
-        "key": entry.key,
-        "entry_type": entry.entry_type,
-        **entry.fields,
-        "raw_bib": entry.raw,
+        "key": rec.key,
+        "entry_type": rec.entry_type,
+        **rec.fields,
+        "raw_bib": rec.raw_bib,
         "attachments": repo.list_attachments(key),
     }
 
@@ -61,10 +90,18 @@ def get_paper(key: str) -> dict | None:
 def download_attachment(key: str):
     """Try to download the full-text PDF for a paper."""
     repo = get_repo()
-    entry = repo.load(key)
-    if entry is None:
+    rec = repo.load(key)
+    if rec is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
 
+    from paper_vault.bibtex import BibEntry
+
+    entry = BibEntry(
+        entry_type=rec.entry_type,
+        key=rec.key,
+        fields=rec.fields,
+        raw=rec.raw_bib,
+    )
     attach_dir = repo.attachments_dir(key)
     result = download_paper_pdf(entry, attach_dir)
     return result
@@ -74,8 +111,8 @@ def download_attachment(key: str):
 async def upload_attachment(key: str, file: UploadFile):
     """Upload an attachment file for a paper."""
     repo = get_repo()
-    entry = repo.load(key)
-    if entry is None:
+    rec = repo.load(key)
+    if rec is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
 
     data = await file.read()
@@ -135,7 +172,7 @@ def create_paper(data: dict):
     if not key or not raw_bib:
         return JSONResponse({"error": "key and raw_bib required"}, status_code=400)
 
-    from .bibtex import BibEntry
+    from paper_vault.bibtex import BibEntry
 
     entry = BibEntry(
         entry_type=entry_type or "article",
@@ -152,10 +189,8 @@ def create_paper(data: dict):
         doi = fields.get("doi", "")
         if doi:
             try:
-                attach_dir = repo.papers_dir / key / "attachments"
+                attach_dir = repo.attachments_dir(key)
                 attach_dir.mkdir(parents=True, exist_ok=True)
-                from .downloader import download_paper_pdf
-
                 download_paper_pdf(entry, attach_dir)
             except Exception:
                 pass
@@ -179,10 +214,10 @@ def get_stats() -> dict:
     by_year: dict[str, int] = {}
 
     for rec in records:
-        t = rec.get("entry_type", "unknown")
+        t = rec.entry_type or "unknown"
         by_type[t] = by_type.get(t, 0) + 1
 
-        y = rec.get("year", "unknown")
+        y = rec.fields.get("year", "unknown")
         by_year[y] = by_year.get(y, 0) + 1
 
     return {
@@ -225,7 +260,8 @@ def delete_paper_permanently(key: str):
 @app.get("/api/trash")
 def list_trashed_papers() -> list[dict]:
     repo = get_repo()
-    return repo.iter_trashed_records()
+    records = repo.iter_trashed_records()
+    return [_trashed_record_to_dict(r, repo) for r in records]
 
 
 @app.get("/api/trash/stats")

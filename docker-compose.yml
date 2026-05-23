@@ -1,14 +1,14 @@
 services:
   backend:
     build:
-      context: ./backend
+      context: .
     expose:
       - "8000"
     volumes:
-      - ../data:/data
-      - ./backend/app:/app/app
+      - ./data:/data
+      - ./src:/app/src
     restart: unless-stopped
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn paper_vault.api:app --host 0.0.0.0 --port 8000 --reload
 
   frontend:
     build:
@@ -22,6 +22,7 @@ services:
       - ./frontend/vite.config.ts:/app/vite.config.ts
       - ./frontend/tsconfig.json:/app/tsconfig.json
       - ./frontend/package.json:/app/package.json
+      - /app/node_modules
     depends_on:
       - backend
     restart: unless-stopped
