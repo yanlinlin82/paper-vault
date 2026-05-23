@@ -315,8 +315,9 @@ export default function App() {
       {showAddDialog && (
         <AddPaperDialog
           onClose={() => setShowAddDialog(false)}
-          onAdded={() => {
+          onAdded={(key: string) => {
             setShowAddDialog(false);
+            setSelectedKey(key);
             handleRefreshAll();
           }}
         />

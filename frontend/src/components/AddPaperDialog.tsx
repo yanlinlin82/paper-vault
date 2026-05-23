@@ -4,7 +4,7 @@ import { lookupPaper, createPaper } from "../api";
 
 interface Props {
   onClose: () => void;
-  onAdded: () => void;
+  onAdded: (key: string) => void;
 }
 
 type Status = "idle" | "loading" | "preview" | "saving" | "error";
@@ -39,7 +39,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
     setError("");
 
     try {
-      await createPaper({
+      const result = await createPaper({
         key: preview.key,
         entry_type: preview.entry_type,
         fields: {
@@ -58,7 +58,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         raw_bib: preview.raw_bib,
         download_pdf: true,
       });
-      onAdded();
+      onAdded(result.key);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to save paper");
       setStatus("preview");
@@ -86,9 +86,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
 
         {/* ID input */}
         <div className="dialog-body">
-          <label className="dialog-label">
-            DOI, arXiv ID, PMID, or PMCID
-          </label>
+          <label className="dialog-label">DOI, arXiv ID, PMID, or PMCID</label>
           <div className="dialog-input-row">
             <input
               type="text"
