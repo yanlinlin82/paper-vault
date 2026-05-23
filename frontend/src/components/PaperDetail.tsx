@@ -5,6 +5,8 @@ import {
   attachmentUrl,
   downloadPdf,
   uploadAttachment,
+  updateAttachmentMeta,
+  deleteAttachment,
   fetchLabels,
   createLabel,
   addPaperLabel,
@@ -14,15 +16,24 @@ import {
   fetchAiData,
 } from "../api";
 import type { DownloadResult } from "../api";
-import type { LabelInfo } from "../types";
+import type { LabelInfo, Attachment } from "../types";
 import { labelColorClass } from "../labelColors";
 import AiPanel from "./AiPanel";
 import PdfViewer from "./PdfViewer";
+import Tabs from "./Tabs";
 
 function md(text: string): { __html: string } {
   return { __html: marked.parse(text, { async: false }) as string };
 }
-import Tabs from "./Tabs";
+
+function getBodyAttachment(atts?: Attachment[]): Attachment | undefined {
+  if (!atts) return undefined;
+  // Prefer the one explicitly marked as body
+  const body = atts.find((a) => a.is_body);
+  if (body) return body;
+  // Fallback: first PDF
+  return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
+}
 
 interface Props {
   paper: Paper | null;
@@ -50,6 +61,19 @@ export default function PaperDetail({
   const [pendingLabels, setPendingLabels] = useState<string[]>([]);
   const [newLabelName, setNewLabelName] = useState("");
   const [showPdfPath, setShowPdfPath] = useState<string | null>(null);
+
+  /* ---- Attachment upload dialog ---- */
+  const [showUploadDialog, setShowUploadDialog] = useState(false);
+  const [uploadDisplayName, setUploadDisplayName] = useState("");
+  const [uploadIsBody, setUploadIsBody] = useState(false);
+  const [uploadDescription, setUploadDescription] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+
+  /* ---- Attachment editing ---- */
+  const [editingAttName, setEditingAttName] = useState<string | null>(null);
+  const [editingDisplayName, setEditingDisplayName] = useState("");
+  const [editingDescription, setEditingDescription] = useState("");
+  const [confirmDeleteAtt, setConfirmDeleteAtt] = useState<string | null>(null);
 
   /* ---- AI translation state ---- */
   const [transResult, setTransResult] = useState<{
@@ -153,9 +177,10 @@ export default function PaperDetail({
 
   /* ---- show in folder ---- */
   const handleShowPdfFile = useCallback(async () => {
-    const att = paper?.attachments?.find((a) =>
-      a.name.toLowerCase().endsWith(".pdf"),
-    );
+    const bodyAtt = getBodyAttachment(paper?.attachments);
+    const att =
+      bodyAtt ||
+      paper?.attachments?.find((a) => a.name.toLowerCase().endsWith(".pdf"));
     if (!att) return;
     try {
       const config = await fetchConfig();
@@ -177,9 +202,92 @@ export default function PaperDetail({
     } catch (e: unknown) {
       console.error("Failed to get attachment path:", e);
     }
-  }, [paper?.key]);
+  }, [paper?.key, paper?.attachments]);
 
-  // Apply all pending changes at once
+  /* ---- upload dialog ---- */
+  const handleOpenUploadDialog = () => {
+    setUploadDisplayName("");
+    setUploadIsBody(false);
+    setUploadDescription("");
+    setUploadFile(null);
+    setShowUploadDialog(true);
+  };
+
+  const handleUploadFileSubmit = async () => {
+    if (!uploadFile) return;
+    setUploading(true);
+    try {
+      await uploadAttachment(
+        paper!.key,
+        uploadFile,
+        uploadDisplayName || uploadFile.name,
+        uploadIsBody,
+        uploadDescription || undefined,
+      );
+      onRefresh();
+      setDlState(null);
+      setShowUploadDialog(false);
+      setUploadFile(null);
+      setUploadDisplayName("");
+      setUploadIsBody(false);
+      setUploadDescription("");
+    } catch (err: unknown) {
+      alert(
+        `Upload failed: ${err instanceof Error ? err.message : "Unknown error"}`,
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  /* ---- attachment editing ---- */
+  const handleStartEditName = (att: Attachment) => {
+    setEditingAttName(att.name);
+    setEditingDisplayName(att.display_name || att.name);
+    setEditingDescription(att.description || "");
+  };
+
+  const handleSaveEditName = async () => {
+    if (!editingAttName || !paper) return;
+    const name = editingDisplayName.trim() || editingAttName;
+    try {
+      await updateAttachmentMeta(paper.key, editingAttName, {
+        display_name: name,
+        description: editingDescription || undefined,
+      });
+      onRefresh();
+    } catch (err: unknown) {
+      console.error("Failed to update attachment metadata:", err);
+    }
+    setEditingAttName(null);
+  };
+
+  const handleCancelEditName = () => {
+    setEditingAttName(null);
+  };
+
+  const handleSetAsBody = async (filename: string) => {
+    if (!paper) return;
+    try {
+      await updateAttachmentMeta(paper.key, filename, { is_body: true });
+      onRefresh();
+    } catch (err: unknown) {
+      console.error("Failed to set body attachment:", err);
+    }
+  };
+
+  const handleDeleteAttachment = async (filename: string) => {
+    if (!paper) return;
+    try {
+      await deleteAttachment(paper.key, filename);
+      onRefresh();
+      setConfirmDeleteAtt(null);
+    } catch (err: unknown) {
+      console.error("Failed to delete attachment:", err);
+    }
+  };
+
+  // Apply all pending label changes at once
   const handleApplyLabels = useCallback(async () => {
     if (!paper) return;
     const currentLabels = paper.labels ?? [];
@@ -245,10 +353,9 @@ export default function PaperDetail({
     );
   }
 
-  const pdfAttachment = paper.attachments.find((a) =>
-    a.name.toLowerCase().endsWith(".pdf"),
-  );
-  const hasPdf = !!pdfAttachment;
+  /* ---- body attachment detection ---- */
+  const bodyAttachment = getBodyAttachment(paper.attachments);
+  const hasPdf = !!bodyAttachment;
 
   /* ---- download ---- */
   const startDownload = async () => {
@@ -315,27 +422,6 @@ export default function PaperDetail({
     popupRef.current = null;
   };
 
-  /* ---- upload ---- */
-  const handleFilePick = () => fileInputRef.current?.click();
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      await uploadAttachment(paper.key, file);
-      onRefresh();
-      setDlState(null);
-    } catch (err: unknown) {
-      alert(
-        `Upload failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-      );
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
-
   /* ---- Labels popover ---- */
   const appliedCount = paper?.labels?.length ?? 0;
 
@@ -400,6 +486,95 @@ export default function PaperDetail({
           >
             Apply
           </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  /* ---- Upload dialog ---- */
+  const uploadDialog = showUploadDialog && view === "library" && (
+    <div
+      className="upload-dialog-overlay"
+      onClick={() => setShowUploadDialog(false)}
+    >
+      <div className="upload-dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="upload-dialog-header">
+          <span>Upload attachment</span>
+          <button
+            className="btn btn-small btn-cancel"
+            onClick={() => setShowUploadDialog(false)}
+          >
+            X
+          </button>
+        </div>
+        <div className="upload-dialog-body">
+          {!uploadFile && (
+            <button
+              className="btn btn-secondary"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Select file...
+            </button>
+          )}
+          {uploadFile && (
+            <>
+              <div className="upload-dialog-file">
+                <span className="upload-dialog-file-icon">
+                  {uploadFile.name.endsWith(".pdf") ? "PDF" : "FILE"}
+                </span>
+                <span className="upload-dialog-file-name">
+                  {uploadFile.name}
+                </span>
+                <span className="file-size">
+                  ({formatSize(uploadFile.size)})
+                </span>
+              </div>
+              <div className="upload-dialog-field">
+                <label>Display name</label>
+                <input
+                  type="text"
+                  value={uploadDisplayName}
+                  onChange={(e) => setUploadDisplayName(e.target.value)}
+                  placeholder={uploadFile.name}
+                />
+              </div>
+              <div className="upload-dialog-field">
+                <label>Description (optional)</label>
+                <textarea
+                  value={uploadDescription}
+                  onChange={(e) => setUploadDescription(e.target.value)}
+                  placeholder="Brief description of this file..."
+                  rows={2}
+                />
+              </div>
+              <label className="upload-dialog-checkbox">
+                <input
+                  type="checkbox"
+                  checked={uploadIsBody}
+                  onChange={(e) => setUploadIsBody(e.target.checked)}
+                />
+                <span>Mark as body (full text)</span>
+              </label>
+              <div className="upload-dialog-actions">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setUploadFile(null);
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  Change file
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleUploadFileSubmit}
+                  disabled={uploading}
+                >
+                  {uploading ? "Uploading..." : "Upload"}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -485,15 +660,124 @@ export default function PaperDetail({
         ) : (
           <ul className="detail-attachments">
             {paper.attachments.map((a) => (
-              <li key={a.name}>
-                <a
-                  href={attachmentUrl(paper.key, a.name)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {a.name}
-                  <span className="file-size">({formatSize(a.size)})</span>
-                </a>
+              <li key={a.name} className="detail-attachment-item">
+                <div className="detail-attachment-info">
+                  {editingAttName === a.name ? (
+                    <div className="detail-attachment-edit">
+                      <div className="detail-attachment-edit-row">
+                        <input
+                          type="text"
+                          value={editingDisplayName}
+                          onChange={(e) =>
+                            setEditingDisplayName(e.target.value)
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") handleSaveEditName();
+                            if (e.key === "Escape") handleCancelEditName();
+                          }}
+                          autoFocus
+                        />
+                      </div>
+                      <div className="detail-attachment-edit-row">
+                        <textarea
+                          value={editingDescription}
+                          onChange={(e) =>
+                            setEditingDescription(e.target.value)
+                          }
+                          placeholder="Brief description of this file..."
+                          rows={2}
+                        />
+                      </div>
+                      <div className="detail-attachment-edit-actions">
+                        <button
+                          className="btn btn-small btn-cancel"
+                          onClick={handleCancelEditName}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="btn btn-small"
+                          onClick={handleSaveEditName}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <a
+                        href={attachmentUrl(paper.key, a.name)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="detail-attachment-link"
+                      >
+                        <span className="detail-attachment-name">
+                          {a.display_name || a.name}
+                        </span>
+                        <span className="detail-attachment-filename">
+                          {a.name}
+                        </span>
+                        <span className="file-size">
+                          ({formatSize(a.size)})
+                        </span>
+                      </a>
+                      {a.is_body && (
+                        <span className="detail-attachment-badge badge-body">
+                          Body
+                        </span>
+                      )}
+                      {a.description && (
+                        <div className="detail-attachment-desc">
+                          {a.description}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+                {editingAttName !== a.name && (
+                  <div className="detail-attachment-actions">
+                    <button
+                      className="btn btn-small"
+                      title="Rename"
+                      onClick={() => handleStartEditName(a)}
+                    >
+                      Rename
+                    </button>
+                    {!a.is_body && (
+                      <button
+                        className="btn btn-small"
+                        title="Set as body (full text)"
+                        onClick={() => handleSetAsBody(a.name)}
+                      >
+                        Set as body
+                      </button>
+                    )}
+                    {confirmDeleteAtt === a.name ? (
+                      <span className="detail-attachment-confirm-delete">
+                        <button
+                          className="btn btn-small btn-danger"
+                          onClick={() => handleDeleteAttachment(a.name)}
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          className="btn btn-small btn-cancel"
+                          onClick={() => setConfirmDeleteAtt(null)}
+                        >
+                          Cancel
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        className="btn btn-small btn-danger"
+                        title="Delete attachment"
+                        onClick={() => setConfirmDeleteAtt(a.name)}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -598,8 +882,8 @@ export default function PaperDetail({
             label: "Read",
             content: (
               <PdfViewer
-                url={attachmentUrl(paper.key, pdfAttachment!.name)}
-                filename={pdfAttachment!.name}
+                url={attachmentUrl(paper.key, bodyAttachment!.name)}
+                filename={bodyAttachment!.name}
                 paperKey={paper.key}
               />
             ),
@@ -639,15 +923,26 @@ export default function PaperDetail({
                   Show PDF file
                 </button>
               )}
-              <button className="btn btn-secondary" onClick={handleFilePick}>
-                {uploading ? "Uploading..." : "Upload PDF"}
+              <button
+                className="btn btn-secondary"
+                onClick={handleOpenUploadDialog}
+              >
+                {uploading ? "Uploading..." : "Upload"}
               </button>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
                 style={{ display: "none" }}
-                onChange={handleFileUpload}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    setUploadFile(file);
+                    setUploadDisplayName(file.name.replace(/\.[^.]+$/, ""));
+                    setShowUploadDialog(true);
+                  }
+                  if (fileInputRef.current) fileInputRef.current.value = "";
+                }}
               />
               {polling && (
                 <button className="btn btn-small" onClick={stopPolling}>
@@ -780,6 +1075,8 @@ export default function PaperDetail({
           <code className="file-path-code">{showPdfPath}</code>
         </div>
       )}
+
+      {uploadDialog}
 
       <Tabs
         tabs={tabs}

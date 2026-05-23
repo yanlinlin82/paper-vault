@@ -1,4 +1,10 @@
-import type { AnnotationStore, LabelInfo, Paper, Stats } from "./types";
+import type {
+  AnnotationStore,
+  Attachment,
+  LabelInfo,
+  Paper,
+  Stats,
+} from "./types";
 
 const BASE = "/api";
 
@@ -48,15 +54,49 @@ export async function downloadPdf(key: string): Promise<DownloadResult> {
 export async function uploadAttachment(
   key: string,
   file: File,
+  displayName?: string,
+  isBody?: boolean,
+  description?: string,
 ): Promise<{ status: string; name: string; size: number }> {
   const form = new FormData();
   form.append("file", file);
+  if (displayName) form.append("display_name", displayName);
+  if (isBody) form.append("is_body", "true");
+  if (description) form.append("description", description);
   const res = await fetch(
     `${BASE}/papers/${encodeURIComponent(key)}/attachments`,
     { method: "POST", body: form },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+export async function updateAttachmentMeta(
+  key: string,
+  filename: string,
+  data: { display_name?: string; is_body?: boolean; description?: string },
+): Promise<Attachment> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/attachments/${encodeURIComponent(filename)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function deleteAttachment(
+  key: string,
+  filename: string,
+): Promise<void> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/attachments/${encodeURIComponent(filename)}`,
+    { method: "DELETE" },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
 export function attachmentUrl(key: string, filename: string): string {
