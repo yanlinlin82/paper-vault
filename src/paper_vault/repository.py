@@ -123,11 +123,13 @@ class PaperRepository:
         entry = entries[0]
         meta = self._load_meta(key)
         added_at = meta.get("added_at")
-        # Backfill added_at for papers created before tracking was added
+        # Backfill added_at for papers created before tracking was added.
+        # Use the .bib file mtime — it reflects the original creation time
+        # and is never touched by update_last_read.
         if added_at is None:
-            mfile = self._meta_file(key)
-            if mfile.exists():
-                mtime = datetime.fromtimestamp(mfile.stat().st_mtime, tz=timezone.utc)
+            bib_file = meta_file
+            if bib_file.exists():
+                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=timezone.utc)
                 added_at = mtime.isoformat()
                 meta["added_at"] = added_at
                 self._save_meta(key, meta)
@@ -377,6 +379,12 @@ class PaperRepository:
         """Update the last_read_at timestamp for a paper. Returns True on success."""
         meta = self._load_meta(key)
         meta["last_read_at"] = datetime.now(timezone.utc).isoformat()
+        # Backfill added_at from bib file before saving, so we never lose it
+        if "added_at" not in meta:
+            bib_file = self.meta_file(key)
+            if bib_file.exists():
+                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=timezone.utc)
+                meta["added_at"] = mtime.isoformat()
         return self._save_meta(key, meta)
 
     # ── Trash ──────────────────────────────────────────────────────
