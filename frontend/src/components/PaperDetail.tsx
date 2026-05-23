@@ -446,7 +446,65 @@ export default function PaperDetail({
         )}
       </div>
 
-      {/* Abstract */}
+      {/* Metadata */}
+      <div className="detail-section">
+        <div className="detail-section-title">Details</div>
+        {metaFields
+          .filter(([, v]) => v)
+          .map(([label, value]) => (
+            <div className="detail-field" key={label}>
+              <span className="field-label">{label}</span>
+              <span className="field-value">
+                {label === "DOI" && value ? (
+                  <a
+                    href={`https://doi.org/${value}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {value}
+                  </a>
+                ) : label === "URL" && value ? (
+                  <a href={value} target="_blank" rel="noopener noreferrer">
+                    {value}
+                  </a>
+                ) : (
+                  value
+                )}
+              </span>
+            </div>
+          ))}
+      </div>
+
+      {/* Attachments */}
+      <div className="detail-section">
+        <div className="detail-section-title">
+          Attachments ({paper.attachments.length})
+        </div>
+        {paper.attachments.length === 0 ? (
+          <p className="detail-empty-hint">No attachments yet.</p>
+        ) : (
+          <ul className="detail-attachments">
+            {paper.attachments.map((a) => (
+              <li key={a.name}>
+                <a
+                  href={attachmentUrl(paper.key, a.name)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {a.name}
+                  <span className="file-size">({formatSize(a.size)})</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+
+  const summaryContent = (
+    <div className="detail-info">
+      {/* Abstract (English) */}
       {paper.abstract && (
         <div className="detail-section">
           <div className="detail-section-title">Abstract</div>
@@ -518,64 +576,9 @@ export default function PaperDetail({
           </div>
         )}
       </div>
-
-      {/* Metadata */}
-      <div className="detail-section">
-        <div className="detail-section-title">Details</div>
-        {metaFields
-          .filter(([, v]) => v)
-          .map(([label, value]) => (
-            <div className="detail-field" key={label}>
-              <span className="field-label">{label}</span>
-              <span className="field-value">
-                {label === "DOI" && value ? (
-                  <a
-                    href={`https://doi.org/${value}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {value}
-                  </a>
-                ) : label === "URL" && value ? (
-                  <a href={value} target="_blank" rel="noopener noreferrer">
-                    {value}
-                  </a>
-                ) : (
-                  value
-                )}
-              </span>
-            </div>
-          ))}
-      </div>
-
-      {/* Attachments */}
-      <div className="detail-section">
-        <div className="detail-section-title">
-          Attachments ({paper.attachments.length})
-        </div>
-        {paper.attachments.length === 0 ? (
-          <p className="detail-empty-hint">No attachments yet.</p>
-        ) : (
-          <ul className="detail-attachments">
-            {paper.attachments.map((a) => (
-              <li key={a.name}>
-                <a
-                  href={attachmentUrl(paper.key, a.name)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {a.name}
-                  <span className="file-size">({formatSize(a.size)})</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </div>
   );
 
-  /* ---- bibtex tab content ---- */
   const bibtexContent = (
     <div className="detail-info">
       <div className="detail-section">
@@ -585,9 +588,9 @@ export default function PaperDetail({
     </div>
   );
 
-  /* ---- tabs ---- */
   const tabs = [
     { id: "info", label: "Info", content: infoContent },
+    { id: "summary", label: "Summary", content: summaryContent },
     ...(hasPdf
       ? [
           {
@@ -779,7 +782,12 @@ export default function PaperDetail({
       )}
 
       {/* Tabs */}
-      <Tabs tabs={tabs} defaultTab={hasPdf ? "read" : "info"} key={paper.key} />
+      <Tabs
+        tabs={tabs}
+        defaultTab={hasPdf ? "read" : "info"}
+        keepMounted
+        key={paper.key}
+      />
     </div>
   );
 }

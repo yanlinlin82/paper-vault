@@ -9,9 +9,15 @@ interface Tab {
 interface Props {
   tabs: Tab[];
   defaultTab?: string;
+  /**
+   * When true, all tab contents stay mounted (hidden with CSS)
+   * instead of being unmounted when inactive. This avoids
+   * aborting async operations (e.g. PDF.js worker tasks).
+   */
+  keepMounted?: boolean;
 }
 
-export default function Tabs({ tabs, defaultTab }: Props) {
+export default function Tabs({ tabs, defaultTab, keepMounted }: Props) {
   const [activeId, setActiveId] = useState(defaultTab || tabs[0]?.id || "");
 
   return (
@@ -28,7 +34,16 @@ export default function Tabs({ tabs, defaultTab }: Props) {
         ))}
       </nav>
       <div className="tabs-content">
-        {tabs.find((t) => t.id === activeId)?.content}
+        {keepMounted
+          ? tabs.map((tab) => (
+              <div
+                key={tab.id}
+                style={{ display: activeId === tab.id ? "" : "none" }}
+              >
+                {tab.content}
+              </div>
+            ))
+          : tabs.find((t) => t.id === activeId)?.content}
       </div>
     </div>
   );
