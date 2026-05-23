@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from "react";
 import type { Paper } from "../types";
 import { attachmentUrl, downloadPdf, uploadAttachment } from "../api";
 import type { DownloadResult } from "../api";
+import PdfViewer from "./PdfViewer";
+import Tabs from "./Tabs";
 
 interface Props {
   paper: Paper | null;
@@ -17,7 +19,7 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Cleanup polling on unmount
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
@@ -25,6 +27,21 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
         popupRef.current.close();
     };
   }, []);
+
+  // Reset download state when switching papers
+  useEffect(() => {
+    setDlState(null);
+    setDlLoading(false);
+    setPolling(false);
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    if (popupRef.current && !popupRef.current.closed) {
+      popupRef.current.close();
+    }
+    popupRef.current = null;
+  }, [paper?.key]);
 
   if (!paper) {
     return (
@@ -34,21 +51,10 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
     );
   }
 
-  const metaFields: [string, string | undefined][] = [
-    ["Key", paper.key],
-    ["Type", paper.entry_type],
-    ["Journal", paper.journal],
-    ["DOI", paper.doi],
-    ["URL", paper.url],
-    ["Volume", paper.volume],
-    ["Issue", paper.number],
-    ["Pages", paper.pages],
-    ["Publisher", paper.publisher],
-  ];
-
   const pdfAttachment = paper.attachments.find((a) =>
     a.name.toLowerCase().endsWith(".pdf"),
   );
+  const hasPdf = !!pdfAttachment;
 
   /* ---- download ---- */
   const startDownload = async () => {
@@ -76,13 +82,9 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
   /* ---- auth popup + polling ---- */
   const startAuthFlow = (authUrl: string) => {
     setPolling(true);
-
-    // Open popup
     popupRef.current = window.open(authUrl, "auth", "width=800,height=700");
 
-    // Poll every 3 seconds until the popup closes or download succeeds
     pollTimerRef.current = setInterval(async () => {
-      // If the user closed the popup without finishing, stop
       if (!popupRef.current || popupRef.current.closed) {
         stopPolling();
         setDlState((prev) =>
@@ -96,8 +98,6 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
         );
         return;
       }
-
-      // Retry download
       try {
         const result = await downloadPdf(paper.key);
         if (result.status === "ok") {
@@ -106,7 +106,7 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
           onRefresh();
         }
       } catch {
-        // Ignore errors during polling
+        // ignore polling errors
       }
     }, 3000);
   };
@@ -117,21 +117,16 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
-    if (popupRef.current && !popupRef.current.closed) {
-      popupRef.current.close();
-    }
+    if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
     popupRef.current = null;
   };
 
   /* ---- upload ---- */
-  const handleFilePick = () => {
-    fileInputRef.current?.click();
-  };
+  const handleFilePick = () => fileInputRef.current?.click();
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     setUploading(true);
     try {
       await uploadAttachment(paper.key, file);
@@ -147,124 +142,21 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
     }
   };
 
-  return (
-    <div className="paper-detail">
-      {/* Header */}
-      <div className="detail-header">
-        <div className="detail-title">{paper.title || "(no title)"}</div>
-        {paper.author && <div className="detail-authors">{paper.author}</div>}
-        {paper.journal && <div className="detail-journal">{paper.journal}</div>}
-      </div>
+  /* ---- info tab content ---- */
+  const metaFields: [string, string | undefined][] = [
+    ["Key", paper.key],
+    ["Type", paper.entry_type],
+    ["Journal", paper.journal],
+    ["DOI", paper.doi],
+    ["URL", paper.url],
+    ["Volume", paper.volume],
+    ["Issue", paper.number],
+    ["Pages", paper.pages],
+    ["Publisher", paper.publisher],
+  ];
 
-      {/* Toolbar */}
-      <div className="detail-toolbar">
-        <button
-          className="btn btn-primary"
-          onClick={startDownload}
-          disabled={dlLoading || polling}
-        >
-          {dlLoading
-            ? "Checking..."
-            : polling
-              ? "Authenticating..."
-              : "Download PDF"}
-        </button>
-        <button className="btn btn-secondary" onClick={handleFilePick}>
-          {uploading ? "Uploading..." : "Upload PDF"}
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
-          style={{ display: "none" }}
-          onChange={handleFileUpload}
-        />
-        {polling && (
-          <button className="btn btn-small" onClick={stopPolling}>
-            Cancel
-          </button>
-        )}
-      </div>
-
-      {/* Download status */}
-      {dlState && (
-        <div className={`detail-alert detail-alert--${dlState.status}`}>
-          <p>{dlState.message}</p>
-
-          {dlState.status === "ok" && dlState.files.length > 0 && (
-            <ul className="detail-alert-files">
-              {dlState.files.map((f) => (
-                <li key={f.name}>
-                  <a
-                    href={attachmentUrl(paper.key, f.name)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {f.name}
-                  </a>
-                  <span className="source-label">({f.label})</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {dlState.status === "auth_required" && dlState.auth_url && (
-            <div className="detail-auth-box">
-              <p>
-                A popup has been opened for you to sign in at{" "}
-                <strong>{dlState.auth_url.label}</strong>. After logging in, the
-                download will retry automatically.
-              </p>
-              <p className="detail-auth-hint">
-                If the popup was blocked,{" "}
-                <button
-                  className="btn btn-small"
-                  onClick={() => startAuthFlow(dlState.auth_url!.url)}
-                >
-                  click here
-                </button>{" "}
-                to open it again.
-              </p>
-            </div>
-          )}
-
-          {dlState.errors && dlState.errors.length > 0 && (
-            <details className="detail-errors">
-              <summary>Details</summary>
-              <ul>
-                {dlState.errors.map((e, i) => (
-                  <li key={i}>{e}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
-      )}
-
-      {/* Inline PDF viewer */}
-      {pdfAttachment && (
-        <div className="detail-section">
-          <div className="detail-section-title">
-            PDF Preview
-            <a
-              className="detail-section-link"
-              href={attachmentUrl(paper.key, pdfAttachment.name)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open in new tab
-            </a>
-          </div>
-          <div className="pdf-viewer">
-            <embed
-              src={attachmentUrl(paper.key, pdfAttachment.name)}
-              type="application/pdf"
-              title={pdfAttachment.name}
-            />
-          </div>
-        </div>
-      )}
-
+  const infoContent = (
+    <div className="detail-info">
       {/* Abstract */}
       {paper.abstract && (
         <div className="detail-section">
@@ -308,10 +200,7 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
           Attachments ({paper.attachments.length})
         </div>
         {paper.attachments.length === 0 ? (
-          <p className="detail-empty-hint">
-            No attachments yet. Use the buttons above to download or upload a
-            PDF.
-          </p>
+          <p className="detail-empty-hint">No attachments yet.</p>
         ) : (
           <ul className="detail-attachments">
             {paper.attachments.map((a) => (
@@ -329,12 +218,134 @@ export default function PaperDetail({ paper, onRefresh }: Props) {
           </ul>
         )}
       </div>
+    </div>
+  );
 
-      {/* BibTeX */}
+  /* ---- bibtex tab content ---- */
+  const bibtexContent = (
+    <div className="detail-info">
       <div className="detail-section">
         <div className="detail-section-title">BibTeX</div>
         <pre className="detail-bibtex">{paper.raw_bib}</pre>
       </div>
+    </div>
+  );
+
+  /* ---- tabs ---- */
+  const tabs = [
+    ...(hasPdf
+      ? [
+          {
+            id: "read",
+            label: "Read",
+            content: (
+              <PdfViewer
+                url={attachmentUrl(paper.key, pdfAttachment!.name)}
+                filename={pdfAttachment!.name}
+              />
+            ),
+          },
+        ]
+      : []),
+    { id: "info", label: "Info", content: infoContent },
+    { id: "bibtex", label: "BibTeX", content: bibtexContent },
+  ];
+
+  return (
+    <div className="paper-detail">
+      {/* Header */}
+      <div className="detail-header">
+        <div className="detail-title">{paper.title || "(no title)"}</div>
+        {paper.author && <div className="detail-authors">{paper.author}</div>}
+        {paper.journal && <div className="detail-journal">{paper.journal}</div>}
+      </div>
+
+      {/* Toolbar */}
+      <div className="detail-toolbar">
+        <button
+          className="btn btn-primary"
+          onClick={startDownload}
+          disabled={dlLoading || polling}
+        >
+          {dlLoading
+            ? "Checking..."
+            : polling
+              ? "Authenticating..."
+              : hasPdf
+                ? "Re-download PDF"
+                : "Download PDF"}
+        </button>
+        <button className="btn btn-secondary" onClick={handleFilePick}>
+          {uploading ? "Uploading..." : "Upload PDF"}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
+          style={{ display: "none" }}
+          onChange={handleFileUpload}
+        />
+        {polling && (
+          <button className="btn btn-small" onClick={stopPolling}>
+            Cancel
+          </button>
+        )}
+      </div>
+
+      {/* Download status */}
+      {dlState && (
+        <div className={`detail-alert detail-alert--${dlState.status}`}>
+          <p>{dlState.message}</p>
+          {dlState.status === "ok" && dlState.files.length > 0 && (
+            <ul className="detail-alert-files">
+              {dlState.files.map((f) => (
+                <li key={f.name}>
+                  <a
+                    href={attachmentUrl(paper.key, f.name)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {f.name}
+                  </a>
+                  <span className="source-label">({f.label})</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {dlState.status === "auth_required" && dlState.auth_url && (
+            <div className="detail-auth-box">
+              <p>
+                A popup has been opened for you to sign in at{" "}
+                <strong>{dlState.auth_url.label}</strong>. After logging in, the
+                download will retry automatically.
+              </p>
+              <p className="detail-auth-hint">
+                If the popup was blocked,{" "}
+                <button
+                  className="btn btn-small"
+                  onClick={() => startAuthFlow(dlState.auth_url!.url)}
+                >
+                  click here
+                </button>{" "}
+                to open it again.
+              </p>
+            </div>
+          )}
+          {dlState.errors && dlState.errors.length > 0 && (
+            <details className="detail-errors">
+              <summary>Details</summary>
+              <ul>
+                {dlState.errors.map((e, i) => (
+                  <li key={i}>{e}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+
+      {/* Tabs */}
+      <Tabs tabs={tabs} defaultTab={hasPdf ? "read" : "info"} />
     </div>
   );
 }
