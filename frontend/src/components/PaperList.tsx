@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
+import { labelColorClass } from "../labelColors";
 
 interface Props {
   papers: Paper[];
@@ -70,6 +71,18 @@ export default function PaperList({
             {paper.author && <span>{truncateAuthors(paper.author, 40)}</span>}
             <span className="item-type">{paper.entry_type}</span>
           </div>
+          {paper.labels.length > 0 && (
+            <div className="item-labels">
+              {paper.labels.map((lbl) => (
+                <span
+                  key={lbl}
+                  className={`item-label-badge ${labelColorClass(lbl)}`}
+                >
+                  {lbl}
+                </span>
+              ))}
+            </div>
+          )}
           {(onTrash || onRestore || onDeleteForever) && (
             <div className="item-actions" onClick={(e) => e.stopPropagation()}>
               {onTrash && (

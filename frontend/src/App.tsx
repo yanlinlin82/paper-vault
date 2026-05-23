@@ -58,6 +58,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string | null>(null);
+  const [filterLabel, setFilterLabel] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     loadNumber(LS_KEY_SIDEBAR, 220),
@@ -74,9 +75,10 @@ export default function App() {
   const loadPapers = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchPapers(
-        searchQuery ? { query: searchQuery } : undefined,
-      );
+      const params: Record<string, string> = {};
+      if (searchQuery) params.query = searchQuery;
+      if (filterLabel) params.label = filterLabel;
+      const data = await fetchPapers(params);
       let filtered = data;
       if (filterYear) {
         filtered = filtered.filter((p) => p.year === filterYear);
@@ -91,7 +93,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, filterYear, filterType]);
+  }, [searchQuery, filterYear, filterType, filterLabel]);
 
   // ── Load trashed papers ─────────────────────────────────────────
 
@@ -220,6 +222,7 @@ export default function App() {
     setSearchQuery("");
     setFilterYear(null);
     setFilterType(null);
+    setFilterLabel(null);
   }, []);
 
   // ── Derived state ───────────────────────────────────────────────
@@ -256,8 +259,10 @@ export default function App() {
           trashCount={trashCount}
           filterYear={filterYear}
           filterType={filterType}
+          filterLabel={filterLabel}
           onFilterYear={setFilterYear}
           onFilterType={setFilterType}
+          onFilterLabel={setFilterLabel}
           onViewChange={handleViewChange}
           style={{ width: sidebarWidth }}
         />

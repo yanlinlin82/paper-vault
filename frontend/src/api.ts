@@ -1,4 +1,4 @@
-import type { AnnotationStore, Paper, Stats } from "./types";
+import type { AnnotationStore, LabelInfo, Paper, Stats } from "./types";
 
 const BASE = "/api";
 
@@ -7,12 +7,14 @@ export async function fetchPapers(params?: {
   year?: string;
   author?: string;
   title?: string;
+  label?: string;
 }): Promise<Paper[]> {
   const search = new URLSearchParams();
   if (params?.query) search.set("query", params.query);
   if (params?.year) search.set("year", params.year);
   if (params?.author) search.set("author", params.author);
   if (params?.title) search.set("title", params.title);
+  if (params?.label) search.set("label", params.label);
   const qs = search.toString();
   const url = `${BASE}/papers${qs ? "?" + qs : ""}`;
   const res = await fetch(url);
@@ -165,6 +167,83 @@ export async function deleteAnnotationsFile(
     { method: "DELETE" },
   );
   return res.ok;
+}
+
+/* ===== Labels API ===== */
+
+export async function fetchLabels(): Promise<LabelInfo[]> {
+  const res = await fetch(`${BASE}/labels`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function createLabel(name: string): Promise<void> {
+  const res = await fetch(`${BASE}/labels`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function renameLabel(
+  oldName: string,
+  newName: string,
+): Promise<void> {
+  const res = await fetch(`${BASE}/labels/${encodeURIComponent(oldName)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: newName }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function deleteLabel(name: string): Promise<void> {
+  const res = await fetch(`${BASE}/labels/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function addPaperLabel(
+  key: string,
+  label: string,
+): Promise<string[]> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/labels/${encodeURIComponent(label)}`,
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.labels;
+}
+
+export async function removePaperLabel(
+  key: string,
+  label: string,
+): Promise<string[]> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/labels/${encodeURIComponent(label)}`,
+    { method: "DELETE" },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.labels;
 }
 
 export interface DownloadResult {

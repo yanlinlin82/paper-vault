@@ -1,5 +1,8 @@
+import { useState, useEffect } from "react";
 import type { CSSProperties } from "react";
-import type { Stats } from "../types";
+import type { LabelInfo, Stats } from "../types";
+import { fetchLabels, createLabel } from "../api";
+import { labelColorClass } from "../labelColors";
 
 interface Props {
   stats: Stats | null;
@@ -7,10 +10,44 @@ interface Props {
   trashCount: number;
   filterYear: string | null;
   filterType: string | null;
+  filterLabel: string | null;
   onFilterYear: (year: string | null) => void;
   onFilterType: (type: string | null) => void;
+  onFilterLabel: (label: string | null) => void;
   onViewChange: (view: "library" | "trash") => void;
   style?: CSSProperties;
+}
+
+/* ---- Tree node type ---- */
+interface TreeNode {
+  name: string; // full path
+  label: string; // display name (last segment)
+  count: number;
+  children: TreeNode[];
+}
+
+function buildTree(labels: LabelInfo[]): TreeNode[] {
+  const root: TreeNode[] = [];
+
+  for (const li of labels) {
+    const parts = li.name.split("/");
+    let current = root;
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const fullName = parts.slice(0, i + 1).join("/");
+      let existing = current.find((n) => n.name === fullName);
+      if (!existing) {
+        existing = { name: fullName, label: part, count: 0, children: [] };
+        current.push(existing);
+      }
+      // Accumulate count at parent level
+      existing.count += li.count;
+      current = existing.children;
+    }
+  }
+
+  return root;
 }
 
 export default function Sidebar({
@@ -19,11 +56,26 @@ export default function Sidebar({
   trashCount,
   filterYear,
   filterType,
+  filterLabel,
   onFilterYear,
   onFilterType,
+  onFilterLabel,
   onViewChange,
   style,
 }: Props) {
+  const [labels, setLabels] = useState<LabelInfo[]>([]);
+  const [showCreateInput, setShowCreateInput] = useState(false);
+  const [newLabelName, setNewLabelName] = useState("");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (view === "library") {
+      fetchLabels()
+        .then(setLabels)
+        .catch(() => {});
+    }
+  }, [view, stats]);
+
   const years = stats
     ? Object.entries(stats.by_year).sort(([a], [b]) => Number(b) - Number(a))
     : [];
@@ -31,23 +83,153 @@ export default function Sidebar({
     ? Object.entries(stats.by_type).sort(([, a], [, b]) => b - a)
     : [];
 
+  const tree = buildTree(labels);
+
+  const handleCreateLabel = async () => {
+    const name = newLabelName.trim();
+    if (!name) return;
+    try {
+      await createLabel(name);
+      const updated = await fetchLabels();
+      setLabels(updated);
+      setNewLabelName("");
+      setShowCreateInput(false);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLabelClick = (label: string) => {
+    onViewChange("library");
+    onFilterYear(null);
+    onFilterType(null);
+    onFilterLabel(filterLabel === label ? null : label);
+  };
+
+  const toggleCollapse = (name: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) {
+        next.delete(name);
+      } else {
+        next.add(name);
+      }
+      return next;
+    });
+  };
+
+  const isAllActive =
+    view === "library" && !filterYear && !filterType && !filterLabel;
+
+  /* ---- Render tree node ---- */
+  const renderTree = (nodes: TreeNode[], depth: number): React.ReactNode[] => {
+    return nodes
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .flatMap((node) => {
+        const isCollapsed = collapsed.has(node.name);
+        const hasChildren = node.children.length > 0;
+        const isActive = filterLabel === node.name;
+
+        const items: React.ReactNode[] = [];
+
+        items.push(
+          <div
+            key={node.name}
+            className={`sidebar-tree-item ${isActive ? "active" : ""}`}
+            style={{ paddingLeft: 8 + depth * 16 }}
+          >
+            {hasChildren ? (
+              <span
+                className="sidebar-tree-arrow"
+                onClick={() => toggleCollapse(node.name)}
+              >
+                {isCollapsed ? "\u25B6" : "\u25BC"}
+              </span>
+            ) : (
+              <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
+            )}
+            <button
+              className="sidebar-tree-label"
+              onClick={() => handleLabelClick(node.name)}
+            >
+              <span
+                className={`sidebar-label-dot ${labelColorClass(node.name)}`}
+              />
+              <span className="sidebar-label-name">{node.label}</span>
+              <span className="count">{node.count}</span>
+            </button>
+          </div>,
+        );
+
+        if (hasChildren && !isCollapsed) {
+          items.push(...renderTree(node.children, depth + 1));
+        }
+
+        return items;
+      });
+  };
+
   return (
     <aside className="sidebar" style={style}>
       {/* My Library */}
       <div className="sidebar-section">
         <div className="sidebar-section-title">Library</div>
         <button
-          className={`sidebar-item ${view === "library" && !filterYear && !filterType ? "active" : ""}`}
+          className={`sidebar-item ${isAllActive ? "active" : ""}`}
           onClick={() => {
             onViewChange("library");
             onFilterYear(null);
             onFilterType(null);
+            onFilterLabel(null);
           }}
         >
           <span>All Papers</span>
           {stats && <span className="count">{stats.total}</span>}
         </button>
       </div>
+
+      {/* Labels */}
+      {view === "library" && (
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">
+            <span>Labels</span>
+            <button
+              className="btn-icon"
+              title="Create label"
+              onClick={() => setShowCreateInput(true)}
+            >
+              +
+            </button>
+          </div>
+          {showCreateInput && (
+            <div className="sidebar-create-input">
+              <input
+                type="text"
+                placeholder="Label name (use / for hierarchy)"
+                value={newLabelName}
+                onChange={(e) => setNewLabelName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleCreateLabel();
+                  if (e.key === "Escape") {
+                    setShowCreateInput(false);
+                    setNewLabelName("");
+                  }
+                }}
+                autoFocus
+              />
+              <button className="btn btn-small" onClick={handleCreateLabel}>
+                Add
+              </button>
+            </div>
+          )}
+          {labels.length === 0 && !showCreateInput && (
+            <div className="sidebar-empty-hint">No labels yet</div>
+          )}
+          {labels.length > 0 && (
+            <div className="sidebar-tree">{renderTree(tree, 0)}</div>
+          )}
+        </div>
+      )}
 
       {/* By Year */}
       {view === "library" && years.length > 0 && (
@@ -60,6 +242,7 @@ export default function Sidebar({
               onClick={() => {
                 onViewChange("library");
                 onFilterYear(filterYear === year ? null : year);
+                onFilterLabel(null);
               }}
             >
               <span>{year}</span>
@@ -80,6 +263,7 @@ export default function Sidebar({
               onClick={() => {
                 onViewChange("library");
                 onFilterType(filterType === type ? null : type);
+                onFilterLabel(null);
               }}
             >
               <span>{type}</span>

@@ -178,7 +178,8 @@ def list_papers() -> None:
         title = rec.fields.get("title", "")
         author = rec.fields.get("author", "")
         year = rec.fields.get("year", "")
-        typer.echo(f"- {rec.key}: {title} | {author} | {year}")
+        labels = " ".join(f"[{L}]" for L in rec.labels) if rec.labels else ""
+        typer.echo(f"- {rec.key}: {title} | {author} | {year}  {labels}")
 
 
 @app.command()
@@ -206,16 +207,18 @@ def search(
     year: Annotated[str | None, typer.Option(help="Filter by year")] = None,
     author: Annotated[str | None, typer.Option(help="Filter by author")] = None,
     title: Annotated[str | None, typer.Option(help="Filter by title")] = None,
+    label: Annotated[str | None, typer.Option(help="Filter by label")] = None,
 ) -> None:
     """Search papers on file-level metadata."""
     repo = get_repo()
-    records = repo.search(query=query, year=year, author=author, title=title)
+    records = repo.search(query=query, year=year, author=author, title=title, label=label)
     if not records:
         typer.echo("No papers matched.")
         return
 
     for rec in records:
-        typer.echo(f"- {rec.key}: {rec.fields.get('title', '')}")
+        labels = " ".join(f"[{L}]" for L in rec.labels) if rec.labels else ""
+        typer.echo(f"- {rec.key}: {rec.fields.get('title', '')}  {labels}")
 
 
 @app.command()
@@ -254,6 +257,7 @@ def export_bib(
     year: Annotated[str | None, typer.Option(help="Filter by year")] = None,
     author: Annotated[str | None, typer.Option(help="Filter by author")] = None,
     title: Annotated[str | None, typer.Option(help="Filter by title")] = None,
+    label: Annotated[str | None, typer.Option(help="Filter by label")] = None,
     key: Annotated[list[str], typer.Option("--key", help="Explicit key, repeatable")] = [],
 ) -> None:
     """Export selected papers into a single BibTeX file."""
@@ -264,10 +268,90 @@ def export_bib(
         year=year,
         author=author,
         title=title,
+        label=label,
         keys=key or None,
     )
     typer.echo(f"Exported entries: {count}")
     typer.echo(f"Output: {output_file}")
+
+
+# ── Labels subcommand group ────────────────────────────────────────
+
+
+labels_app = typer.Typer(help="Manage labels.")
+app.add_typer(labels_app, name="labels")
+
+
+@labels_app.command("list")
+def list_labels() -> None:
+    """List all labels with paper counts."""
+    repo = get_repo()
+    items = repo.list_labels()
+    if not items:
+        typer.echo("No labels.")
+        return
+    for li in items:
+        typer.echo(f"- {li.name} ({li.count})")
+
+
+@labels_app.command()
+def create(name: str) -> None:
+    """Create a new label."""
+    repo = get_repo()
+    ok = repo.create_label(name)
+    if ok:
+        typer.echo(f"Created label: {name}")
+    else:
+        typer.echo(f"Label already exists: {name}")
+        raise typer.Exit(code=1)
+
+
+@labels_app.command()
+def rename(old: str, new: str) -> None:
+    """Rename a label."""
+    repo = get_repo()
+    ok = repo.rename_label(old, new)
+    if ok:
+        typer.echo(f"Renamed label '{old}' to '{new}'")
+    else:
+        typer.echo(f"Cannot rename: '{old}' not found or '{new}' already exists")
+        raise typer.Exit(code=1)
+
+
+@labels_app.command()
+def delete(name: str) -> None:
+    """Delete a label (removes from all papers)."""
+    repo = get_repo()
+    ok = repo.delete_label(name)
+    if ok:
+        typer.echo(f"Deleted label: {name}")
+    else:
+        typer.echo(f"Label not found: {name}")
+        raise typer.Exit(code=1)
+
+
+@labels_app.command()
+def add(key: str, label: str) -> None:
+    """Add a label to a paper."""
+    repo = get_repo()
+    ok = repo.add_paper_label(key, label)
+    if ok:
+        typer.echo(f"Added label '{label}' to {key}")
+    else:
+        typer.echo(f"Cannot add: label '{label}' not found or already applied")
+        raise typer.Exit(code=1)
+
+
+@labels_app.command()
+def remove(key: str, label: str) -> None:
+    """Remove a label from a paper."""
+    repo = get_repo()
+    ok = repo.remove_paper_label(key, label)
+    if ok:
+        typer.echo(f"Removed label '{label}' from {key}")
+    else:
+        typer.echo(f"Label '{label}' not applied to {key}")
+        raise typer.Exit(code=1)
 
 
 @app.command(hidden=True)

@@ -14,6 +14,7 @@ export interface Paper {
   abstract?: string;
   raw_bib: string;
   attachments: Attachment[];
+  labels: string[];
 }
 
 export interface Attachment {
@@ -59,6 +60,11 @@ export type Annotation = TextHighlight | FreeAnnotation;
 export interface AnnotationStore {
   formatVersion: number;
   annotations: Annotation[];
+}
+
+export interface LabelInfo {
+  name: string;
+  count: number;
 }
 
 export interface Stats {
