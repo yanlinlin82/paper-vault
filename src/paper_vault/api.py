@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, Query, UploadFile
+from fastapi import FastAPI, Form, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -50,11 +50,28 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
 
 def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
     attach_dir = repo.trash_dir / rec.key / "attachments"
+    # Try to load attachment metadata from trash
+    meta_path = repo.trash_dir / rec.key / "attachments.json"
+    meta: dict[str, dict] = {}
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            pass
     files: list[dict] = []
     if attach_dir.exists():
         for item in sorted(attach_dir.iterdir()):
             if item.is_file():
-                files.append({"name": item.name, "size": item.stat().st_size})
+                info = meta.get(item.name, {})
+                files.append(
+                    {
+                        "name": item.name,
+                        "size": item.stat().st_size,
+                        "display_name": info.get("display_name", item.name),
+                        "is_body": info.get("is_body", False),
+                        "description": info.get("description", ""),
+                    }
+                )
     return {
         "key": rec.key,
         "entry_type": rec.entry_type,
@@ -127,11 +144,25 @@ def download_attachment(key: str):
     )
     attach_dir = repo.attachments_dir(key)
     result = download_paper_pdf(entry, attach_dir)
+    if result.get("status") == "ok":
+        for f in result.get("files", []):
+            repo.update_attachment_meta(
+                key,
+                f["name"],
+                display_name="Full Text",
+                is_body=True,
+            )
     return result
 
 
 @app.post("/api/papers/{key}/attachments")
-async def upload_attachment(key: str, file: UploadFile):
+async def upload_attachment(
+    key: str,
+    file: UploadFile,
+    display_name: str = Form(None),
+    is_body: bool = Form(False),
+    description: str = Form(None),
+):
     """Upload an attachment file for a paper."""
     repo = get_repo()
     rec = repo.load(key)
@@ -140,7 +171,14 @@ async def upload_attachment(key: str, file: UploadFile):
 
     data = await file.read()
     filename = file.filename or "attachment.pdf"
-    repo.save_attachment(key, filename, data)
+    repo.save_attachment(
+        key,
+        filename,
+        data,
+        display_name=display_name,
+        is_body=is_body,
+        description=description,
+    )
 
     return {"status": "ok", "name": filename, "size": len(data)}
 
@@ -161,6 +199,41 @@ def serve_attachment(key: str, filename: str):
 
     media_type = _guess_media_type(filename)
     return FileResponse(str(file_path), media_type=media_type)
+
+
+@app.put("/api/papers/{key}/attachments/{filename}", response_model=None)
+def update_attachment(
+    key: str,
+    filename: str,
+    data: dict,
+) -> dict | JSONResponse:
+    """Update attachment metadata (display_name, is_body)."""
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+
+    display_name = data.get("display_name")
+    is_body = data.get("is_body")
+    description = data.get("description")
+    result = repo.update_attachment_meta(
+        key,
+        filename,
+        display_name=display_name,
+        is_body=is_body,
+        description=description,
+    )
+    if result is None:
+        return JSONResponse({"error": "Attachment not found"}, status_code=404)
+    return result
+
+
+@app.delete("/api/papers/{key}/attachments/{filename}")
+def delete_attachment(key: str, filename: str) -> dict:
+    """Delete an attachment file and its metadata."""
+    repo = get_repo()
+    repo.delete_attachment(key, filename)
+    return {"status": "ok"}
 
 
 @app.post("/api/papers/lookup")

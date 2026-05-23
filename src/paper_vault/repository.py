@@ -452,26 +452,158 @@ class PaperRepository:
                 result.append(rec)
         return result
 
-    def save_attachment(self, key: str, filename: str, data: bytes) -> Path:
+    # ── Attachment metadata (attachments.json) ────────────────
+
+    def _attachments_meta_file(self, key: str) -> Path:
+        return self.key_dir(key) / "attachments.json"
+
+    def _load_attachments_meta(self, key: str) -> dict[str, dict]:
+        path = self._attachments_meta_file(key)
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return {}
+
+    def _save_attachments_meta(self, key: str, data: dict[str, dict]) -> None:
+        path = self._attachments_meta_file(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        try:
+            path.chmod(0o666)
+        except PermissionError:
+            pass
+
+    def save_attachment(
+        self,
+        key: str,
+        filename: str,
+        data: bytes,
+        display_name: str | None = None,
+        is_body: bool = False,
+        description: str | None = None,
+    ) -> Path:
         """Save an attachment file for a paper."""
         attach_dir = self.attachments_dir(key)
         attach_dir.mkdir(parents=True, exist_ok=True)
         target = attach_dir / filename
         target.write_bytes(data)
+        # Update metadata
+        meta = self._load_attachments_meta(key)
+        if filename not in meta:
+            meta[filename] = {"display_name": display_name or filename, "is_body": False}
+        if is_body:
+            # Unset existing body, then set this one
+            for f in meta:
+                meta[f]["is_body"] = False
+            meta[filename]["is_body"] = True
+        if display_name:
+            meta[filename]["display_name"] = display_name
+        if description is not None:
+            meta[filename]["description"] = description
+        self._save_attachments_meta(key, meta)
         return target
 
+    def update_attachment_meta(
+        self,
+        key: str,
+        filename: str,
+        display_name: str | None = None,
+        is_body: bool | None = None,
+        description: str | None = None,
+    ) -> dict | None:
+        """Update attachment metadata (display_name, is_body, description).
+        Returns the updated attachment info, or None if not found."""
+        attach_dir = self.attachments_dir(key)
+        target = attach_dir / filename
+        if not target.exists():
+            return None
+        meta = self._load_attachments_meta(key)
+        if filename not in meta:
+            meta[filename] = {"display_name": filename, "is_body": False}
+        if display_name is not None:
+            meta[filename]["display_name"] = display_name
+        if is_body is True:
+            for f in meta:
+                meta[f]["is_body"] = False
+            meta[filename]["is_body"] = True
+        elif is_body is False:
+            meta[filename]["is_body"] = False
+        if description is not None:
+            meta[filename]["description"] = description
+        self._save_attachments_meta(key, meta)
+        return {
+            "name": filename,
+            "display_name": meta[filename]["display_name"],
+            "is_body": meta[filename]["is_body"],
+            "description": meta[filename].get("description", ""),
+            "size": target.stat().st_size,
+        }
+
+    def delete_attachment(self, key: str, filename: str) -> bool:
+        """Delete an attachment file and its metadata."""
+        attach_dir = self.attachments_dir(key)
+        target = attach_dir / filename
+        if not target.exists():
+            return False
+        target.unlink()
+        meta = self._load_attachments_meta(key)
+        meta.pop(filename, None)
+        self._save_attachments_meta(key, meta)
+        return True
+
+    def get_body_attachment(self, key: str) -> dict | None:
+        """Return the attachment marked as body, or the first PDF if none marked."""
+        meta = self._load_attachments_meta(key)
+        # First, look for explicitly marked body
+        for fname, info in meta.items():
+            if info.get("is_body"):
+                attach_dir = self.attachments_dir(key)
+                fpath = attach_dir / fname
+                if fpath.exists():
+                    return {
+                        "name": fname,
+                        "display_name": info.get("display_name", fname),
+                        "is_body": True,
+                        "description": info.get("description", ""),
+                        "size": fpath.stat().st_size,
+                    }
+        # Fallback: first PDF file
+        attach_dir = self.attachments_dir(key)
+        if attach_dir.exists():
+            for item in sorted(attach_dir.iterdir()):
+                if item.is_file() and item.suffix.lower() == ".pdf":
+                    info = meta.get(item.name, {})
+                    return {
+                        "name": item.name,
+                        "display_name": info.get("display_name", item.name),
+                        "is_body": info.get("is_body", False),
+                        "description": info.get("description", ""),
+                        "size": item.stat().st_size,
+                    }
+        return None
+
     def list_attachments(self, key: str) -> list[dict]:
-        """List attachments for a paper with name and size."""
+        """List attachments for a paper with name, size, display_name, is_body, description."""
         attach_dir = self.attachments_dir(key)
         if not attach_dir.exists():
             return []
+        meta = self._load_attachments_meta(key)
         files: list[dict] = []
         for item in sorted(attach_dir.iterdir()):
             if item.is_file():
+                info = meta.get(item.name, {})
                 files.append(
                     {
                         "name": item.name,
                         "size": item.stat().st_size,
+                        "display_name": info.get("display_name", item.name),
+                        "is_body": info.get("is_body", False),
+                        "description": info.get("description", ""),
                     }
                 )
         return files

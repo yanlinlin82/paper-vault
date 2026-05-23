@@ -22,6 +22,9 @@ export interface Paper {
 export interface Attachment {
   name: string;
   size: number;
+  display_name?: string;
+  is_body?: boolean;
+  description?: string;
 }
 
 /* ===== Annotation types ===== */
