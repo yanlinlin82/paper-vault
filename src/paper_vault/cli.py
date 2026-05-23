@@ -12,7 +12,7 @@ from .config import get_settings
 from .doi import get_bib_entry_from_doi, is_doi, try_download_pdf
 from .repository import PaperRepository
 
-SERVER_DIR = Path(__file__).resolve().parent.parent.parent / "server"
+COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
 
 app = typer.Typer(
     help="Paper Vault CLI",
@@ -292,7 +292,7 @@ def server(
     The web UI is served on a single port (default 8000).
     Use --dev-port or set the DEV_PORT environment variable to change it.
     """
-    compose_file = SERVER_DIR / "docker-compose.yml"
+    compose_file = COMPOSE_FILE
     if not compose_file.exists():
         typer.echo(f"docker-compose.yml not found at {compose_file}", err=True)
         raise typer.Exit(code=1)

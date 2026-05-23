@@ -6,7 +6,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from .bibtex import BibEntry
+from paper_vault.bibtex import BibEntry
 
 logger = logging.getLogger(__name__)
 
@@ -182,8 +182,6 @@ def download_paper_pdf(entry: BibEntry, target_dir: Path) -> dict[str, Any]:
             }
         if result and result.startswith("auth_required:"):
             if preferred_auth_url is None:
-                # Remember the *first* auth-requiring source as the one to
-                # open in the popup; this gives the user a single target.
                 preferred_auth_url = {
                     "url": result.split(":", 1)[1],
                     "source": src["source"],
@@ -196,7 +194,10 @@ def download_paper_pdf(entry: BibEntry, target_dir: Path) -> dict[str, Any]:
             "status": "auth_required",
             "auth_url": preferred_auth_url,
             "errors": errors,
-            "message": f"Authentication required – open {preferred_auth_url['label']} in the popup, then retry.",
+            "message": (
+                f"Authentication required – open {preferred_auth_url['label']} "
+                "in the popup, then retry."
+            ),
         }
 
     return {

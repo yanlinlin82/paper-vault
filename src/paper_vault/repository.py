@@ -177,6 +177,65 @@ class PaperRepository:
         shutil.rmtree(src)
         return True
 
+    def empty_trash(self) -> int:
+        """Permanently delete all trashed papers. Returns count deleted."""
+        count = 0
+        for key in self.list_trashed_keys():
+            shutil.rmtree(self.trash_dir / key)
+            count += 1
+        return count
+
+    def load_trashed(self, key: str) -> PaperRecord | None:
+        """Load a trashed paper record."""
+        meta = self.trash_dir / key / "meta.bib"
+        if not meta.exists():
+            return None
+        raw = meta.read_text(encoding="utf-8")
+        entries = parse_entries(raw)
+        if not entries:
+            return None
+        entry = entries[0]
+        return PaperRecord(
+            key=entry.key,
+            entry_type=entry.entry_type,
+            fields=entry.fields,
+            raw_bib=entry.raw,
+            directory=self.trash_dir / key,
+        )
+
+    def iter_trashed_records(self) -> list[PaperRecord]:
+        """Iterate over all trashed paper records."""
+        result: list[PaperRecord] = []
+        for key in self.list_trashed_keys():
+            rec = self.load_trashed(key)
+            if rec is not None:
+                result.append(rec)
+        return result
+
+    def save_attachment(self, key: str, filename: str, data: bytes) -> Path:
+        """Save an attachment file for a paper."""
+        attach_dir = self.attachments_dir(key)
+        attach_dir.mkdir(parents=True, exist_ok=True)
+        target = attach_dir / filename
+        target.write_bytes(data)
+        return target
+
+    def list_attachments(self, key: str) -> list[dict]:
+        """List attachments for a paper with name and size."""
+        attach_dir = self.attachments_dir(key)
+        if not attach_dir.exists():
+            return []
+        files: list[dict] = []
+        for item in sorted(attach_dir.iterdir()):
+            if item.is_file():
+                files.append(
+                    {
+                        "name": item.name,
+                        "size": item.stat().st_size,
+                    }
+                )
+        return files
+
     def import_bib_file(self, bib_file: Path, overwrite: bool = False) -> ImportResult:
         if not bib_file.exists() or not bib_file.is_file():
             raise FileNotFoundError(f"Bib file not found: {bib_file}")

@@ -7,7 +7,7 @@ import urllib.request
 from typing import Any
 from xml.etree import ElementTree
 
-from .bibtex import BibEntry, build_entry_text
+from paper_vault.bibtex import BibEntry, build_entry_text
 
 USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 
