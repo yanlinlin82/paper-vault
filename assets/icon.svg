@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+    <linearGradient id="vault" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#64748b"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="text" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background circle -->
+  <circle cx="256" cy="256" r="240" fill="url(#bg)"/>
+
+  <!-- Vault / safe body -->
+  <rect x="116" y="156" width="280" height="240" rx="24" ry="24" fill="url(#vault)" stroke="#334155" stroke-width="3"/>
+
+  <!-- Vault door hinges (left side) -->
+  <circle cx="140" cy="216" r="8" fill="#334155"/>
+  <circle cx="140" cy="336" r="8" fill="#334155"/>
+
+  <!-- Paper document -->
+  <rect x="156" y="186" width="200" height="240" rx="8" ry="8" fill="url(#paper)" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Paper fold (top-right corner fold) -->
+  <path d="M356 186 L356 206 L336 206 L336 186 Z" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+  <path d="M336 186 L356 186 L356 206" fill="none" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Text lines on the paper -->
+  <rect x="180" y="216" width="120" height="10" rx="5" fill="url(#text)"/>
+  <rect x="180" y="240" width="152" height="10" rx="5" fill="url(#text)"/>
+  <rect x="180" y="264" width="140" height="10" rx="5" fill="url(#text)"/>
+  <rect x="180" y="288" width="100" height="10" rx="5" fill="url(#text)"/>
+  <rect x="180" y="312" width="152" height="10" rx="5" fill="url(#text)"/>
+  <rect x="180" y="336" width="130" height="10" rx="5" fill="url(#text)"/>
+  <rect x="180" y="360" width="110" height="10" rx="5" fill="url(#text)"/>
+
+  <!-- Vault lock dial -->
+  <circle cx="316" cy="276" r="36" fill="#334155" stroke="#1e293b" stroke-width="3"/>
+  <circle cx="316" cy="276" r="28" fill="#475569" stroke="#1e293b" stroke-width="2"/>
+  <circle cx="316" cy="276" r="6" fill="#1e293b"/>
+  <!-- Lock dial tick marks -->
+  <path d="M316 248 L316 256" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+  <path d="M338 262 L332 268" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+  <path d="M344 276 L336 276" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+  <path d="M338 290 L332 284" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Vault handle (below the dial, spanning the split line) -->
+  <rect x="296" y="372" width="40" height="8" rx="4" fill="#1e293b"/>
+</svg>

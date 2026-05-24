@@ -10,6 +10,27 @@ const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
 const VITE_PORT = parseInt(process.env.DEV_PORT || "9000", 10);
 const STATE_FILE = path.join(app.getPath("userData"), "window-state.json");
 
+/* ------------------------------------------------------------------ */
+/*  App icon resolution                                               */
+/* ------------------------------------------------------------------ */
+
+function resolveAppIcon() {
+  // Linux: PNG; macOS: ICNS / PNG; Windows: ICO
+  const candidates = [
+    path.join(PROJECT_ROOT, "assets", "icon.png"),
+    path.join(PROJECT_ROOT, "assets", "icon.icns"),
+    path.join(PROJECT_ROOT, "assets", "icon.ico"),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+const APP_ICON = resolveAppIcon();
+
 let mainWindow = null;
 let pythonProcess = null;
 let viteProcess = null;
@@ -243,6 +264,7 @@ function createWindow() {
   const windowOpts = {
     width: 1400,
     height: 900,
+    icon: APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
@@ -347,6 +369,9 @@ function cleanup() {
 /* ------------------------------------------------------------------ */
 /*  App lifecycle                                                     */
 /* ------------------------------------------------------------------ */
+
+// Set app name so the WM_CLASS matches StartupWMClass in the .desktop file
+app.setName("paper-vault");
 
 app
   .whenReady()
