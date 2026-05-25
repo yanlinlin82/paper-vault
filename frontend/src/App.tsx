@@ -221,6 +221,25 @@ export default function App() {
 
   // ── Actions ─────────────────────────────────────────────────────
 
+  const handleStarChange = useCallback(
+    (key: string, newStar: string | null) => {
+      let delta = 0;
+      setPapers((prev) => {
+        const oldPaper = prev.find((p) => p.key === key);
+        if (!oldPaper) return prev;
+        delta = (newStar ? 1 : 0) - (oldPaper.star ? 1 : 0);
+        return prev.map((p) => (p.key === key ? { ...p, star: newStar } : p));
+      });
+      if (delta !== 0) {
+        setStats((prev) => {
+          if (!prev) return prev;
+          return { ...prev, starred: prev.starred + delta };
+        });
+      }
+    },
+    [],
+  );
+
   const handleRefreshAll = useCallback(async () => {
     if (view === "trash") {
       await loadTrash();
@@ -356,7 +375,7 @@ export default function App() {
           onRestore={view === "trash" ? handleRestore : undefined}
           onDeleteForever={view === "trash" ? handleDeleteForever : undefined}
           onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}
-          onStarToggle={handleRefreshAll}
+          onStarToggle={handleStarChange}
           loading={loading}
           style={{ width: listWidth }}
         />
@@ -385,6 +404,7 @@ export default function App() {
               ? () => handleDeleteForever(selectedKey)
               : undefined
           }
+          onStarChange={handleStarChange}
           onRefresh={handleRefreshAll}
         />
       </div>

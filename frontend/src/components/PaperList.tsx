@@ -12,7 +12,7 @@ interface Props {
   onRestore?: (key: string) => void;
   onDeleteForever?: (key: string) => void;
   onEmptyTrash?: () => void;
-  onStarToggle?: () => void;
+  onStarToggle?: (key: string, star: string | null) => void;
   loading: boolean;
   style?: CSSProperties;
 }
@@ -115,9 +115,11 @@ export default function PaperList({
                     e.stopPropagation();
                     try {
                       const now = Date.now();
+                      let newStar: string | null;
                       if (!paper.star) {
                         // Not starred → star it yellow
                         await setStar(paper.key, "yellow");
+                        newStar = "yellow";
                       } else {
                         const lastClick =
                           lastStarClickRef.current[paper.key] || 0;
@@ -125,13 +127,15 @@ export default function PaperList({
                           // Rapid follow-up click → cycle to next color
                           const next = nextStarColor(paper.star);
                           await setStar(paper.key, next);
+                          newStar = next;
                         } else {
                           // Normal click → unstar
                           await removeStar(paper.key);
+                          newStar = null;
                         }
                       }
                       lastStarClickRef.current[paper.key] = now;
-                      onStarToggle?.();
+                      onStarToggle?.(paper.key, newStar);
                     } catch {}
                   }}
                 >
