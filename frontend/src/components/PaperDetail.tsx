@@ -45,6 +45,7 @@ interface Props {
   onRestore?: () => void;
   onDeleteForever?: () => void;
   onRefresh: () => void;
+  onStarChange?: (key: string, star: string | null) => void;
 }
 
 export default function PaperDetail({
@@ -54,6 +55,7 @@ export default function PaperDetail({
   onRestore,
   onDeleteForever,
   onRefresh,
+  onStarChange,
 }: Props) {
   const [dlState, setDlState] = useState<DownloadResult | null>(null);
   const [dlLoading, setDlLoading] = useState(false);
@@ -1003,20 +1005,24 @@ export default function PaperDetail({
                 onClick={async () => {
                   try {
                     const now = Date.now();
+                    let newStar: string | null;
                     if (!paper.star) {
                       await setStar(paper.key, "yellow");
+                      newStar = "yellow";
                     } else {
                       const lastClick =
                         lastStarClickRef.current[paper.key] || 0;
                       if (now - lastClick < 1000) {
                         const next = nextStarColor(paper.star);
                         await setStar(paper.key, next);
+                        newStar = next;
                       } else {
                         await removeStar(paper.key);
+                        newStar = null;
                       }
                     }
                     lastStarClickRef.current[paper.key] = now;
-                    onRefresh();
+                    onStarChange?.(paper.key, newStar);
                   } catch {}
                 }}
               >
