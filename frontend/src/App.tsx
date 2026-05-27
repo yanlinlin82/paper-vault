@@ -416,6 +416,33 @@ export default function App() {
     });
   }, []);
 
+  // ── Keyboard shortcuts ──────────────────────────────────────────
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (!ctrl) return;
+
+      if (e.key === "w") {
+        e.preventDefault();
+        if (activeTabId !== "library") {
+          handleCloseTab(activeTabId);
+        }
+      } else if (e.key === "q") {
+        e.preventDefault();
+        const electronAPI = (window as any).electronAPI;
+        if (electronAPI?.quitApp) {
+          electronAPI.quitApp();
+        } else {
+          window.close();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeTabId, handleCloseTab]);
+
   const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
     setOpenTabs((prev) => {
       const newTabs = [...prev];
