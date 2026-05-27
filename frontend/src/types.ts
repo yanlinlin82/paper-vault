@@ -24,7 +24,7 @@ export interface Attachment {
   name: string;
   size: number;
   display_name?: string;
-  is_body?: boolean;
+  sort_order?: number;
   description?: string;
 }
 

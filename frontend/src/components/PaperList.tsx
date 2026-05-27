@@ -48,9 +48,7 @@ const COLUMNS: { key: SortColumn; label: string; sortable: boolean }[] = [
 ];
 
 function hasPdfAttachment(p: Paper): boolean {
-  return p.attachments.some(
-    (a) => a.is_body || a.name.toLowerCase().endsWith(".pdf"),
-  );
+  return p.attachments.some((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
 function firstLabel(p: Paper): string {
@@ -219,8 +217,8 @@ export default function PaperList({
           {sortedPapers.map((paper) => {
             const isStarred = !!paper.star;
             const starDef = paper.star ? getStarDef(paper.star) : null;
-            const hasPdf = paper.attachments.some(
-              (a) => a.is_body || a.name.toLowerCase().endsWith(".pdf"),
+            const hasPdf = paper.attachments.some((a) =>
+              a.name.toLowerCase().endsWith(".pdf"),
             );
 
             return (

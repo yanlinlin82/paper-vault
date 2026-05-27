@@ -152,7 +152,6 @@ def download_attachment(key: str):
                 key,
                 f["name"],
                 display_name="Full Text",
-                is_body=True,
             )
     return result
 
@@ -162,7 +161,6 @@ async def upload_attachment(
     key: str,
     file: UploadFile,
     display_name: str = Form(None),
-    is_body: bool = Form(False),
     description: str = Form(None),
 ):
     """Upload an attachment file for a paper."""
@@ -178,7 +176,6 @@ async def upload_attachment(
         filename,
         data,
         display_name=display_name,
-        is_body=is_body,
         description=description,
     )
 
@@ -209,20 +206,18 @@ def update_attachment(
     filename: str,
     data: dict,
 ) -> dict | JSONResponse:
-    """Update attachment metadata (display_name, is_body)."""
+    """Update attachment metadata (display_name, description)."""
     repo = get_repo()
     rec = repo.load(key)
     if rec is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
 
     display_name = data.get("display_name")
-    is_body = data.get("is_body")
     description = data.get("description")
     result = repo.update_attachment_meta(
         key,
         filename,
         display_name=display_name,
-        is_body=is_body,
         description=description,
     )
     if result is None:
@@ -236,6 +231,21 @@ def delete_attachment(key: str, filename: str) -> dict:
     repo = get_repo()
     repo.delete_attachment(key, filename)
     return {"status": "ok"}
+
+
+@app.put("/api/papers/{key}/attachments/reorder", response_model=None)
+def reorder_attachments(key: str, data: dict):
+    """Reorder attachments. Expects ``{"ordered_names": ["a.pdf", "b.pdf", ...]}``."""
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+
+    ordered_names = data.get("ordered_names", [])
+    if not isinstance(ordered_names, list):
+        return JSONResponse({"error": "ordered_names must be a list"}, status_code=400)
+
+    return repo.reorder_attachments(key, ordered_names)
 
 
 @app.post("/api/papers/lookup")

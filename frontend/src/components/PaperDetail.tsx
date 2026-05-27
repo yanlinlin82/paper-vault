@@ -4,6 +4,7 @@ import type { Paper } from "../types";
 import {
   attachmentUrl,
   downloadPdf,
+  reorderAttachments,
   uploadAttachment,
   updateAttachmentMeta,
   deleteAttachment,
@@ -34,8 +35,8 @@ function md(text: string): { __html: string } {
 
 function getBodyAttachment(atts?: Attachment[]): Attachment | undefined {
   if (!atts) return undefined;
-  const body = atts.find((a) => a.is_body);
-  if (body) return body;
+  // Attachments are already sorted by sort_order from the API.
+  // The first PDF in the sorted list is the default body.
   return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
@@ -79,7 +80,6 @@ export default function PaperDetail({
   /* ---- Attachment upload dialog ---- */
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [uploadDisplayName, setUploadDisplayName] = useState("");
-  const [uploadIsBody, setUploadIsBody] = useState(false);
   const [uploadDescription, setUploadDescription] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
@@ -205,35 +205,34 @@ export default function PaperDetail({
   }, [newLabelName]);
 
   /* ---- show in folder ---- */
-  const handleShowPdfFile = useCallback(async () => {
-    const bodyAtt = getBodyAttachment(paper?.attachments);
-    const att =
-      bodyAtt ||
-      paper?.attachments?.find((a) => a.name.toLowerCase().endsWith(".pdf"));
-    if (!att) return;
-    try {
-      const config = await fetchConfig();
-      const electronAPI = (window as any).electronAPI;
-      if (electronAPI?.isElectron) {
-        const filePath = `${config.localDataDir}/papers/${paper!.key}/attachments/${att.name}`;
-        electronAPI.showItemInFolder(filePath);
-        return;
+  const handleShowFile = useCallback(
+    async (filename: string) => {
+      if (!paper) return;
+      try {
+        const config = await fetchConfig();
+        const electronAPI = (window as any).electronAPI;
+        if (electronAPI?.isElectron) {
+          const filePath = `${config.localDataDir}/papers/${paper.key}/attachments/${filename}`;
+          electronAPI.showItemInFolder(filePath);
+          return;
+        }
+        if (!config.localDataDirHost) return;
+        const filePath = `${config.localDataDirHost}/papers/${paper.key}/attachments/${filename}`;
+        setShowPdfPath(filePath);
+        navigator.clipboard
+          .writeText(filePath)
+          .then(() => {
+            setCopied(true);
+            if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+            copiedTimerRef.current = setTimeout(() => setCopied(false), 3000);
+          })
+          .catch(() => {});
+      } catch (e: unknown) {
+        console.error("Failed to get attachment path:", e);
       }
-      if (!config.localDataDirHost) return;
-      const filePath = `${config.localDataDirHost}/papers/${paper!.key}/attachments/${att.name}`;
-      setShowPdfPath(filePath);
-      navigator.clipboard
-        .writeText(filePath)
-        .then(() => {
-          setCopied(true);
-          if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-          copiedTimerRef.current = setTimeout(() => setCopied(false), 3000);
-        })
-        .catch(() => {});
-    } catch (e: unknown) {
-      console.error("Failed to get attachment path:", e);
-    }
-  }, [paper?.key, paper?.attachments]);
+    },
+    [paper?.key],
+  );
 
   /* ---- copy path ---- */
   const handleCopyPath = useCallback(() => {
@@ -251,7 +250,6 @@ export default function PaperDetail({
   /* ---- upload dialog ---- */
   const handleOpenUploadDialog = () => {
     setUploadDisplayName("");
-    setUploadIsBody(false);
     setUploadDescription("");
     setUploadFile(null);
     setShowUploadDialog(true);
@@ -265,7 +263,6 @@ export default function PaperDetail({
         paper!.key,
         uploadFile,
         uploadDisplayName || uploadFile.name,
-        uploadIsBody,
         uploadDescription || undefined,
       );
       onRefresh();
@@ -273,7 +270,6 @@ export default function PaperDetail({
       setShowUploadDialog(false);
       setUploadFile(null);
       setUploadDisplayName("");
-      setUploadIsBody(false);
       setUploadDescription("");
     } catch (err: unknown) {
       alert(
@@ -310,13 +306,18 @@ export default function PaperDetail({
     setEditingAttName(null);
   };
 
-  const handleSetAsBody = async (filename: string) => {
+  const handleMoveAttachment = async (index: number, direction: 1 | -1) => {
     if (!paper) return;
+    const names = paper.attachments.map((a) => a.name);
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= names.length) return;
+    // Swap
+    [names[index], names[targetIndex]] = [names[targetIndex], names[index]];
     try {
-      await updateAttachmentMeta(paper.key, filename, { is_body: true });
+      await reorderAttachments(paper.key, names);
       onRefresh();
     } catch (err: unknown) {
-      console.error("Failed to set body attachment:", err);
+      console.error("Failed to reorder attachments:", err);
     }
   };
 
@@ -602,16 +603,6 @@ export default function PaperDetail({
               rows={2}
             />
           </div>
-          <div className="upload-dialog-checkbox">
-            <label>
-              <input
-                type="checkbox"
-                checked={uploadIsBody}
-                onChange={(e) => setUploadIsBody(e.target.checked)}
-              />
-              Mark as body (full text)
-            </label>
-          </div>
         </div>
         <div className="upload-dialog-actions">
           <button
@@ -856,7 +847,7 @@ export default function PaperDetail({
           <p className="detail-empty-hint">No attachments yet.</p>
         ) : (
           <ul className="detail-attachments">
-            {paper.attachments.map((a) => (
+            {paper.attachments.map((a, index) => (
               <li key={a.name} className="detail-attachment-item">
                 <div className="detail-attachment-info">
                   {editingAttName === a.name ? (
@@ -918,9 +909,9 @@ export default function PaperDetail({
                           ({formatSize(a.size)})
                         </span>
                       </a>
-                      {a.is_body && (
+                      {a.name.toLowerCase().endsWith(".pdf") && index === 0 && (
                         <span className="detail-attachment-badge badge-body">
-                          Body
+                          Default
                         </span>
                       )}
                       {a.description && (
@@ -940,15 +931,29 @@ export default function PaperDetail({
                     >
                       Rename
                     </button>
-                    {!a.is_body && (
-                      <button
-                        className="btn btn-small"
-                        title="Set as body (full text)"
-                        onClick={() => handleSetAsBody(a.name)}
-                      >
-                        Set as body
-                      </button>
-                    )}
+                    <button
+                      className="btn btn-small"
+                      title="Show in folder"
+                      onClick={() => handleShowFile(a.name)}
+                    >
+                      Show file
+                    </button>
+                    <button
+                      className="btn btn-small"
+                      title="Move up"
+                      disabled={index === 0}
+                      onClick={() => handleMoveAttachment(index, -1)}
+                    >
+                      Up
+                    </button>
+                    <button
+                      className="btn btn-small"
+                      title="Move down"
+                      disabled={index === paper.attachments.length - 1}
+                      onClick={() => handleMoveAttachment(index, 1)}
+                    >
+                      Down
+                    </button>
                     {confirmDeleteAtt === a.name ? (
                       <span className="detail-attachment-confirm-delete">
                         <button
@@ -994,19 +999,8 @@ export default function PaperDetail({
                 ? "Checking..."
                 : polling
                   ? "Authenticating..."
-                  : hasPdf
-                    ? "Re-download PDF"
-                    : "Download PDF"}
+                  : "Fetch full text"}
             </button>
-            {hasPdf && (
-              <button
-                className="btn btn-secondary"
-                onClick={handleShowPdfFile}
-                title="Open the folder containing this PDF in your file manager"
-              >
-                Show PDF file
-              </button>
-            )}
             <button
               className="btn btn-secondary"
               onClick={handleOpenUploadDialog}
@@ -1022,7 +1016,7 @@ export default function PaperDetail({
                 const file = e.target.files?.[0];
                 if (file) {
                   setUploadFile(file);
-                  setUploadDisplayName(file.name.replace(/\.[^.]+$/, ""));
+                  setUploadDisplayName(file.name.replace(/\.[^\.]+$/, ""));
                   setShowUploadDialog(true);
                 }
                 if (fileInputRef.current) fileInputRef.current.value = "";
