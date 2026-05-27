@@ -207,7 +207,6 @@ export default function Sidebar({
     <aside className="sidebar" style={style}>
       {/* Library */}
       <div className="sidebar-section">
-        <div className="sidebar-section-title">Library</div>
         <button
           className={`sidebar-item ${isAllActive ? "active" : ""}`}
           onClick={handleAllPapersClick}
