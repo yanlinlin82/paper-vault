@@ -90,7 +90,11 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     loadNumber(LS_KEY_SIDEBAR, 220),
   );
+  const [paperSidebarWidth, setPaperSidebarWidth] = useState(() =>
+    loadNumber("paper-vault:paperSidebarWidth", 380),
+  );
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
   /* ── Tab management ───────────────────────────────────────────── */
   const [openTabs, setOpenTabs] = useState<OpenTabInfo[]>(() => {
@@ -188,6 +192,18 @@ export default function App() {
     loadStats();
   }, [loadPapers, loadAllPapers, loadStats]);
 
+  /* ── Batch actions ──────────────────────────────────────────── */
+  const handleBatchTrash = useCallback(async () => {
+    const keys = Array.from(checkedKeys);
+    if (keys.length === 0) return;
+    await Promise.allSettled(keys.map((k) => trashPaper(k)));
+    setCheckedKeys(new Set());
+    setSelectedKey((prev) => (prev && checkedKeys.has(prev) ? null : prev));
+    loadPapers();
+    loadAllPapers();
+    loadStats();
+  }, [checkedKeys, loadPapers, loadAllPapers, loadStats]);
+
   // When switching to trash view, load trashed papers
   useEffect(() => {
     if (view === "trash") {
@@ -222,6 +238,13 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(LS_KEY_SIDEBAR, String(sidebarWidth));
   }, [sidebarWidth]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "paper-vault:paperSidebarWidth",
+      String(paperSidebarWidth),
+    );
+  }, [paperSidebarWidth]);
 
   // ── Sync URL hash → state (browser back/forward) ───────────────
 
@@ -358,6 +381,7 @@ export default function App() {
   const handleViewChange = useCallback((v: View) => {
     setView(v);
     setSelectedKey(null);
+    setCheckedKeys(new Set());
     setSearchQuery("");
     setFilterYear(null);
     setFilterType(null);
@@ -547,6 +571,14 @@ export default function App() {
                   >
                     + Add
                   </button>
+                  {view !== "trash" && checkedKeys.size > 0 && (
+                    <button
+                      className="btn btn-danger"
+                      onClick={handleBatchTrash}
+                    >
+                      Delete ({checkedKeys.size})
+                    </button>
+                  )}
                   {view === "trash" && (
                     <button
                       className="btn btn-small trash-empty-btn"
@@ -574,6 +606,8 @@ export default function App() {
                 onStarToggle={handleStarChange}
                 loading={loading}
                 showTrashActions={view === "trash"}
+                checkedKeys={view !== "trash" ? checkedKeys : undefined}
+                onCheckChange={view !== "trash" ? setCheckedKeys : undefined}
               />
             </div>
           </>
@@ -611,6 +645,12 @@ export default function App() {
                   onStarChange={handleStarChange}
                   onRefresh={handleRefreshAll}
                   onClose={() => handleCloseTab(tab.key)}
+                  sidebarWidth={paperSidebarWidth}
+                  onSidebarResize={(delta) =>
+                    setPaperSidebarWidth((w) =>
+                      Math.max(280, Math.min(600, w + delta)),
+                    )
+                  }
                 />
               </div>
             ))}

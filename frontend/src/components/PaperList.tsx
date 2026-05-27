@@ -32,6 +32,8 @@ interface Props {
   loading: boolean;
   style?: CSSProperties;
   showTrashActions?: boolean;
+  checkedKeys?: Set<string>;
+  onCheckChange?: (keys: Set<string>) => void;
 }
 
 /** Rapid-click window for cycling star colors (ms). */
@@ -100,6 +102,8 @@ export default function PaperList({
   loading,
   style,
   showTrashActions,
+  checkedKeys,
+  onCheckChange,
 }: Props) {
   const [sortConfig, setSortConfig] = useState<SortConfig>({
     column: "added_at",
@@ -119,10 +123,32 @@ export default function PaperList({
     });
   };
 
+  const handleCheck = (key: string, checked: boolean) => {
+    if (!onCheckChange) return;
+    const next = new Set(checkedKeys ?? []);
+    if (checked) next.add(key);
+    else next.delete(key);
+    onCheckChange(next);
+  };
+
+  const handleCheckAll = (checked: boolean) => {
+    if (!onCheckChange) return;
+    if (checked) {
+      onCheckChange(new Set(sortedPapers.map((p) => p.key)));
+    } else {
+      onCheckChange(new Set());
+    }
+  };
+
   const sortedPapers = useMemo(
     () => sortPapers(papers, sortConfig.column, sortConfig.direction),
     [papers, sortConfig],
   );
+
+  const allChecked =
+    checkedKeys &&
+    checkedKeys.size > 0 &&
+    sortedPapers.every((p) => checkedKeys.has(p.key));
 
   if (loading) {
     return (
@@ -150,6 +176,16 @@ export default function PaperList({
       <table className="library-table">
         <thead>
           <tr>
+            {onCheckChange && (
+              <th className="library-table-th-check">
+                <input
+                  type="checkbox"
+                  className="table-checkbox"
+                  checked={allChecked ?? false}
+                  onChange={(e) => handleCheckAll(e.target.checked)}
+                />
+              </th>
+            )}
             <th
               className={`library-table-th-star ${thClass("star")}`}
               aria-label="Star"
@@ -194,6 +230,21 @@ export default function PaperList({
                 onClick={() => onSelect(paper.key)}
                 onDoubleClick={() => onOpenPaper(paper)}
               >
+                {/* Checkbox column */}
+                {onCheckChange && (
+                  <td className="library-table-td-check">
+                    <input
+                      type="checkbox"
+                      className="table-checkbox"
+                      checked={checkedKeys?.has(paper.key) ?? false}
+                      onChange={(e) => {
+                        e.stopPropagation();
+                        handleCheck(paper.key, e.target.checked);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </td>
+                )}
                 {/* Star column */}
                 <td className="library-table-td-star">
                   <button
@@ -325,17 +376,12 @@ function truncateText(text: string, maxLen: number): string {
 function formatDate(iso: string): string {
   try {
     const d = new Date(iso);
-    const now = new Date();
-    const diffMs = now.getTime() - d.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-    if (diffDays === 0) return "Today";
-    if (diffDays === 1) return "Yesterday";
-    if (diffDays < 7) return `${diffDays}d ago`;
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)}w ago`;
-    return d.toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-    });
+    const y = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, "0");
+    const da = String(d.getDate()).padStart(2, "0");
+    const h = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${y}-${mo}-${da} ${h}:${mi}`;
   } catch {
     return iso;
   }

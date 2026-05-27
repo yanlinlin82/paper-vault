@@ -417,6 +417,23 @@ export async function fetchAiData(
   return res.json();
 }
 
+/* ===== Notes API ===== */
+
+export async function fetchNotes(key: string): Promise<string> {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/notes`);
+  if (!res.ok) return "";
+  const data = await res.json();
+  return data.content ?? "";
+}
+
+export async function saveNotes(key: string, content: string): Promise<void> {
+  await fetch(`${BASE}/papers/${encodeURIComponent(key)}/notes`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+}
+
 export interface DownloadResult {
   status: "ok" | "auth_required" | "error";
   files: { name: string; source: string; label: string }[];
