@@ -16,6 +16,8 @@ import {
   fetchConfig,
   translatePaper,
   fetchAiData,
+  fetchNotes,
+  saveNotes,
 } from "../api";
 import type { DownloadResult } from "../api";
 import type { LabelInfo, Attachment } from "../types";
@@ -24,6 +26,7 @@ import { getStarDef, nextStarColor, starChar } from "../starColors";
 import AiPanel from "./AiPanel";
 import PdfViewer from "./PdfViewer";
 import Tabs from "./Tabs";
+import ResizableHandle from "./ResizableHandle";
 
 function md(text: string): { __html: string } {
   return { __html: marked.parse(text, { async: false }) as string };
@@ -45,6 +48,8 @@ interface Props {
   onRefresh: () => void;
   onStarChange?: (key: string, star: string | null) => void;
   onClose?: () => void;
+  sidebarWidth?: number;
+  onSidebarResize?: (delta: number) => void;
 }
 
 export default function PaperDetail({
@@ -56,6 +61,8 @@ export default function PaperDetail({
   onRefresh,
   onStarChange,
   onClose,
+  sidebarWidth = 380,
+  onSidebarResize,
 }: Props) {
   const [dlState, setDlState] = useState<DownloadResult | null>(null);
   const [dlLoading, setDlLoading] = useState(false);
@@ -89,12 +96,20 @@ export default function PaperDetail({
   } | null>(null);
   const [transLoading, setTransLoading] = useState(false);
   const [transError, setTransError] = useState("");
+
+  /* ---- Notes state ---- */
+  const [notesContent, setNotesContent] = useState("");
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [notesSaving, setNotesSaving] = useState(false);
+  const [notesDirty, setNotesDirty] = useState(false);
+  const [notesPreview, setNotesPreview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const labelPopoverRef = useRef<HTMLDivElement>(null);
   const pathCodeRef = useRef<HTMLElement>(null);
   const lastStarClickRef = useRef<Record<string, number>>({});
+  const [leftTab, setLeftTab] = useState("pdf");
 
   // Load available labels and init pending state when popover opens
   useEffect(() => {
@@ -371,6 +386,43 @@ export default function PaperDetail({
     }
   }, [paper]);
 
+  /* ---- Notes load ---- */
+  useEffect(() => {
+    if (!paper) return;
+    setNotesLoading(true);
+    fetchNotes(paper.key)
+      .then((content) => {
+        setNotesContent(content);
+        setNotesDirty(false);
+      })
+      .catch(() => {})
+      .finally(() => setNotesLoading(false));
+  }, [paper?.key]);
+
+  const handleSaveNotes = useCallback(async () => {
+    if (!paper) return;
+    setNotesSaving(true);
+    try {
+      await saveNotes(paper.key, notesContent);
+      setNotesDirty(false);
+    } catch {}
+    setNotesSaving(false);
+  }, [paper, notesContent]);
+
+  /* ---- body attachment detection (before early return for hooks) ---- */
+  const bodyAttachment = paper
+    ? getBodyAttachment(paper.attachments)
+    : undefined;
+  const hasPdf = !!bodyAttachment;
+
+  // Sync leftTab default when paper changes
+  useEffect(() => {
+    if (paper) {
+      const att = getBodyAttachment(paper.attachments);
+      setLeftTab(att ? "fulltext" : "abstract");
+    }
+  }, [paper?.key]);
+
   /* ---- early return for null paper ---- */
   if (!paper) {
     return (
@@ -379,10 +431,6 @@ export default function PaperDetail({
       </div>
     );
   }
-
-  /* ---- body attachment detection ---- */
-  const bodyAttachment = getBodyAttachment(paper.attachments);
-  const hasPdf = !!bodyAttachment;
 
   /* ---- download ---- */
   const startDownload = async () => {
@@ -589,13 +637,12 @@ export default function PaperDetail({
     if (!iso) return undefined;
     try {
       const d = new Date(iso);
-      return d.toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      const y = d.getFullYear();
+      const mo = String(d.getMonth() + 1).padStart(2, "0");
+      const da = String(d.getDate()).padStart(2, "0");
+      const h = String(d.getHours()).padStart(2, "0");
+      const mi = String(d.getMinutes()).padStart(2, "0");
+      return `${y}-${mo}-${da} ${h}:${mi}`;
     } catch {
       return iso;
     }
@@ -615,9 +662,8 @@ export default function PaperDetail({
     ["Last Read", formatDate(paper.last_read_at)],
   ];
 
-  const infoContent = (
+  const summaryContent = (
     <div className="detail-info">
-      {/* Title & Authors */}
       <div className="detail-info-header">
         <div className="detail-info-title">{paper.title || "(no title)"}</div>
         {paper.author && (
@@ -625,7 +671,104 @@ export default function PaperDetail({
         )}
       </div>
 
-      {/* Metadata */}
+      {paper.abstract && (
+        <div className="detail-section">
+          <div className="detail-section-title">Abstract</div>
+          <div className="detail-abstract">{paper.abstract}</div>
+        </div>
+      )}
+
+      <div className="detail-section">
+        <div className="detail-section-title">
+          Translation (Chinese)
+          {!transResult && !transLoading && (
+            <button className="btn btn-small" onClick={handleTranslate}>
+              Translate
+            </button>
+          )}
+          {transLoading && (
+            <span className="ai-panel-muted">Translating...</span>
+          )}
+        </div>
+        {transError && <div className="ai-panel-error">{transError}</div>}
+        {transResult && (
+          <div className="detail-translation">
+            <div className="detail-translate-field">
+              <div className="detail-translate-label">Title</div>
+              <div
+                className="detail-translate-text"
+                dangerouslySetInnerHTML={md(transResult.title)}
+              />
+              <div className="detail-translate-label">Abstract</div>
+              <div
+                className="detail-translate-text"
+                dangerouslySetInnerHTML={md(transResult.abstract)}
+              />
+            </div>
+            <button
+              className="btn btn-small"
+              onClick={handleTranslate}
+              disabled={transLoading}
+            >
+              {transLoading ? "Translating..." : "Re-translate"}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  /* ── Sidebar tabs ──────────────────────────────────────────── */
+  const infoContent = (
+    <div className="detail-info">
+      <div className="detail-info-header">
+        <div className="detail-info-title-row">
+          <button
+            className={`star-btn info-star-btn ${paper.star ? "starred" : ""}`}
+            style={
+              paper.star ? { color: getStarDef(paper.star).color } : undefined
+            }
+            title={
+              paper.star
+                ? `${getStarDef(paper.star).label} (click to unstar, quick double-click to change)`
+                : "Star"
+            }
+            onClick={async () => {
+              try {
+                const now = Date.now();
+                let newStar: string | null;
+                if (!paper.star) {
+                  await setStar(paper.key, "yellow");
+                  newStar = "yellow";
+                } else {
+                  const lastClick = lastStarClickRef.current[paper.key] || 0;
+                  if (now - lastClick < 1000) {
+                    const next = nextStarColor(paper.star);
+                    await setStar(paper.key, next);
+                    newStar = next;
+                  } else {
+                    await removeStar(paper.key);
+                    newStar = null;
+                  }
+                }
+                lastStarClickRef.current[paper.key] = now;
+                onStarChange?.(paper.key, newStar);
+              } catch {}
+            }}
+          >
+            {starChar(paper.star)}
+          </button>
+          <div className="detail-info-title-text">
+            <div className="detail-info-title">
+              {paper.title || "(no title)"}
+            </div>
+            {paper.author && (
+              <div className="detail-info-authors">{paper.author}</div>
+            )}
+          </div>
+        </div>
+      </div>
+
       <div className="detail-section">
         <div className="detail-section-title">Details</div>
         {metaFields
@@ -654,10 +797,60 @@ export default function PaperDetail({
           ))}
       </div>
 
-      {/* Attachments */}
+      {view === "library" && (
+        <div className="detail-section">
+          <div className="detail-section-title">Labels</div>
+          <div className="sidebar-actions">
+            <div className="label-sidebar-wrap">
+              <button
+                className="btn btn-secondary label-toolbar-btn"
+                onClick={() => setShowLabelPopover((v) => !v)}
+              >
+                Labels
+                {appliedCount > 0 && (
+                  <span className="label-toolbar-count">{appliedCount}</span>
+                )}
+              </button>
+              {labelPopover}
+            </div>
+
+            {(paper?.labels?.filter((l) => l !== "starred").length ?? 0) >
+              0 && (
+              <div className="sidebar-label-tags">
+                {(paper?.labels ?? [])
+                  .filter((lbl) => lbl !== "starred")
+                  .map((lbl) => (
+                    <span
+                      key={lbl}
+                      className={`label-tag ${labelColorClass(lbl)}`}
+                    >
+                      {lbl}
+                    </span>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {view === "trash" && onRestore && (
+        <div className="detail-section">
+          <div className="detail-section-title">Paper</div>
+          <div className="sidebar-actions">
+            <button className="btn btn-secondary" onClick={onRestore}>
+              Restore
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const filesContent = (
+    <div className="detail-info">
       <div className="detail-section">
         <div className="detail-section-title">
-          Attachments ({paper.attachments.length})
+          Files ({paper.attachments.length})
         </div>
         {paper.attachments.length === 0 ? (
           <p className="detail-empty-hint">No attachments yet.</p>
@@ -787,55 +980,62 @@ export default function PaperDetail({
           </ul>
         )}
       </div>
-    </div>
-  );
 
-  const summaryContent = (
-    <div className="detail-info">
-      {paper.abstract && (
+      {view === "library" && (
         <div className="detail-section">
-          <div className="detail-section-title">Abstract</div>
-          <div className="detail-abstract">{paper.abstract}</div>
+          <div className="detail-section-title">Actions</div>
+          <div className="sidebar-actions">
+            <button
+              className="btn btn-primary"
+              onClick={startDownload}
+              disabled={dlLoading || polling}
+            >
+              {dlLoading
+                ? "Checking..."
+                : polling
+                  ? "Authenticating..."
+                  : hasPdf
+                    ? "Re-download PDF"
+                    : "Download PDF"}
+            </button>
+            {hasPdf && (
+              <button
+                className="btn btn-secondary"
+                onClick={handleShowPdfFile}
+                title="Open the folder containing this PDF in your file manager"
+              >
+                Show PDF file
+              </button>
+            )}
+            <button
+              className="btn btn-secondary"
+              onClick={handleOpenUploadDialog}
+            >
+              {uploading ? "Uploading..." : "Upload"}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  setUploadFile(file);
+                  setUploadDisplayName(file.name.replace(/\.[^.]+$/, ""));
+                  setShowUploadDialog(true);
+                }
+                if (fileInputRef.current) fileInputRef.current.value = "";
+              }}
+            />
+            {polling && (
+              <button className="btn btn-small" onClick={stopPolling}>
+                Cancel
+              </button>
+            )}
+          </div>
         </div>
       )}
-
-      <div className="detail-section">
-        <div className="detail-section-title">
-          Translation
-          {!transResult && !transLoading && (
-            <button className="btn btn-small" onClick={handleTranslate}>
-              Translate
-            </button>
-          )}
-          {transLoading && (
-            <span className="ai-panel-muted">Translating...</span>
-          )}
-        </div>
-        {transError && <div className="ai-panel-error">{transError}</div>}
-        {transResult && (
-          <div className="detail-translation">
-            <div className="detail-translate-field">
-              <div className="detail-translate-label">Title</div>
-              <div
-                className="detail-translate-text"
-                dangerouslySetInnerHTML={md(transResult.title)}
-              />
-              <div className="detail-translate-label">Abstract</div>
-              <div
-                className="detail-translate-text"
-                dangerouslySetInnerHTML={md(transResult.abstract)}
-              />
-            </div>
-            <button
-              className="btn btn-small"
-              onClick={handleTranslate}
-              disabled={transLoading}
-            >
-              {transLoading ? "Translating..." : "Re-translate"}
-            </button>
-          </div>
-        )}
-      </div>
     </div>
   );
 
@@ -848,168 +1048,62 @@ export default function PaperDetail({
     </div>
   );
 
-  /* ── Sidebar tabs ──────────────────────────────────────────── */
+  const notesTabContent = (
+    <div className="detail-info notes-panel">
+      <div className="notes-toolbar">
+        <button
+          className={`btn btn-small ${!notesPreview ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setNotesPreview(false)}
+        >
+          Edit
+        </button>
+        <button
+          className={`btn btn-small ${notesPreview ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setNotesPreview(true)}
+        >
+          Preview
+        </button>
+        <span style={{ flex: 1 }} />
+        {notesDirty && <span className="notes-unsaved">Unsaved changes</span>}
+        <button
+          className="btn btn-small btn-primary"
+          onClick={handleSaveNotes}
+          disabled={notesSaving || !notesDirty}
+        >
+          {notesSaving ? "Saving..." : "Save"}
+        </button>
+      </div>
+      {notesLoading ? (
+        <p className="ai-panel-muted">Loading notes...</p>
+      ) : notesPreview ? (
+        <div
+          className="notes-preview"
+          dangerouslySetInnerHTML={md(notesContent)}
+        />
+      ) : (
+        <textarea
+          className="notes-editor"
+          value={notesContent}
+          onChange={(e) => {
+            setNotesContent(e.target.value);
+            setNotesDirty(true);
+          }}
+          placeholder="Write your notes in Markdown..."
+        />
+      )}
+    </div>
+  );
+
   const sidebarTabs = [
     { id: "info", label: "Info", content: infoContent },
-    { id: "summary", label: "Summary", content: summaryContent },
-    { id: "bibtex", label: "BibTeX", content: bibtexContent },
+    { id: "files", label: "Files", content: filesContent },
+    { id: "notes", label: "Notes", content: notesTabContent },
     { id: "ai", label: "AI", content: <AiPanel paper={paper} /> },
+    { id: "bibtex", label: "BibTeX", content: bibtexContent },
   ];
 
   return (
     <div className="paper-tab">
-      {/* Toolbar */}
-      <div className="detail-toolbar">
-        <div className="detail-toolbar-left">
-          {view === "library" && (
-            <>
-              <button
-                className="btn btn-primary"
-                onClick={startDownload}
-                disabled={dlLoading || polling}
-              >
-                {dlLoading
-                  ? "Checking..."
-                  : polling
-                    ? "Authenticating..."
-                    : hasPdf
-                      ? "Re-download PDF"
-                      : "Download PDF"}
-              </button>
-              {hasPdf && (
-                <button
-                  className="btn btn-secondary"
-                  onClick={handleShowPdfFile}
-                  title="Open the folder containing this PDF in your file manager"
-                >
-                  Show PDF file
-                </button>
-              )}
-              <button
-                className="btn btn-secondary"
-                onClick={handleOpenUploadDialog}
-              >
-                {uploading ? "Uploading..." : "Upload"}
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
-                style={{ display: "none" }}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    setUploadFile(file);
-                    setUploadDisplayName(file.name.replace(/\.[^.]+$/, ""));
-                    setShowUploadDialog(true);
-                  }
-                  if (fileInputRef.current) fileInputRef.current.value = "";
-                }}
-              />
-              {polling && (
-                <button className="btn btn-small" onClick={stopPolling}>
-                  Cancel
-                </button>
-              )}
-              <button
-                className={`star-btn ${paper.star ? "starred" : ""}`}
-                style={
-                  paper.star
-                    ? { color: getStarDef(paper.star).color }
-                    : undefined
-                }
-                title={
-                  paper.star
-                    ? `${getStarDef(paper.star).label} (click to unstar, quick double-click to change)`
-                    : "Star"
-                }
-                onClick={async () => {
-                  try {
-                    const now = Date.now();
-                    let newStar: string | null;
-                    if (!paper.star) {
-                      await setStar(paper.key, "yellow");
-                      newStar = "yellow";
-                    } else {
-                      const lastClick =
-                        lastStarClickRef.current[paper.key] || 0;
-                      if (now - lastClick < 1000) {
-                        const next = nextStarColor(paper.star);
-                        await setStar(paper.key, next);
-                        newStar = next;
-                      } else {
-                        await removeStar(paper.key);
-                        newStar = null;
-                      }
-                    }
-                    lastStarClickRef.current[paper.key] = now;
-                    onStarChange?.(paper.key, newStar);
-                  } catch {}
-                }}
-              >
-                {starChar(paper.star)}
-              </button>
-              <div className="label-toolbar-wrap">
-                <button
-                  className="btn btn-secondary label-toolbar-btn"
-                  onClick={() => setShowLabelPopover((v) => !v)}
-                >
-                  Labels
-                  {appliedCount > 0 && (
-                    <span className="label-toolbar-count">{appliedCount}</span>
-                  )}
-                </button>
-                {labelPopover}
-              </div>
-            </>
-          )}
-        </div>
-        <div className="detail-toolbar-right">
-          {view === "library" && onTrash && (
-            <button className="btn btn-danger" onClick={onTrash}>
-              Move to trash
-            </button>
-          )}
-          {view === "trash" && (
-            <>
-              {onRestore && (
-                <button className="btn btn-secondary" onClick={onRestore}>
-                  Restore
-                </button>
-              )}
-              {onDeleteForever && (
-                <button className="btn btn-danger" onClick={onDeleteForever}>
-                  Delete forever
-                </button>
-              )}
-            </>
-          )}
-          {onClose && (
-            <button
-              className="btn btn-secondary"
-              onClick={onClose}
-              title="Close tab"
-            >
-              Close
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Label tags row */}
-      {view === "library" &&
-        (paper?.labels?.filter((l) => l !== "starred").length ?? 0) > 0 && (
-          <div className="detail-label-tags-row">
-            {(paper?.labels ?? [])
-              .filter((lbl) => lbl !== "starred")
-              .map((lbl) => (
-                <span key={lbl} className={`label-tag ${labelColorClass(lbl)}`}>
-                  {lbl}
-                </span>
-              ))}
-          </div>
-        )}
-
       {/* Download status */}
       {dlState && (
         <div className={`detail-alert detail-alert--${dlState.status}`}>
@@ -1102,22 +1196,41 @@ export default function PaperDetail({
 
       {uploadDialog}
 
-      {/* Main content: PDF left, sidebar right */}
+      {/* Main content: left tabs + right sidebar */}
       <div className="paper-tab-body">
-        <div className="paper-tab-pdf">
-          {hasPdf ? (
-            <PdfViewer
-              url={attachmentUrl(paper.key, bodyAttachment!.name)}
-              filename={bodyAttachment!.name}
-              paperKey={paper.key}
-            />
-          ) : (
-            <div className="paper-detail-empty">
-              No PDF available. Use "Download PDF" above to fetch one.
-            </div>
-          )}
+        <div className="paper-tab-left">
+          <nav className="paper-tab-left-nav">
+            <button
+              className={`paper-tab-left-btn ${leftTab === "abstract" ? "active" : ""}`}
+              onClick={() => setLeftTab("abstract")}
+            >
+              Abstract
+            </button>
+            <button
+              className={`paper-tab-left-btn ${leftTab === "fulltext" ? "active" : ""}`}
+              onClick={() => setLeftTab("fulltext")}
+            >
+              Full Text
+            </button>
+          </nav>
+          <div
+            className={`paper-tab-left-content ${leftTab === "fulltext" ? "paper-tab-left-content--pdf" : ""}`}
+          >
+            {leftTab === "fulltext" &&
+              (hasPdf ? (
+                <PdfViewer
+                  url={attachmentUrl(paper.key, bodyAttachment!.name)}
+                  filename={bodyAttachment!.name}
+                  paperKey={paper.key}
+                />
+              ) : (
+                <div className="paper-detail-empty">No PDF available.</div>
+              ))}
+            {leftTab === "abstract" && summaryContent}
+          </div>
         </div>
-        <div className="paper-tab-sidebar">
+        {onSidebarResize && <ResizableHandle onResize={onSidebarResize} />}
+        <div className="paper-tab-sidebar" style={{ width: sidebarWidth }}>
           <Tabs tabs={sidebarTabs} keepMounted />
         </div>
       </div>

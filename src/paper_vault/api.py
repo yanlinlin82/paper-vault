@@ -579,6 +579,35 @@ def delete_annotations(key: str, filename: str):
     return {"status": "ok"}
 
 
+NOTES_FILENAME = "notes.md"
+
+
+@app.get("/api/papers/{key}/notes")
+def get_notes(key: str):
+    """Load notes markdown for a paper."""
+    repo = get_repo()
+    notes_path = repo.attachments_dir(key) / NOTES_FILENAME
+    if not notes_path.exists():
+        return {"content": ""}
+    try:
+        content = notes_path.read_text(encoding="utf-8")
+        return {"content": content}
+    except OSError:
+        return {"content": ""}
+
+
+@app.put("/api/papers/{key}/notes")
+def save_notes(key: str, data: dict):
+    """Save notes markdown for a paper."""
+    repo = get_repo()
+    attach_dir = repo.attachments_dir(key)
+    attach_dir.mkdir(parents=True, exist_ok=True)
+    notes_path = attach_dir / NOTES_FILENAME
+    content = data.get("content", "")
+    notes_path.write_text(content, encoding="utf-8")
+    return {"status": "ok"}
+
+
 @app.get("/api/config")
 def get_config() -> dict:
     """Return frontend-relevant configuration values."""
