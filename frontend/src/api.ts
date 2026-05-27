@@ -55,13 +55,11 @@ export async function uploadAttachment(
   key: string,
   file: File,
   displayName?: string,
-  isBody?: boolean,
   description?: string,
 ): Promise<{ status: string; name: string; size: number }> {
   const form = new FormData();
   form.append("file", file);
   if (displayName) form.append("display_name", displayName);
-  if (isBody) form.append("is_body", "true");
   if (description) form.append("description", description);
   const res = await fetch(
     `${BASE}/papers/${encodeURIComponent(key)}/attachments`,
@@ -74,7 +72,7 @@ export async function uploadAttachment(
 export async function updateAttachmentMeta(
   key: string,
   filename: string,
-  data: { display_name?: string; is_body?: boolean; description?: string },
+  data: { display_name?: string; description?: string },
 ): Promise<Attachment> {
   const res = await fetch(
     `${BASE}/papers/${encodeURIComponent(key)}/attachments/${encodeURIComponent(filename)}`,
@@ -82,6 +80,22 @@ export async function updateAttachmentMeta(
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
+    },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function reorderAttachments(
+  key: string,
+  orderedNames: string[],
+): Promise<Attachment[]> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/attachments/reorder`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ordered_names: orderedNames }),
     },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
