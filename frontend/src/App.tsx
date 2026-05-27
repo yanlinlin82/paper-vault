@@ -66,6 +66,7 @@ const initialURL = parseHash();
 export default function App() {
   const [view, setView] = useState<View>(initialURL.view);
   const [papers, setPapers] = useState<Paper[]>([]);
+  const [allPapers, setAllPapers] = useState<Paper[]>([]);
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
@@ -112,7 +113,7 @@ export default function App() {
     saveOpenTabs(openTabs);
   }, [openTabs]);
 
-  // ── Load active papers ──────────────────────────────────────────
+  // ── Load active papers (filtered for library) ────────────────
 
   const loadPapers = useCallback(async () => {
     setLoading(true);
@@ -140,6 +141,17 @@ export default function App() {
       setLoading(false);
     }
   }, [searchQuery, filterYear, filterType, filterLabel, filterPreset]);
+
+  // ── Load all papers (unfiltered, for paper tabs) ───────────────
+
+  const loadAllPapers = useCallback(async () => {
+    try {
+      const data = await fetchPapers();
+      setAllPapers(data);
+    } catch (e) {
+      console.error("Failed to load all papers:", e);
+    }
+  }, []);
 
   // ── Load trashed papers ─────────────────────────────────────────
 
@@ -172,8 +184,9 @@ export default function App() {
 
   useEffect(() => {
     loadPapers();
+    loadAllPapers();
     loadStats();
-  }, [loadPapers, loadStats]);
+  }, [loadPapers, loadAllPapers, loadStats]);
 
   // When switching to trash view, load trashed papers
   useEffect(() => {
@@ -258,6 +271,9 @@ export default function App() {
         delta = (newStar ? 1 : 0) - (oldPaper.star ? 1 : 0);
         return prev.map((p) => (p.key === key ? { ...p, star: newStar } : p));
       });
+      setAllPapers((prev) =>
+        prev.map((p) => (p.key === key ? { ...p, star: newStar } : p)),
+      );
       if (delta !== 0) {
         setStats((prev) => {
           if (!prev) return prev;
@@ -274,14 +290,16 @@ export default function App() {
     } else {
       await loadPapers();
     }
+    await loadAllPapers();
     await loadStats();
-  }, [view, loadPapers, loadTrash, loadStats]);
+  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats]);
 
   const handleTrash = useCallback(
     async (key: string) => {
       await trashPaper(key);
       const trashed = papers.find((p) => p.key === key);
       setPapers((prev) => prev.filter((p) => p.key !== key));
+      setAllPapers((prev) => prev.filter((p) => p.key !== key));
       setTrashCount((prev) => prev + 1);
       setSelectedKey(null);
       // Close the tab for the trashed paper
@@ -332,10 +350,10 @@ export default function App() {
   const handleEmptyTrash = useCallback(async () => {
     await emptyTrash();
     setOpenTabs((prev) =>
-      prev.filter((t) => papers.find((p) => p.key === t.key)),
+      prev.filter((t) => allPapers.find((p) => p.key === t.key)),
     );
     await handleRefreshAll();
-  }, [handleRefreshAll, papers]);
+  }, [handleRefreshAll, allPapers]);
 
   const handleViewChange = useCallback((v: View) => {
     setView(v);
@@ -387,22 +405,22 @@ export default function App() {
   useEffect(() => {
     setOpenTabs((prev) =>
       prev.map((tab) => {
-        const p = papers.find((pp) => pp.key === tab.key);
+        const p = allPapers.find((pp) => pp.key === tab.key);
         if (p && p.title && p.title !== tab.title) {
           return { ...tab, title: p.title };
         }
         return tab;
       }),
     );
-  }, [papers]);
+  }, [allPapers]);
 
   // ── helpers for paper lookup in tabs ────────────────────────────
 
   const paperMap = useCallback(
     (key: string): Paper | undefined => {
-      return papers.find((p) => p.key === key);
+      return allPapers.find((p) => p.key === key);
     },
-    [papers],
+    [allPapers],
   );
 
   // ── Derived state ───────────────────────────────────────────────
