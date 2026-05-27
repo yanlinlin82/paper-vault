@@ -204,6 +204,14 @@ export default function App() {
     loadStats();
   }, [checkedKeys, loadPapers, loadAllPapers, loadStats]);
 
+  const handlePaperSidebarResize = useCallback((delta: number) => {
+    setPaperSidebarWidth((w) => {
+      const next = w - delta;
+      const maxW = Math.round(window.innerWidth * 0.5);
+      return Math.max(300, Math.min(next, maxW));
+    });
+  }, []);
+
   // When switching to trash view, load trashed papers
   useEffect(() => {
     if (view === "trash") {
@@ -672,12 +680,12 @@ export default function App() {
                   onStarChange={handleStarChange}
                   onRefresh={handleRefreshAll}
                   onClose={() => handleCloseTab(tab.key)}
-                  sidebarWidth={paperSidebarWidth}
-                  onSidebarResize={(delta) =>
-                    setPaperSidebarWidth((w) =>
-                      Math.max(280, Math.min(600, w + delta)),
-                    )
-                  }
+                  {...(activeTabId === tab.key
+                    ? {
+                        sidebarWidth: paperSidebarWidth,
+                        onSidebarResize: handlePaperSidebarResize,
+                      }
+                    : {})}
                 />
               </div>
             ))}
