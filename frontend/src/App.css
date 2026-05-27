@@ -281,12 +281,23 @@ body,
 .library-top-bar {
     display: flex;
     align-items: center;
-    gap: 12px;
+    justify-content: space-between;
     height: var(--header-height);
     padding: 0 16px;
     border-bottom: 1px solid var(--border-color);
     background: var(--bg-secondary);
     flex-shrink: 0;
+}
+
+.library-top-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.library-top-bar-right {
+    display: flex;
+    align-items: center;
 }
 
 .library-title {
@@ -372,6 +383,20 @@ body,
     width: 36px;
     min-width: 36px;
     text-align: center;
+}
+
+.library-table-th-pdf {
+    width: 36px;
+    min-width: 36px;
+    text-align: center;
+}
+
+.library-table-td-pdf {
+    text-align: center;
+    vertical-align: middle;
+    white-space: nowrap;
+    width: 36px;
+    min-width: 36px;
 }
 
 .library-table-th-labels {
@@ -1745,8 +1770,8 @@ body,
 }
 
 .search-bar {
-    flex: 1;
-    max-width: 360px;
+    width: 33.33vw;
+    min-width: 200px;
 }
 
 .search-bar input {
