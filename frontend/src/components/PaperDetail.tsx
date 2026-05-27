@@ -31,10 +31,8 @@ function md(text: string): { __html: string } {
 
 function getBodyAttachment(atts?: Attachment[]): Attachment | undefined {
   if (!atts) return undefined;
-  // Prefer the one explicitly marked as body
   const body = atts.find((a) => a.is_body);
   if (body) return body;
-  // Fallback: first PDF
   return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
@@ -46,6 +44,7 @@ interface Props {
   onDeleteForever?: () => void;
   onRefresh: () => void;
   onStarChange?: (key: string, star: string | null) => void;
+  onClose?: () => void;
 }
 
 export default function PaperDetail({
@@ -56,6 +55,7 @@ export default function PaperDetail({
   onDeleteForever,
   onRefresh,
   onStarChange,
+  onClose,
 }: Props) {
   const [dlState, setDlState] = useState<DownloadResult | null>(null);
   const [dlLoading, setDlLoading] = useState(false);
@@ -95,9 +95,6 @@ export default function PaperDetail({
   const labelPopoverRef = useRef<HTMLDivElement>(null);
   const pathCodeRef = useRef<HTMLElement>(null);
   const lastStarClickRef = useRef<Record<string, number>>({});
-
-  // Sync applied labels when paper changes (for tags row rendering)
-  // Pending labels are managed separately
 
   // Load available labels and init pending state when popover opens
   useEffect(() => {
@@ -172,18 +169,15 @@ export default function PaperDetail({
     setPendingLabels([]);
   }, []);
 
-  // Toggle a label in the pending set only (no API call yet)
   const handleTogglePending = useCallback((label: string) => {
     setPendingLabels((prev) =>
       prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label],
     );
   }, []);
 
-  // Create a new label on the server and add it to pending
   const handleCreateAndAddPending = useCallback(async () => {
     const name = newLabelName.trim();
     if (!name) return;
-    // Add to pending immediately
     setPendingLabels((prev) => (prev.includes(name) ? prev : [...prev, name]));
     setNewLabelName("");
     try {
@@ -191,7 +185,6 @@ export default function PaperDetail({
       const updated = await fetchLabels();
       setAllLabels(updated);
     } catch {
-      // If creation failed, revert from pending
       setPendingLabels((prev) => prev.filter((l) => l !== name));
     }
   }, [newLabelName]);
@@ -205,16 +198,12 @@ export default function PaperDetail({
     if (!att) return;
     try {
       const config = await fetchConfig();
-
-      // Electron: open the native file manager directly
       const electronAPI = (window as any).electronAPI;
       if (electronAPI?.isElectron) {
         const filePath = `${config.localDataDir}/papers/${paper!.key}/attachments/${att.name}`;
         electronAPI.showItemInFolder(filePath);
         return;
       }
-
-      // Web/Docker: show the host-side path in a dialog
       if (!config.localDataDirHost) return;
       const filePath = `${config.localDataDirHost}/papers/${paper!.key}/attachments/${att.name}`;
       setShowPdfPath(filePath);
@@ -335,7 +324,6 @@ export default function PaperDetail({
     const toRemove = currentLabels.filter((l) => !pendingLabels.includes(l));
 
     try {
-      // Batch all changes
       const ops = [
         ...toAdd.map((l) => addPaperLabel(paper.key, l)),
         ...toRemove.map((l) => removePaperLabel(paper.key, l)),
@@ -343,7 +331,6 @@ export default function PaperDetail({
       await Promise.all(ops);
       onRefresh();
     } catch {
-      // Revert pending on failure
       setPendingLabels([...currentLabels]);
     } finally {
       handleClosePopover();
@@ -420,36 +407,33 @@ export default function PaperDetail({
     }
   };
 
-  /* ---- auth popup + polling ---- */
-  const startAuthFlow = (authUrl: string) => {
+  const startAuthFlow = (url: string) => {
     setPolling(true);
-    popupRef.current = window.open(authUrl, "auth", "width=800,height=700");
-
-    pollTimerRef.current = setInterval(async () => {
-      if (!popupRef.current || popupRef.current.closed) {
-        stopPolling();
-        setDlState((prev) =>
-          prev
-            ? { ...prev, message: "Authentication cancelled. Try again." }
-            : {
-                status: "error",
-                files: [],
-                message: "Authentication cancelled.",
-              },
-        );
-        return;
-      }
-      try {
-        const result = await downloadPdf(paper.key);
-        if (result.status === "ok") {
-          stopPolling();
-          setDlState(result);
-          onRefresh();
+    const w = window.open(url, "_blank");
+    if (w) {
+      popupRef.current = w;
+      // Poll for popup closure
+      pollTimerRef.current = setInterval(() => {
+        if (w.closed) {
+          setPolling(false);
+          if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+          // Retry download
+          startDownload();
         }
-      } catch {
-        // ignore polling errors
-      }
-    }, 3000);
+      }, 1000);
+    } else {
+      setDlState({
+        status: "auth_required",
+        files: [],
+        message: "",
+        auth_url: {
+          url,
+          source: "",
+          label: "the authentication page",
+        },
+      });
+    }
   };
 
   const stopPolling = () => {
@@ -462,77 +446,75 @@ export default function PaperDetail({
     popupRef.current = null;
   };
 
-  /* ---- Labels popover ---- */
-  const appliedCount = paper?.labels?.length ?? 0;
+  /* ---- label popover UI ---- */
+  const appliedCount = (paper?.labels ?? []).filter(
+    (l) => l !== "starred",
+  ).length;
 
-  const labelPopover = showLabelPopover && view === "library" && (
+  const labelPopover = showLabelPopover ? (
     <div className="label-popover" ref={labelPopoverRef}>
       <div className="label-popover-header">
-        <span className="label-popover-title">Label paper</span>
+        <span className="label-popover-title">Labels</span>
+        <button
+          className="btn btn-small btn-cancel"
+          onClick={handleClosePopover}
+        >
+          Cancel
+        </button>
       </div>
       <div className="label-popover-body">
-        {/* All labels as checkboxes */}
-        {allLabels.length === 0 && (
-          <div className="label-popover-empty">
-            No labels yet. Create one below.
-          </div>
-        )}
-        {allLabels.length > 0 && (
-          <div className="label-popover-section">
-            {allLabels.map((li) => (
+        <div className="label-popover-section">
+          <div className="label-popover-section-title">Assigned labels</div>
+          {allLabels.length === 0 ? (
+            <div className="label-popover-empty">No labels yet</div>
+          ) : (
+            allLabels.map((li) => (
               <label key={li.name} className="label-popover-item">
                 <input
                   type="checkbox"
                   checked={pendingLabels.includes(li.name)}
                   onChange={() => handleTogglePending(li.name)}
                 />
-                <span className="label-popover-item-name">{li.name}</span>
+                <span
+                  className={`label-popover-item-name ${labelColorClass(li.name)}`}
+                >
+                  {li.name}
+                </span>
               </label>
-            ))}
-          </div>
-        )}
-        {/* Create new label */}
-        <div className="label-popover-create">
-          <input
-            type="text"
-            placeholder="Create new label..."
-            value={newLabelName}
-            onChange={(e) => setNewLabelName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleCreateAndAddPending();
-            }}
-            autoFocus
-          />
-          {newLabelName.trim() && (
+            ))
+          )}
+        </div>
+        <div className="label-popover-section">
+          <div className="label-popover-section-title">New label</div>
+          <div className="label-popover-create">
+            <input
+              type="text"
+              placeholder="Label name"
+              value={newLabelName}
+              onChange={(e) => setNewLabelName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCreateAndAddPending();
+              }}
+            />
             <button
               className="btn btn-small"
               onClick={handleCreateAndAddPending}
             >
-              Add
+              Create
             </button>
-          )}
-        </div>
-        {/* Action buttons */}
-        <div className="label-popover-actions">
-          <button
-            className="btn btn-small btn-cancel"
-            onClick={handleClosePopover}
-          >
-            Cancel
-          </button>
-          <button
-            className="btn btn-primary btn-small"
-            onClick={handleApplyLabels}
-          >
-            Apply
-          </button>
+          </div>
         </div>
       </div>
+      <div className="label-popover-actions">
+        <button className="btn btn-primary" onClick={handleApplyLabels}>
+          Apply
+        </button>
+      </div>
     </div>
-  );
+  ) : null;
 
-  /* ---- Upload dialog ---- */
-  const uploadDialog = showUploadDialog && view === "library" && (
+  /* ---- upload dialog ---- */
+  const uploadDialog = showUploadDialog ? (
     <div
       className="upload-dialog-overlay"
       onClick={() => setShowUploadDialog(false)}
@@ -548,77 +530,59 @@ export default function PaperDetail({
           </button>
         </div>
         <div className="upload-dialog-body">
-          {!uploadFile && (
-            <button
-              className="btn btn-secondary"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Select file...
-            </button>
-          )}
           {uploadFile && (
-            <>
-              <div className="upload-dialog-file">
-                <span className="upload-dialog-file-icon">
-                  {uploadFile.name.endsWith(".pdf") ? "PDF" : "FILE"}
-                </span>
-                <span className="upload-dialog-file-name">
-                  {uploadFile.name}
-                </span>
-                <span className="file-size">
-                  ({formatSize(uploadFile.size)})
-                </span>
-              </div>
-              <div className="upload-dialog-field">
-                <label>Display name</label>
-                <input
-                  type="text"
-                  value={uploadDisplayName}
-                  onChange={(e) => setUploadDisplayName(e.target.value)}
-                  placeholder={uploadFile.name}
-                />
-              </div>
-              <div className="upload-dialog-field">
-                <label>Description (optional)</label>
-                <textarea
-                  value={uploadDescription}
-                  onChange={(e) => setUploadDescription(e.target.value)}
-                  placeholder="Brief description of this file..."
-                  rows={2}
-                />
-              </div>
-              <label className="upload-dialog-checkbox">
-                <input
-                  type="checkbox"
-                  checked={uploadIsBody}
-                  onChange={(e) => setUploadIsBody(e.target.checked)}
-                />
-                <span>Mark as body (full text)</span>
-              </label>
-              <div className="upload-dialog-actions">
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setUploadFile(null);
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  Change file
-                </button>
-                <button
-                  className="btn btn-primary"
-                  onClick={handleUploadFileSubmit}
-                  disabled={uploading}
-                >
-                  {uploading ? "Uploading..." : "Upload"}
-                </button>
-              </div>
-            </>
+            <div className="upload-dialog-file">
+              <span className="upload-dialog-file-icon">FILE</span>
+              <span className="upload-dialog-file-name">{uploadFile.name}</span>
+            </div>
           )}
+          <div className="upload-dialog-field">
+            <label>Display name</label>
+            <input
+              type="text"
+              value={uploadDisplayName}
+              onChange={(e) => setUploadDisplayName(e.target.value)}
+              placeholder="Display name (optional)"
+            />
+          </div>
+          <div className="upload-dialog-field">
+            <label>Description</label>
+            <textarea
+              value={uploadDescription}
+              onChange={(e) => setUploadDescription(e.target.value)}
+              placeholder="Brief description (optional)"
+              rows={2}
+            />
+          </div>
+          <div className="upload-dialog-checkbox">
+            <label>
+              <input
+                type="checkbox"
+                checked={uploadIsBody}
+                onChange={(e) => setUploadIsBody(e.target.checked)}
+              />
+              Mark as body (full text)
+            </label>
+          </div>
+        </div>
+        <div className="upload-dialog-actions">
+          <button
+            className="btn btn-cancel"
+            onClick={() => setShowUploadDialog(false)}
+          >
+            Cancel
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={!uploadFile}
+            onClick={handleUploadFileSubmit}
+          >
+            {uploading ? "Uploading..." : "Upload"}
+          </button>
         </div>
       </div>
     </div>
-  );
+  ) : null;
 
   /* ---- info tab content ---- */
   function formatDate(iso: string | undefined): string | undefined {
@@ -828,7 +792,6 @@ export default function PaperDetail({
 
   const summaryContent = (
     <div className="detail-info">
-      {/* Abstract (English) */}
       {paper.abstract && (
         <div className="detail-section">
           <div className="detail-section-title">Abstract</div>
@@ -836,40 +799,19 @@ export default function PaperDetail({
         </div>
       )}
 
-      {/* AI Translation */}
       <div className="detail-section">
         <div className="detail-section-title">
           Translation
           {!transResult && !transLoading && (
-            <button
-              className="btn btn-small"
-              onClick={handleTranslate}
-              style={{ marginLeft: "8px" }}
-            >
+            <button className="btn btn-small" onClick={handleTranslate}>
               Translate
             </button>
           )}
           {transLoading && (
-            <span
-              className="ai-panel-muted"
-              style={{
-                marginLeft: "8px",
-                fontWeight: "normal",
-                fontSize: "12px",
-              }}
-            >
-              Translating...
-            </span>
+            <span className="ai-panel-muted">Translating...</span>
           )}
         </div>
-        {transError && (
-          <div
-            className="ai-panel-error"
-            style={{ fontSize: "12px", marginBottom: "8px" }}
-          >
-            {transError}
-          </div>
-        )}
+        {transError && <div className="ai-panel-error">{transError}</div>}
         {transResult && (
           <div className="detail-translation">
             <div className="detail-translate-field">
@@ -878,12 +820,7 @@ export default function PaperDetail({
                 className="detail-translate-text"
                 dangerouslySetInnerHTML={md(transResult.title)}
               />
-              <div
-                className="detail-translate-label"
-                style={{ marginTop: "8px" }}
-              >
-                Abstract
-              </div>
+              <div className="detail-translate-label">Abstract</div>
               <div
                 className="detail-translate-text"
                 dangerouslySetInnerHTML={md(transResult.abstract)}
@@ -893,7 +830,6 @@ export default function PaperDetail({
               className="btn btn-small"
               onClick={handleTranslate}
               disabled={transLoading}
-              style={{ marginTop: "8px" }}
             >
               {transLoading ? "Translating..." : "Re-translate"}
             </button>
@@ -912,30 +848,16 @@ export default function PaperDetail({
     </div>
   );
 
-  const tabs = [
+  /* ── Sidebar tabs ──────────────────────────────────────────── */
+  const sidebarTabs = [
     { id: "info", label: "Info", content: infoContent },
     { id: "summary", label: "Summary", content: summaryContent },
-    ...(hasPdf
-      ? [
-          {
-            id: "read",
-            label: "Read",
-            content: (
-              <PdfViewer
-                url={attachmentUrl(paper.key, bodyAttachment!.name)}
-                filename={bodyAttachment!.name}
-                paperKey={paper.key}
-              />
-            ),
-          },
-        ]
-      : []),
     { id: "bibtex", label: "BibTeX", content: bibtexContent },
     { id: "ai", label: "AI", content: <AiPanel paper={paper} /> },
   ];
 
   return (
-    <div className="paper-detail">
+    <div className="paper-tab">
       {/* Toolbar */}
       <div className="detail-toolbar">
         <div className="detail-toolbar-left">
@@ -989,7 +911,6 @@ export default function PaperDetail({
                   Cancel
                 </button>
               )}
-              {/* Star button */}
               <button
                 className={`star-btn ${paper.star ? "starred" : ""}`}
                 style={
@@ -1028,7 +949,6 @@ export default function PaperDetail({
               >
                 {starChar(paper.star)}
               </button>
-              {/* Labels button + popover */}
               <div className="label-toolbar-wrap">
                 <button
                   className="btn btn-secondary label-toolbar-btn"
@@ -1064,10 +984,19 @@ export default function PaperDetail({
               )}
             </>
           )}
+          {onClose && (
+            <button
+              className="btn btn-secondary"
+              onClick={onClose}
+              title="Close tab"
+            >
+              Close
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Label tags row (below toolbar) */}
+      {/* Label tags row */}
       {view === "library" &&
         (paper?.labels?.filter((l) => l !== "starred").length ?? 0) > 0 && (
           <div className="detail-label-tags-row">
@@ -1169,17 +1098,29 @@ export default function PaperDetail({
         </div>
       )}
 
-      {/* Copied toast */}
       {copied && <div className="copy-toast">Copied!</div>}
 
       {uploadDialog}
 
-      <Tabs
-        tabs={tabs}
-        defaultTab={hasPdf ? "read" : "info"}
-        keepMounted
-        key={paper.key}
-      />
+      {/* Main content: PDF left, sidebar right */}
+      <div className="paper-tab-body">
+        <div className="paper-tab-pdf">
+          {hasPdf ? (
+            <PdfViewer
+              url={attachmentUrl(paper.key, bodyAttachment!.name)}
+              filename={bodyAttachment!.name}
+              paperKey={paper.key}
+            />
+          ) : (
+            <div className="paper-detail-empty">
+              No PDF available. Use "Download PDF" above to fetch one.
+            </div>
+          )}
+        </div>
+        <div className="paper-tab-sidebar">
+          <Tabs tabs={sidebarTabs} keepMounted />
+        </div>
+      </div>
     </div>
   );
 }

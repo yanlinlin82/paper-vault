@@ -24,11 +24,14 @@ import "./App.css";
 
 const MIN_SIDEBAR = 140;
 const MAX_SIDEBAR = 400;
-const MIN_LIST = 200;
-const MAX_LIST = 600;
 
 const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
-const LS_KEY_LIST = "paper-vault:listWidth";
+const LS_KEY_OPEN_TABS = "paper-vault:openTabs";
+
+interface OpenTabInfo {
+  key: string;
+  title: string;
+}
 
 function loadNumber(key: string, fallback: number): number {
   try {
@@ -36,6 +39,23 @@ function loadNumber(key: string, fallback: number): number {
     return v !== null ? Number(v) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function loadOpenTabs(): OpenTabInfo[] {
+  try {
+    const v = localStorage.getItem(LS_KEY_OPEN_TABS);
+    return v ? JSON.parse(v) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOpenTabs(tabs: OpenTabInfo[]) {
+  try {
+    localStorage.setItem(LS_KEY_OPEN_TABS, JSON.stringify(tabs));
+  } catch {
+    // ignore
   }
 }
 
@@ -69,15 +89,28 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     loadNumber(LS_KEY_SIDEBAR, 220),
   );
-  const [listWidth, setListWidth] = useState(() =>
-    loadNumber(LS_KEY_LIST, 380),
-  );
   const [showAddDialog, setShowAddDialog] = useState(false);
+
+  /* ── Tab management ───────────────────────────────────────────── */
+  const [openTabs, setOpenTabs] = useState<OpenTabInfo[]>(() => {
+    const saved = loadOpenTabs();
+    return saved;
+  });
+  const [activeTabId, setActiveTabId] = useState<string>(
+    openTabs.some((t) => t.key === initialURL.selectedKey)
+      ? initialURL.selectedKey!
+      : "library",
+  );
 
   /* ── Guard against re-entrant hash updates ─────────────────────── */
   const syncingFromHash = useRef(false);
 
   const restoreSelectedRef = useRef(false);
+
+  // Persist open tabs to localStorage
+  useEffect(() => {
+    saveOpenTabs(openTabs);
+  }, [openTabs]);
 
   // ── Load active papers ──────────────────────────────────────────
 
@@ -177,10 +210,6 @@ export default function App() {
     localStorage.setItem(LS_KEY_SIDEBAR, String(sidebarWidth));
   }, [sidebarWidth]);
 
-  useEffect(() => {
-    localStorage.setItem(LS_KEY_LIST, String(listWidth));
-  }, [listWidth]);
-
   // ── Sync URL hash → state (browser back/forward) ───────────────
 
   useEffect(() => {
@@ -193,7 +222,6 @@ export default function App() {
       setFilterLabel(u.filterLabel);
       setFilterPreset(u.filterPreset);
       setSelectedKey(u.selectedKey);
-      // Clear search when navigating back/forward
       setSearchQuery("");
       syncingFromHash.current = false;
     };
@@ -205,7 +233,7 @@ export default function App() {
   // ── Sync state → URL hash (user clicks) ────────────────────────
 
   useEffect(() => {
-    if (syncingFromHash.current) return; // don't echo back
+    if (syncingFromHash.current) return;
     const hash = buildHash({
       view,
       filterYear,
@@ -252,11 +280,15 @@ export default function App() {
   const handleTrash = useCallback(
     async (key: string) => {
       await trashPaper(key);
-      // Optimistic local update: avoid full reload with loading spinner
       const trashed = papers.find((p) => p.key === key);
       setPapers((prev) => prev.filter((p) => p.key !== key));
       setTrashCount((prev) => prev + 1);
       setSelectedKey(null);
+      // Close the tab for the trashed paper
+      setOpenTabs((prev) => prev.filter((t) => t.key !== key));
+      if (activeTabId === key) {
+        setActiveTabId("library");
+      }
       if (trashed && stats) {
         const byYear = { ...stats.by_year };
         if (trashed.year && byYear[trashed.year] != null) {
@@ -274,7 +306,7 @@ export default function App() {
         });
       }
     },
-    [papers, stats],
+    [papers, stats, activeTabId],
   );
 
   const handleRestore = useCallback(
@@ -288,15 +320,22 @@ export default function App() {
   const handleDeleteForever = useCallback(
     async (key: string) => {
       await deletePaperPermanently(key);
+      setOpenTabs((prev) => prev.filter((t) => t.key !== key));
+      if (activeTabId === key) {
+        setActiveTabId("library");
+      }
       await handleRefreshAll();
     },
-    [handleRefreshAll],
+    [handleRefreshAll, activeTabId],
   );
 
   const handleEmptyTrash = useCallback(async () => {
     await emptyTrash();
+    setOpenTabs((prev) =>
+      prev.filter((t) => papers.find((p) => p.key === t.key)),
+    );
     await handleRefreshAll();
-  }, [handleRefreshAll]);
+  }, [handleRefreshAll, papers]);
 
   const handleViewChange = useCallback((v: View) => {
     setView(v);
@@ -308,106 +347,264 @@ export default function App() {
     setFilterPreset(null);
   }, []);
 
-  // ── Touch (mark as read) when a paper is selected ──────────────
+  // ── Tab handlers ────────────────────────────────────────────────
 
+  const handleOpenPaper = useCallback((paper: Paper) => {
+    setOpenTabs((prev) => {
+      if (prev.find((t) => t.key === paper.key)) return prev;
+      return [...prev, { key: paper.key, title: paper.title || paper.key }];
+    });
+    setActiveTabId(paper.key);
+    touchPaper(paper.key).catch(() => {});
+  }, []);
+
+  const handleCloseTab = useCallback((key: string) => {
+    setOpenTabs((prev) => {
+      const idx = prev.findIndex((t) => t.key === key);
+      const newTabs = prev.filter((t) => t.key !== key);
+      setActiveTabId((prevActive) => {
+        if (prevActive === key) {
+          return newTabs.length > 0
+            ? newTabs[Math.min(idx, newTabs.length - 1)].key
+            : "library";
+        }
+        return prevActive;
+      });
+      return newTabs;
+    });
+  }, []);
+
+  const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
+    setOpenTabs((prev) => {
+      const newTabs = [...prev];
+      const [moved] = newTabs.splice(fromIndex, 1);
+      newTabs.splice(toIndex, 0, moved);
+      return newTabs;
+    });
+  }, []);
+
+  // Update tab title when paper data changes
   useEffect(() => {
-    if (selectedKey && view === "library") {
-      touchPaper(selectedKey).catch(() => {});
-    }
-  }, [selectedKey, view]);
+    setOpenTabs((prev) =>
+      prev.map((tab) => {
+        const p = papers.find((pp) => pp.key === tab.key);
+        if (p && p.title && p.title !== tab.title) {
+          return { ...tab, title: p.title };
+        }
+        return tab;
+      }),
+    );
+  }, [papers]);
+
+  // ── helpers for paper lookup in tabs ────────────────────────────
+
+  const paperMap = useCallback(
+    (key: string): Paper | undefined => {
+      return papers.find((p) => p.key === key);
+    },
+    [papers],
+  );
 
   // ── Derived state ───────────────────────────────────────────────
 
   const currentPapers = view === "trash" ? trashPapers : papers;
-  const selectedPaper =
-    currentPapers.find((p) => p.key === selectedKey) ?? null;
+
+  // ── Build paper tabs data ──────────────────────────────────────
+
+  const paperTabData = openTabs.map((tab) => {
+    const paper =
+      paperMap(tab.key) || trashPapers.find((p) => p.key === tab.key);
+    const isTrash = trashPapers.some((p) => p.key === tab.key);
+    const tabView: View = isTrash ? "trash" : "library";
+    return {
+      key: tab.key,
+      title: tab.title,
+      view: tabView,
+      paper: paper ?? null,
+      isTrash,
+    };
+  });
+
+  /* ── Drag-and-drop reorder state ────────────────────────────── */
+  const dragIndexRef = useRef<number | null>(null);
 
   return (
     <div className="app">
-      <header className="app-header">
-        <h1>Paper Vault</h1>
-        <SearchBar value={searchQuery} onChange={setSearchQuery} />
-        <ThemeToggle />
-        <button
-          className="btn btn-primary"
-          onClick={() => setShowAddDialog(true)}
-        >
-          + Add
-        </button>
-      </header>
+      {/* ── Tab bar at the top of the window ──────────────────── */}
+      <nav className="app-tab-bar">
+        <div className="app-tab-bar-scroll">
+          <div
+            className={`app-tab-wrap ${activeTabId === "library" ? "active" : ""}`}
+          >
+            <button
+              className="app-tab"
+              onClick={() => setActiveTabId("library")}
+            >
+              Paper Vault
+            </button>
+          </div>
+          {openTabs.map((tab, index) => (
+            <div
+              key={tab.key}
+              className={`app-tab-wrap ${activeTabId === tab.key ? "active" : ""}`}
+              draggable
+              onDragStart={(e) => {
+                dragIndexRef.current = index;
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", String(index));
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const fromIndex = dragIndexRef.current;
+                if (fromIndex !== null && fromIndex !== index) {
+                  handleTabReorder(fromIndex, index);
+                }
+                dragIndexRef.current = null;
+              }}
+              onDragEnd={() => {
+                dragIndexRef.current = null;
+              }}
+            >
+              <button
+                className="app-tab"
+                onClick={() => setActiveTabId(tab.key)}
+              >
+                {tab.title}
+              </button>
+              <button
+                className="app-tab-close"
+                title="Close tab"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCloseTab(tab.key);
+                }}
+              >
+                &times;
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="app-tab-trailing">
+          <ThemeToggle />
+        </div>
+      </nav>
+
+      {/* ── Content area ──────────────────────────────────────── */}
+      <div className="app-body">
+        {activeTabId === "library" ? (
+          /* ══════ Library layout: sidebar + content ════════════ */
+          <>
+            <Sidebar
+              stats={stats}
+              view={view}
+              trashCount={trashCount}
+              filterYear={filterYear}
+              filterType={filterType}
+              filterLabel={filterLabel}
+              filterPreset={filterPreset}
+              onFilterYear={setFilterYear}
+              onFilterType={setFilterType}
+              onFilterLabel={setFilterLabel}
+              onFilterPreset={setFilterPreset}
+              onViewChange={handleViewChange}
+              style={{ width: sidebarWidth }}
+            />
+            <ResizableHandle
+              onResize={(delta) =>
+                setSidebarWidth((w) =>
+                  Math.max(MIN_SIDEBAR, Math.min(MAX_SIDEBAR, w + delta)),
+                )
+              }
+            />
+            <div className="library-main-area">
+              <div className="library-top-bar">
+                <SearchBar value={searchQuery} onChange={setSearchQuery} />
+                <button
+                  className="btn btn-primary"
+                  onClick={() => setShowAddDialog(true)}
+                >
+                  + Add
+                </button>
+              </div>
+              <PaperList
+                papers={currentPapers}
+                selectedKey={selectedKey}
+                onSelect={setSelectedKey}
+                onOpenPaper={handleOpenPaper}
+                onRestore={view === "trash" ? handleRestore : undefined}
+                onDeleteForever={
+                  view === "trash" ? handleDeleteForever : undefined
+                }
+                onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}
+                onStarToggle={handleStarChange}
+                loading={loading}
+                showTrashActions={view === "trash"}
+              />
+            </div>
+          </>
+        ) : (
+          /* ══════ Paper tab content: full-width detail ════════ */
+          <>
+            {/* Keep all paper tabs mounted, hide inactive ones */}
+            {paperTabData.map((tab) => (
+              <div
+                key={tab.key}
+                className={
+                  activeTabId === tab.key
+                    ? "paper-tab-pane paper-tab-pane--active"
+                    : "paper-tab-pane paper-tab-pane--hidden"
+                }
+              >
+                <PaperDetail
+                  paper={tab.paper}
+                  view={tab.view}
+                  onTrash={
+                    !tab.isTrash && tab.paper
+                      ? () => handleTrash(tab.key)
+                      : undefined
+                  }
+                  onRestore={
+                    tab.isTrash && tab.paper
+                      ? () => handleRestore(tab.key)
+                      : undefined
+                  }
+                  onDeleteForever={
+                    tab.isTrash && tab.paper
+                      ? () => handleDeleteForever(tab.key)
+                      : undefined
+                  }
+                  onStarChange={handleStarChange}
+                  onRefresh={handleRefreshAll}
+                  onClose={() => handleCloseTab(tab.key)}
+                />
+              </div>
+            ))}
+            {paperTabData.length === 0 && (
+              <div className="paper-detail-empty">No papers open</div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ── Dialogs (rendered at top level) ───────────────────── */}
       {showAddDialog && (
         <AddPaperDialog
           onClose={() => setShowAddDialog(false)}
           onAdded={(key: string) => {
             setShowAddDialog(false);
-            setSelectedKey(key);
+            setOpenTabs((prev) => {
+              if (prev.find((t) => t.key === key)) return prev;
+              return [...prev, { key, title: "New Paper" }];
+            });
+            setActiveTabId(key);
             handleRefreshAll();
           }}
         />
       )}
-      <div className="app-body">
-        <Sidebar
-          stats={stats}
-          view={view}
-          trashCount={trashCount}
-          filterYear={filterYear}
-          filterType={filterType}
-          filterLabel={filterLabel}
-          filterPreset={filterPreset}
-          onFilterYear={setFilterYear}
-          onFilterType={setFilterType}
-          onFilterLabel={setFilterLabel}
-          onFilterPreset={setFilterPreset}
-          onViewChange={handleViewChange}
-          style={{ width: sidebarWidth }}
-        />
-        <ResizableHandle
-          onResize={(delta) =>
-            setSidebarWidth((w) =>
-              Math.max(MIN_SIDEBAR, Math.min(MAX_SIDEBAR, w + delta)),
-            )
-          }
-        />
-        <PaperList
-          papers={currentPapers}
-          selectedKey={selectedKey}
-          onSelect={setSelectedKey}
-          onRestore={view === "trash" ? handleRestore : undefined}
-          onDeleteForever={view === "trash" ? handleDeleteForever : undefined}
-          onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}
-          onStarToggle={handleStarChange}
-          loading={loading}
-          style={{ width: listWidth }}
-        />
-        <ResizableHandle
-          onResize={(delta) =>
-            setListWidth((w) =>
-              Math.max(MIN_LIST, Math.min(MAX_LIST, w + delta)),
-            )
-          }
-        />
-        <PaperDetail
-          paper={selectedPaper}
-          view={view}
-          onTrash={
-            view === "library" && selectedKey
-              ? () => handleTrash(selectedKey)
-              : undefined
-          }
-          onRestore={
-            view === "trash" && selectedKey
-              ? () => handleRestore(selectedKey)
-              : undefined
-          }
-          onDeleteForever={
-            view === "trash" && selectedKey
-              ? () => handleDeleteForever(selectedKey)
-              : undefined
-          }
-          onStarChange={handleStarChange}
-          onRefresh={handleRefreshAll}
-        />
-      </div>
     </div>
   );
 }

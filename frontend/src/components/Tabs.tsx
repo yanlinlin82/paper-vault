@@ -1,14 +1,18 @@
-import { useState, type ReactNode } from "react";
+import { useState, useRef, type ReactNode, useCallback } from "react";
 
 interface Tab {
   id: string;
   label: string;
   content: ReactNode;
+  closable?: boolean;
 }
 
 interface Props {
   tabs: Tab[];
-  defaultTab?: string;
+  activeTab?: string;
+  onTabChange?: (id: string) => void;
+  onClose?: (id: string) => void;
+  onReorder?: (fromIndex: number, toIndex: number) => void;
   /**
    * When true, all tab contents stay mounted (hidden with CSS)
    * instead of being unmounted when inactive. This avoids
@@ -23,20 +27,93 @@ interface Props {
   keepMounted?: boolean;
 }
 
-export default function Tabs({ tabs, defaultTab, keepMounted }: Props) {
-  const [activeId, setActiveId] = useState(defaultTab || tabs[0]?.id || "");
+export default function Tabs({
+  tabs,
+  activeTab: controlledActiveTab,
+  onTabChange,
+  onClose,
+  onReorder,
+  keepMounted,
+}: Props) {
+  const [internalActiveId, setInternalActiveId] = useState(tabs[0]?.id || "");
+
+  const isControlled = controlledActiveTab !== undefined;
+  const activeId = isControlled ? controlledActiveTab : internalActiveId;
+
+  const handleTabClick = useCallback(
+    (id: string) => {
+      if (isControlled) {
+        onTabChange?.(id);
+      } else {
+        setInternalActiveId(id);
+      }
+    },
+    [isControlled, onTabChange],
+  );
+
+  /* ── Drag-and-drop reorder ─────────────────────────────────── */
+  const dragIndexRef = useRef<number | null>(null);
+
+  const handleDragStart = useCallback((e: React.DragEvent, index: number) => {
+    dragIndexRef.current = index;
+    e.dataTransfer.effectAllowed = "move";
+    // Needed for Firefox
+    e.dataTransfer.setData("text/plain", String(index));
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent, toIndex: number) => {
+      e.preventDefault();
+      const fromIndex = dragIndexRef.current;
+      if (fromIndex !== null && fromIndex !== toIndex && onReorder) {
+        onReorder(fromIndex, toIndex);
+      }
+      dragIndexRef.current = null;
+    },
+    [onReorder],
+  );
+
+  const handleDragEnd = useCallback(() => {
+    dragIndexRef.current = null;
+  }, []);
 
   return (
     <div className="tabs">
       <nav className="tabs-nav">
-        {tabs.map((tab) => (
-          <button
+        {tabs.map((tab, index) => (
+          <div
             key={tab.id}
-            className={`tabs-tab ${activeId === tab.id ? "active" : ""}`}
-            onClick={() => setActiveId(tab.id)}
+            className={`tabs-tab-wrap ${activeId === tab.id ? "active" : ""}`}
+            draggable={!!onReorder}
+            onDragStart={(e) => handleDragStart(e, index)}
+            onDragOver={handleDragOver}
+            onDrop={(e) => handleDrop(e, index)}
+            onDragEnd={handleDragEnd}
           >
-            {tab.label}
-          </button>
+            <button
+              className={`tabs-tab ${activeId === tab.id ? "active" : ""}`}
+              onClick={() => handleTabClick(tab.id)}
+            >
+              {tab.label}
+            </button>
+            {tab.closable && onClose && (
+              <button
+                className="tabs-tab-close"
+                title="Close tab"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose(tab.id);
+                }}
+              >
+                &times;
+              </button>
+            )}
+          </div>
         ))}
       </nav>
       <div className="tabs-content">
