@@ -540,13 +540,26 @@ export default function App() {
             />
             <div className="library-main-area">
               <div className="library-top-bar">
-                <SearchBar value={searchQuery} onChange={setSearchQuery} />
-                <button
-                  className="btn btn-primary"
-                  onClick={() => setShowAddDialog(true)}
-                >
-                  + Add
-                </button>
+                <div className="library-top-bar-left">
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => setShowAddDialog(true)}
+                  >
+                    + Add
+                  </button>
+                  {view === "trash" && (
+                    <button
+                      className="btn btn-small trash-empty-btn"
+                      onClick={handleEmptyTrash}
+                      title="Empty trash"
+                    >
+                      Empty trash
+                    </button>
+                  )}
+                </div>
+                <div className="library-top-bar-right">
+                  <SearchBar value={searchQuery} onChange={setSearchQuery} />
+                </div>
               </div>
               <PaperList
                 papers={currentPapers}

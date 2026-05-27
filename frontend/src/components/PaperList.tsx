@@ -9,9 +9,11 @@ type SortColumn =
   | "title"
   | "author"
   | "year"
-  | "entry_type"
   | "journal"
-  | "added_at";
+  | "added_at"
+  | "star"
+  | "pdf"
+  | "labels";
 
 interface SortConfig {
   column: SortColumn;
@@ -39,10 +41,19 @@ const COLUMNS: { key: SortColumn; label: string; sortable: boolean }[] = [
   { key: "title", label: "Title", sortable: true },
   { key: "author", label: "Authors", sortable: true },
   { key: "year", label: "Year", sortable: true },
-  { key: "entry_type", label: "Type", sortable: true },
   { key: "journal", label: "Journal", sortable: true },
   { key: "added_at", label: "Added", sortable: true },
 ];
+
+function hasPdfAttachment(p: Paper): boolean {
+  return p.attachments.some(
+    (a) => a.is_body || a.name.toLowerCase().endsWith(".pdf"),
+  );
+}
+
+function firstLabel(p: Paper): string {
+  return p.labels.filter((l) => l !== "starred")[0] || "";
+}
 
 function sortPapers(
   papers: Paper[],
@@ -58,12 +69,16 @@ function sortPapers(
           return p.author || "";
         case "year":
           return p.year || "";
-        case "entry_type":
-          return p.entry_type;
         case "journal":
           return p.journal || "";
         case "added_at":
           return p.added_at || "";
+        case "star":
+          return p.star || "";
+        case "pdf":
+          return hasPdfAttachment(p) ? "1" : "0";
+        case "labels":
+          return firstLabel(p);
       }
     };
     const aVal = getVal(a);
@@ -127,40 +142,40 @@ export default function PaperList({
     );
   }
 
+  const thClass = (col: SortColumn) =>
+    `library-table-th-sortable ${sortConfig.column === col ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`;
+
   return (
     <div className="library-table-wrapper" style={style}>
-      <div className="library-table-header">
-        <span>
-          {papers.length} paper{papers.length !== 1 ? "s" : ""}
-        </span>
-        {onEmptyTrash && (
-          <button
-            className="btn btn-small trash-empty-btn"
-            onClick={onEmptyTrash}
-            title="Empty trash"
-          >
-            Empty trash
-          </button>
-        )}
-      </div>
       <table className="library-table">
         <thead>
           <tr>
-            <th className="library-table-th-star" aria-label="Star" />
+            <th
+              className={`library-table-th-star ${thClass("star")}`}
+              aria-label="Star"
+              onClick={() => handleHeaderClick("star")}
+            />
+            <th
+              className={`library-table-th-pdf ${thClass("pdf")}`}
+              aria-label="PDF"
+              onClick={() => handleHeaderClick("pdf")}
+            >
+              PDF
+            </th>
             {COLUMNS.map((col) => (
               <th
                 key={col.key}
-                className={
-                  col.sortable
-                    ? `library-table-th-sortable ${sortConfig.column === col.key ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`
-                    : ""
-                }
-                onClick={() => col.sortable && handleHeaderClick(col.key)}
+                className={`library-table-th-sortable ${sortConfig.column === col.key ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`}
+                onClick={() => handleHeaderClick(col.key)}
               >
                 {col.label}
               </th>
             ))}
-            <th className="library-table-th-labels" aria-label="Labels" />
+            <th
+              className={`library-table-th-labels ${thClass("labels")}`}
+              aria-label="Labels"
+              onClick={() => handleHeaderClick("labels")}
+            />
             {showTrashActions && <th aria-label="Actions" />}
           </tr>
         </thead>
@@ -220,8 +235,8 @@ export default function PaperList({
                   </button>
                 </td>
 
-                {/* Data columns */}
-                <td className="library-table-td-title">
+                {/* PDF column */}
+                <td className="library-table-td-pdf">
                   {hasPdf && (
                     <span
                       className="item-attachment-icon has-pdf"
@@ -230,6 +245,10 @@ export default function PaperList({
                       PDF
                     </span>
                   )}
+                </td>
+
+                {/* Data columns */}
+                <td className="library-table-td-title">
                   <span className="library-table-title-text">
                     {paper.title || paper.key}
                   </span>
@@ -240,9 +259,7 @@ export default function PaperList({
                 <td className="library-table-td library-table-td-numeric">
                   {paper.year || ""}
                 </td>
-                <td className="library-table-td">
-                  <span className="item-type-badge">{paper.entry_type}</span>
-                </td>
+
                 <td className="library-table-td">
                   {paper.journal ? truncateText(paper.journal, 40) : ""}
                 </td>
