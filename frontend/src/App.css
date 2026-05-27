@@ -693,7 +693,6 @@ body,
 }
 
 .paper-tab-sidebar {
-    min-width: 280px;
     border-left: 1px solid var(--border-color);
     overflow: hidden;
     display: flex;
