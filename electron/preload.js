@@ -8,4 +8,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   showItemInFolder(filePath) {
     ipcRenderer.invoke("show-item-in-folder", filePath);
   },
+
+  /** Quit the application. */
+  quitApp() {
+    ipcRenderer.invoke("quit-app");
+  },
 });
