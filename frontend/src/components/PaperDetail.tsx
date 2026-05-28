@@ -639,10 +639,71 @@ export default function PaperDetail({
     }
   }
 
+  const standardKeys = new Set([
+    "key",
+    "entry_type",
+    "title",
+    "author",
+    "year",
+    "journal",
+    "doi",
+    "url",
+    "volume",
+    "number",
+    "pages",
+    "publisher",
+    "abstract",
+    "raw_bib",
+    "attachments",
+    "labels",
+    "star",
+    "added_at",
+    "last_read_at",
+  ]);
+  const knownFieldLabels: Record<string, string> = {
+    date: "Date",
+    urldate: "URL Date",
+    journaltitle: "Journal",
+    booktitle: "Booktitle",
+    shorttitle: "Short Title",
+    langid: "Language",
+    keywords: "Keywords",
+    annotation: "Annotation",
+    rights: "Rights",
+    issn: "ISSN",
+    isbn: "ISBN",
+    pmid: "PMID",
+    pmcid: "PMCID",
+    archiveprefix: "Archive",
+    primaryclass: "Primary Class",
+    eprint: "Eprint",
+    howpublished: "How Published",
+    institution: "Institution",
+    organization: "Organization",
+    school: "School",
+    series: "Series",
+    chapter: "Chapter",
+    edition: "Edition",
+    translator: "Translator",
+  };
+
+  // Collect extra BibLaTeX fields not in the standard Paper interface
+  const extraFields: [string, string][] = [];
+  const paperAny = paper as any;
+  for (const key of Object.keys(paperAny)) {
+    if (standardKeys.has(key)) continue;
+    const val = paperAny[key];
+    if (val != null && val !== "") {
+      const label =
+        knownFieldLabels[key] || key.charAt(0).toUpperCase() + key.slice(1);
+      extraFields.push([label, String(val)]);
+    }
+  }
+
   const metaFields: [string, string | undefined][] = [
     ["Key", paper.key],
     ["Type", paper.entry_type],
-    ["Journal", paper.journal],
+    ["Journal", paper.journal || paperAny.journaltitle],
     ["DOI", paper.doi],
     ["URL", paper.url],
     ["Volume", paper.volume],
@@ -651,6 +712,7 @@ export default function PaperDetail({
     ["Publisher", paper.publisher],
     ["Added", formatDate(paper.added_at)],
     ["Last Read", formatDate(paper.last_read_at)],
+    ...extraFields,
   ];
 
   const summaryContent = (

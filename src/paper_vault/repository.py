@@ -9,6 +9,12 @@ from .bibtex import BibEntry, build_entry_text, parse_entries
 from .models import ImportResult, LabelInfo, PaperRecord
 
 
+def _parse_urldate(urldate: str) -> str:
+    """Convert Zotero urldate (e.g. 2026-03-30) to ISO-8601 datetime."""
+    date = urldate.strip().split("T", 1)[0]
+    return f"{date}T00:00:00+00:00"
+
+
 class PaperRepository:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -89,6 +95,12 @@ class PaperRepository:
 
         return True
 
+    def update_meta(self, key: str, data: dict) -> bool:
+        """Merge data into the paper's meta.json."""
+        meta = self._load_meta(key)
+        meta.update(data)
+        return self._save_meta(key, meta)
+
     def save_fields(
         self, key: str, entry_type: str, fields: dict[str, str], overwrite: bool = True
     ) -> bool:
@@ -166,6 +178,7 @@ class PaperRepository:
         self,
         query: str | None = None,
         year: str | None = None,
+        entry_type: str | None = None,
         author: str | None = None,
         title: str | None = None,
         label: str | None = None,
@@ -175,6 +188,7 @@ class PaperRepository:
         year_l = (year or "").lower().strip()
         author_l = (author or "").lower().strip()
         title_l = (title or "").lower().strip()
+        entry_type_l = (entry_type or "").lower().strip()
         label_l = (label or "").strip()
 
         if label_l:
@@ -202,9 +216,23 @@ class PaperRepository:
 
             if query_l and query_l not in haystack:
                 continue
-            if year_l and year_l not in rec.fields.get("year", "").lower():
-                continue
+            if year_l:
+                import re
+
+                yr = (rec.fields.get("year") or "").lower()
+                if not yr:
+                    date = rec.fields.get("date", "")
+                    m = re.match(r"\d{4}", date)
+                    if m:
+                        yr = m.group()
+                if yr:
+                    if year_l not in yr:
+                        continue
+                elif year_l != "unknown":
+                    continue
             if author_l and author_l not in rec.fields.get("author", "").lower():
+                continue
+            if entry_type_l and entry_type_l != rec.entry_type.lower():
                 continue
             if title_l and title_l not in rec.fields.get("title", "").lower():
                 continue
@@ -271,8 +299,9 @@ class PaperRepository:
         ]
 
     def create_label(self, name: str) -> bool:
-        """Create a new label. Returns False if it already exists or is reserved."""
-        if name == "starred":
+        """Create a new label. Returns False if invalid, already exists, or reserved."""
+        name = name.strip()
+        if not name or name == "starred":
             return False
         data = self._load_labels_data()
         labels: list[str] = data.get("labels", [])
@@ -442,25 +471,66 @@ class PaperRepository:
             return []
         return sorted(item.name for item in self.trash_dir.iterdir() if item.is_dir())
 
-    def trash_paper(self, key: str) -> bool:
-        """Move a paper from papers/ to trash/. Returns True on success."""
+    def trash_paper(self, key: str) -> str | None:
+        """Move a paper from papers/ to trash/.
+
+        If a paper with the same key already exists in trash, appends
+        ``-1``, ``-2``, ... to make the trashed key unique so that
+        previous trashed copies are not overwritten.
+
+        Returns the (possibly modified) trashed key on success,
+        or None if the source paper does not exist.
+        """
         src = self.key_dir(key)
         if not src.exists():
-            return False
-        dst = self.trash_dir / key
+            return None
+
+        # Resolve unique trash key
+        trash_key = key
+        counter = 1
+        while (self.trash_dir / trash_key).exists():
+            trash_key = f"{key}-{counter}"
+            counter += 1
+
+        dst = self.trash_dir / trash_key
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dst))
-        return True
+        return trash_key
 
-    def restore_paper(self, key: str) -> bool:
-        """Move a paper from trash/ back to papers/. Returns True on success."""
+    def restore_paper(self, key: str) -> str | None:
+        """Move a paper from trash/ back to papers/.
+
+        If a paper with the same key already exists in the library,
+        appends ``-1``, ``-2``, ... to make the key unique.
+        The ``meta.bib`` inside the trashed directory is updated
+        to reflect the new key.
+
+        Returns the (possibly modified) key on success, or None on failure.
+        """
         src = self.trash_dir / key
         if not src.exists():
-            return False
-        dst = self.key_dir(key)
+            return None
+
+        # Resolve unique key
+        target_key = key
+        counter = 1
+        while self.key_dir(target_key).exists():
+            target_key = f"{key}-{counter}"
+            counter += 1
+
+        dst = self.key_dir(target_key)
         dst.parent.mkdir(parents=True, exist_ok=True)
+
+        # Update meta.bib with the new key
+        bib_file = src / "meta.bib"
+        if bib_file.exists() and target_key != key:
+            raw = bib_file.read_text(encoding="utf-8")
+            # Replace {oldkey, with {newkey,  (only the first occurrence = the entry key)
+            raw = raw.replace(f"{{{key},", f"{{{target_key},", 1)
+            bib_file.write_text(raw, encoding="utf-8")
+
         shutil.move(str(src), str(dst))
-        return True
+        return target_key
 
     def delete_paper_permanently(self, key: str) -> bool:
         """Permanently delete a paper from trash/. Returns True on success."""

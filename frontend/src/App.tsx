@@ -18,6 +18,7 @@ import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
 import SearchBar from "./components/SearchBar";
 import AddPaperDialog from "./components/AddPaperDialog";
+import LabelManagerDialog from "./components/LabelManagerDialog";
 import ThemeToggle from "./components/ThemeToggle";
 import ResizableHandle from "./components/ResizableHandle";
 import "./App.css";
@@ -94,6 +95,7 @@ export default function App() {
     loadNumber("paper-vault:paperSidebarWidth", 380),
   );
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [showLabelManager, setShowLabelManager] = useState(false);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
   /* ── Tab management ───────────────────────────────────────────── */
@@ -124,16 +126,12 @@ export default function App() {
     try {
       const params: Record<string, string> = {};
       if (searchQuery) params.query = searchQuery;
+      if (filterYear) params.year = filterYear;
+      if (filterType) params.type = filterType;
       if (filterLabel) params.label = filterLabel;
       if (filterPreset) params.preset = filterPreset;
       const data = await fetchPapers(params);
       let filtered = data;
-      if (filterYear) {
-        filtered = filtered.filter((p) => p.year === filterYear);
-      }
-      if (filterType) {
-        filtered = filtered.filter((p) => p.entry_type === filterType);
-      }
       filtered.sort((a, b) =>
         (b.added_at || "").localeCompare(a.added_at || ""),
       );
@@ -196,12 +194,15 @@ export default function App() {
   const handleBatchTrash = useCallback(async () => {
     const keys = Array.from(checkedKeys);
     if (keys.length === 0) return;
+    const msg =
+      keys.length === 1
+        ? `Move "${keys[0]}" to trash?`
+        : `Move ${keys.length} papers to trash?`;
+    if (!window.confirm(msg)) return;
     await Promise.allSettled(keys.map((k) => trashPaper(k)));
     setCheckedKeys(new Set());
     setSelectedKey((prev) => (prev && checkedKeys.has(prev) ? null : prev));
-    loadPapers();
-    loadAllPapers();
-    loadStats();
+    await Promise.all([loadPapers(), loadAllPapers(), loadStats()]);
   }, [checkedKeys, loadPapers, loadAllPapers, loadStats]);
 
   const handlePaperSidebarResize = useCallback((delta: number) => {
@@ -360,14 +361,34 @@ export default function App() {
 
   const handleRestore = useCallback(
     async (key: string) => {
-      await restorePaper(key);
+      // Check if a paper with this key already exists in the library
+      const exists = allPapers.some((p) => p.key === key);
+      if (exists) {
+        const msg = `A paper with key "${key}" already exists in the library. Restore with a modified key (e.g. "${key}-1") instead?`;
+        if (!window.confirm(msg)) return;
+      }
+      const result = await restorePaper(key);
+      // If the key was modified due to a conflict (e.g. "key-1"),
+      // update any open tab that referenced the old trashed key.
+      if (result.key !== key) {
+        setOpenTabs((prev) =>
+          prev.map((t) => (t.key === key ? { ...t, key: result.key } : t)),
+        );
+        if (activeTabId === key) {
+          setActiveTabId(result.key);
+        }
+      }
       await handleRefreshAll();
     },
-    [handleRefreshAll],
+    [handleRefreshAll, activeTabId, allPapers],
   );
 
   const handleDeleteForever = useCallback(
     async (key: string) => {
+      if (
+        !window.confirm(`Permanently delete "${key}"? This cannot be undone.`)
+      )
+        return;
       await deletePaperPermanently(key);
       setOpenTabs((prev) => prev.filter((t) => t.key !== key));
       if (activeTabId === key) {
@@ -379,6 +400,12 @@ export default function App() {
   );
 
   const handleEmptyTrash = useCallback(async () => {
+    if (
+      !window.confirm(
+        "Permanently delete ALL papers in trash? This cannot be undone.",
+      )
+    )
+      return;
     await emptyTrash();
     setOpenTabs((prev) =>
       prev.filter((t) => allPapers.find((p) => p.key === t.key)),
@@ -588,6 +615,7 @@ export default function App() {
               onFilterLabel={setFilterLabel}
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
+              onManageLabels={() => setShowLabelManager(true)}
               style={{ width: sidebarWidth }}
             />
             <ResizableHandle
@@ -600,12 +628,14 @@ export default function App() {
             <div className="library-main-area">
               <div className="library-top-bar">
                 <div className="library-top-bar-left">
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => setShowAddDialog(true)}
-                  >
-                    + Add
-                  </button>
+                  {view !== "trash" && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => setShowAddDialog(true)}
+                    >
+                      + Add
+                    </button>
+                  )}
                   {view !== "trash" && checkedKeys.size > 0 && (
                     <button
                       className="btn btn-danger"
@@ -707,6 +737,15 @@ export default function App() {
               return [...prev, { key, title: "New Paper" }];
             });
             setActiveTabId(key);
+            handleRefreshAll();
+          }}
+        />
+      )}
+
+      {showLabelManager && (
+        <LabelManagerDialog
+          onClose={() => setShowLabelManager(false)}
+          onChanged={() => {
             handleRefreshAll();
           }}
         />

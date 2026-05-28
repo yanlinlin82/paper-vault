@@ -11,6 +11,7 @@ const BASE = "/api";
 export async function fetchPapers(params?: {
   query?: string;
   year?: string;
+  type?: string;
   author?: string;
   title?: string;
   label?: string;
@@ -19,6 +20,7 @@ export async function fetchPapers(params?: {
   const search = new URLSearchParams();
   if (params?.query) search.set("query", params.query);
   if (params?.year) search.set("year", params.year);
+  if (params?.type) search.set("type", params.type);
   if (params?.author) search.set("author", params.author);
   if (params?.title) search.set("title", params.title);
   if (params?.label) search.set("label", params.label);
@@ -124,18 +126,20 @@ export async function touchPaper(key: string): Promise<void> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-export async function trashPaper(key: string): Promise<void> {
+export async function trashPaper(key: string): Promise<{ key: string }> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/trash`, {
     method: "POST",
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
-export async function restorePaper(key: string): Promise<void> {
+export async function restorePaper(key: string): Promise<{ key: string }> {
   const res = await fetch(`${BASE}/trash/${encodeURIComponent(key)}/restore`, {
     method: "POST",
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 export async function deletePaperPermanently(key: string): Promise<void> {
@@ -256,10 +260,10 @@ export async function renameLabel(
   oldName: string,
   newName: string,
 ): Promise<void> {
-  const res = await fetch(`${BASE}/labels/${encodeURIComponent(oldName)}`, {
-    method: "PUT",
+  const res = await fetch(`${BASE}/labels/rename`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: newName }),
+    body: JSON.stringify({ name: oldName, new_name: newName }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -268,8 +272,10 @@ export async function renameLabel(
 }
 
 export async function deleteLabel(name: string): Promise<void> {
-  const res = await fetch(`${BASE}/labels/${encodeURIComponent(name)}`, {
-    method: "DELETE",
+  const res = await fetch(`${BASE}/labels/delete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
