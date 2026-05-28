@@ -249,10 +249,9 @@ export default function PaperDetail({
 
   /* ---- upload dialog ---- */
   const handleOpenUploadDialog = () => {
-    setUploadDisplayName("");
-    setUploadDescription("");
-    setUploadFile(null);
-    setShowUploadDialog(true);
+    // Trigger the hidden file input; after the user picks a file,
+    // the onChange handler will open the dialog with the file populated.
+    fileInputRef.current?.click();
   };
 
   const handleUploadFileSubmit = async () => {
