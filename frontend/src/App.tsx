@@ -88,6 +88,10 @@ export default function App() {
     initialURL.filterPreset ?? null,
   );
   const [loading, setLoading] = useState(true);
+  const [paperTabHint, setPaperTabHint] = useState<{
+    leftTab?: string;
+    sidebarTab?: string;
+  }>({});
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     loadNumber(LS_KEY_SIDEBAR, 220),
   );
@@ -435,13 +439,21 @@ export default function App() {
 
   // ── Tab handlers ────────────────────────────────────────────────
 
-  const handleOpenPaper = useCallback((paper: Paper) => {
+  const handleOpenPaper = useCallback((paper: Paper, tab?: string) => {
     setOpenTabs((prev) => {
       if (prev.find((t) => t.key === paper.key)) return prev;
       return [...prev, { key: paper.key, title: paper.title || paper.key }];
     });
     setActiveTabId(paper.key);
     touchPaper(paper.key).catch(() => {});
+    // Set tab hint for PaperDetail to read
+    setPaperTabHint(
+      tab === "fulltext"
+        ? { leftTab: "fulltext" }
+        : tab === "notes"
+          ? { sidebarTab: "notes" }
+          : {},
+    );
   }, []);
 
   const handleCloseTab = useCallback((key: string) => {
@@ -719,6 +731,8 @@ export default function App() {
                   onStarChange={handleStarChange}
                   onRefresh={handleRefreshAll}
                   onClose={() => handleCloseTab(tab.key)}
+                  initialLeftTab={paperTabHint.leftTab}
+                  initialSidebarTab={paperTabHint.sidebarTab}
                   {...(activeTabId === tab.key
                     ? {
                         sidebarWidth: paperSidebarWidth,

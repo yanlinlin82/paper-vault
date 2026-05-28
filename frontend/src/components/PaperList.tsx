@@ -25,7 +25,7 @@ interface Props {
   papers: Paper[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
-  onOpenPaper: (paper: Paper) => void;
+  onOpenPaper: (paper: Paper, tab?: string) => void;
   onRestore?: (key: string, trashKey?: string) => void;
   onDeleteForever?: (key: string) => void;
   onEmptyTrash?: () => void;
@@ -302,7 +302,11 @@ export default function PaperList({
                   {hasPdf && (
                     <span
                       className="item-file-icon has-pdf"
-                      title="Has full text"
+                      title="Open full text"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenPaper(paper, "fulltext");
+                      }}
                     >
                       PDF
                     </span>
@@ -312,7 +316,14 @@ export default function PaperList({
                 {/* Notes column */}
                 <td className="library-table-td-notes">
                   {paperHasNotes && (
-                    <span className="item-notes-indicator" title="Has notes">
+                    <span
+                      className="item-notes-indicator"
+                      title="Open notes"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenPaper(paper, "notes");
+                      }}
+                    >
                       Notes
                     </span>
                   )}
