@@ -18,6 +18,7 @@ export interface Paper {
   files: File[];
   labels: string[];
   star?: string | null;
+  has_notes?: boolean;
   added_at?: string;
   last_read_at?: string;
 }
