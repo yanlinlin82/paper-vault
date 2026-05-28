@@ -51,6 +51,8 @@ interface Props {
   onClose?: () => void;
   sidebarWidth?: number;
   onSidebarResize?: (delta: number) => void;
+  initialLeftTab?: string;
+  initialSidebarTab?: string;
 }
 
 export default function PaperDetail({
@@ -64,6 +66,8 @@ export default function PaperDetail({
   onClose,
   sidebarWidth = 380,
   onSidebarResize,
+  initialLeftTab,
+  initialSidebarTab,
 }: Props) {
   const [dlState, setDlState] = useState<DownloadResult | null>(null);
   const [dlLoading, setDlLoading] = useState(false);
@@ -81,7 +85,7 @@ export default function PaperDetail({
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [uploadDisplayName, setUploadDisplayName] = useState("");
   const [uploadDescription, setUploadDescription] = useState("");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [pendingUploadFile, setPendingUploadFile] = useState<File | null>(null);
 
   /* ---- File editing ---- */
   const [editingAttName, setEditingAttName] = useState<string | null>(null);
@@ -109,7 +113,14 @@ export default function PaperDetail({
   const labelPopoverRef = useRef<HTMLDivElement>(null);
   const pathCodeRef = useRef<HTMLElement>(null);
   const lastStarClickRef = useRef<Record<string, number>>({});
-  const [leftTab, setLeftTab] = useState("pdf");
+  const [leftTab, setLeftTab] = useState("abstract");
+  const [sidebarTab, setSidebarTab] = useState("info");
+
+  // Reset tabs when paper changes
+  useEffect(() => {
+    setLeftTab(initialLeftTab || "abstract");
+    setSidebarTab(initialSidebarTab || "info");
+  }, [paper?.key, initialLeftTab, initialSidebarTab]);
 
   // Load available labels and init pending state when popover opens
   useEffect(() => {
@@ -255,19 +266,19 @@ export default function PaperDetail({
   };
 
   const handleUploadFileSubmit = async () => {
-    if (!uploadFile) return;
+    if (!pendingUploadFile) return;
     setUploading(true);
     try {
       await uploadFile(
         paper!.key,
-        uploadFile,
-        uploadDisplayName || uploadFile.name,
+        pendingUploadFile,
+        uploadDisplayName || pendingUploadFile.name,
         uploadDescription || undefined,
       );
       onRefresh();
       setDlState(null);
       setShowUploadDialog(false);
-      setUploadFile(null);
+      setPendingUploadFile(null);
       setUploadDisplayName("");
       setUploadDescription("");
     } catch (err: unknown) {
@@ -576,10 +587,12 @@ export default function PaperDetail({
           </button>
         </div>
         <div className="upload-dialog-body">
-          {uploadFile && (
+          {pendingUploadFile && (
             <div className="upload-dialog-file">
               <span className="upload-dialog-file-icon">FILE</span>
-              <span className="upload-dialog-file-name">{uploadFile.name}</span>
+              <span className="upload-dialog-file-name">
+                {pendingUploadFile.name}
+              </span>
             </div>
           )}
           <div className="upload-dialog-field">
@@ -610,7 +623,7 @@ export default function PaperDetail({
           </button>
           <button
             className="btn btn-primary"
-            disabled={!uploadFile}
+            disabled={!pendingUploadFile}
             onClick={handleUploadFileSubmit}
           >
             {uploading ? "Uploading..." : "Upload"}
@@ -1068,7 +1081,7 @@ export default function PaperDetail({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) {
-                  setUploadFile(file);
+                  setPendingUploadFile(file);
                   setUploadDisplayName(file.name.replace(/\.[^\.]+$/, ""));
                   setShowUploadDialog(true);
                 }
@@ -1278,7 +1291,12 @@ export default function PaperDetail({
         </div>
         {onSidebarResize && <ResizableHandle onResize={onSidebarResize} />}
         <div className="paper-tab-sidebar" style={{ width: sidebarWidth }}>
-          <Tabs tabs={sidebarTabs} keepMounted />
+          <Tabs
+            tabs={sidebarTabs}
+            activeTab={sidebarTab}
+            onTabChange={setSidebarTab}
+            keepMounted
+          />
         </div>
       </div>
     </div>

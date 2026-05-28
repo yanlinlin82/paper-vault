@@ -446,6 +446,7 @@ body,
     color: #2e7d32;
     border: 1px solid #2e7d32;
     background: color-mix(in srgb, #2e7d32 10%, transparent);
+    cursor: pointer;
 }
 
 .library-table-th-labels {
@@ -461,7 +462,7 @@ body,
 }
 
 .library-table-row {
-    cursor: pointer;
+    cursor: default;
 }
 
 .library-table-row:hover td {
@@ -537,6 +538,7 @@ body,
     color: var(--accent, #d32f2f);
     border-color: var(--accent, #d32f2f);
     background: color-mix(in srgb, var(--accent, #d32f2f) 10%, transparent);
+    cursor: pointer;
 }
 
 .item-type-badge {
