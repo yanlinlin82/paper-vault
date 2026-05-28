@@ -15,7 +15,7 @@ from paper_vault.ai import check_config as ai_check_config
 from paper_vault.downloader import download_paper_pdf
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
-from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_attachment
+from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_file
 from paper_vault.repository import PaperRepository
 
 app = FastAPI(title="Paper Vault API")
@@ -49,7 +49,7 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "entry_type": rec.entry_type,
         **fields,
         "raw_bib": rec.raw_bib,
-        "attachments": repo.list_attachments(rec.key),
+        "files": repo.list_files(rec.key),
         "labels": rec.labels,
         "star": rec.star,
         "added_at": rec.added_at,
@@ -62,9 +62,9 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
     # directory may have been renamed (e.g. "abc-1") if the original
     # bib key already existed in trash.
     trash_key = rec.directory.name
-    attach_dir = repo.trash_dir / trash_key / "attachments"
-    # Try to load attachment metadata from trash
-    meta_path = repo.trash_dir / trash_key / "attachments.json"
+    attach_dir = repo.trash_dir / trash_key / "files"
+    # Try to load file metadata from trash
+    meta_path = repo.trash_dir / trash_key / "files.json"
     meta: dict[str, dict] = {}
     if meta_path.exists():
         try:
@@ -91,7 +91,7 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "entry_type": rec.entry_type,
         **rec.fields,
         "raw_bib": rec.raw_bib,
-        "attachments": files,
+        "files": files,
         "labels": rec.labels,
         "star": rec.star,
         "added_at": rec.added_at,
@@ -147,13 +147,13 @@ def get_paper(key: str) -> dict | None:
         "entry_type": rec.entry_type,
         **rec.fields,
         "raw_bib": rec.raw_bib,
-        "attachments": repo.list_attachments(key),
+        "files": repo.list_files(key),
         "labels": repo.get_paper_labels(key),
     }
 
 
 @app.post("/api/papers/{key}/download")
-def download_attachment(key: str):
+def download_file(key: str):
     """Try to download the full-text PDF for a paper."""
     repo = get_repo()
     rec = repo.load(key)
@@ -168,11 +168,11 @@ def download_attachment(key: str):
         fields=rec.fields,
         raw=rec.raw_bib,
     )
-    attach_dir = repo.attachments_dir(key)
+    attach_dir = repo.files_dir(key)
     result = download_paper_pdf(entry, attach_dir)
     if result.get("status") == "ok":
         for f in result.get("files", []):
-            repo.update_attachment_meta(
+            repo.update_file_meta(
                 key,
                 f["name"],
                 display_name="Full Text",
@@ -180,22 +180,22 @@ def download_attachment(key: str):
     return result
 
 
-@app.post("/api/papers/{key}/attachments")
-async def upload_attachment(
+@app.post("/api/papers/{key}/files")
+async def upload_file(
     key: str,
     file: UploadFile,
     display_name: str = Form(None),
     description: str = Form(None),
 ):
-    """Upload an attachment file for a paper."""
+    """Upload a file for a paper."""
     repo = get_repo()
     rec = repo.load(key)
     if rec is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
 
     data = await file.read()
-    filename = file.filename or "attachment.pdf"
-    repo.save_attachment(
+    filename = file.filename or "file.pdf"
+    repo.save_file(
         key,
         filename,
         data,
@@ -206,17 +206,17 @@ async def upload_attachment(
     return {"status": "ok", "name": filename, "size": len(data)}
 
 
-@app.get("/api/papers/{key}/attachments")
-def list_attachments(key: str) -> list[dict]:
+@app.get("/api/papers/{key}/files")
+def list_files(key: str) -> list[dict]:
     repo = get_repo()
-    return repo.list_attachments(key)
+    return repo.list_files(key)
 
 
-@app.get("/api/attachments/{key}/{filename:path}", response_model=None)
-def serve_attachment(key: str, filename: str):
+@app.get("/api/files/{key}/{filename:path}", response_model=None)
+def serve_file(key: str, filename: str):
     repo = get_repo()
-    attach_dir = repo.attachments_dir(key)
-    file_path = attach_dir / filename
+    files_dir = repo.files_dir(key)
+    file_path = files_dir / filename
     if not file_path.exists() or not file_path.is_file():
         return JSONResponse({"error": "File not found"}, status_code=404)
 
@@ -224,13 +224,13 @@ def serve_attachment(key: str, filename: str):
     return FileResponse(str(file_path), media_type=media_type)
 
 
-@app.put("/api/papers/{key}/attachments/{filename}", response_model=None)
-def update_attachment(
+@app.put("/api/papers/{key}/files/{filename}", response_model=None)
+def update_file(
     key: str,
     filename: str,
     data: dict,
 ) -> dict | JSONResponse:
-    """Update attachment metadata (display_name, description)."""
+    """Update file metadata (display_name, description)."""
     repo = get_repo()
     rec = repo.load(key)
     if rec is None:
@@ -238,28 +238,28 @@ def update_attachment(
 
     display_name = data.get("display_name")
     description = data.get("description")
-    result = repo.update_attachment_meta(
+    result = repo.update_file_meta(
         key,
         filename,
         display_name=display_name,
         description=description,
     )
     if result is None:
-        return JSONResponse({"error": "Attachment not found"}, status_code=404)
+        return JSONResponse({"error": "File not found"}, status_code=404)
     return result
 
 
-@app.delete("/api/papers/{key}/attachments/{filename}")
-def delete_attachment(key: str, filename: str) -> dict:
-    """Delete an attachment file and its metadata."""
+@app.delete("/api/papers/{key}/files/{filename}")
+def delete_file(key: str, filename: str) -> dict:
+    """Delete a file and its metadata."""
     repo = get_repo()
-    repo.delete_attachment(key, filename)
+    repo.delete_file(key, filename)
     return {"status": "ok"}
 
 
-@app.put("/api/papers/{key}/attachments/reorder", response_model=None)
-def reorder_attachments(key: str, data: dict):
-    """Reorder attachments. Expects ``{"ordered_names": ["a.pdf", "b.pdf", ...]}``."""
+@app.put("/api/papers/{key}/files/reorder", response_model=None)
+def reorder_files(key: str, data: dict):
+    """Reorder files. Expects ``{"ordered_names": ["a.pdf", "b.pdf", ...]}``."""
     repo = get_repo()
     rec = repo.load(key)
     if rec is None:
@@ -269,7 +269,7 @@ def reorder_attachments(key: str, data: dict):
     if not isinstance(ordered_names, list):
         return JSONResponse({"error": "ordered_names must be a list"}, status_code=400)
 
-    return repo.reorder_attachments(key, ordered_names)
+    return repo.reorder_files(key, ordered_names)
 
 
 @app.post("/api/papers/lookup")
@@ -285,7 +285,7 @@ def lookup_paper(data: dict):
             "entry_type": entry.entry_type,
             **entry.fields,
             "raw_bib": entry.raw,
-            "attachments": [],
+            "files": [],
         }
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -339,9 +339,9 @@ def create_paper(data: dict):
         doi = fields.get("doi", "")
         if doi:
             try:
-                attach_dir = repo.attachments_dir(key)
-                attach_dir.mkdir(parents=True, exist_ok=True)
-                download_paper_pdf(entry, attach_dir)
+                files_dir = repo.files_dir(key)
+                files_dir.mkdir(parents=True, exist_ok=True)
+                download_paper_pdf(entry, files_dir)
             except Exception:
                 pass
 
@@ -350,7 +350,7 @@ def create_paper(data: dict):
         "entry_type": entry_type,
         **fields,
         "raw_bib": entry.raw,
-        "attachments": repo.list_attachments(key),
+        "files": repo.list_files(key),
     }
 
 
@@ -604,10 +604,10 @@ def empty_trash():
 
 @app.get("/api/annotations/{key}/{filename:path}")
 def get_annotations(key: str, filename: str):
-    """Load annotations for a PDF attachment."""
+    """Load annotations for a PDF file."""
     repo = get_repo()
-    attach_dir = repo.attachments_dir(key)
-    ann_path = attach_dir / f"{filename}.annotations.json"
+    files_dir = repo.files_dir(key)
+    ann_path = files_dir / f"{filename}.annotations.json"
     if not ann_path.exists():
         return {"formatVersion": 1, "annotations": []}
     try:
@@ -619,35 +619,39 @@ def get_annotations(key: str, filename: str):
 
 @app.put("/api/annotations/{key}/{filename:path}")
 def save_annotations(key: str, filename: str, data: dict):
-    """Save annotations for a PDF attachment."""
+    """Save annotations for a PDF file."""
     repo = get_repo()
-    attach_dir = repo.attachments_dir(key)
-    attach_dir.mkdir(parents=True, exist_ok=True)
-    ann_path = attach_dir / f"{filename}.annotations.json"
+    files_dir = repo.files_dir(key)
+    files_dir.mkdir(parents=True, exist_ok=True)
+    ann_path = files_dir / f"{filename}.annotations.json"
     ann_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return {"status": "ok"}
 
 
 @app.delete("/api/annotations/{key}/{filename:path}")
 def delete_annotations(key: str, filename: str):
-    """Delete annotations file for a PDF attachment."""
+    """Delete annotations file for a PDF file."""
     repo = get_repo()
-    attach_dir = repo.attachments_dir(key)
-    ann_path = attach_dir / f"{filename}.annotations.json"
+    files_dir = repo.files_dir(key)
+    ann_path = files_dir / f"{filename}.annotations.json"
     if ann_path.exists():
         ann_path.unlink()
     return {"status": "ok"}
-
-
-NOTES_FILENAME = "notes.md"
 
 
 @app.get("/api/papers/{key}/notes")
 def get_notes(key: str):
     """Load notes markdown for a paper."""
     repo = get_repo()
-    notes_path = repo.attachments_dir(key) / NOTES_FILENAME
+    notes_path = repo.notes_file(key)
     if not notes_path.exists():
+        # Back-compat: when notes was stored inside files/
+        old = repo.files_dir(key) / "notes.md"
+        if old.exists():
+            try:
+                return {"content": old.read_text(encoding="utf-8")}
+            except OSError:
+                pass
         return {"content": ""}
     try:
         content = notes_path.read_text(encoding="utf-8")
@@ -660,9 +664,12 @@ def get_notes(key: str):
 def save_notes(key: str, data: dict):
     """Save notes markdown for a paper."""
     repo = get_repo()
-    attach_dir = repo.attachments_dir(key)
-    attach_dir.mkdir(parents=True, exist_ok=True)
-    notes_path = attach_dir / NOTES_FILENAME
+    notes_path = repo.notes_file(key)
+    notes_path.parent.mkdir(parents=True, exist_ok=True)
+    # Clean up old location if present
+    old = repo.files_dir(key) / "notes.md"
+    if old.exists():
+        old.unlink()
     content = data.get("content", "")
     notes_path.write_text(content, encoding="utf-8")
     return {"status": "ok"}
@@ -720,14 +727,14 @@ def ai_summarize(req: SummarizeRequest) -> dict:
     """Generate a structured summary and persist result.
 
     If no explicit content is provided, tries to extract text from
-    the paper's PDF attachment automatically.
+    the paper's PDF file automatically.
     """
     repo = get_repo()
     try:
         content = req.content
         if not content:
-            attach_dir = repo.attachments_dir(req.key)
-            pdf_file = find_pdf_attachment(attach_dir)
+            files_dir = repo.files_dir(req.key)
+            pdf_file = find_pdf_file(files_dir)
             if pdf_file:
                 content = extract_text_from_pdf(pdf_file)
         summary = summarize_paper(req.title, req.abstract, content)

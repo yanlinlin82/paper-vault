@@ -6,7 +6,7 @@
 
 - 每篇文献一个目录。
 - 每篇文献一个 `meta.bib` 存 BibTeX 元信息。
-- 全文 PDF 与任意附件放在 `attachments/`。
+- 全文 PDF 与任意附件放在 `files/`。
 - 不用数据库，直接在文件级做检索。
 - 支持 BibTeX 导入和导出，便于和其他 reference manager 互通。
 
@@ -35,7 +35,7 @@ paper-vault/
 ```text
 data/papers/<citekey>/
 ├── meta.bib
-└── attachments/
+└── files/
     ├── fulltext.pdf
     └── any-other-file.ext
 ```

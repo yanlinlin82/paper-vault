@@ -18,14 +18,14 @@ from .repository import PaperRepository
 COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
 
 
-def _copy_zotero_attachments(
+def _copy_zotero_files(
     repo: PaperRepository,
     key: str,
     raw_file_field: str,
     zotero_dir: Path,
     errors: list[str],
 ) -> None:
-    """Parse a Zotero `file` field and copy attachments to the paper.
+    """Parse a Zotero `file` field and copy files to the paper.
 
     Zotero's file field format:
         name:relative_path:type;name:relative_path:type;...
@@ -208,9 +208,9 @@ def add(
 
         # --- PDF download -------------------------------------------------
         if doi_value and not no_download:
-            attach_dir = repo.attachments_dir(entry.key)
+            files_dir = repo.files_dir(entry.key)
             typer.echo("Attempting to download PDF...")
-            pdf_path = try_download_pdf(doi_value, attach_dir)
+            pdf_path = try_download_pdf(doi_value, files_dir)
             if pdf_path:
                 typer.echo(f"Downloaded PDF: {pdf_path}")
             else:
@@ -265,9 +265,9 @@ def show(key: str) -> None:
         typer.echo(f"{name}: {rec.fields[name]}")
 
     meta_file = repo.meta_file(key)
-    attach_dir = repo.attachments_dir(key)
+    files_dir = repo.files_dir(key)
     typer.echo(f"meta: {meta_file}")
-    typer.echo(f"attachments: {attach_dir}")
+    typer.echo(f"files: {files_dir}")
 
 
 @app.command()
@@ -323,7 +323,7 @@ def import_bib(
 def import_zotero(
     zotero_dir: Path,
     overwrite: Annotated[bool, typer.Option(help="Overwrite existing paper keys")] = False,
-    skip_pdf: Annotated[bool, typer.Option(help="Skip copying PDF/attachment files")] = False,
+    skip_pdf: Annotated[bool, typer.Option(help="Skip copying PDF files")] = False,
     backup: Annotated[
         bool, typer.Option(help="Auto-backup data directory before importing")
     ] = True,
@@ -331,7 +331,7 @@ def import_zotero(
     """Import papers from a Zotero-exported BibLaTeX directory.
 
     Scans the directory for a .bib file (exported from Zotero),
-    imports each entry, copies the referenced PDF and attachment files,
+    imports each entry, copies the referenced PDF files,
     and tags every imported paper with "Imported-Zotero-YYYYmmdd".
     """
     if not zotero_dir.is_dir():
@@ -388,9 +388,8 @@ def import_zotero(
 
         # --- Save annotation as notes.md ---
         if annotation:
-            notes_dir = repo.attachments_dir(entry.key)
-            notes_dir.mkdir(parents=True, exist_ok=True)
-            notes_path = notes_dir / "notes.md"
+            notes_path = repo.notes_file(entry.key)
+            notes_path.parent.mkdir(parents=True, exist_ok=True)
             notes_path.write_text(annotation, encoding="utf-8")
 
         # --- Preserve original date from Zotero ---
@@ -406,11 +405,11 @@ def import_zotero(
         # --- Tag with Imported-Zotero-YYYYmmdd ---
         repo.add_paper_label(entry.key, today_tag)
 
-        # --- Copy attachment files ---
+        # --- Copy files ---
         if not skip_pdf:
             raw_file = entry.fields.get("file", "")
             if raw_file:
-                _copy_zotero_attachments(repo, entry.key, raw_file, zotero_dir, file_errors)
+                _copy_zotero_files(repo, entry.key, raw_file, zotero_dir, file_errors)
 
     typer.echo(f"Imported: {imported}")
     typer.echo(f"Skipped: {skipped}")
@@ -594,19 +593,19 @@ def backup(
         Path | None,
         typer.Option("--output", "-o", help="Output .tar.gz file path"),
     ] = None,
-    no_attachments: Annotated[
+    no_files: Annotated[
         bool,
         typer.Option(
-            "--no-attachments",
-            help="Exclude attachment files (PDFs, etc.) for a smaller backup",
+            "--no-files",
+            help="Exclude files (PDFs, etc.) for a smaller backup",
         ),
     ] = False,
 ) -> None:
     """Backup the paper data directory into a compressed archive.
 
     Creates a timestamped .tar.gz snapshot of all papers, labels,
-    and trash.  By default attachments (PDFs) are included;
-    use --no-attachments to exclude them for a much smaller backup.
+    and trash.  By default files (PDFs) are included;
+    use --no-files to exclude them for a much smaller backup.
     """
     repo = get_repo()
     data_root = repo.root.resolve()
@@ -627,7 +626,7 @@ def backup(
         # Skip the backups dir itself to avoid recursive nesting
         if ti.name.startswith("backups/") or ti.name == "backups":
             return None
-        if no_attachments and "/attachments/" in ti.name:
+        if no_files and "/files/" in ti.name:
             return None
         return ti
 

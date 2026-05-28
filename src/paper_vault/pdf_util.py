@@ -32,11 +32,11 @@ def extract_text_from_pdf(pdf_path: Path, *, max_chars: int = MAX_FULLTEXT_CHARS
         return ""
 
 
-def find_pdf_attachment(attachments_dir: Path) -> Path | None:
-    """Find the first PDF file in the attachments directory."""
-    if not attachments_dir.exists():
+def find_pdf_file(files_dir: Path) -> Path | None:
+    """Find the first PDF file in the files directory."""
+    if not files_dir.exists():
         return None
-    for item in sorted(attachments_dir.iterdir()):
+    for item in sorted(files_dir.iterdir()):
         if item.is_file() and item.suffix.lower() == ".pdf":
             return item
     return None

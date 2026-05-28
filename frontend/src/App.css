@@ -491,7 +491,7 @@ body,
     min-width: 100px;
 }
 
-.item-attachment-icon {
+.item-file-icon {
     display: inline-block;
     flex-shrink: 0;
     font-size: 9px;
@@ -507,7 +507,7 @@ body,
     vertical-align: middle;
 }
 
-.item-attachment-icon.has-pdf {
+.item-file-icon.has-pdf {
     color: var(--accent, #d32f2f);
     border-color: var(--accent, #d32f2f);
     background: color-mix(in srgb, var(--accent, #d32f2f) 10%, transparent);
@@ -1438,15 +1438,15 @@ body,
     color: var(--text-primary);
 }
 
-.detail-attachments {
+.detail-files {
     list-style: none;
 }
 
-.detail-attachments li {
+.detail-files li {
     padding: 3px 0;
 }
 
-.detail-attachments a {
+.detail-files a {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1455,11 +1455,11 @@ body,
     font-size: 12px;
 }
 
-.detail-attachments a:hover {
+.detail-files a:hover {
     text-decoration: underline;
 }
 
-.detail-attachment-item {
+.detail-file-item {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -1469,17 +1469,17 @@ body,
     margin-bottom: 4px;
 }
 
-.detail-attachment-item:hover {
+.detail-file-item:hover {
     background: var(--bg-secondary);
 }
 
-.detail-attachment-info {
+.detail-file-info {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-.detail-attachment-link {
+.detail-file-link {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1489,22 +1489,22 @@ body,
     flex-wrap: wrap;
 }
 
-.detail-attachment-link:hover {
+.detail-file-link:hover {
     text-decoration: underline;
 }
 
-.detail-attachment-name {
+.detail-file-name {
     font-weight: 600;
     color: var(--text-primary);
 }
 
-.detail-attachment-filename {
+.detail-file-filename {
     color: var(--text-muted);
     font-size: 11px;
     font-family: var(--font-mono, monospace);
 }
 
-.detail-attachment-badge {
+.detail-file-badge {
     font-size: 10px;
     font-weight: 700;
     padding: 1px 6px;
@@ -1518,20 +1518,20 @@ body,
     color: var(--bg-primary);
 }
 
-.detail-attachment-actions {
+.detail-file-actions {
     display: flex;
     gap: 4px;
     flex-wrap: wrap;
 }
 
-.detail-attachment-edit {
+.detail-file-edit {
     display: flex;
     flex-direction: column;
     gap: 6px;
     flex: 1;
 }
 
-.detail-attachment-edit-row input {
+.detail-file-edit-row input {
     width: 100%;
     padding: 4px 6px;
     font-size: 12px;
@@ -1542,7 +1542,7 @@ body,
     box-sizing: border-box;
 }
 
-.detail-attachment-edit-row textarea {
+.detail-file-edit-row textarea {
     width: 100%;
     padding: 4px 6px;
     font-size: 11px;
@@ -1555,13 +1555,13 @@ body,
     box-sizing: border-box;
 }
 
-.detail-attachment-edit-actions {
+.detail-file-edit-actions {
     display: flex;
     justify-content: flex-end;
     gap: 4px;
 }
 
-.detail-attachment-desc {
+.detail-file-desc {
     font-size: 11px;
     color: var(--text-secondary);
     line-height: 1.4;
@@ -1569,7 +1569,7 @@ body,
     padding: 2px 0;
 }
 
-.detail-attachment-confirm-delete {
+.detail-file-confirm-delete {
     display: inline-flex;
     gap: 4px;
     align-items: center;

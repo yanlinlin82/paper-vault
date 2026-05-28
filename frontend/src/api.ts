@@ -1,10 +1,4 @@
-import type {
-  AnnotationStore,
-  Attachment,
-  LabelInfo,
-  Paper,
-  Stats,
-} from "./types";
+import type { AnnotationStore, File, LabelInfo, Paper, Stats } from "./types";
 
 const BASE = "/api";
 
@@ -53,7 +47,7 @@ export async function downloadPdf(key: string): Promise<DownloadResult> {
   return res.json();
 }
 
-export async function uploadAttachment(
+export async function uploadFile(
   key: string,
   file: File,
   displayName?: string,
@@ -63,21 +57,21 @@ export async function uploadAttachment(
   form.append("file", file);
   if (displayName) form.append("display_name", displayName);
   if (description) form.append("description", description);
-  const res = await fetch(
-    `${BASE}/papers/${encodeURIComponent(key)}/attachments`,
-    { method: "POST", body: form },
-  );
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/files`, {
+    method: "POST",
+    body: form,
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
-export async function updateAttachmentMeta(
+export async function updateFileMeta(
   key: string,
   filename: string,
   data: { display_name?: string; description?: string },
-): Promise<Attachment> {
+): Promise<File> {
   const res = await fetch(
-    `${BASE}/papers/${encodeURIComponent(key)}/attachments/${encodeURIComponent(filename)}`,
+    `${BASE}/papers/${encodeURIComponent(key)}/files/${encodeURIComponent(filename)}`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -88,12 +82,12 @@ export async function updateAttachmentMeta(
   return res.json();
 }
 
-export async function reorderAttachments(
+export async function reorderFiles(
   key: string,
   orderedNames: string[],
-): Promise<Attachment[]> {
+): Promise<File[]> {
   const res = await fetch(
-    `${BASE}/papers/${encodeURIComponent(key)}/attachments/reorder`,
+    `${BASE}/papers/${encodeURIComponent(key)}/files/reorder`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -104,19 +98,16 @@ export async function reorderAttachments(
   return res.json();
 }
 
-export async function deleteAttachment(
-  key: string,
-  filename: string,
-): Promise<void> {
+export async function deleteFile(key: string, filename: string): Promise<void> {
   const res = await fetch(
-    `${BASE}/papers/${encodeURIComponent(key)}/attachments/${encodeURIComponent(filename)}`,
+    `${BASE}/papers/${encodeURIComponent(key)}/files/${encodeURIComponent(filename)}`,
     { method: "DELETE" },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-export function attachmentUrl(key: string, filename: string): string {
-  return `${BASE}/attachments/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
+export function fileUrl(key: string, filename: string): string {
+  return `${BASE}/files/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
 }
 
 export async function touchPaper(key: string): Promise<void> {

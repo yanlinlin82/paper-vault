@@ -2,12 +2,12 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { marked } from "marked";
 import type { Paper } from "../types";
 import {
-  attachmentUrl,
+  fileUrl,
   downloadPdf,
-  reorderAttachments,
-  uploadAttachment,
-  updateAttachmentMeta,
-  deleteAttachment,
+  reorderFiles,
+  uploadFile,
+  updateFileMeta,
+  deleteFile,
   fetchLabels,
   createLabel,
   addPaperLabel,
@@ -21,7 +21,7 @@ import {
   saveNotes,
 } from "../api";
 import type { DownloadResult } from "../api";
-import type { LabelInfo, Attachment } from "../types";
+import type { LabelInfo, File } from "../types";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import AiPanel from "./AiPanel";
@@ -33,9 +33,9 @@ function md(text: string): { __html: string } {
   return { __html: marked.parse(text, { async: false }) as string };
 }
 
-function getBodyAttachment(atts?: Attachment[]): Attachment | undefined {
+function getBodyFile(atts?: File[]): File | undefined {
   if (!atts) return undefined;
-  // Attachments are already sorted by sort_order from the API.
+  // Files are already sorted by sort_order from the API.
   // The first PDF in the sorted list is the default body.
   return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
@@ -83,7 +83,7 @@ export default function PaperDetail({
   const [uploadDescription, setUploadDescription] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
-  /* ---- Attachment editing ---- */
+  /* ---- File editing ---- */
   const [editingAttName, setEditingAttName] = useState<string | null>(null);
   const [editingDisplayName, setEditingDisplayName] = useState("");
   const [editingDescription, setEditingDescription] = useState("");
@@ -212,12 +212,12 @@ export default function PaperDetail({
         const config = await fetchConfig();
         const electronAPI = (window as any).electronAPI;
         if (electronAPI?.isElectron) {
-          const filePath = `${config.localDataDir}/papers/${paper.key}/attachments/${filename}`;
+          const filePath = `${config.localDataDir}/papers/${paper.key}/files/${filename}`;
           electronAPI.showItemInFolder(filePath);
           return;
         }
         if (!config.localDataDirHost) return;
-        const filePath = `${config.localDataDirHost}/papers/${paper.key}/attachments/${filename}`;
+        const filePath = `${config.localDataDirHost}/papers/${paper.key}/files/${filename}`;
         setShowPdfPath(filePath);
         navigator.clipboard
           .writeText(filePath)
@@ -228,7 +228,7 @@ export default function PaperDetail({
           })
           .catch(() => {});
       } catch (e: unknown) {
-        console.error("Failed to get attachment path:", e);
+        console.error("Failed to get file path:", e);
       }
     },
     [paper?.key],
@@ -258,7 +258,7 @@ export default function PaperDetail({
     if (!uploadFile) return;
     setUploading(true);
     try {
-      await uploadAttachment(
+      await uploadFile(
         paper!.key,
         uploadFile,
         uploadDisplayName || uploadFile.name,
@@ -279,8 +279,8 @@ export default function PaperDetail({
     }
   };
 
-  /* ---- attachment editing ---- */
-  const handleStartEditName = (att: Attachment) => {
+  /* ---- file editing ---- */
+  const handleStartEditName = (att: File) => {
     setEditingAttName(att.name);
     setEditingDisplayName(att.display_name || att.name);
     setEditingDescription(att.description || "");
@@ -290,13 +290,13 @@ export default function PaperDetail({
     if (!editingAttName || !paper) return;
     const name = editingDisplayName.trim() || editingAttName;
     try {
-      await updateAttachmentMeta(paper.key, editingAttName, {
+      await updateFileMeta(paper.key, editingAttName, {
         display_name: name,
         description: editingDescription || undefined,
       });
       onRefresh();
     } catch (err: unknown) {
-      console.error("Failed to update attachment metadata:", err);
+      console.error("Failed to update file metadata:", err);
     }
     setEditingAttName(null);
   };
@@ -305,29 +305,29 @@ export default function PaperDetail({
     setEditingAttName(null);
   };
 
-  const handleMoveAttachment = async (index: number, direction: 1 | -1) => {
+  const handleMoveFile = async (index: number, direction: 1 | -1) => {
     if (!paper) return;
-    const names = paper.attachments.map((a) => a.name);
+    const names = paper.files.map((a) => a.name);
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= names.length) return;
     // Swap
     [names[index], names[targetIndex]] = [names[targetIndex], names[index]];
     try {
-      await reorderAttachments(paper.key, names);
+      await reorderFiles(paper.key, names);
       onRefresh();
     } catch (err: unknown) {
-      console.error("Failed to reorder attachments:", err);
+      console.error("Failed to reorder files:", err);
     }
   };
 
-  const handleDeleteAttachment = async (filename: string) => {
+  const handleDeleteFile = async (filename: string) => {
     if (!paper) return;
     try {
-      await deleteAttachment(paper.key, filename);
+      await deleteFile(paper.key, filename);
       onRefresh();
       setConfirmDeleteAtt(null);
     } catch (err: unknown) {
-      console.error("Failed to delete attachment:", err);
+      console.error("Failed to delete file:", err);
     }
   };
 
@@ -409,16 +409,14 @@ export default function PaperDetail({
     setNotesSaving(false);
   }, [paper, notesContent]);
 
-  /* ---- body attachment detection (before early return for hooks) ---- */
-  const bodyAttachment = paper
-    ? getBodyAttachment(paper.attachments)
-    : undefined;
-  const hasPdf = !!bodyAttachment;
+  /* ---- body file detection (before early return for hooks) ---- */
+  const bodyFile = paper ? getBodyFile(paper.files) : undefined;
+  const hasPdf = !!bodyFile;
 
   // Sync leftTab default when paper changes
   useEffect(() => {
     if (paper) {
-      const att = getBodyAttachment(paper.attachments);
+      const att = getBodyFile(paper.files);
       setLeftTab(att ? "fulltext" : "abstract");
     }
   }, [paper?.key]);
@@ -569,7 +567,7 @@ export default function PaperDetail({
     >
       <div className="upload-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="upload-dialog-header">
-          <span>Upload attachment</span>
+          <span>Upload file</span>
           <button
             className="btn btn-small btn-cancel"
             onClick={() => setShowUploadDialog(false)}
@@ -653,7 +651,7 @@ export default function PaperDetail({
     "publisher",
     "abstract",
     "raw_bib",
-    "attachments",
+    "files",
     "labels",
     "star",
     "added_at",
@@ -901,19 +899,17 @@ export default function PaperDetail({
   const filesContent = (
     <div className="detail-info">
       <div className="detail-section">
-        <div className="detail-section-title">
-          Files ({paper.attachments.length})
-        </div>
-        {paper.attachments.length === 0 ? (
-          <p className="detail-empty-hint">No attachments yet.</p>
+        <div className="detail-section-title">Files ({paper.files.length})</div>
+        {paper.files.length === 0 ? (
+          <p className="detail-empty-hint">No files yet.</p>
         ) : (
-          <ul className="detail-attachments">
-            {paper.attachments.map((a, index) => (
-              <li key={a.name} className="detail-attachment-item">
-                <div className="detail-attachment-info">
+          <ul className="detail-files">
+            {paper.files.map((a, index) => (
+              <li key={a.name} className="detail-file-item">
+                <div className="detail-file-info">
                   {editingAttName === a.name ? (
-                    <div className="detail-attachment-edit">
-                      <div className="detail-attachment-edit-row">
+                    <div className="detail-file-edit">
+                      <div className="detail-file-edit-row">
                         <input
                           type="text"
                           value={editingDisplayName}
@@ -927,7 +923,7 @@ export default function PaperDetail({
                           autoFocus
                         />
                       </div>
-                      <div className="detail-attachment-edit-row">
+                      <div className="detail-file-edit-row">
                         <textarea
                           value={editingDescription}
                           onChange={(e) =>
@@ -937,7 +933,7 @@ export default function PaperDetail({
                           rows={2}
                         />
                       </div>
-                      <div className="detail-attachment-edit-actions">
+                      <div className="detail-file-edit-actions">
                         <button
                           className="btn btn-small btn-cancel"
                           onClick={handleCancelEditName}
@@ -955,36 +951,32 @@ export default function PaperDetail({
                   ) : (
                     <>
                       <a
-                        href={attachmentUrl(paper.key, a.name)}
+                        href={fileUrl(paper.key, a.name)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="detail-attachment-link"
+                        className="detail-file-link"
                       >
-                        <span className="detail-attachment-name">
+                        <span className="detail-file-name">
                           {a.display_name || a.name}
                         </span>
-                        <span className="detail-attachment-filename">
-                          {a.name}
-                        </span>
+                        <span className="detail-file-filename">{a.name}</span>
                         <span className="file-size">
                           ({formatSize(a.size)})
                         </span>
                       </a>
                       {a.name.toLowerCase().endsWith(".pdf") && index === 0 && (
-                        <span className="detail-attachment-badge badge-body">
+                        <span className="detail-file-badge badge-body">
                           Default
                         </span>
                       )}
                       {a.description && (
-                        <div className="detail-attachment-desc">
-                          {a.description}
-                        </div>
+                        <div className="detail-file-desc">{a.description}</div>
                       )}
                     </>
                   )}
                 </div>
                 {editingAttName !== a.name && (
-                  <div className="detail-attachment-actions">
+                  <div className="detail-file-actions">
                     <button
                       className="btn btn-small"
                       title="Rename"
@@ -1003,23 +995,23 @@ export default function PaperDetail({
                       className="btn btn-small"
                       title="Move up"
                       disabled={index === 0}
-                      onClick={() => handleMoveAttachment(index, -1)}
+                      onClick={() => handleMoveFile(index, -1)}
                     >
                       Up
                     </button>
                     <button
                       className="btn btn-small"
                       title="Move down"
-                      disabled={index === paper.attachments.length - 1}
-                      onClick={() => handleMoveAttachment(index, 1)}
+                      disabled={index === paper.files.length - 1}
+                      onClick={() => handleMoveFile(index, 1)}
                     >
                       Down
                     </button>
                     {confirmDeleteAtt === a.name ? (
-                      <span className="detail-attachment-confirm-delete">
+                      <span className="detail-file-confirm-delete">
                         <button
                           className="btn btn-small btn-danger"
-                          onClick={() => handleDeleteAttachment(a.name)}
+                          onClick={() => handleDeleteFile(a.name)}
                         >
                           Confirm
                         </button>
@@ -1033,7 +1025,7 @@ export default function PaperDetail({
                     ) : (
                       <button
                         className="btn btn-small btn-danger"
-                        title="Delete attachment"
+                        title="Delete file"
                         onClick={() => setConfirmDeleteAtt(a.name)}
                       >
                         Delete
@@ -1168,7 +1160,7 @@ export default function PaperDetail({
               {dlState.files.map((f) => (
                 <li key={f.name}>
                   <a
-                    href={attachmentUrl(paper.key, f.name)}
+                    href={fileUrl(paper.key, f.name)}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -1274,8 +1266,8 @@ export default function PaperDetail({
             {leftTab === "fulltext" &&
               (hasPdf ? (
                 <PdfViewer
-                  url={attachmentUrl(paper.key, bodyAttachment!.name)}
-                  filename={bodyAttachment!.name}
+                  url={fileUrl(paper.key, bodyFile!.name)}
+                  filename={bodyFile!.name}
                   paperKey={paper.key}
                 />
               ) : (

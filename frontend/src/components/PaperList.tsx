@@ -47,8 +47,8 @@ const COLUMNS: { key: SortColumn; label: string; sortable: boolean }[] = [
   { key: "added_at", label: "Added", sortable: true },
 ];
 
-function hasPdfAttachment(p: Paper): boolean {
-  return p.attachments.some((a) => a.name.toLowerCase().endsWith(".pdf"));
+function hasPdfFile(p: Paper): boolean {
+  return p.files.some((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
 function firstLabel(p: Paper): string {
@@ -76,7 +76,7 @@ function sortPapers(
         case "star":
           return p.star || "";
         case "pdf":
-          return hasPdfAttachment(p) ? "1" : "0";
+          return hasPdfFile(p) ? "1" : "0";
         case "labels":
           return firstLabel(p);
       }
@@ -217,7 +217,7 @@ export default function PaperList({
           {sortedPapers.map((paper) => {
             const isStarred = !!paper.star;
             const starDef = paper.star ? getStarDef(paper.star) : null;
-            const hasPdf = paper.attachments.some((a) =>
+            const hasPdf = paper.files.some((a) =>
               a.name.toLowerCase().endsWith(".pdf"),
             );
 
@@ -288,7 +288,7 @@ export default function PaperList({
                 <td className="library-table-td-pdf">
                   {hasPdf && (
                     <span
-                      className="item-attachment-icon has-pdf"
+                      className="item-file-icon has-pdf"
                       title="Has full text"
                     >
                       PDF
