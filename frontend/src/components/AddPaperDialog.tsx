@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { Paper } from "../types";
 import { lookupPaper, createPaper } from "../api";
 
@@ -14,6 +14,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const [status, setStatus] = useState<Status>("idle");
   const [preview, setPreview] = useState<Paper | null>(null);
   const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const handleLookup = async () => {
     const raw = idInput.trim();
@@ -27,6 +28,8 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
       const result = await lookupPaper(raw);
       setPreview(result);
       setStatus("preview");
+      // Refocus input so Enter can trigger add
+      inputRef.current?.focus();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Lookup failed");
       setStatus("error");
@@ -65,9 +68,25 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
     }
   };
 
+  // Global Escape handler
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, [onClose]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && status === "idle") {
-      handleLookup();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (status === "idle") {
+        handleLookup();
+      } else if (status === "preview") {
+        handleAdd();
+      }
     }
     if (e.key === "Escape") {
       onClose();
@@ -75,7 +94,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   };
 
   return (
-    <div className="dialog-overlay" onClick={onClose}>
+    <div className="dialog-overlay">
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-header">
           <h2>Add Paper</h2>
@@ -89,6 +108,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           <label className="dialog-label">DOI, arXiv ID, PMID, or PMCID</label>
           <div className="dialog-input-row">
             <input
+              ref={inputRef}
               type="text"
               className="dialog-input"
               placeholder="e.g. 10.1000/xyz123 or 2101.12345 or 12345678 or PMC123456"
