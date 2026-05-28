@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
 import { labelColorClass } from "../labelColors";
@@ -115,6 +115,16 @@ export default function PaperList({
     direction: "desc",
   });
   const lastStarClickRef = useRef<Record<string, number>>({});
+  const tableRef = useRef<HTMLDivElement>(null);
+
+  // Scroll selected row into view
+  useEffect(() => {
+    if (!selectedKey || !tableRef.current) return;
+    const row = tableRef.current.querySelector(
+      `tr[data-key="${selectedKey.replace(/["\\]/g, "")}"]`,
+    ) as HTMLElement | null;
+    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selectedKey]);
 
   const handleHeaderClick = (column: SortColumn) => {
     setSortConfig((prev) => {
@@ -150,6 +160,35 @@ export default function PaperList({
     [papers, sortConfig],
   );
 
+  // Keyboard navigation: j/k, arrow up/down
+  const handleListKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      const isUp = e.key === "k" || e.key === "ArrowUp";
+      const isDown = e.key === "j" || e.key === "ArrowDown";
+      if (!isUp && !isDown) return;
+      if (
+        (e.target as HTMLElement)?.closest?.(
+          "input, textarea, [contenteditable]",
+        )
+      )
+        return;
+
+      e.preventDefault();
+      const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
+      if (isDown && idx < sortedPapers.length - 1) {
+        onSelect(sortedPapers[idx + 1].key);
+      } else if (isUp && idx > 0) {
+        onSelect(sortedPapers[idx - 1].key);
+      }
+    },
+    [sortedPapers, selectedKey, onSelect],
+  );
+
+  useEffect(() => {
+    document.addEventListener("keydown", handleListKeyDown);
+    return () => document.removeEventListener("keydown", handleListKeyDown);
+  }, [handleListKeyDown]);
+
   const allChecked =
     checkedKeys &&
     checkedKeys.size > 0 &&
@@ -177,7 +216,7 @@ export default function PaperList({
     `library-table-th-sortable ${sortConfig.column === col ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`;
 
   return (
-    <div className="library-table-wrapper" style={style}>
+    <div className="library-table-wrapper" style={style} ref={tableRef}>
       <table className="library-table">
         <thead>
           <tr>
@@ -237,6 +276,7 @@ export default function PaperList({
             return (
               <tr
                 key={paper.key}
+                data-key={paper.key}
                 className={`library-table-row ${selectedKey === paper.key ? "selected" : ""}`}
                 onClick={() => onSelect(paper.key)}
                 onDoubleClick={() => onOpenPaper(paper)}

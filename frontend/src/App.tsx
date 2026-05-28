@@ -755,11 +755,7 @@ export default function App() {
           onClose={() => setShowAddDialog(false)}
           onAdded={(key: string) => {
             setShowAddDialog(false);
-            setOpenTabs((prev) => {
-              if (prev.find((t) => t.key === key)) return prev;
-              return [...prev, { key, title: "New Paper" }];
-            });
-            setActiveTabId(key);
+            setSelectedKey(key);
             handleRefreshAll();
           }}
         />
