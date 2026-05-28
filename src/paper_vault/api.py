@@ -44,6 +44,7 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         m = re.match(r"\d{4}", fields["date"])
         if m:
             fields["year"] = m.group()
+    has_notes = repo.notes_file(rec.key).exists()
     return {
         "key": rec.key,
         "entry_type": rec.entry_type,
@@ -52,6 +53,7 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "files": repo.list_files(rec.key),
         "labels": rec.labels,
         "star": rec.star,
+        "has_notes": has_notes,
         "added_at": rec.added_at,
         "last_read_at": rec.last_read_at,
     }
@@ -85,6 +87,7 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
                         "description": info.get("description", ""),
                     }
                 )
+    has_notes = (rec.directory / "notes.md").exists()
     return {
         "key": rec.key,
         "trash_key": trash_key,
@@ -94,6 +97,7 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "files": files,
         "labels": rec.labels,
         "star": rec.star,
+        "has_notes": has_notes,
         "added_at": rec.added_at,
         "last_read_at": rec.last_read_at,
     }
@@ -142,6 +146,7 @@ def get_paper(key: str) -> dict | None:
     if rec is None:
         return None
 
+    has_notes = repo.notes_file(key).exists()
     return {
         "key": rec.key,
         "entry_type": rec.entry_type,
@@ -149,6 +154,7 @@ def get_paper(key: str) -> dict | None:
         "raw_bib": rec.raw_bib,
         "files": repo.list_files(key),
         "labels": repo.get_paper_labels(key),
+        "has_notes": has_notes,
     }
 
 
@@ -286,6 +292,7 @@ def lookup_paper(data: dict):
             **entry.fields,
             "raw_bib": entry.raw,
             "files": [],
+            "has_notes": False,
         }
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -351,6 +358,7 @@ def create_paper(data: dict):
         **fields,
         "raw_bib": entry.raw,
         "files": repo.list_files(key),
+        "has_notes": False,
     }
 
 

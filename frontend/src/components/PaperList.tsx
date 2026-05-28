@@ -13,6 +13,7 @@ type SortColumn =
   | "added_at"
   | "star"
   | "pdf"
+  | "notes"
   | "labels";
 
 interface SortConfig {
@@ -51,6 +52,10 @@ function hasPdfFile(p: Paper): boolean {
   return p.files.some((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
+function hasNotes(p: Paper): boolean {
+  return p.has_notes ?? false;
+}
+
 function firstLabel(p: Paper): string {
   return p.labels.filter((l) => l !== "starred")[0] || "";
 }
@@ -77,6 +82,8 @@ function sortPapers(
           return p.star || "";
         case "pdf":
           return hasPdfFile(p) ? "1" : "0";
+        case "notes":
+          return hasNotes(p) ? "1" : "0";
         case "labels":
           return firstLabel(p);
       }
@@ -196,6 +203,13 @@ export default function PaperList({
             >
               PDF
             </th>
+            <th
+              className={`library-table-th-notes ${thClass("notes")}`}
+              aria-label="Notes"
+              onClick={() => handleHeaderClick("notes")}
+            >
+              Notes
+            </th>
             {COLUMNS.map((col) => (
               <th
                 key={col.key}
@@ -217,9 +231,8 @@ export default function PaperList({
           {sortedPapers.map((paper) => {
             const isStarred = !!paper.star;
             const starDef = paper.star ? getStarDef(paper.star) : null;
-            const hasPdf = paper.files.some((a) =>
-              a.name.toLowerCase().endsWith(".pdf"),
-            );
+            const hasPdf = hasPdfFile(paper);
+            const paperHasNotes = hasNotes(paper);
 
             return (
               <tr
@@ -292,6 +305,15 @@ export default function PaperList({
                       title="Has full text"
                     >
                       PDF
+                    </span>
+                  )}
+                </td>
+
+                {/* Notes column */}
+                <td className="library-table-td-notes">
+                  {paperHasNotes && (
+                    <span className="item-notes-indicator" title="Has notes">
+                      Notes
                     </span>
                   )}
                 </td>
