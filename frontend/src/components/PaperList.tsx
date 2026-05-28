@@ -116,6 +116,7 @@ export default function PaperList({
   });
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
+  const [showHelp, setShowHelp] = useState(false);
 
   // Scroll selected row into view
   useEffect(() => {
@@ -160,12 +161,9 @@ export default function PaperList({
     [papers, sortConfig],
   );
 
-  // Keyboard navigation: j/k, arrow up/down
+  // Keyboard navigation: j/k, ? , Enter/o
   const handleListKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      const isUp = e.key === "k" || e.key === "ArrowUp";
-      const isDown = e.key === "j" || e.key === "ArrowDown";
-      if (!isUp && !isDown) return;
       if (
         (e.target as HTMLElement)?.closest?.(
           "input, textarea, [contenteditable]",
@@ -173,15 +171,53 @@ export default function PaperList({
       )
         return;
 
-      e.preventDefault();
-      const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
-      if (isDown && idx < sortedPapers.length - 1) {
-        onSelect(sortedPapers[idx + 1].key);
-      } else if (isUp && idx > 0) {
-        onSelect(sortedPapers[idx - 1].key);
+      const isUp = e.key === "k" || e.key === "ArrowUp";
+      const isDown = e.key === "j" || e.key === "ArrowDown";
+      const isOpen = e.key === "Enter" || e.key === "o";
+
+      if (e.key === "Escape" && showHelp) {
+        setShowHelp(false);
+        return;
+      }
+
+      if (e.key === "/") {
+        e.preventDefault();
+        const searchInput =
+          document.querySelector<HTMLInputElement>(".search-bar input");
+        searchInput?.focus();
+        return;
+      }
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowHelp((v) => !v);
+        return;
+      }
+
+      if (isOpen && selectedKey) {
+        const paper = papers.find((p) => p.key === selectedKey);
+        if (paper) {
+          e.preventDefault();
+          onOpenPaper(paper);
+          return;
+        }
+      }
+
+      if (isUp) {
+        e.preventDefault();
+        const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
+        if (idx > 0) {
+          onSelect(sortedPapers[idx - 1].key);
+        }
+      } else if (isDown) {
+        e.preventDefault();
+        const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
+        if (idx < sortedPapers.length - 1) {
+          onSelect(sortedPapers[idx + 1].key);
+        }
       }
     },
-    [sortedPapers, selectedKey, onSelect],
+    [sortedPapers, selectedKey, onSelect, onOpenPaper, papers],
   );
 
   useEffect(() => {
@@ -216,226 +252,286 @@ export default function PaperList({
     `library-table-th-sortable ${sortConfig.column === col ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`;
 
   return (
-    <div className="library-table-wrapper" style={style} ref={tableRef}>
-      <table className="library-table">
-        <thead>
-          <tr>
-            {onCheckChange && (
-              <th className="library-table-th-check">
-                <input
-                  type="checkbox"
-                  className="table-checkbox"
-                  checked={allChecked ?? false}
-                  onChange={(e) => handleCheckAll(e.target.checked)}
-                />
-              </th>
-            )}
-            <th
-              className={`library-table-th-star ${thClass("star")}`}
-              aria-label="Star"
-              onClick={() => handleHeaderClick("star")}
-            />
-            <th
-              className={`library-table-th-pdf ${thClass("pdf")}`}
-              aria-label="PDF"
-              onClick={() => handleHeaderClick("pdf")}
-            >
-              PDF
-            </th>
-            <th
-              className={`library-table-th-notes ${thClass("notes")}`}
-              aria-label="Notes"
-              onClick={() => handleHeaderClick("notes")}
-            >
-              Notes
-            </th>
-            {COLUMNS.map((col) => (
+    <>
+      <div className="library-table-wrapper" style={style} ref={tableRef}>
+        <table className="library-table">
+          <thead>
+            <tr>
+              {onCheckChange && (
+                <th className="library-table-th-check">
+                  <input
+                    type="checkbox"
+                    className="table-checkbox"
+                    checked={allChecked ?? false}
+                    onChange={(e) => handleCheckAll(e.target.checked)}
+                  />
+                </th>
+              )}
               <th
-                key={col.key}
-                className={`library-table-th-sortable ${sortConfig.column === col.key ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`}
-                onClick={() => handleHeaderClick(col.key)}
+                className={`library-table-th-star ${thClass("star")}`}
+                aria-label="Star"
+                onClick={() => handleHeaderClick("star")}
+              />
+              <th
+                className={`library-table-th-pdf ${thClass("pdf")}`}
+                aria-label="PDF"
+                onClick={() => handleHeaderClick("pdf")}
               >
-                {col.label}
+                PDF
               </th>
-            ))}
-            <th
-              className={`library-table-th-labels ${thClass("labels")}`}
-              aria-label="Labels"
-              onClick={() => handleHeaderClick("labels")}
-            />
-            {showTrashActions && <th aria-label="Actions" />}
-          </tr>
-        </thead>
-        <tbody>
-          {sortedPapers.map((paper) => {
-            const isStarred = !!paper.star;
-            const starDef = paper.star ? getStarDef(paper.star) : null;
-            const hasPdf = hasPdfFile(paper);
-            const paperHasNotes = hasNotes(paper);
-
-            return (
-              <tr
-                key={paper.key}
-                data-key={paper.key}
-                className={`library-table-row ${selectedKey === paper.key ? "selected" : ""}`}
-                onClick={() => onSelect(paper.key)}
-                onDoubleClick={() => onOpenPaper(paper)}
+              <th
+                className={`library-table-th-notes ${thClass("notes")}`}
+                aria-label="Notes"
+                onClick={() => handleHeaderClick("notes")}
               >
-                {/* Checkbox column */}
-                {onCheckChange && (
-                  <td className="library-table-td-check">
-                    <input
-                      type="checkbox"
-                      className="table-checkbox"
-                      checked={checkedKeys?.has(paper.key) ?? false}
-                      onChange={(e) => {
+                Notes
+              </th>
+              {COLUMNS.map((col) => (
+                <th
+                  key={col.key}
+                  className={`library-table-th-sortable ${sortConfig.column === col.key ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`}
+                  onClick={() => handleHeaderClick(col.key)}
+                >
+                  {col.label}
+                </th>
+              ))}
+              <th
+                className={`library-table-th-labels ${thClass("labels")}`}
+                aria-label="Labels"
+                onClick={() => handleHeaderClick("labels")}
+              />
+              {showTrashActions && <th aria-label="Actions" />}
+            </tr>
+          </thead>
+          <tbody>
+            {sortedPapers.map((paper) => {
+              const isStarred = !!paper.star;
+              const starDef = paper.star ? getStarDef(paper.star) : null;
+              const hasPdf = hasPdfFile(paper);
+              const paperHasNotes = hasNotes(paper);
+
+              return (
+                <tr
+                  key={paper.key}
+                  data-key={paper.key}
+                  className={`library-table-row ${selectedKey === paper.key ? "selected" : ""}`}
+                  onClick={() => onSelect(paper.key)}
+                  onDoubleClick={() => onOpenPaper(paper)}
+                >
+                  {/* Checkbox column */}
+                  {onCheckChange && (
+                    <td className="library-table-td-check">
+                      <input
+                        type="checkbox"
+                        className="table-checkbox"
+                        checked={checkedKeys?.has(paper.key) ?? false}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          handleCheck(paper.key, e.target.checked);
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                  )}
+                  {/* Star column */}
+                  <td className="library-table-td-star">
+                    <button
+                      className={`star-btn ${isStarred ? "starred" : ""}`}
+                      style={starDef ? { color: starDef.color } : undefined}
+                      title={
+                        isStarred
+                          ? starDef
+                            ? `${starDef.label} (click to unstar, quick double-click to change)`
+                            : "Unstar"
+                          : "Star"
+                      }
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        handleCheck(paper.key, e.target.checked);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  </td>
-                )}
-                {/* Star column */}
-                <td className="library-table-td-star">
-                  <button
-                    className={`star-btn ${isStarred ? "starred" : ""}`}
-                    style={starDef ? { color: starDef.color } : undefined}
-                    title={
-                      isStarred
-                        ? starDef
-                          ? `${starDef.label} (click to unstar, quick double-click to change)`
-                          : "Unstar"
-                        : "Star"
-                    }
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      try {
-                        const now = Date.now();
-                        let newStar: string | null;
-                        if (!paper.star) {
-                          await setStar(paper.key, "yellow");
-                          newStar = "yellow";
-                        } else {
-                          const lastClick =
-                            lastStarClickRef.current[paper.key] || 0;
-                          if (now - lastClick < STAR_CYCLE_WINDOW) {
-                            const next = nextStarColor(paper.star);
-                            await setStar(paper.key, next);
-                            newStar = next;
+                        try {
+                          const now = Date.now();
+                          let newStar: string | null;
+                          if (!paper.star) {
+                            await setStar(paper.key, "yellow");
+                            newStar = "yellow";
                           } else {
-                            await removeStar(paper.key);
-                            newStar = null;
+                            const lastClick =
+                              lastStarClickRef.current[paper.key] || 0;
+                            if (now - lastClick < STAR_CYCLE_WINDOW) {
+                              const next = nextStarColor(paper.star);
+                              await setStar(paper.key, next);
+                              newStar = next;
+                            } else {
+                              await removeStar(paper.key);
+                              newStar = null;
+                            }
                           }
-                        }
-                        lastStarClickRef.current[paper.key] = now;
-                        onStarToggle?.(paper.key, newStar);
-                      } catch {}
-                    }}
-                  >
-                    {starChar(paper.star)}
-                  </button>
-                </td>
-
-                {/* PDF column */}
-                <td className="library-table-td-pdf">
-                  {hasPdf && (
-                    <span
-                      className="item-file-icon has-pdf"
-                      title="Open full text"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenPaper(paper, "fulltext");
+                          lastStarClickRef.current[paper.key] = now;
+                          onStarToggle?.(paper.key, newStar);
+                        } catch {}
                       }}
                     >
-                      PDF
-                    </span>
-                  )}
-                </td>
+                      {starChar(paper.star)}
+                    </button>
+                  </td>
 
-                {/* Notes column */}
-                <td className="library-table-td-notes">
-                  {paperHasNotes && (
-                    <span
-                      className="item-notes-indicator"
-                      title="Open notes"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenPaper(paper, "notes");
-                      }}
-                    >
-                      Notes
-                    </span>
-                  )}
-                </td>
-
-                {/* Data columns */}
-                <td className="library-table-td-title">
-                  <span className="library-table-title-text">
-                    {paper.title || paper.key}
-                  </span>
-                </td>
-                <td className="library-table-td">
-                  {paper.author ? truncateText(paper.author, 50) : ""}
-                </td>
-                <td className="library-table-td library-table-td-numeric">
-                  {paper.year || ""}
-                </td>
-
-                <td className="library-table-td">
-                  {paper.journal ? truncateText(paper.journal, 40) : ""}
-                </td>
-                <td className="library-table-td library-table-td-numeric">
-                  {paper.added_at ? formatDate(paper.added_at) : ""}
-                </td>
-
-                {/* Labels */}
-                <td className="library-table-td-labels">
-                  {paper.labels
-                    .filter((lbl) => lbl !== "starred")
-                    .slice(0, 3)
-                    .map((lbl) => (
+                  {/* PDF column */}
+                  <td className="library-table-td-pdf">
+                    {hasPdf && (
                       <span
-                        key={lbl}
-                        className={`item-label-badge ${labelColorClass(lbl)}`}
+                        className="item-file-icon has-pdf"
+                        title="Open full text"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenPaper(paper, "fulltext");
+                        }}
                       >
-                        {truncateText(lbl, 12)}
+                        PDF
                       </span>
-                    ))}
-                </td>
-
-                {/* Trash actions */}
-                {(onRestore || onDeleteForever) && (
-                  <td
-                    className="library-table-td-actions"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {onRestore && (
-                      <button
-                        className="btn btn-small item-action-btn"
-                        onClick={() => onRestore(paper.key, paper.trash_key)}
-                        title="Restore from trash"
-                      >
-                        Restore
-                      </button>
-                    )}
-                    {onDeleteForever && (
-                      <button
-                        className="btn btn-small item-action-btn item-action-btn--danger"
-                        onClick={() => onDeleteForever(paper.key)}
-                        title="Delete permanently"
-                      >
-                        Delete
-                      </button>
                     )}
                   </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+
+                  {/* Notes column */}
+                  <td className="library-table-td-notes">
+                    {paperHasNotes && (
+                      <span
+                        className="item-notes-indicator"
+                        title="Open notes"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenPaper(paper, "notes");
+                        }}
+                      >
+                        Notes
+                      </span>
+                    )}
+                  </td>
+
+                  {/* Data columns */}
+                  <td className="library-table-td-title">
+                    <span className="library-table-title-text">
+                      {paper.title || paper.key}
+                    </span>
+                  </td>
+                  <td className="library-table-td">
+                    {paper.author ? truncateText(paper.author, 50) : ""}
+                  </td>
+                  <td className="library-table-td library-table-td-numeric">
+                    {paper.year || ""}
+                  </td>
+
+                  <td className="library-table-td">
+                    {paper.journal ? truncateText(paper.journal, 40) : ""}
+                  </td>
+                  <td className="library-table-td library-table-td-numeric">
+                    {paper.added_at ? formatDate(paper.added_at) : ""}
+                  </td>
+
+                  {/* Labels */}
+                  <td className="library-table-td-labels">
+                    {paper.labels
+                      .filter((lbl) => lbl !== "starred")
+                      .slice(0, 3)
+                      .map((lbl) => (
+                        <span
+                          key={lbl}
+                          className={`item-label-badge ${labelColorClass(lbl)}`}
+                        >
+                          {truncateText(lbl, 12)}
+                        </span>
+                      ))}
+                  </td>
+
+                  {/* Trash actions */}
+                  {(onRestore || onDeleteForever) && (
+                    <td
+                      className="library-table-td-actions"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {onRestore && (
+                        <button
+                          className="btn btn-small item-action-btn"
+                          onClick={() => onRestore(paper.key, paper.trash_key)}
+                          title="Restore from trash"
+                        >
+                          Restore
+                        </button>
+                      )}
+                      {onDeleteForever && (
+                        <button
+                          className="btn btn-small item-action-btn item-action-btn--danger"
+                          onClick={() => onDeleteForever(paper.key)}
+                          title="Delete permanently"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {showHelp && (
+        <div className="dialog-overlay" onClick={() => setShowHelp(false)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-header">
+              <h2>Keyboard shortcuts</h2>
+              <button
+                className="dialog-close"
+                onClick={() => setShowHelp(false)}
+              >
+                &times;
+              </button>
+            </div>
+            <div className="dialog-body">
+              <table className="shortcuts-table">
+                <tbody>
+                  <tr>
+                    <td>
+                      <kbd>j</kbd> or <kbd>&darr;</kbd>
+                    </td>
+                    <td>Move selection down</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>k</kbd> or <kbd>&uarr;</kbd>
+                    </td>
+                    <td>Move selection up</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>Enter</kbd> or <kbd>o</kbd>
+                    </td>
+                    <td>Open selected paper</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>/</kbd>
+                    </td>
+                    <td>Focus search box</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>?</kbd>
+                    </td>
+                    <td>Toggle this help</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>Ctrl</kbd>+<kbd>w</kbd>
+                    </td>
+                    <td>Close active tab</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -11,6 +11,11 @@ export default function SearchBar({ value, onChange }: Props) {
         placeholder="Search papers..."
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            (e.target as HTMLInputElement).blur();
+          }
+        }}
       />
     </div>
   );
