@@ -10,3 +10,4 @@ out/
 release/
 electron/out/
 config.json
+backup/
