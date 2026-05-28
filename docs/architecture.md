@@ -2,7 +2,7 @@
 
 ## Overview
 
-Paper Vault is a file-based reference manager for researchers. Its core design principle is that every paper is stored as a plain-text BibTeX file on disk, with attachments as regular files. No database is required.
+Paper Vault is a file-based reference manager for researchers. Its core design principle is that every paper is stored as a plain-text BibTeX file on disk, with full text and attachments as regular files. No database is required.
 
 ---
 
@@ -73,9 +73,9 @@ paper-vault/
 data/papers/<citekey>/
 ├── meta.bib                  # BibTeX entry (single entry per file)
 ├── meta.json                 # Runtime metadata (timestamps, star)
-├── attachments.json          # Attachment metadata (display_name, sort_order, description)
+├── files.json                # File metadata (display_name, sort_order, description)
 ├── ai-data.json              # Persisted AI results (translations, summaries, chat)
-└── attachments/
+└── files/
     ├── fulltext.pdf
     ├── <filename>.annotations.json  # PDF annotations per file
     ├── notes.md
@@ -88,7 +88,7 @@ data/papers/<citekey>/
 |---|---|---|
 | `meta.bib` | Primary BibTeX entry. Authoritative source of bibliographic data. | BibTeX text |
 | `meta.json` | Runtime metadata: `added_at`, `last_read_at`, `star` (color). Not the canonical source. | JSON |
-| `attachments.json` | Per-file display names, descriptions, sort_order. | JSON |
+| `files.json` | Per-file display names, descriptions, sort_order. | JSON |
 | `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`. | JSON |
 | `labels.json` | Global label store: list of label names + paper-key-to-labels mapping. | JSON |
 | `*.annotations.json` | Per-PDF annotation data (highlights, free-text markers). | JSON |
@@ -168,12 +168,12 @@ FastAPI server with CORS enabled for all origins. Served on port 8000 (configura
 | `POST` | `/api/papers` | Create paper from bib data |
 | `POST` | `/api/papers/lookup` | Lookup metadata by DOI/PMID/arXiv |
 | `POST` | `/api/papers/{key}/download` | Download PDF from online sources |
-| `POST` | `/api/papers/{key}/attachments` | Upload attachment |
-| `GET` | `/api/papers/{key}/attachments` | List attachments |
-| `PUT` | `/api/papers/{key}/attachments/{filename}` | Update attachment metadata |
-| `DELETE` | `/api/papers/{key}/attachments/{filename}` | Delete attachment |
-| `PUT` | `/api/papers/{key}/attachments/reorder` | Reorder attachments |
-| `GET` | `/api/attachments/{key}/{filename}` | Serve attachment file |
+| `POST` | `/api/papers/{key}/files` | Upload file |
+| `GET` | `/api/papers/{key}/files` | List files |
+| `PUT` | `/api/papers/{key}/files/{filename}` | Update file metadata |
+| `DELETE` | `/api/papers/{key}/files/{filename}` | Delete file |
+| `PUT` | `/api/papers/{key}/files/reorder` | Reorder files |
+| `GET` | `/api/files/{key}/{filename}` | Serve file |
 | `POST` | `/api/papers/{key}/touch` | Mark paper as recently read |
 | `POST` | `/api/papers/{key}/trash` | Move paper to trash |
 | `GET` | `/api/trash` | List trashed papers |
@@ -212,7 +212,7 @@ The `PaperRepository` class is the heart of the data layer. It is initialized wi
 - **File-level search**: `search()` does simple substring matching on concatenated field text. No full-text index.
 - **Labels**: Stored in a single `data/labels.json` file, containing both the label registry and the paper→labels mapping.
 - **Metadata**: `meta.json` stores runtime-only data (timestamps, star). The canonical bib data is always `meta.bib`.
-- **Attachments metadata**: Stored in `attachments.json` per paper, tracking `display_name`, `sort_order`, and `description`.
+- **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
 - **Permissions**: All written files get `chmod 0o666` to allow coexistence between Docker (root) and host user via volume mounts. Errors are non-fatal.
 - **Key deduplication**: When creating a paper with a key that already exists, a numeric suffix (`-1`, `-2`, ...) is automatically appended. Trash restore also deduplicates.
 
@@ -274,12 +274,12 @@ App
 ├── [Main area: library or detail]
 │   ├── Tabs (multi-paper tabs)
 │   │   └── PaperTab
-│   │       ├── PaperDetail           # Bib fields, attachments, notes, AI
+│   │       ├── PaperDetail           # Bib fields, files, notes, AI
 │   │       │   ├── Tabs              # Info, Notes, AI sub-tabs
 │   │       │   │   ├── Info panel
 │   │       │   │   ├── Notes panel   # Markdown editor + preview
 │   │       │   │   └── AiPanel       # Translate, Summarize, Chat
-│   │       │   └── Attachment management
+│   │       │   └── File management
 │   │       └── PdfViewer             # PDF.js with annotations
 │   └── PaperList                     # Sortable table view
 │       ├── Sort controls
@@ -407,7 +407,7 @@ Structure:
 - `backup` command: creates `.tar.gz` of the entire data directory
 - `restore` command: extracts backup, auto-creates a pre-restore snapshot first
 - `import-zotero`: auto-creates a `pre-import-*.tar.gz` snapshot before modifying data
-- Options: `--no-attachments` excludes PDFs for smaller backups
+- Options: `--no-files` excludes PDFs for smaller backups
 
 ---
 
@@ -419,7 +419,7 @@ Structure:
   - `test_bibtex.py` — BibTeX parsing and building
   - `test_cli.py` — CLI commands via `CliRunner`
   - `test_doi.py` — DOI validation, CrossRef response parsing, PDF download
-  - `test_repository.py` — CRUD, search, labels, import/export, attachments
+  - `test_repository.py` — CRUD, search, labels, import/export, files
 - **Pattern**: Use `tmp_path` fixture for isolated file I/O tests
 - **Mocking**: `unittest.mock.patch` for network-dependent code (CrossRef, arXiv APIs)
 - **Run**: `uv run pytest`
@@ -434,7 +434,7 @@ Structure:
 
 3. **Labels as JSON, not files**: Labels are stored in a single `labels.json` rather than as filesystem tags or directories, enabling efficient label rename/delete operations.
 
-4. **Attachments metadata alongside files**: `attachments.json` provides display names and sort order without requiring filename changes.
+4. **Files metadata alongside files**: `files.json` provides display names and sort order without requiring filename changes.
 
 5. **Trash is a move, not a flag**: Physical file move to `data/trash/` means reads never hit trashed files. Restore reverses the move.
 

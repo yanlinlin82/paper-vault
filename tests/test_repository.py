@@ -384,8 +384,8 @@ def test_resolve_trash_key_by_bib_key(tmp_path: Path) -> None:
     assert repo._resolve_trash_key_by_bib_key("zzz") is None
 
 
-def test_trash_and_restore_preserves_attachments(tmp_path: Path) -> None:
-    """Attachments follow the paper through trash and restore."""
+def test_trash_and_restore_preserves_files(tmp_path: Path) -> None:
+    """Files follow the paper through trash and restore."""
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "Paper", "E", "2024"))
@@ -396,15 +396,15 @@ def test_trash_and_restore_preserves_attachments(tmp_path: Path) -> None:
 
     # Trash
     repo.trash_paper("abc")
-    # Attachment should be in trash
-    trash_attach = repo.trash_dir / "abc" / "attachments" / "paper.pdf"
+    # File should be in trash
+    trash_attach = repo.trash_dir / "abc" / "files" / "paper.pdf"
     assert trash_attach.exists()
     assert trash_attach.read_bytes() == b"important content"
 
     # Restore (no conflict)
     repo.restore_paper("abc")
-    # Attachment back in library
-    attach = repo.attachments_dir("abc") / "paper.pdf"
+    # File back in library
+    attach = repo.files_dir("abc") / "paper.pdf"
     assert attach.exists()
     assert attach.read_bytes() == b"important content"
 

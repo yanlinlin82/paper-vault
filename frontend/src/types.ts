@@ -15,14 +15,14 @@ export interface Paper {
   publisher?: string;
   abstract?: string;
   raw_bib: string;
-  attachments: Attachment[];
+  files: File[];
   labels: string[];
   star?: string | null;
   added_at?: string;
   last_read_at?: string;
 }
 
-export interface Attachment {
+export interface File {
   name: string;
   size: number;
   display_name?: string;

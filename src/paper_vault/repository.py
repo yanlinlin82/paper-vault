@@ -64,8 +64,12 @@ class PaperRepository:
     def meta_file(self, key: str) -> Path:
         return self.key_dir(key) / "meta.bib"
 
-    def attachments_dir(self, key: str) -> Path:
-        return self.key_dir(key) / "attachments"
+    def files_dir(self, key: str) -> Path:
+        return self.key_dir(key) / "files"
+
+    def notes_file(self, key: str) -> Path:
+        """Path to the notes markdown file for a paper."""
+        return self.key_dir(key) / "notes.md"
 
     def list_keys(self) -> list[str]:
         if not self.papers_dir.exists():
@@ -242,17 +246,17 @@ class PaperRepository:
 
     def attach_file(self, key: str, source_path: Path, output_name: str | None = None) -> Path:
         if not source_path.exists() or not source_path.is_file():
-            raise FileNotFoundError(f"Attachment not found: {source_path}")
+            raise FileNotFoundError(f"File not found: {source_path}")
 
         record = self.load(key)
         if record is None:
             raise FileNotFoundError(f"Paper key not found: {key}")
 
-        attach_dir = self.attachments_dir(key)
-        attach_dir.mkdir(parents=True, exist_ok=True)
+        files_dir = self.files_dir(key)
+        files_dir.mkdir(parents=True, exist_ok=True)
 
         target_name = output_name or source_path.name
-        target = attach_dir / target_name
+        target = files_dir / target_name
         shutil.copy2(source_path, target)
         return target
 
@@ -608,13 +612,13 @@ class PaperRepository:
                 result.append(rec)
         return result
 
-    # ── Attachment metadata (attachments.json) ────────────────
+    # ── File metadata (files.json) ────────────────────────────
 
-    def _attachments_meta_file(self, key: str) -> Path:
-        return self.key_dir(key) / "attachments.json"
+    def _files_meta_file(self, key: str) -> Path:
+        return self.key_dir(key) / "files.json"
 
-    def _load_attachments_meta(self, key: str) -> dict[str, dict]:
-        path = self._attachments_meta_file(key)
+    def _load_files_meta(self, key: str) -> dict[str, dict]:
+        path = self._files_meta_file(key)
         if not path.exists():
             return {}
         try:
@@ -622,8 +626,8 @@ class PaperRepository:
         except (json.JSONDecodeError, OSError):
             return {}
 
-    def _save_attachments_meta(self, key: str, data: dict[str, dict]) -> None:
-        path = self._attachments_meta_file(key)
+    def _save_files_meta(self, key: str, data: dict[str, dict]) -> None:
+        path = self._files_meta_file(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",
@@ -634,7 +638,7 @@ class PaperRepository:
         except PermissionError:
             pass
 
-    def save_attachment(
+    def save_file(
         self,
         key: str,
         filename: str,
@@ -642,13 +646,13 @@ class PaperRepository:
         display_name: str | None = None,
         description: str | None = None,
     ) -> Path:
-        """Save an attachment file for a paper."""
-        attach_dir = self.attachments_dir(key)
-        attach_dir.mkdir(parents=True, exist_ok=True)
-        target = attach_dir / filename
+        """Save a file for a paper."""
+        files_dir = self.files_dir(key)
+        files_dir.mkdir(parents=True, exist_ok=True)
+        target = files_dir / filename
         target.write_bytes(data)
         # Update metadata
-        meta = self._load_attachments_meta(key)
+        meta = self._load_files_meta(key)
         if filename not in meta:
             max_order = max((v.get("sort_order", 0) for v in meta.values()), default=-1)
             meta[filename] = {
@@ -659,23 +663,23 @@ class PaperRepository:
             meta[filename]["display_name"] = display_name
         if description is not None:
             meta[filename]["description"] = description
-        self._save_attachments_meta(key, meta)
+        self._save_files_meta(key, meta)
         return target
 
-    def update_attachment_meta(
+    def update_file_meta(
         self,
         key: str,
         filename: str,
         display_name: str | None = None,
         description: str | None = None,
     ) -> dict | None:
-        """Update attachment metadata (display_name, description).
-        Returns the updated attachment info, or None if not found."""
-        attach_dir = self.attachments_dir(key)
-        target = attach_dir / filename
+        """Update file metadata (display_name, description).
+        Returns the updated file info, or None if not found."""
+        files_dir = self.files_dir(key)
+        target = files_dir / filename
         if not target.exists():
             return None
-        meta = self._load_attachments_meta(key)
+        meta = self._load_files_meta(key)
         if filename not in meta:
             max_order = max((v.get("sort_order", 0) for v in meta.values()), default=-1)
             meta[filename] = {
@@ -686,7 +690,7 @@ class PaperRepository:
             meta[filename]["display_name"] = display_name
         if description is not None:
             meta[filename]["description"] = description
-        self._save_attachments_meta(key, meta)
+        self._save_files_meta(key, meta)
         return {
             "name": filename,
             "display_name": meta[filename]["display_name"],
@@ -694,32 +698,32 @@ class PaperRepository:
             "size": target.stat().st_size,
         }
 
-    def delete_attachment(self, key: str, filename: str) -> bool:
-        """Delete an attachment file and its metadata."""
-        attach_dir = self.attachments_dir(key)
-        target = attach_dir / filename
+    def delete_file(self, key: str, filename: str) -> bool:
+        """Delete a file and its metadata."""
+        files_dir = self.files_dir(key)
+        target = files_dir / filename
         if not target.exists():
             return False
         target.unlink()
-        meta = self._load_attachments_meta(key)
+        meta = self._load_files_meta(key)
         meta.pop(filename, None)
-        self._save_attachments_meta(key, meta)
+        self._save_files_meta(key, meta)
         return True
 
-    def _sorted_attachments(self, key: str) -> list[dict]:
-        """Return attachments sorted by sort_order, then by filename.
+    def _sorted_files(self, key: str) -> list[dict]:
+        """Return files sorted by sort_order, then by filename.
 
         Ensures legacy entries without sort_order get one assigned,
         persisting the updated meta back.
         """
-        attach_dir = self.attachments_dir(key)
-        if not attach_dir.exists():
+        files_dir = self.files_dir(key)
+        if not files_dir.exists():
             return []
-        meta = self._load_attachments_meta(key)
+        meta = self._load_files_meta(key)
         needs_save = False
         files: list[dict] = []
-        for item in sorted(attach_dir.iterdir()):
-            if item.is_file():
+        for item in sorted(files_dir.iterdir()):
+            if item.is_file() and item.name != "notes.md":
                 info = meta.get(item.name, {})
                 if "sort_order" not in info:
                     info["sort_order"] = 0
@@ -734,31 +738,31 @@ class PaperRepository:
                     }
                 )
         if needs_save:
-            self._save_attachments_meta(key, meta)
+            self._save_files_meta(key, meta)
         files.sort(key=lambda f: (f["sort_order"], f["name"]))
         return files
 
-    def get_body_attachment(self, key: str) -> dict | None:
-        """Return the first PDF attachment by sort order."""
-        for att in self._sorted_attachments(key):
+    def get_body_file(self, key: str) -> dict | None:
+        """Return the first PDF file by sort order."""
+        for att in self._sorted_files(key):
             if att["name"].lower().endswith(".pdf"):
                 return att
         return None
 
-    def list_attachments(self, key: str) -> list[dict]:
-        """List attachments sorted by sort_order, then filename."""
-        return self._sorted_attachments(key)
+    def list_files(self, key: str) -> list[dict]:
+        """List files sorted by sort_order, then filename."""
+        return self._sorted_files(key)
 
-    def reorder_attachments(self, key: str, ordered_names: list[str]) -> list[dict]:
-        """Reorder attachments by the given list of filenames.
+    def reorder_files(self, key: str, ordered_names: list[str]) -> list[dict]:
+        """Reorder files by the given list of filenames.
 
         Only filenames that actually exist on disk are included;
         unknown names are appended at the end.
         """
-        meta = self._load_attachments_meta(key)
-        attach_dir = self.attachments_dir(key)
+        meta = self._load_files_meta(key)
+        files_dir = self.files_dir(key)
         existing_names = (
-            {f.name for f in attach_dir.iterdir() if f.is_file()} if attach_dir.exists() else set()
+            {f.name for f in files_dir.iterdir() if f.is_file()} if files_dir.exists() else set()
         )
 
         # Build the ordered list: known names first, then any leftovers
@@ -776,9 +780,9 @@ class PaperRepository:
             if name not in meta:
                 meta[name] = {"display_name": name}
             meta[name]["sort_order"] = idx
-        self._save_attachments_meta(key, meta)
+        self._save_files_meta(key, meta)
 
-        return self.list_attachments(key)
+        return self.list_files(key)
 
     # ── AI data ───────────────────────────────────────────
 
