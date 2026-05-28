@@ -32,6 +32,7 @@ interface Props {
   onStarToggle?: (key: string, star: string | null) => void;
   loading: boolean;
   style?: CSSProperties;
+  showTranslation?: boolean;
   showTrashActions?: boolean;
   checkedKeys?: Set<string>;
   onCheckChange?: (keys: Set<string>) => void;
@@ -106,6 +107,7 @@ export default function PaperList({
   onStarToggle,
   loading,
   style,
+  showTranslation,
   showTrashActions,
   checkedKeys,
   onCheckChange,
@@ -411,6 +413,14 @@ export default function PaperList({
                     <span className="library-table-title-text">
                       {paper.title || paper.key}
                     </span>
+                    {showTranslation && paper.translated_title && (
+                      <span
+                        className="library-table-title-translated"
+                        title="Translated title"
+                      >
+                        {paper.translated_title}
+                      </span>
+                    )}
                   </td>
                   <td className="library-table-td">
                     {paper.author ? truncateText(paper.author, 50) : ""}

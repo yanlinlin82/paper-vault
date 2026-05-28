@@ -88,6 +88,7 @@ export default function App() {
     initialURL.filterPreset ?? null,
   );
   const [loading, setLoading] = useState(true);
+  const [showTranslation, setShowTranslation] = useState(true);
   const [paperTabHint, setPaperTabHint] = useState<{
     leftTab?: string;
     sidebarTab?: string;
@@ -721,8 +722,23 @@ export default function App() {
                     </button>
                   )}
                 </div>
+                <div className="library-top-bar-center">
+                  <div className="library-top-bar-search">
+                    <SearchBar value={searchQuery} onChange={setSearchQuery} />
+                  </div>
+                </div>
                 <div className="library-top-bar-right">
-                  <SearchBar value={searchQuery} onChange={setSearchQuery} />
+                  <button
+                    className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
+                    onClick={() => setShowTranslation((v) => !v)}
+                    title={
+                      showTranslation
+                        ? "Hide translations"
+                        : "Show translations"
+                    }
+                  >
+                    {"中"}
+                  </button>
                 </div>
               </div>
               <PaperList
@@ -737,6 +753,7 @@ export default function App() {
                 onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}
                 onStarToggle={handleStarChange}
                 loading={loading}
+                showTranslation={showTranslation}
                 showTrashActions={view === "trash"}
                 checkedKeys={view !== "trash" ? checkedKeys : undefined}
                 onCheckChange={view !== "trash" ? setCheckedKeys : undefined}

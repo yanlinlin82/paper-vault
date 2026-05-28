@@ -16,6 +16,7 @@ export interface Paper {
   abstract?: string;
   raw_bib: string;
   files: File[];
+  translated_title?: string | null;
   labels: string[];
   star?: string | null;
   has_notes?: boolean;
