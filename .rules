@@ -1,0 +1,10 @@
+- Plan before acting. Think first, then code.
+- Keep it simple. No unnecessary abstraction, no clever one-liners.
+- No duplication. Reuse existing code and patterns.
+- All code, comments, commits, and docs in English.
+- Make minimal changes. Don't touch unrelated code.
+- Tests are as important as the code itself.
+- No hardcoded secrets, API keys, or passwords.
+- If a change affects public APIs or data formats, update the docs.
+
+For detailed rules (planning, safety, commits, avoiding complexity), see `docs/ai-rules.md`.
