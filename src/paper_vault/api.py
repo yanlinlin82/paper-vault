@@ -45,6 +45,15 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         if m:
             fields["year"] = m.group()
     has_notes = repo.notes_file(rec.key).exists()
+    # Check for translated title from AI data
+    translated_title = None
+    try:
+        ai_data = repo.load_ai_data(rec.key)
+        translate_result = ai_data.get("translate", {}).get("result", {})
+        if isinstance(translate_result, dict) and translate_result.get("title"):
+            translated_title = translate_result["title"]
+    except Exception:
+        pass
     return {
         "key": rec.key,
         "entry_type": rec.entry_type,
@@ -54,6 +63,7 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "labels": rec.labels,
         "star": rec.star,
         "has_notes": has_notes,
+        "translated_title": translated_title,
         "added_at": rec.added_at,
         "last_read_at": rec.last_read_at,
     }
@@ -147,6 +157,15 @@ def get_paper(key: str) -> dict | None:
         return None
 
     has_notes = repo.notes_file(key).exists()
+    # Check for translated title from AI data
+    translated_title = None
+    try:
+        ai_data = repo.load_ai_data(key)
+        translate_result = ai_data.get("translate", {}).get("result", {})
+        if isinstance(translate_result, dict) and translate_result.get("title"):
+            translated_title = translate_result["title"]
+    except Exception:
+        pass
     return {
         "key": rec.key,
         "entry_type": rec.entry_type,
@@ -155,6 +174,7 @@ def get_paper(key: str) -> dict | None:
         "files": repo.list_files(key),
         "labels": repo.get_paper_labels(key),
         "has_notes": has_notes,
+        "translated_title": translated_title,
     }
 
 
