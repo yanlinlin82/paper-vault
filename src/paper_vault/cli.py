@@ -246,6 +246,21 @@ def show(key: str) -> None:
 
     typer.echo(f"Key: {rec.key}")
     typer.echo(f"Type: {rec.entry_type}")
+
+    # Meta info (timestamps)
+    if rec.added_at:
+        typer.echo(f"added_at: {rec.added_at}")
+    if rec.last_read_at:
+        typer.echo(f"last_read_at: {rec.last_read_at}")
+
+    # Labels
+    if rec.labels:
+        typer.echo(f"labels: {', '.join(rec.labels)}")
+    if rec.star:
+        typer.echo(f"star: {rec.star}")
+
+    # All BibTeX fields
+    typer.echo("---")
     for name in sorted(rec.fields):
         typer.echo(f"{name}: {rec.fields[name]}")
 
@@ -357,12 +372,36 @@ def import_zotero(
     file_errors: list[str] = []
 
     for entry in entries:
+        # --- Extract annotation field into notes (before save) ---
+        annotation = (entry.fields.pop("annotation", "") or "").strip()
+        if annotation:
+            from .bibtex import build_entry_text
+
+            entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
+
         ok = repo.save_entry(entry, overwrite=overwrite)
         if not ok:
             skipped += 1
             continue
 
         imported += 1
+
+        # --- Save annotation as notes.md ---
+        if annotation:
+            notes_dir = repo.attachments_dir(entry.key)
+            notes_dir.mkdir(parents=True, exist_ok=True)
+            notes_path = notes_dir / "notes.md"
+            notes_path.write_text(annotation, encoding="utf-8")
+
+        # --- Preserve original date from Zotero ---
+        urldate = entry.fields.get("urldate", "")
+        if urldate:
+            try:
+                from .repository import _parse_urldate
+
+                repo.update_meta(entry.key, {"added_at": _parse_urldate(urldate)})
+            except Exception:
+                pass
 
         # --- Tag with Imported-Zotero-YYYYmmdd ---
         repo.add_paper_label(entry.key, today_tag)

@@ -36,10 +36,18 @@ def get_repo() -> PaperRepository:
 
 
 def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
+    fields = dict(rec.fields)
+    # Backfill year from BibLaTeX date field if year is missing
+    if not fields.get("year") and fields.get("date"):
+        import re
+
+        m = re.match(r"\d{4}", fields["date"])
+        if m:
+            fields["year"] = m.group()
     return {
         "key": rec.key,
         "entry_type": rec.entry_type,
-        **rec.fields,
+        **fields,
         "raw_bib": rec.raw_bib,
         "attachments": repo.list_attachments(rec.key),
         "labels": rec.labels,
@@ -90,16 +98,18 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
 def list_papers(
     query: str | None = Query(None),
     year: str | None = Query(None),
+    entry_type: str | None = Query(None, alias="type"),
     author: str | None = Query(None),
     title: str | None = Query(None),
     label: str | None = Query(None),
     preset: str | None = Query(None),
 ) -> list[dict]:
     repo = get_repo()
-    if query or year or author or title or label or preset:
+    if query or year or entry_type or author or title or label or preset:
         records = repo.search(
             query=query,
             year=year,
+            entry_type=entry_type,
             author=author,
             title=title,
             label=label,
@@ -344,6 +354,8 @@ def create_label(data: dict) -> dict:
     name = (data.get("name") or "").strip()
     if not name:
         return JSONResponse({"error": "Label name required"}, status_code=400)
+    if name == "starred":
+        return JSONResponse({"error": "'starred' is a reserved label"}, status_code=400)
     repo = get_repo()
     ok = repo.create_label(name)
     if not ok:
@@ -351,27 +363,33 @@ def create_label(data: dict) -> dict:
     return {"status": "ok", "name": name}
 
 
-@app.put("/api/labels/{label}")
-def rename_label(label: str, data: dict) -> dict:
-    new_name = (data.get("name") or "").strip()
-    if not new_name:
-        return JSONResponse({"error": "New label name required"}, status_code=400)
+@app.post("/api/labels/rename")
+def rename_label(data: dict) -> dict:
+    """Rename a label. Both names in body to support special characters."""
+    old_name = (data.get("name") or "").strip()
+    new_name = (data.get("new_name") or "").strip()
+    if not old_name or not new_name:
+        return JSONResponse({"error": "Both 'name' and 'new_name' required"}, status_code=400)
     repo = get_repo()
-    ok = repo.rename_label(label, new_name)
+    ok = repo.rename_label(old_name, new_name)
     if not ok:
         return JSONResponse(
-            {"error": f"Cannot rename: '{label}' not found or '{new_name}' already exists"},
+            {"error": f"Cannot rename: '{old_name}' not found or '{new_name}' already exists"},
             status_code=409,
         )
-    return {"status": "ok", "old_name": label, "name": new_name}
+    return {"status": "ok", "old_name": old_name, "name": new_name}
 
 
-@app.delete("/api/labels/{label}")
-def delete_label(label: str) -> dict:
+@app.post("/api/labels/delete")
+def delete_label(data: dict) -> dict:
+    """Delete a label. Label name in body to support special characters."""
+    name = (data.get("name") or "").strip()
+    if not name:
+        return JSONResponse({"error": "Label name required"}, status_code=400)
     repo = get_repo()
-    ok = repo.delete_label(label)
+    ok = repo.delete_label(name)
     if not ok:
-        return JSONResponse({"error": f"Label '{label}' not found"}, status_code=404)
+        return JSONResponse({"error": f"Label '{name}' not found"}, status_code=404)
     return {"status": "ok"}
 
 
@@ -459,6 +477,8 @@ def remove_star(key: str) -> dict:
 
 @app.get("/api/stats")
 def get_stats() -> dict:
+    import re
+
     repo = get_repo()
     records = repo.iter_records()
 
@@ -471,7 +491,14 @@ def get_stats() -> dict:
         t = rec.entry_type or "unknown"
         by_type[t] = by_type.get(t, 0) + 1
 
-        y = rec.fields.get("year", "unknown")
+        y = rec.fields.get("year", "") or ""
+        if not y:
+            date = rec.fields.get("date", "")
+            m = re.match(r"\d{4}", date)
+            if m:
+                y = m.group()
+            else:
+                y = "unknown"
         by_year[y] = by_year.get(y, 0) + 1
 
         if rec.star:
@@ -504,20 +531,20 @@ def touch_paper(key: str):
 def trash_paper(key: str):
     """Move a paper to trash."""
     repo = get_repo()
-    ok = repo.trash_paper(key)
-    if not ok:
+    trash_key = repo.trash_paper(key)
+    if trash_key is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
-    return {"status": "ok"}
+    return {"status": "ok", "key": trash_key}
 
 
 @app.post("/api/trash/{key}/restore")
 def restore_paper(key: str):
     """Restore a paper from trash."""
     repo = get_repo()
-    ok = repo.restore_paper(key)
-    if not ok:
+    new_key = repo.restore_paper(key)
+    if new_key is None:
         return JSONResponse({"error": "Paper not found in trash"}, status_code=404)
-    return {"status": "ok"}
+    return {"status": "ok", "key": new_key}
 
 
 @app.delete("/api/trash/{key}")

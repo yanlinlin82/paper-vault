@@ -17,6 +17,7 @@ interface Props {
   onFilterLabel: (label: string | null) => void;
   onFilterPreset: (preset: string | null) => void;
   onViewChange: (view: "library" | "trash") => void;
+  onManageLabels?: () => void;
   style?: CSSProperties;
 }
 
@@ -65,6 +66,7 @@ export default function Sidebar({
   onFilterLabel,
   onFilterPreset,
   onViewChange,
+  onManageLabels,
   style,
 }: Props) {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
@@ -248,13 +250,25 @@ export default function Sidebar({
       <div className="sidebar-section">
         <div className="sidebar-section-title">
           <span>Labels</span>
-          <button
-            className="btn-icon"
-            title="Create label"
-            onClick={() => setShowCreateInput(true)}
-          >
-            +
-          </button>
+          <div style={{ display: "flex", gap: "0.15rem" }}>
+            {onManageLabels && (
+              <button
+                className="btn-icon"
+                title="Manage labels"
+                onClick={onManageLabels}
+                style={{ fontSize: "0.7rem" }}
+              >
+                &#x2699;
+              </button>
+            )}
+            <button
+              className="btn-icon"
+              title="Create label"
+              onClick={() => setShowCreateInput(true)}
+            >
+              +
+            </button>
+          </div>
         </div>
         {showCreateInput && (
           <div className="sidebar-create-input">
