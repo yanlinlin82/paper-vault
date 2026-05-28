@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import tarfile
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -13,6 +16,57 @@ from .doi import get_bib_entry_from_doi, is_doi, try_download_pdf
 from .repository import PaperRepository
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
+
+
+def _copy_zotero_attachments(
+    repo: PaperRepository,
+    key: str,
+    raw_file_field: str,
+    zotero_dir: Path,
+    errors: list[str],
+) -> None:
+    """Parse a Zotero `file` field and copy attachments to the paper.
+
+    Zotero's file field format:
+        name:relative_path:type;name:relative_path:type;...
+    """
+    parts = raw_file_field.split(";")
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        # Zotero format: display_name:relative_path:mime_type
+        try:
+            _, rel_path, _ = part.rsplit(":", 2)
+        except ValueError:
+            errors.append(f"[{key}] Malformed file field entry: {part}")
+            continue
+        source = (zotero_dir / rel_path).resolve()
+
+        if not source.exists() or not source.is_file():
+            errors.append(f"[{key}] File not found: {source}")
+            continue
+
+        try:
+            repo.attach_file(key=key, source_path=source)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"[{key}] Failed to attach {source.name}: {exc}")
+
+
+def _auto_backup(data_root: Path) -> None:
+    """Create a timestamped backup before a destructive operation."""
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup_dir = data_root / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    out_path = backup_dir / f"pre-import-{ts}.tar.gz"
+
+    typer.echo(f"Auto-backup: {out_path}")
+    with tarfile.open(out_path, "w:gz") as tar:
+        for entry in sorted(data_root.iterdir()):
+            if entry.name == "backups":
+                continue
+            tar.add(str(entry), arcname=entry.name)
+
 
 app = typer.Typer(
     help="Paper Vault CLI",
@@ -250,6 +304,84 @@ def import_bib(
             typer.echo(f"- {err}")
 
 
+@app.command("import-zotero")
+def import_zotero(
+    zotero_dir: Path,
+    overwrite: Annotated[bool, typer.Option(help="Overwrite existing paper keys")] = False,
+    skip_pdf: Annotated[bool, typer.Option(help="Skip copying PDF/attachment files")] = False,
+    backup: Annotated[
+        bool, typer.Option(help="Auto-backup data directory before importing")
+    ] = True,
+) -> None:
+    """Import papers from a Zotero-exported BibLaTeX directory.
+
+    Scans the directory for a .bib file (exported from Zotero),
+    imports each entry, copies the referenced PDF and attachment files,
+    and tags every imported paper with "Imported-Zotero-YYYYmmdd".
+    """
+    if not zotero_dir.is_dir():
+        typer.echo(f"Directory not found: {zotero_dir}", err=True)
+        raise typer.Exit(code=1)
+
+    # Find the .bib file in the directory
+    bib_files = sorted(zotero_dir.glob("*.bib"))
+    if not bib_files:
+        typer.echo(f"No .bib file found in {zotero_dir}", err=True)
+        raise typer.Exit(code=1)
+
+    bib_path = bib_files[0]
+    typer.echo(f"Found bib file: {bib_path}")
+
+    repo = get_repo()
+
+    # Auto-backup before import
+    if backup:
+        _auto_backup(repo.root)
+
+    # Build the import-date tag
+    today_tag = datetime.now().strftime("Imported-Zotero-%Y%m%d")
+
+    # Ensure the label exists
+    repo.create_label(today_tag)
+
+    content = bib_path.read_text(encoding="utf-8")
+    from .bibtex import parse_entries
+
+    entries = parse_entries(content)
+    if not entries:
+        typer.echo("No BibTeX entries found in the file.", err=True)
+        raise typer.Exit(code=1)
+
+    imported = 0
+    skipped = 0
+    file_errors: list[str] = []
+
+    for entry in entries:
+        ok = repo.save_entry(entry, overwrite=overwrite)
+        if not ok:
+            skipped += 1
+            continue
+
+        imported += 1
+
+        # --- Tag with Imported-Zotero-YYYYmmdd ---
+        repo.add_paper_label(entry.key, today_tag)
+
+        # --- Copy attachment files ---
+        if not skip_pdf:
+            raw_file = entry.fields.get("file", "")
+            if raw_file:
+                _copy_zotero_attachments(repo, entry.key, raw_file, zotero_dir, file_errors)
+
+    typer.echo(f"Imported: {imported}")
+    typer.echo(f"Skipped: {skipped}")
+    typer.echo(f"Label: {today_tag}")
+    if file_errors:
+        typer.echo("File copy issues:")
+        for err in file_errors:
+            typer.echo(f"  - {err}")
+
+
 @app.command("export-bib")
 def export_bib(
     output_file: Path,
@@ -412,6 +544,174 @@ def server(
     except FileNotFoundError:
         typer.echo("docker command not found. Is Docker installed?", err=True)
         raise typer.Exit(code=1) from None
+
+
+# ── Backup ──────────────────────────────────────────────────────────
+
+
+@app.command()
+def backup(
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Output .tar.gz file path"),
+    ] = None,
+    no_attachments: Annotated[
+        bool,
+        typer.Option(
+            "--no-attachments",
+            help="Exclude attachment files (PDFs, etc.) for a smaller backup",
+        ),
+    ] = False,
+) -> None:
+    """Backup the paper data directory into a compressed archive.
+
+    Creates a timestamped .tar.gz snapshot of all papers, labels,
+    and trash.  By default attachments (PDFs) are included;
+    use --no-attachments to exclude them for a much smaller backup.
+    """
+    repo = get_repo()
+    data_root = repo.root.resolve()
+
+    if not data_root.exists():
+        typer.echo(f"Data directory not found: {data_root}", err=True)
+        raise typer.Exit(code=1)
+
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    default_name = f"paper-vault-{ts}.tar.gz"
+
+    out_path = output.resolve() if output else (data_root / "backups" / default_name)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    typer.echo(f"Backing up {data_root} ...")
+
+    def _filter(ti: tarfile.TarInfo) -> tarfile.TarInfo | None:
+        # Skip the backups dir itself to avoid recursive nesting
+        if ti.name.startswith("backups/") or ti.name == "backups":
+            return None
+        if no_attachments and "/attachments/" in ti.name:
+            return None
+        return ti
+
+    try:
+        with tarfile.open(out_path, "w:gz") as tar:
+            # Add everything inside data_root, but not data_root itself
+            for entry in sorted(data_root.iterdir()):
+                if entry.name == "backups":
+                    continue
+                arcname = entry.name
+                tar.add(str(entry), arcname=arcname, filter=_filter)
+    except Exception as exc:
+        typer.echo(f"Backup failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    size = out_path.stat().st_size
+    typer.echo(f"Backup saved: {out_path}")
+    typer.echo(f"Size: {_human_size(size)}")
+
+
+@app.command()
+def restore(
+    backup_file: Path,
+    force: Annotated[
+        bool,
+        typer.Option("--force", "-f", help="Skip confirmation prompt"),
+    ] = False,
+) -> None:
+    """Restore the paper data directory from a backup archive.
+
+    WARNING: This completely replaces the current data with the
+    contents of the backup.  Consider making a new backup first.
+    """
+    if not backup_file.exists() or not backup_file.is_file():
+        typer.echo(f"Backup file not found: {backup_file}", err=True)
+        raise typer.Exit(code=1)
+
+    if not backup_file.name.endswith(".tar.gz"):
+        typer.echo("Expected a .tar.gz file", err=True)
+        raise typer.Exit(code=1)
+
+    repo = get_repo()
+    data_root = repo.root.resolve()
+
+    # Determine what's in the archive
+    members: list[tarfile.TarInfo] = []
+    try:
+        with tarfile.open(backup_file, "r:gz") as tar:
+            members = tar.getmembers()
+    except Exception as exc:
+        typer.echo(f"Cannot read backup file: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    # Show summary
+    paper_count = len({m.name.split("/")[1] for m in members if m.name.startswith("papers/")})
+    has_trash = any(m.name.startswith("trash/") for m in members)
+    has_labels = any(m.name == "labels.json" for m in members)
+
+    typer.echo(f"Backup: {backup_file.name}")
+    typer.echo(f"  Papers: {paper_count}")
+    typer.echo(f"  Trash:  {'yes' if has_trash else 'no'}")
+    typer.echo(f"  Labels: {'yes' if has_labels else 'no'}")
+    typer.echo()
+    typer.echo(f"Target: {data_root}")
+
+    if not force:
+        typer.echo()
+        typer.echo("WARNING: This will REPLACE all current data with the backup contents.")
+        confirm = typer.prompt(
+            'Type "yes" to continue',
+            default="",
+            show_default=False,
+        )
+        if confirm.strip().lower() != "yes":
+            typer.echo("Restore cancelled.")
+            raise typer.Exit(code=0)
+
+    # Backup current data before restoring (safety net)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    pre_restore_backup = data_root / "backups" / f"pre-restore-{ts}.tar.gz"
+    pre_restore_backup.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with tarfile.open(pre_restore_backup, "w:gz") as tar:
+            for entry in sorted(data_root.iterdir()):
+                if entry.name == "backups":
+                    continue
+                tar.add(str(entry), arcname=entry.name)
+    except Exception as exc:
+        typer.echo(f"Failed to create pre-restore backup: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Pre-restore snapshot: {pre_restore_backup}")
+
+    # Clear current data (except backups dir)
+    for entry in sorted(data_root.iterdir()):
+        if entry.name == "backups":
+            continue
+        if entry.is_dir():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+    # Extract backup
+    try:
+        with tarfile.open(backup_file, "r:gz") as tar:
+            tar.extractall(path=data_root)
+    except Exception as exc:
+        typer.echo(f"Restore failed: {exc}", err=True)
+        typer.echo("Data may be incomplete. Use the pre-restore snapshot to recover.")
+        raise typer.Exit(code=1) from exc
+
+    typer.echo("Restore complete.")
+    typer.echo(f"Restored {paper_count} papers from {backup_file.name}")
+
+
+def _human_size(size: int) -> str:
+    for unit in ["B", "KB", "MB", "GB"]:
+        if size < 1024:
+            return f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+# ── Entry point ────────────────────────────────────────────────
 
 
 def main() -> None:
