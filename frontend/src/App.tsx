@@ -360,25 +360,34 @@ export default function App() {
   );
 
   const handleRestore = useCallback(
-    async (key: string) => {
-      // Check if a paper with this key already exists in the library
-      const exists = allPapers.some((p) => p.key === key);
-      if (exists) {
-        const msg = `A paper with key "${key}" already exists in the library. Restore with a modified key (e.g. "${key}-1") instead?`;
-        if (!window.confirm(msg)) return;
-      }
-      const result = await restorePaper(key);
-      // If the key was modified due to a conflict (e.g. "key-1"),
-      // update any open tab that referenced the old trashed key.
-      if (result.key !== key) {
-        setOpenTabs((prev) =>
-          prev.map((t) => (t.key === key ? { ...t, key: result.key } : t)),
-        );
-        if (activeTabId === key) {
-          setActiveTabId(result.key);
+    async (key: string, trashKey?: string) => {
+      try {
+        // Check if a paper with this key already exists in the library
+        const exists = allPapers.some((p) => p.key === key);
+        if (exists) {
+          const msg = `A paper with key "${key}" already exists in the library. Restore with a modified key instead?`;
+          if (!window.confirm(msg)) return;
         }
+        // Use the actual trash directory key for the API call, falling
+        // back to the bib key when trash_key is not available.
+        const effectiveKey = trashKey || key;
+        const result = await restorePaper(effectiveKey);
+        // If the key was modified due to a conflict (e.g. "key-1"),
+        // update any open tab that referenced the old trashed key.
+        if (result.key !== key) {
+          setOpenTabs((prev) =>
+            prev.map((t) => (t.key === key ? { ...t, key: result.key } : t)),
+          );
+          if (activeTabId === key) {
+            setActiveTabId(result.key);
+          }
+        }
+        await handleRefreshAll();
+      } catch (e) {
+        console.error("Restore failed:", e);
+        const msg = e instanceof Error ? e.message : "Unknown error";
+        alert(`Failed to restore paper: ${msg}`);
       }
-      await handleRefreshAll();
     },
     [handleRefreshAll, activeTabId, allPapers],
   );
@@ -699,7 +708,7 @@ export default function App() {
                   }
                   onRestore={
                     tab.isTrash && tab.paper
-                      ? () => handleRestore(tab.key)
+                      ? () => handleRestore(tab.key, tab.paper?.trash_key)
                       : undefined
                   }
                   onDeleteForever={

@@ -1,5 +1,7 @@
 export interface Paper {
   key: string;
+  /** Actual trash directory name, set only for trashed papers. */
+  trash_key?: string;
   entry_type: string;
   title?: string;
   author?: string;

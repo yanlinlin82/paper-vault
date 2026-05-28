@@ -497,6 +497,20 @@ class PaperRepository:
         shutil.move(str(src), str(dst))
         return trash_key
 
+    def _resolve_trash_key_by_bib_key(self, bib_key: str) -> str | None:
+        """Search trash directories for one whose bib key matches.
+
+        When a paper is trashed and the directory was renamed
+        (e.g. ``abc-1`` because ``abc`` already existed in trash),
+        the directory name differs from the bib key.  This helper
+        scans all trash directories to find the right one.
+        """
+        for candidate in self.list_trashed_keys():
+            rec = self.load_trashed(candidate)
+            if rec is not None and rec.key == bib_key:
+                return candidate
+        return None
+
     def restore_paper(self, key: str) -> str | None:
         """Move a paper from trash/ back to papers/.
 
@@ -509,7 +523,13 @@ class PaperRepository:
         """
         src = self.trash_dir / key
         if not src.exists():
-            return None
+            # The given key may be a bib key that differs from the
+            # directory name (e.g. bib key "abc" in directory "abc-1").
+            resolved = self._resolve_trash_key_by_bib_key(key)
+            if resolved is None:
+                return None
+            key = resolved
+            src = self.trash_dir / key
 
         # Resolve unique key
         target_key = key
@@ -521,13 +541,16 @@ class PaperRepository:
         dst = self.key_dir(target_key)
         dst.parent.mkdir(parents=True, exist_ok=True)
 
-        # Update meta.bib with the new key
+        # Ensure the bib key inside meta.bib matches the new directory key
         bib_file = src / "meta.bib"
-        if bib_file.exists() and target_key != key:
+        if bib_file.exists():
             raw = bib_file.read_text(encoding="utf-8")
-            # Replace {oldkey, with {newkey,  (only the first occurrence = the entry key)
-            raw = raw.replace(f"{{{key},", f"{{{target_key},", 1)
-            bib_file.write_text(raw, encoding="utf-8")
+            entries = parse_entries(raw)
+            if entries:
+                bib_key = entries[0].key
+                if bib_key != target_key:
+                    raw = raw.replace(f"{{{bib_key},", f"{{{target_key},", 1)
+                    bib_file.write_text(raw, encoding="utf-8")
 
         shutil.move(str(src), str(dst))
         return target_key

@@ -58,9 +58,13 @@ def _record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
 
 
 def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
-    attach_dir = repo.trash_dir / rec.key / "attachments"
+    # Use the actual directory name (trash_key) for paths, since the
+    # directory may have been renamed (e.g. "abc-1") if the original
+    # bib key already existed in trash.
+    trash_key = rec.directory.name
+    attach_dir = repo.trash_dir / trash_key / "attachments"
     # Try to load attachment metadata from trash
-    meta_path = repo.trash_dir / rec.key / "attachments.json"
+    meta_path = repo.trash_dir / trash_key / "attachments.json"
     meta: dict[str, dict] = {}
     if meta_path.exists():
         try:
@@ -83,6 +87,7 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
                 )
     return {
         "key": rec.key,
+        "trash_key": trash_key,
         "entry_type": rec.entry_type,
         **rec.fields,
         "raw_bib": rec.raw_bib,

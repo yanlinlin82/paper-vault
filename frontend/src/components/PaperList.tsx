@@ -25,7 +25,7 @@ interface Props {
   selectedKey: string | null;
   onSelect: (key: string) => void;
   onOpenPaper: (paper: Paper) => void;
-  onRestore?: (key: string) => void;
+  onRestore?: (key: string, trashKey?: string) => void;
   onDeleteForever?: (key: string) => void;
   onEmptyTrash?: () => void;
   onStarToggle?: (key: string, star: string | null) => void;
@@ -340,7 +340,7 @@ export default function PaperList({
                     {onRestore && (
                       <button
                         className="btn btn-small item-action-btn"
-                        onClick={() => onRestore(paper.key)}
+                        onClick={() => onRestore(paper.key, paper.trash_key)}
                         title="Restore from trash"
                       >
                         Restore
