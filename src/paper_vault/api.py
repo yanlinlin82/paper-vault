@@ -118,7 +118,16 @@ def list_papers(
     else:
         records = repo.iter_records()
     records.sort(key=lambda r: r.added_at or "", reverse=True)
-    return [_record_to_dict(r, repo) for r in records]
+    result = []
+    for r in records:
+        try:
+            result.append(_record_to_dict(r, repo))
+        except Exception:
+            import logging
+
+            logging.exception("Skipping corrupt paper %s", r.key)
+            continue
+    return result
 
 
 @app.get("/api/papers/{key}")
@@ -561,7 +570,16 @@ def delete_paper_permanently(key: str):
 def list_trashed_papers() -> list[dict]:
     repo = get_repo()
     records = repo.iter_trashed_records()
-    return [_trashed_record_to_dict(r, repo) for r in records]
+    result = []
+    for r in records:
+        try:
+            result.append(_trashed_record_to_dict(r, repo))
+        except Exception:
+            import logging
+
+            logging.exception("Skipping corrupt trash paper %s", r.key)
+            continue
+    return result
 
 
 @app.get("/api/trash/stats")
