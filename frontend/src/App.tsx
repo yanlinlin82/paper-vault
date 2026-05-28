@@ -477,27 +477,60 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey || e.metaKey;
-      if (!ctrl) return;
+      const target = e.target as HTMLElement;
+      const inInput = target?.closest?.("input, textarea, [contenteditable]");
 
-      if (e.key === "w") {
-        e.preventDefault();
-        if (activeTabId !== "library") {
-          handleCloseTab(activeTabId);
+      // Ctrl+ shortcuts
+      if (ctrl) {
+        if (e.key === "w") {
+          e.preventDefault();
+          if (activeTabId !== "library") {
+            handleCloseTab(activeTabId);
+          }
+          return;
         }
-      } else if (e.key === "q") {
-        e.preventDefault();
-        const electronAPI = (window as any).electronAPI;
-        if (electronAPI?.quitApp) {
-          electronAPI.quitApp();
-        } else {
-          window.close();
+
+        if (e.key === "q") {
+          e.preventDefault();
+          const electronAPI = (window as any).electronAPI;
+          if (electronAPI?.quitApp) {
+            electronAPI.quitApp();
+          } else {
+            window.close();
+          }
+          return;
         }
+
+        const num = Number(e.key);
+        if (num >= 1 && num <= 9) {
+          e.preventDefault();
+          if (num === 1) {
+            setActiveTabId("library");
+          } else {
+            const tabIndex = num - 2;
+            const tab = openTabs[tabIndex];
+            if (tab) {
+              setActiveTabId(tab.key);
+            }
+          }
+          return;
+        }
+
+        return;
+      }
+
+      // Non-Ctrl shortcuts
+      if (inInput) return;
+
+      if (e.key === "u" && activeTabId !== "library") {
+        e.preventDefault();
+        setActiveTabId("library");
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeTabId, handleCloseTab]);
+  }, [activeTabId, handleCloseTab, openTabs, setActiveTabId]);
 
   const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
     setOpenTabs((prev) => {
