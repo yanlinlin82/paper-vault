@@ -522,6 +522,12 @@ export default function App() {
       // Non-Ctrl shortcuts
       if (inInput) return;
 
+      if (e.key === "n" && view !== "trash") {
+        e.preventDefault();
+        setShowAddDialog(true);
+        return;
+      }
+
       if (e.key === "u" && activeTabId !== "library") {
         e.preventDefault();
         setActiveTabId("library");
@@ -530,7 +536,14 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeTabId, handleCloseTab, openTabs, setActiveTabId]);
+  }, [
+    activeTabId,
+    handleCloseTab,
+    openTabs,
+    setActiveTabId,
+    view,
+    setShowAddDialog,
+  ]);
 
   const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
     setOpenTabs((prev) => {
