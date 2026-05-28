@@ -786,10 +786,10 @@ export default function App() {
       {showAddDialog && (
         <AddPaperDialog
           onClose={() => setShowAddDialog(false)}
-          onAdded={(key: string) => {
+          onAdded={async (key: string) => {
             setShowAddDialog(false);
+            await handleRefreshAll();
             setSelectedKey(key);
-            handleRefreshAll();
           }}
         />
       )}
