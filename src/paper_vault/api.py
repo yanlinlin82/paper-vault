@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_file
 from paper_vault.repository import PaperRepository
+from paper_vault.url_utils import extract_id_from_url
 
 app = FastAPI(title="Paper Vault API")
 
@@ -300,24 +302,52 @@ def reorder_files(key: str, data: dict):
 
 @app.post("/api/papers/lookup")
 def lookup_paper(data: dict):
-    """Look up metadata for a DOI/PMID/PMCID/arXiv ID."""
-    raw_id = (data.get("id") or "").strip()
-    if not raw_id:
+    """Look up metadata for a DOI/PMID/PMCID/arXiv ID or URL.
+
+    If the input matches a known URL pattern (arxiv, doi.org, pubmed, pmc,
+    etc.), the ID is extracted first, then looked up via the corresponding
+    API.  Otherwise the raw input is treated as a direct ID.
+    """
+    raw = (data.get("id") or "").strip()
+    if not raw:
         return JSONResponse({"error": "No ID provided"}, status_code=400)
+
+    # 1. Try URL extraction first (no network)
+    url_result = extract_id_from_url(raw)
+    if url_result:
+        _, clean_id = url_result
+    else:
+        clean_id = raw  # treat raw input as a direct ID
+
+    # 2. Look up the ID
     try:
-        entry = lookup_id(raw_id)
-        return {
-            "key": entry.key,
-            "entry_type": entry.entry_type,
-            **entry.fields,
-            "raw_bib": entry.raw,
-            "files": [],
-            "has_notes": False,
-        }
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
+        entry = lookup_id(clean_id)
+    except ValueError:
+        return JSONResponse(
+            {
+                "error": (
+                    "Unrecognised ID format. Supported: DOI, arXiv ID, "
+                    "PMID, PMCID, or a URL to one of these."
+                )
+            },
+            status_code=400,
+        )
+    except urllib.error.HTTPError as exc:
+        return JSONResponse(
+            {"error": f"Lookup failed: HTTP {exc.code} ({exc.reason})"},
+            status_code=502,
+        )
     except Exception as exc:
         return JSONResponse({"error": f"Lookup failed: {exc}"}, status_code=502)
+
+    return {
+        "key": entry.key,
+        "entry_type": entry.entry_type,
+        **entry.fields,
+        "raw_bib": entry.raw,
+        "files": [],
+        "has_notes": False,
+    }
 
 
 @app.post("/api/papers")
