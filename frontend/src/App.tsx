@@ -18,6 +18,7 @@ import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
 import SearchBar from "./components/SearchBar";
 import AddPaperDialog from "./components/AddPaperDialog";
+import BatchLabelDialog from "./components/BatchLabelDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import ThemeToggle from "./components/ThemeToggle";
 import ResizableHandle from "./components/ResizableHandle";
@@ -101,6 +102,7 @@ export default function App() {
   );
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
+  const [showBatchLabel, setShowBatchLabel] = useState(false);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
   /* ── Tab management ───────────────────────────────────────────── */
@@ -705,12 +707,48 @@ export default function App() {
                     </button>
                   )}
                   {view !== "trash" && checkedKeys.size > 0 && (
-                    <button
-                      className="btn btn-danger"
-                      onClick={handleBatchTrash}
-                    >
-                      Delete ({checkedKeys.size})
-                    </button>
+                    <>
+                      <div
+                        style={{
+                          position: "relative",
+                          display: "inline-block",
+                        }}
+                      >
+                        <button
+                          className="btn btn-secondary"
+                          onClick={() => setShowBatchLabel((v) => !v)}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          Labels
+                        </button>
+                        {showBatchLabel && (
+                          <BatchLabelDialog
+                            paperKeys={Array.from(checkedKeys)}
+                            currentLabels={
+                              new Map(
+                                Array.from(checkedKeys).map((k) => [
+                                  k,
+                                  allPapers.find((p) => p.key === k)?.labels ??
+                                    [],
+                                ]),
+                              )
+                            }
+                            onDone={() => {
+                              setShowBatchLabel(false);
+                              setCheckedKeys(new Set());
+                              handleRefreshAll();
+                            }}
+                            onClose={() => setShowBatchLabel(false)}
+                          />
+                        )}
+                      </div>
+                      <button
+                        className="btn btn-danger"
+                        onClick={handleBatchTrash}
+                      >
+                        Delete ({checkedKeys.size})
+                      </button>
+                    </>
                   )}
                   {view === "trash" && (
                     <button
