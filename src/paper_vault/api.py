@@ -18,7 +18,7 @@ from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_file
 from paper_vault.repository import PaperRepository
-from paper_vault.url_utils import extract_id_from_url
+from paper_vault.url_utils import extract_id_from_url_or_fetch
 
 app = FastAPI(title="Paper Vault API")
 
@@ -312,10 +312,21 @@ def lookup_paper(data: dict):
     if not raw:
         return JSONResponse({"error": "No ID provided"}, status_code=400)
 
-    # 1. Try URL extraction first (no network)
-    url_result = extract_id_from_url(raw)
+    # 1. Try URL extraction first (no network), then fall back to HTML scraping
+    url_result = extract_id_from_url_or_fetch(raw)
     if url_result:
         _, clean_id = url_result
+    elif raw.startswith(("http://", "https://")):
+        return JSONResponse(
+            {
+                "error": (
+                    "Could not access the page to extract a paper ID. "
+                    "The site may require authentication or block automated requests. "
+                    "Try entering the DOI / ID directly instead."
+                )
+            },
+            status_code=400,
+        )
     else:
         clean_id = raw  # treat raw input as a direct ID
 

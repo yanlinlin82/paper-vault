@@ -393,3 +393,43 @@ def fetch_page_ids(url: str, timeout: int = 30) -> list[dict[str, str]]:
         return []
 
     return extract_ids_from_html(html, source_url=url)
+
+
+def extract_id_from_url_or_fetch(url: str, timeout: int = 30) -> tuple[str, str] | None:
+    """Extract a paper ID from *url*, falling back to HTML scraping.
+
+    Attempts URL pattern matching first (no network).  If no pattern
+    matches, fetches the page and extracts IDs from HTML ``<meta>``
+    tags / free text.
+
+    When multiple IDs are found via scraping, the best candidate is
+    auto-selected (DOI first, then the first found).
+
+    Returns
+    -------
+    (id_type, clean_id) or ``None`` if nothing could be extracted.
+
+    Examples
+    --------
+    >>> extract_id_from_url_or_fetch(
+    ...     "https://www.thelancet.com/journals/lancet/article/.../abstract"
+    ... )
+    ("doi", "10.1016/s0140-6736(26)00519-2")
+    """
+    # 1. Try URL patterns (no network)
+    result = match_url(url)
+    if result:
+        return result
+
+    # 2. Fall back to HTML scraping
+    ids = fetch_page_ids(url, timeout=timeout)
+    if not ids:
+        return None
+
+    # Auto-pick DOI if present (most reliable identifier)
+    for entry in ids:
+        if entry["id_type"] == "doi":
+            return ("doi", entry["clean_id"])
+
+    # Otherwise return the first found
+    return (ids[0]["id_type"], ids[0]["clean_id"])
