@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { Paper } from "../types";
 import { lookupPaper, createPaper } from "../api";
+import Tabs from "./Tabs";
 
 interface Props {
   onClose: () => void;
@@ -9,6 +10,14 @@ interface Props {
 
 type Status = "idle" | "loading" | "preview" | "saving" | "error";
 
+const MAX_AUTHORS = 3;
+
+function truncateAuthors(author: string): string {
+  const parts = author.split(" and ");
+  if (parts.length <= MAX_AUTHORS) return author;
+  return parts.slice(0, MAX_AUTHORS).join(" and ") + " et al.";
+}
+
 export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const [idInput, setIdInput] = useState("");
   const [status, setStatus] = useState<Status>("idle");
@@ -16,12 +25,55 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Keep refs so global key handler always sees the latest values
   const statusRef = useRef(status);
   statusRef.current = status;
   const previewRef = useRef(preview);
   previewRef.current = preview;
+
+  // Lock body scroll while dialog is open
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  // Trap Tab focus within the dialog
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+
+      const focusable = dialog.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (e.shiftKey) {
+        if (document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    dialog.addEventListener("keydown", handleTab);
+    return () => dialog.removeEventListener("keydown", handleTab);
+  }, []);
 
   const handleLookup = async () => {
     const raw = idInput.trim();
@@ -41,6 +93,12 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Lookup failed");
       setStatus("error");
+      // Defer focus until React has committed the state update
+      // (input was disabled during loading)
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
     }
   };
 
@@ -120,7 +178,11 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
 
   return (
     <div className="dialog-overlay">
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="dialog"
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="dialog-header">
           <h2>Add Paper</h2>
           <button className="dialog-close" onClick={onClose}>
@@ -159,53 +221,69 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           {/* Preview + Add to library */}
           {showPreview && (
             <>
-              <div className="dialog-preview">
-                <div className="detail-section">
-                  <div className="detail-section-title">Preview</div>
-                  <div className="detail-field">
-                    <span className="field-label">Key</span>
-                    <span className="field-value">{preview.key}</span>
-                  </div>
-                  <div className="detail-field">
-                    <span className="field-label">Title</span>
-                    <span className="field-value">
-                      {preview.title || "(no title)"}
-                    </span>
-                  </div>
-                  <div className="detail-field">
-                    <span className="field-label">Author</span>
-                    <span className="field-value">
-                      {preview.author || "(no authors)"}
-                    </span>
-                  </div>
-                  <div className="detail-field">
-                    <span className="field-label">Year</span>
-                    <span className="field-value">
-                      {preview.year || "(no year)"}
-                    </span>
-                  </div>
-                  <div className="detail-field">
-                    <span className="field-label">Journal</span>
-                    <span className="field-value">
-                      {preview.journal || "(no journal)"}
-                    </span>
-                  </div>
-                  <div className="detail-field">
-                    <span className="field-label">Type</span>
-                    <span className="field-value">{preview.entry_type}</span>
-                  </div>
-                  {preview.doi && (
-                    <div className="detail-field">
-                      <span className="field-label">DOI</span>
-                      <span className="field-value">{preview.doi}</span>
-                    </div>
-                  )}
-                </div>
-                <div className="detail-section">
-                  <div className="detail-section-title">BibTeX</div>
-                  <pre className="detail-bibtex">{preview.raw_bib}</pre>
-                </div>
-              </div>
+              <Tabs
+                tabs={[
+                  {
+                    id: "preview",
+                    label: "Preview",
+                    content: (
+                      <div className="dialog-preview">
+                        <div className="detail-section">
+                          <div className="detail-field">
+                            <span className="field-label">Key</span>
+                            <span className="field-value">{preview.key}</span>
+                          </div>
+                          <div className="detail-field">
+                            <span className="field-label">Title</span>
+                            <span className="field-value">
+                              {preview.title || "(no title)"}
+                            </span>
+                          </div>
+                          <div className="detail-field">
+                            <span className="field-label">Author</span>
+                            <span className="field-value">
+                              {preview.author
+                                ? truncateAuthors(preview.author)
+                                : "(no authors)"}
+                            </span>
+                          </div>
+                          <div className="detail-field">
+                            <span className="field-label">Year</span>
+                            <span className="field-value">
+                              {preview.year || "(no year)"}
+                            </span>
+                          </div>
+                          <div className="detail-field">
+                            <span className="field-label">Journal</span>
+                            <span className="field-value">
+                              {preview.journal || "(no journal)"}
+                            </span>
+                          </div>
+                          <div className="detail-field">
+                            <span className="field-label">Type</span>
+                            <span className="field-value">
+                              {preview.entry_type}
+                            </span>
+                          </div>
+                          {preview.doi && (
+                            <div className="detail-field">
+                              <span className="field-label">DOI</span>
+                              <span className="field-value">{preview.doi}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    id: "bibtex",
+                    label: "BibTeX",
+                    content: (
+                      <pre className="detail-bibtex">{preview.raw_bib}</pre>
+                    ),
+                  },
+                ]}
+              />
               <div className="dialog-actions">
                 <button
                   ref={addButtonRef}
