@@ -1167,6 +1167,13 @@ export default function PaperDetail({
       {/* Download status */}
       {dlState && (
         <div className={`detail-alert detail-alert--${dlState.status}`}>
+          <button
+            className="detail-alert-close"
+            onClick={() => setDlState(null)}
+            title="Dismiss"
+          >
+            &times;
+          </button>
           <p>{dlState.message}</p>
           {dlState.status === "ok" && dlState.files.length > 0 && (
             <ul className="detail-alert-files">
