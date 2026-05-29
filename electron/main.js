@@ -368,7 +368,7 @@ function createWindow() {
               "default-src 'self'; " +
                 "script-src 'self' 'unsafe-inline'; " +
                 "style-src 'self' 'unsafe-inline'; " +
-                `connect-src 'self' ws://127.0.0.1:${VITE_PORT}; ` +
+                `connect-src 'self' ws://127.0.0.1:${VITE_PORT} http://127.0.0.1:${apiPort}; ` +
                 "img-src 'self' data:; " +
                 "worker-src 'self' blob:",
             ],
