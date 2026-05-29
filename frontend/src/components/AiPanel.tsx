@@ -125,7 +125,9 @@ function SummaryChatTab({
           </button>
         )}
         {summaryLoading && (
-          <p className="ai-panel-muted">Generating summary...</p>
+          <p className="ai-panel-muted">
+            <span className="spinner" /> Generating summary...
+          </p>
         )}
         {summaryError && <div className="ai-panel-error">{summaryError}</div>}
         {summary && (
@@ -139,6 +141,7 @@ function SummaryChatTab({
               disabled={summaryLoading}
               style={{ marginTop: "8px" }}
             >
+              {summaryLoading && <span className="spinner" />}
               {summaryLoading ? "Generating..." : "Re-generate"}
             </button>
           </>
@@ -189,6 +192,7 @@ function SummaryChatTab({
             type="submit"
             disabled={chatLoading || !question.trim()}
           >
+            {chatLoading && <span className="spinner" />}
             {chatLoading ? "Sending..." : "Send"}
           </button>
         </form>

@@ -235,7 +235,9 @@ export default function PaperList({
   if (loading) {
     return (
       <div className="library-table-wrapper" style={style}>
-        <div className="paper-list-loading">Loading...</div>
+        <div className="paper-list-loading">
+          <span className="spinner" /> Loading...
+        </div>
       </div>
     );
   }
