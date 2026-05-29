@@ -17,6 +17,10 @@ _paper_vault_complete_keys() {
     COMPREPLY=( $(compgen -W "$keys" -- "$current") )
 }
 
+paper-vault() {
+    _paper_vault_run "$@"
+}
+
 paper-init() {
     _paper_vault_run init "$@"
 }
