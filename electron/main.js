@@ -5,7 +5,18 @@ const http = require("http");
 const net = require("net");
 const fs = require("fs");
 
-const PROJECT_ROOT = path.resolve(__dirname, "..");
+/* ------------------------------------------------------------------ */
+/*  Production vs development detection                               */
+/* ------------------------------------------------------------------ */
+
+const isPackaged = !require("electron").app.isPackaged ? false : true;
+
+// In production (packaged) the Python source lives in extraResources
+// at process.resourcesPath; in dev it's relative to the project root.
+const PROJECT_ROOT = isPackaged
+  ? process.resourcesPath
+  : path.resolve(__dirname, "..");
+
 const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
 const VITE_PORT = parseInt(process.env.DEV_PORT || "9000", 10);
 const STATE_FILE = path.join(app.getPath("userData"), "window-state.json");
@@ -14,12 +25,16 @@ const STATE_FILE = path.join(app.getPath("userData"), "window-state.json");
 /*  App icon resolution                                               */
 /* ------------------------------------------------------------------ */
 
+/* The directory containing the asar (or project root in dev).
+   Used for accessing files that are bundled inside the asar. */
+const APP_ROOT = path.resolve(__dirname, "..");
+
 function resolveAppIcon() {
   // Linux: PNG; macOS: ICNS / PNG; Windows: ICO
   const candidates = [
-    path.join(PROJECT_ROOT, "assets", "icon.png"),
-    path.join(PROJECT_ROOT, "assets", "icon.icns"),
-    path.join(PROJECT_ROOT, "assets", "icon.ico"),
+    path.join(APP_ROOT, "assets", "icon.png"),
+    path.join(APP_ROOT, "assets", "icon.icns"),
+    path.join(APP_ROOT, "assets", "icon.ico"),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
@@ -118,9 +133,11 @@ function resolvePythonCmd() {
     return { cmd: venvPython, args: ["-m", "uvicorn"] };
   }
 
-  // Fall back to uv run
+  // Fall back to uv run; use "python -m uvicorn" instead of bare
+  // "uvicorn" so that PATH resolution of the venv binary is not needed.
+  // --extra server ensures uvicorn + fastapi from optional-dependencies get installed.
   const cmd = process.platform === "win32" ? "uv.cmd" : "uv";
-  return { cmd, args: ["run", "uvicorn"] };
+  return { cmd, args: ["run", "--extra", "server", "python", "-m", "uvicorn"] };
 }
 
 async function startPythonBackend() {
@@ -138,10 +155,25 @@ async function startPythonBackend() {
       String(apiPort),
     ];
 
+    const userDataPath = app.getPath("userData");
+    // In production, try the current working directory first (common when
+    // running from the project root), then fall back to userData.
+    const cwdData = path.join(process.cwd(), "data");
+    const dataDir =
+      process.env.PAPER_VAULT_DATA_DIR ||
+      (isPackaged
+        ? fs.existsSync(cwdData) && fs.statSync(cwdData).isDirectory()
+          ? cwdData
+          : path.join(userDataPath, "data")
+        : path.join(PROJECT_ROOT, "data"));
     const env = {
       ...process.env,
-      PAPER_VAULT_DATA_DIR:
-        process.env.PAPER_VAULT_DATA_DIR || path.join(PROJECT_ROOT, "data"),
+      PAPER_VAULT_DATA_DIR: dataDir,
+      // In production the project root is read-only, so tell uv
+      // to create its virtual environment under a writable path.
+      UV_PROJECT_ENVIRONMENT:
+        process.env.UV_PROJECT_ENVIRONMENT ||
+        (isPackaged ? path.join(userDataPath, ".venv") : undefined),
     };
 
     console.log(`[electron] Starting: ${cmd} ${args.join(" ")}`);
@@ -198,10 +230,13 @@ async function startPythonBackend() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Start the Vite dev server                                         */
+/*  Start the Vite dev server (development only)                      */
 /* ------------------------------------------------------------------ */
 
 function startVite() {
+  if (isPackaged) {
+    return Promise.resolve();
+  }
   return new Promise((resolve, reject) => {
     const cmd = process.platform === "win32" ? "npm.cmd" : "npm";
     const args = ["run", "dev"];
@@ -280,6 +315,10 @@ function createWindow() {
     windowOpts.height = saved.bounds.height;
   }
 
+  // Pass the API port to the renderer process so the preload
+  // script can build the correct API base URL in production.
+  windowOpts.webPreferences.additionalArguments = [`--api-port=${apiPort}`];
+
   mainWindow = new BrowserWindow(windowOpts);
 
   // Restore maximized state
@@ -287,28 +326,61 @@ function createWindow() {
     mainWindow.maximize();
   }
 
-  // Add CSP header to all responses served to this window
-  mainWindow.webContents.session.webRequest.onHeadersReceived(
-    (details, callback) => {
-      callback({
-        responseHeaders: {
-          ...details.responseHeaders,
-          "Content-Security-Policy": [
-            "default-src 'self'; " +
-              "script-src 'self' 'unsafe-inline'; " +
-              "style-src 'self' 'unsafe-inline'; " +
-              `connect-src 'self' ws://127.0.0.1:${VITE_PORT}; ` +
-              "img-src 'self' data:; " +
-              "worker-src 'self' blob:",
-          ],
-        },
-      });
-    },
-  );
+  if (isPackaged) {
+    // Production: load pre-built static frontend.
+    // frontend/dist is an extraResource, so it lives at the real path
+    // process.resourcesPath/frontend/dist/index.html.
+    const indexHtml = path.join(
+      process.resourcesPath,
+      "frontend",
+      "dist",
+      "index.html",
+    );
+    mainWindow.loadFile(indexHtml);
 
-  // Restore previous page state by including the hash in the initial URL
-  const hash = saved && saved.hash ? saved.hash : "";
-  mainWindow.loadURL(`http://127.0.0.1:${VITE_PORT}${hash}`);
+    // Add CSP header for file:// protocol
+    mainWindow.webContents.session.webRequest.onHeadersReceived(
+      (details, callback) => {
+        callback({
+          responseHeaders: {
+            ...details.responseHeaders,
+            "Content-Security-Policy": [
+              "default-src 'self'; " +
+                "script-src 'self' 'unsafe-inline'; " +
+                "style-src 'self' 'unsafe-inline'; " +
+                `connect-src 'self' http://127.0.0.1:${apiPort}; ` +
+                "img-src 'self' data:; " +
+                "worker-src 'self' blob:",
+            ],
+          },
+        });
+      },
+    );
+  } else {
+    // Development: load from Vite dev server
+    // Add CSP header to all responses served to this window
+    mainWindow.webContents.session.webRequest.onHeadersReceived(
+      (details, callback) => {
+        callback({
+          responseHeaders: {
+            ...details.responseHeaders,
+            "Content-Security-Policy": [
+              "default-src 'self'; " +
+                "script-src 'self' 'unsafe-inline'; " +
+                "style-src 'self' 'unsafe-inline'; " +
+                `connect-src 'self' ws://127.0.0.1:${VITE_PORT}; ` +
+                "img-src 'self' data:; " +
+                "worker-src 'self' blob:",
+            ],
+          },
+        });
+      },
+    );
+
+    // Restore previous page state by including the hash in the initial URL
+    const hash = saved && saved.hash ? saved.hash : "";
+    mainWindow.loadURL(`http://127.0.0.1:${VITE_PORT}${hash}`);
+  }
 
   if (process.env.NODE_ENV === "development") {
     mainWindow.webContents.openDevTools();
@@ -383,8 +455,10 @@ app
     console.log("[electron] Starting Python backend...");
     await startPythonBackend();
 
-    console.log("[electron] Starting Vite dev server...");
-    await startVite();
+    if (!isPackaged) {
+      console.log("[electron] Starting Vite dev server...");
+      await startVite();
+    }
 
     console.log("[electron] Creating window...");
     createWindow();

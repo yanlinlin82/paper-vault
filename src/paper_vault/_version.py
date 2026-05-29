@@ -48,14 +48,14 @@ def _latest_semver_tag() -> str | None:
 
 def _commits_since(tag: str) -> int:
     out = _run_git("rev-list", "--count", f"{tag}..HEAD")
-    if out is None:
+    if not out:
         return 0
     return int(out)
 
 
 def _total_commits() -> int:
     out = _run_git("rev-list", "--count", "HEAD")
-    if out is None:
+    if not out:
         return 0
     return int(out)
 

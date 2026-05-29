@@ -15,7 +15,7 @@ export interface Paper {
   publisher?: string;
   abstract?: string;
   raw_bib: string;
-  files: File[];
+  files: FileInfo[];
   translated_title?: string | null;
   labels: string[];
   star?: string | null;
@@ -24,7 +24,7 @@ export interface Paper {
   last_read_at?: string;
 }
 
-export interface File {
+export interface FileInfo {
   name: string;
   size: number;
   display_name?: string;

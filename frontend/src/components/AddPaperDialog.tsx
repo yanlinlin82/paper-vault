@@ -222,7 +222,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
 
           {error && <div className="dialog-error">{error}</div>}
 
-          {/* Preview + Add to library */}
+          {/* Preview panel */}
           {showPreview && (
             <>
               <Tabs
@@ -288,19 +288,23 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
                   },
                 ]}
               />
-              <div className="dialog-actions">
-                <button
-                  ref={addButtonRef}
-                  className="btn btn-primary"
-                  onClick={handleAdd}
-                  disabled={status === "saving"}
-                  autoFocus
-                >
-                  {status === "saving" && <span className="spinner" />}
-                  {status === "saving" ? "Adding..." : "Add to library"}
-                </button>
-              </div>
             </>
+          )}
+
+          {/* Add to library button (visible during preview and saving) */}
+          {preview !== null && (
+            <div className="dialog-actions">
+              <button
+                ref={addButtonRef}
+                className="btn btn-primary"
+                onClick={handleAdd}
+                disabled={status === "saving"}
+                autoFocus
+              >
+                {status === "saving" && <span className="spinner" />}
+                {status === "saving" ? "Adding..." : "Add to library"}
+              </button>
+            </div>
           )}
         </div>
       </div>
