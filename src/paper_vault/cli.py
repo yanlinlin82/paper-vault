@@ -3,12 +3,15 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
 import typer
+
+from paper_vault import __version__
 
 from .bibtex import BibEntry
 from .config import get_settings
@@ -753,4 +756,7 @@ def _human_size(size: int) -> str:
 
 
 def main() -> None:
-    app()
+    if "--version" in sys.argv:
+        typer.echo(f"paper-vault {__version__}")
+        return
+    app(prog_name="paper-vault")

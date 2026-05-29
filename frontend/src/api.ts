@@ -338,6 +338,7 @@ export interface AppConfig {
   localDataDir: string;
   localDataDirHost: string;
   canOpenFolder: boolean;
+  version: string;
 }
 
 let _configCache: AppConfig | null = null;
