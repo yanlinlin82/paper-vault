@@ -107,9 +107,9 @@ def add(
     year: Annotated[str, typer.Option(help="Year")] = "",
     entry_type: Annotated[str, typer.Option("--type", help="BibTeX entry type")] = "article",
     field: Annotated[
-        list[str],
+        list[str] | None,
         typer.Option("--field", help="Extra field in name=value format, can repeat"),
-    ] = [],
+    ] = None,
     overwrite: Annotated[bool, typer.Option(help="Overwrite existing key")] = True,
     doi: Annotated[str | None, typer.Option(help="DOI to fetch metadata from")] = None,
     no_download: Annotated[
@@ -165,11 +165,12 @@ def add(
         if entry_type:
             entry.entry_type = entry_type.lower()
 
-        for item in field:
-            if "=" not in item:
-                raise typer.BadParameter(f"Invalid --field format: {item}")
-            name, value = item.split("=", 1)
-            entry.fields[name.strip().lower()] = value.strip()
+        if field:
+            for item in field:
+                if "=" not in item:
+                    raise typer.BadParameter(f"Invalid --field format: {item}")
+                name, value = item.split("=", 1)
+                entry.fields[name.strip().lower()] = value.strip()
 
         from .bibtex import build_entry_text
 
@@ -185,15 +186,16 @@ def add(
         if year:
             fields["year"] = year
 
-        for item in field:
-            if "=" not in item:
-                raise typer.BadParameter(f"Invalid --field format: {item}")
-            name, value = item.split("=", 1)
-            name = name.strip().lower()
-            value = value.strip()
-            if not name:
-                raise typer.BadParameter(f"Invalid field name in: {item}")
-            fields[name] = value
+        if field:
+            for item in field:
+                if "=" not in item:
+                    raise typer.BadParameter(f"Invalid --field format: {item}")
+                name, value = item.split("=", 1)
+                name = name.strip().lower()
+                value = value.strip()
+                if not name:
+                    raise typer.BadParameter(f"Invalid field name in: {item}")
+                fields[name] = value
 
         if not fields:
             raise typer.BadParameter("At least one field is required.")
@@ -431,7 +433,7 @@ def export_bib(
     author: Annotated[str | None, typer.Option(help="Filter by author")] = None,
     title: Annotated[str | None, typer.Option(help="Filter by title")] = None,
     label: Annotated[str | None, typer.Option(help="Filter by label")] = None,
-    key: Annotated[list[str], typer.Option("--key", help="Explicit key, repeatable")] = [],
+    key: Annotated[list[str] | None, typer.Option("--key", help="Explicit key, repeatable")] = None,
 ) -> None:
     """Export selected papers into a single BibTeX file."""
     repo = get_repo()
@@ -504,7 +506,7 @@ def delete(name: str) -> None:
 
 
 @labels_app.command()
-def add(key: str, label: str) -> None:
+def label_add(key: str, label: str) -> None:
     """Add a label to a paper."""
     repo = get_repo()
     ok = repo.add_paper_label(key, label)

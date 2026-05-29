@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .bibtex import BibEntry, build_entry_text, parse_entries
@@ -94,7 +94,7 @@ class PaperRepository:
 
         # Set added_at timestamp for new papers
         if is_new:
-            now = datetime.now(timezone.utc).isoformat()
+            now = datetime.now(UTC).isoformat()
             self._save_meta(entry.key, {"added_at": now})
 
         return True
@@ -121,7 +121,7 @@ class PaperRepository:
         meta_file.write_text(text + "\n", encoding="utf-8")
 
         if is_new:
-            now = datetime.now(timezone.utc).isoformat()
+            now = datetime.now(UTC).isoformat()
             self._save_meta(key, {"added_at": now})
 
         return True
@@ -145,7 +145,7 @@ class PaperRepository:
         if added_at is None:
             bib_file = meta_file
             if bib_file.exists():
-                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=timezone.utc)
+                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=UTC)
                 added_at = mtime.isoformat()
                 meta["added_at"] = added_at
                 self._save_meta(key, meta)
@@ -425,7 +425,7 @@ class PaperRepository:
         """Get papers added within the last N days."""
         from datetime import timedelta
 
-        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff = datetime.now(UTC) - timedelta(days=days)
         result: list[PaperRecord] = []
         for rec in self.iter_records():
             if rec.added_at:
@@ -441,7 +441,7 @@ class PaperRepository:
         """Get papers read within the last N days."""
         from datetime import timedelta
 
-        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff = datetime.now(UTC) - timedelta(days=days)
         result: list[PaperRecord] = []
         for rec in self.iter_records():
             if rec.last_read_at:
@@ -456,12 +456,12 @@ class PaperRepository:
     def update_last_read(self, key: str) -> bool:
         """Update the last_read_at timestamp for a paper. Returns True on success."""
         meta = self._load_meta(key)
-        meta["last_read_at"] = datetime.now(timezone.utc).isoformat()
+        meta["last_read_at"] = datetime.now(UTC).isoformat()
         # Backfill added_at from bib file before saving, so we never lose it
         if "added_at" not in meta:
             bib_file = self.meta_file(key)
             if bib_file.exists():
-                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=timezone.utc)
+                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=UTC)
                 meta["added_at"] = mtime.isoformat()
         return self._save_meta(key, meta)
 

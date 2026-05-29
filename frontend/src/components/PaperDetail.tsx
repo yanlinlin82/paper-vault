@@ -21,7 +21,7 @@ import {
   saveNotes,
 } from "../api";
 import type { DownloadResult } from "../api";
-import type { LabelInfo, File } from "../types";
+import type { LabelInfo, FileInfo } from "../types";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import AiPanel from "./AiPanel";
@@ -33,7 +33,7 @@ function md(text: string): { __html: string } {
   return { __html: marked.parse(text, { async: false }) as string };
 }
 
-function getBodyFile(atts?: File[]): File | undefined {
+function getBodyFile(atts?: FileInfo[]): FileInfo | undefined {
   if (!atts) return undefined;
   // Files are already sorted by sort_order from the API.
   // The first PDF in the sorted list is the default body.
@@ -291,7 +291,7 @@ export default function PaperDetail({
   };
 
   /* ---- file editing ---- */
-  const handleStartEditName = (att: File) => {
+  const handleStartEditName = (att: FileInfo) => {
     setEditingAttName(att.name);
     setEditingDisplayName(att.display_name || att.name);
     setEditingDescription(att.description || "");

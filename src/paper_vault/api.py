@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Query, UploadFile
@@ -779,7 +779,7 @@ def ai_translate(req: TranslateRequest) -> dict:
         result = translate_title_abstract(req.title, req.abstract, target_lang=req.target_lang)
         repo.save_ai_data(
             req.key,
-            {"translate": {"result": result, "updated_at": datetime.now(timezone.utc).isoformat()}},
+            {"translate": {"result": result, "updated_at": datetime.now(UTC).isoformat()}},
         )
         return result
     except RuntimeError as exc:
@@ -811,7 +811,7 @@ def ai_summarize(req: SummarizeRequest) -> dict:
         summary = summarize_paper(req.title, req.abstract, content)
         repo.save_ai_data(
             req.key,
-            {"summary": {"result": summary, "updated_at": datetime.now(timezone.utc).isoformat()}},
+            {"summary": {"result": summary, "updated_at": datetime.now(UTC).isoformat()}},
         )
         return {"summary": summary}
     except RuntimeError as exc:
@@ -841,7 +841,7 @@ def ai_chat(req: ChatRequest) -> dict:
             {
                 "chat": {
                     "messages": all_messages,
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "updated_at": datetime.now(UTC).isoformat(),
                 }
             },
         )

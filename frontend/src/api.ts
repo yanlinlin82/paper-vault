@@ -1,6 +1,14 @@
-import type { AnnotationStore, File, LabelInfo, Paper, Stats } from "./types";
+import type {
+  AnnotationStore,
+  FileInfo,
+  LabelInfo,
+  Paper,
+  Stats,
+} from "./types";
 
-const BASE = "/api";
+// In Electron (production), the API URL is provided by the preload script.
+// In browser/Vite dev, fall back to /api (proxied by Vite).
+const BASE = (window as any).electronAPI?.apiUrl || "/api";
 
 export async function fetchPapers(params?: {
   query?: string;
@@ -69,7 +77,7 @@ export async function updateFileMeta(
   key: string,
   filename: string,
   data: { display_name?: string; description?: string },
-): Promise<File> {
+): Promise<FileInfo> {
   const res = await fetch(
     `${BASE}/papers/${encodeURIComponent(key)}/files/${encodeURIComponent(filename)}`,
     {
@@ -85,7 +93,7 @@ export async function updateFileMeta(
 export async function reorderFiles(
   key: string,
   orderedNames: string[],
-): Promise<File[]> {
+): Promise<FileInfo[]> {
   const res = await fetch(
     `${BASE}/papers/${encodeURIComponent(key)}/files/reorder`,
     {

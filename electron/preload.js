@@ -4,6 +4,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
   platform: process.platform,
   isElectron: true,
 
+  /**
+   * API base URL for the Python backend.
+   * In development (Vite) this is /api (proxied by Vite).
+   * In production (packaged) it is the full http://127.0.0.1:PORT/api URL.
+   * The port is set by the main process before the window is created.
+   */
+  apiUrl: process.argv.find((a) => a.startsWith("--api-port="))
+    ? `http://127.0.0.1:${process.argv.find((a) => a.startsWith("--api-port=")).split("=")[1]}/api`
+    : "/api",
+
   /** Open a file in the native file manager, highlighting the file. */
   showItemInFolder(filePath) {
     ipcRenderer.invoke("show-item-in-folder", filePath);
