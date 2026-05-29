@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from paper_vault import __version__
 from paper_vault.ai import chat_about_paper, summarize_paper, translate_title_abstract
 from paper_vault.ai import check_config as ai_check_config
 from paper_vault.downloader import download_paper_pdf
@@ -750,6 +751,7 @@ def get_config() -> dict:
     return {
         "localDataDir": str(DATA_DIR),
         "localDataDirHost": LOCAL_DATA_DIR,
+        "version": __version__,
     }
 
 

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import type { CSSProperties } from "react";
 import type { LabelInfo, Stats } from "../types";
-import { fetchLabels, createLabel } from "../api";
+import { fetchLabels, createLabel, fetchConfig } from "../api";
 import { labelColorClass } from "../labelColors";
 
 interface Props {
@@ -73,10 +73,14 @@ export default function Sidebar({
   const [showCreateInput, setShowCreateInput] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [appVersion, setAppVersion] = useState<string | null>(null);
 
   useEffect(() => {
     fetchLabels()
       .then(setLabels)
+      .catch(() => {});
+    fetchConfig()
+      .then((cfg) => setAppVersion(cfg.version))
       .catch(() => {});
   }, [stats]);
 
@@ -342,6 +346,9 @@ export default function Sidebar({
           ))}
         </div>
       )}
+
+      {/* Version */}
+      {appVersion && <div className="sidebar-version">{appVersion}</div>}
     </aside>
   );
 }
