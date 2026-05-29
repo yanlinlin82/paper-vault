@@ -145,8 +145,11 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         return;
       }
       if (e.key === "Enter") {
-        // If the input is focused, the input's own handler takes care of lookup
+        // Input focused: input's own handler does lookup
         if (document.activeElement === inputRef.current) return;
+
+        // Button focused: browser fires click, onClick is sufficient
+        if (document.activeElement?.tagName === "BUTTON") return;
 
         // Otherwise: Enter triggers add when preview is shown
         if (statusRef.current === "preview" && previewRef.current) {
@@ -212,6 +215,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
               onClick={handleLookup}
               disabled={!canLookup}
             >
+              {status === "loading" && <span className="spinner" />}
               {status === "loading" ? "Looking up..." : "Look up"}
             </button>
           </div>
@@ -292,6 +296,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
                   disabled={status === "saving"}
                   autoFocus
                 >
+                  {status === "saving" && <span className="spinner" />}
                   {status === "saving" ? "Adding..." : "Add to library"}
                 </button>
               </div>
