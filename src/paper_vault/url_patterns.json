@@ -1,0 +1,89 @@
+[
+  {
+    "name": "arxiv-abs",
+    "url_pattern": "^https?://arxiv\\.org/abs/(\\d{4}\\.\\d{4,5})(?:v\\d+)?(?:\\?.*)?$",
+    "id_type": "arxiv",
+    "id_group": 1,
+    "description": "arXiv abstract page, e.g. https://arxiv.org/abs/2510.04950"
+  },
+  {
+    "name": "arxiv-pdf",
+    "url_pattern": "^https?://arxiv\\.org/pdf/(\\d{4}\\.\\d{4,5})(?:v\\d+)?(?:\\.pdf)?(?:\\?.*)?$",
+    "id_type": "arxiv",
+    "id_group": 1,
+    "description": "arXiv PDF link, e.g. https://arxiv.org/pdf/2510.04950"
+  },
+  {
+    "name": "doi-dx-doi-org",
+    "url_pattern": "^https?://(?:dx\\.)?doi\\.org/(10\\..+)$",
+    "id_type": "doi",
+    "id_group": 1,
+    "description": "DOI resolver, e.g. https://doi.org/10.1016/s0140-6736(26)00519-2"
+  },
+  {
+    "name": "pubmed",
+    "url_pattern": "^https?://pubmed\\.ncbi\\.nlm\\.nih\\.gov/(\\d+)/?$",
+    "id_type": "pmid",
+    "id_group": 1,
+    "description": "PubMed page, e.g. https://pubmed.ncbi.nlm.nih.gov/42167272/"
+  },
+  {
+    "name": "pmc",
+    "url_pattern": "^https?://pmc\\.ncbi\\.nlm\\.nih\\.gov/articles/(PMC\\d+)/?$",
+    "id_type": "pmcid",
+    "id_group": 1,
+    "description": "PubMed Central article, e.g. https://pmc.ncbi.nlm.nih.gov/articles/PMC12535840/"
+  },
+  {
+    "name": "biorxiv-doi-pdf",
+    "url_pattern": "^https?://(?:www\\.)?biorxiv\\.org/content/(10\\..+?)\\.pdf(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "description": "bioRxiv PDF link, DOI in URL path"
+  },
+  {
+    "name": "biorxiv-doi-path",
+    "url_pattern": "^https?://(?:www\\.)?biorxiv\\.org/content/(10\\..+?)(?:\\.full|\\.abstract|\\.info)?(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "description": "bioRxiv content page, DOI in URL path"
+  },
+  {
+    "name": "medrxiv-doi-pdf",
+    "url_pattern": "^https?://(?:www\\.)?medrxiv\\.org/content/(10\\..+?)\\.pdf(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "description": "medRxiv PDF link, DOI in URL path"
+  },
+  {
+    "name": "medrxiv-doi-path",
+    "url_pattern": "^https?://(?:www\\.)?medrxiv\\.org/content/(10\\..+?)(?:\\.full|\\.abstract|\\.info)?(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "description": "medRxiv content page, DOI in URL path"
+  },
+  {
+    "name": "springer-doi-path",
+    "url_pattern": "^https?://(?:link\\.)?springer\\.com/(?:article|chapter|book)/10\\..+?$",
+    "id_type": "doi",
+    "id_group": 0,
+    "extract_func": "find_doi_in_url",
+    "description": "Springer link with DOI in URL path"
+  },
+  {
+    "name": "nature-doi-path",
+    "url_pattern": "^https?://(?:www\\.)?nature\\.com/articles/[\\w-]+$",
+    "id_type": "doi",
+    "id_group": 0,
+    "extract_func": "fetch_page_meta",
+    "description": "Nature article page, DOI found via HTML meta tags"
+  },
+  {
+    "name": "elsevier-doi-path",
+    "url_pattern": "^https?://(?:www\\.)?sciencedirect\\.com/science/article/pii/\\w+$",
+    "id_type": "doi",
+    "id_group": 0,
+    "extract_func": "fetch_page_meta",
+    "description": "ScienceDirect article page, DOI found via HTML meta tags"
+  }
+]

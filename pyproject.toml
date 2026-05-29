@@ -27,6 +27,15 @@ paper-vault = "paper_vault.cli:main"
 requires = ["hatchling>=1.25.0"]
 build-backend = "hatchling.build"
 
+[[tool.uv.index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.10",
+]
+
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
