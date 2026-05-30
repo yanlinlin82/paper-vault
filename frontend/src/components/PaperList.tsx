@@ -30,6 +30,7 @@ interface Props {
   onDeleteForever?: (key: string) => void;
   onEmptyTrash?: () => void;
   onStarToggle?: (key: string, star: string | null) => void;
+  onBatchLabel?: () => void;
   loading: boolean;
   style?: CSSProperties;
   showTranslation?: boolean;
@@ -105,6 +106,7 @@ export default function PaperList({
   onDeleteForever,
   onEmptyTrash,
   onStarToggle,
+  onBatchLabel,
   loading,
   style,
   showTranslation,
@@ -196,6 +198,17 @@ export default function PaperList({
         return;
       }
 
+      if (
+        e.key === "l" &&
+        onBatchLabel &&
+        checkedKeys &&
+        checkedKeys.size > 0
+      ) {
+        e.preventDefault();
+        onBatchLabel();
+        return;
+      }
+
       if (e.key === "/") {
         e.preventDefault();
         const searchInput =
@@ -241,6 +254,7 @@ export default function PaperList({
       papers,
       checkedKeys,
       onCheckChange,
+      onBatchLabel,
       showHelp,
     ],
   );
@@ -290,6 +304,7 @@ export default function PaperList({
                     type="checkbox"
                     className="table-checkbox"
                     checked={allChecked ?? false}
+                    tabIndex={-1}
                     onChange={(e) => {
                       handleCheckAll(e.target.checked);
                       (e.target as HTMLElement).blur();
@@ -388,6 +403,7 @@ export default function PaperList({
                         type="checkbox"
                         className="table-checkbox"
                         checked={checkedKeys?.has(paper.key) ?? false}
+                        tabIndex={-1}
                         onChange={(e) => {
                           e.stopPropagation();
                           handleCheck(paper.key, e.target.checked);
@@ -401,6 +417,7 @@ export default function PaperList({
                   <td className="library-table-td-star">
                     <button
                       className={`star-btn ${isStarred ? "starred" : ""}`}
+                      tabIndex={-1}
                       style={starDef ? { color: starDef.color } : undefined}
                       title={
                         isStarred
@@ -522,6 +539,7 @@ export default function PaperList({
                       {onRestore && (
                         <button
                           className="btn btn-small item-action-btn"
+                          tabIndex={-1}
                           onClick={() => onRestore(paper.key, paper.trash_key)}
                           title="Restore from trash"
                         >
@@ -531,6 +549,7 @@ export default function PaperList({
                       {onDeleteForever && (
                         <button
                           className="btn btn-small item-action-btn item-action-btn--danger"
+                          tabIndex={-1}
                           onClick={() => onDeleteForever(paper.key)}
                           title="Delete permanently"
                         >
@@ -613,6 +632,12 @@ export default function PaperList({
                       <kbd>x</kbd>
                     </td>
                     <td>Toggle current item checked state</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>l</kbd>
+                    </td>
+                    <td>Open batch label dialog</td>
                   </tr>
                   <tr>
                     <td>
