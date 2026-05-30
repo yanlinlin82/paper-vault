@@ -429,6 +429,25 @@ export async function chatAboutPaper(data: {
   return res.json();
 }
 
+export async function translatePapersBatch(data: {
+  keys: string[];
+  target_lang?: string;
+}): Promise<{
+  results: { key: string; title: string; abstract: string }[];
+  errors: { key: string; error: string }[];
+}> {
+  const res = await fetch(`${BASE}/ai/translate-batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function fetchAiData(
   key: string,
 ): Promise<Record<string, unknown>> {
