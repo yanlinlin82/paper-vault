@@ -375,6 +375,14 @@ body,
     color: #fff !important;
 }
 
+.trash-empty-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    color: var(--text-muted) !important;
+    border-color: var(--border) !important;
+    background: transparent !important;
+}
+
 .library-table {
     width: 100%;
     border-collapse: collapse;

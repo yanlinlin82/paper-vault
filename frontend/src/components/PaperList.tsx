@@ -11,6 +11,7 @@ type SortColumn =
   | "year"
   | "journal"
   | "added_at"
+  | "deleted_at"
   | "star"
   | "pdf"
   | "notes"
@@ -80,6 +81,8 @@ function sortPapers(
           return p.journal || "";
         case "added_at":
           return p.added_at || "";
+        case "deleted_at":
+          return p.deleted_at || "";
         case "star":
           return p.star || "";
         case "pdf":
@@ -340,6 +343,14 @@ export default function PaperList({
                   {col.label}
                 </th>
               ))}
+              {showTrashActions && (
+                <th
+                  className={`library-table-th-sortable ${thClass("deleted_at")}`}
+                  onClick={() => handleHeaderClick("deleted_at")}
+                >
+                  Deleted
+                </th>
+              )}
               <th
                 className={`library-table-th-labels ${thClass("labels")}`}
                 aria-label="Labels"
@@ -514,6 +525,12 @@ export default function PaperList({
                   <td className="library-table-td library-table-td-numeric">
                     {paper.added_at ? formatDate(paper.added_at) : ""}
                   </td>
+
+                  {showTrashActions && (
+                    <td className="library-table-td library-table-td-numeric">
+                      {paper.deleted_at ? formatDate(paper.deleted_at) : ""}
+                    </td>
+                  )}
 
                   {/* Labels */}
                   <td className="library-table-td-labels">

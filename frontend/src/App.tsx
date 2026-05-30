@@ -390,13 +390,19 @@ export default function App() {
           }
         }
         await handleRefreshAll();
+        // Remove restored key from checked set
+        setCheckedKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
       } catch (e) {
         console.error("Restore failed:", e);
         const msg = e instanceof Error ? e.message : "Unknown error";
         alert(`Failed to restore paper: ${msg}`);
       }
     },
-    [handleRefreshAll, activeTabId, allPapers],
+    [handleRefreshAll, activeTabId, allPapers, setCheckedKeys],
   );
 
   const handleDeleteForever = useCallback(
@@ -411,8 +417,14 @@ export default function App() {
         setActiveTabId("library");
       }
       await handleRefreshAll();
+      // Remove deleted key from checked set
+      setCheckedKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     },
-    [handleRefreshAll, activeTabId],
+    [handleRefreshAll, activeTabId, setCheckedKeys],
   );
 
   const handleEmptyTrash = useCallback(async () => {
@@ -427,7 +439,37 @@ export default function App() {
       prev.filter((t) => allPapers.find((p) => p.key === t.key)),
     );
     await handleRefreshAll();
-  }, [handleRefreshAll, allPapers]);
+    setCheckedKeys(new Set());
+  }, [handleRefreshAll, allPapers, setCheckedKeys]);
+
+  const handleBatchRestore = useCallback(async () => {
+    const keys = Array.from(checkedKeys);
+    if (keys.length === 0) return;
+    const msg =
+      keys.length === 1
+        ? `Restore "${keys[0]}"?`
+        : `Restore ${keys.length} papers?`;
+    if (!window.confirm(msg)) return;
+    await Promise.allSettled(
+      keys.map((k) => {
+        const paper = allPapers.find((p) => p.key === k);
+        return handleRestore(k, paper?.trash_key);
+      }),
+    );
+    setCheckedKeys(new Set());
+  }, [checkedKeys, allPapers, handleRestore]);
+
+  const handleBatchDeleteForever = useCallback(async () => {
+    const keys = Array.from(checkedKeys);
+    if (keys.length === 0) return;
+    const msg =
+      keys.length === 1
+        ? `Permanently delete "${keys[0]}"? This cannot be undone.`
+        : `Permanently delete ${keys.length} papers? This cannot be undone.`;
+    if (!window.confirm(msg)) return;
+    await Promise.allSettled(keys.map((k) => handleDeleteForever(k)));
+    setCheckedKeys(new Set());
+  }, [checkedKeys, handleDeleteForever]);
 
   const handleViewChange = useCallback((v: View) => {
     setView(v);
@@ -751,13 +793,31 @@ export default function App() {
                     </>
                   )}
                   {view === "trash" && (
-                    <button
-                      className="btn btn-small trash-empty-btn"
-                      onClick={handleEmptyTrash}
-                      title="Empty trash"
-                    >
-                      Empty trash
-                    </button>
+                    <>
+                      {checkedKeys.size > 0 && (
+                        <>
+                          <button
+                            className="btn btn-secondary"
+                            onClick={handleBatchRestore}
+                          >
+                            Restore ({checkedKeys.size})
+                          </button>
+                          <button
+                            className="btn btn-danger"
+                            onClick={handleBatchDeleteForever}
+                          >
+                            Delete ({checkedKeys.size})
+                          </button>
+                        </>
+                      )}
+                      <button
+                        className="btn btn-small trash-empty-btn"
+                        onClick={handleEmptyTrash}
+                        disabled={!loading && currentPapers.length === 0}
+                      >
+                        Empty trash
+                      </button>
+                    </>
                   )}
                 </div>
                 <div className="library-top-bar-center">
@@ -793,8 +853,8 @@ export default function App() {
                 loading={loading}
                 showTranslation={showTranslation}
                 showTrashActions={view === "trash"}
-                checkedKeys={view !== "trash" ? checkedKeys : undefined}
-                onCheckChange={view !== "trash" ? setCheckedKeys : undefined}
+                checkedKeys={checkedKeys}
+                onCheckChange={setCheckedKeys}
                 onBatchLabel={
                   view !== "trash"
                     ? () => setShowBatchLabel((v) => !v)

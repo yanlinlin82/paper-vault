@@ -113,6 +113,7 @@ def _trashed_record_to_dict(rec: PaperRecord, repo: PaperRepository) -> dict:
         "has_notes": has_notes,
         "added_at": rec.added_at,
         "last_read_at": rec.last_read_at,
+        "deleted_at": rec.deleted_at,
     }
 
 
