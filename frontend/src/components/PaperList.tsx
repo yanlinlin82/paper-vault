@@ -290,7 +290,10 @@ export default function PaperList({
                     type="checkbox"
                     className="table-checkbox"
                     checked={allChecked ?? false}
-                    onChange={(e) => handleCheckAll(e.target.checked)}
+                    onChange={(e) => {
+                      handleCheckAll(e.target.checked);
+                      (e.target as HTMLElement).blur();
+                    }}
                   />
                 </th>
               )}
@@ -388,6 +391,7 @@ export default function PaperList({
                         onChange={(e) => {
                           e.stopPropagation();
                           handleCheck(paper.key, e.target.checked);
+                          (e.target as HTMLElement).blur();
                         }}
                         onClick={(e) => e.stopPropagation()}
                       />
