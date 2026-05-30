@@ -182,6 +182,20 @@ export default function PaperList({
         return;
       }
 
+      if (showHelp) return;
+
+      if (e.key === "x" && onCheckChange && checkedKeys && selectedKey) {
+        e.preventDefault();
+        const next = new Set(checkedKeys);
+        if (next.has(selectedKey)) {
+          next.delete(selectedKey);
+        } else {
+          next.add(selectedKey);
+        }
+        onCheckChange(next);
+        return;
+      }
+
       if (e.key === "/") {
         e.preventDefault();
         const searchInput =
@@ -219,7 +233,16 @@ export default function PaperList({
         }
       }
     },
-    [sortedPapers, selectedKey, onSelect, onOpenPaper, papers],
+    [
+      sortedPapers,
+      selectedKey,
+      onSelect,
+      onOpenPaper,
+      papers,
+      checkedKeys,
+      onCheckChange,
+      showHelp,
+    ],
   );
 
   useEffect(() => {
@@ -318,8 +341,41 @@ export default function PaperList({
                 <tr
                   key={paper.key}
                   data-key={paper.key}
-                  className={`library-table-row ${selectedKey === paper.key ? "selected" : ""}`}
-                  onClick={() => onSelect(paper.key)}
+                  className={`library-table-row ${selectedKey === paper.key ? "selected" : ""} ${checkedKeys?.has(paper.key) ? "checked" : ""}`}
+                  onClick={(e) => {
+                    if (e.shiftKey) {
+                      e.preventDefault();
+                      if (onCheckChange && selectedKey) {
+                        const currIdx = sortedPapers.findIndex(
+                          (p) => p.key === paper.key,
+                        );
+                        const prevIdx = sortedPapers.findIndex(
+                          (p) => p.key === selectedKey,
+                        );
+                        if (currIdx !== -1 && prevIdx !== -1) {
+                          const start = Math.min(currIdx, prevIdx);
+                          const end = Math.max(currIdx, prevIdx);
+                          const range = sortedPapers
+                            .slice(start, end + 1)
+                            .map((p) => p.key);
+                          onCheckChange(new Set(range));
+                        }
+                      }
+                    } else if (e.ctrlKey || e.metaKey) {
+                      e.preventDefault();
+                      if (onCheckChange) {
+                        const next = new Set(checkedKeys ?? []);
+                        if (next.has(paper.key)) {
+                          next.delete(paper.key);
+                        } else {
+                          next.add(paper.key);
+                        }
+                        onCheckChange(next);
+                      }
+                    } else {
+                      onSelect(paper.key);
+                    }
+                  }}
                   onDoubleClick={() => onOpenPaper(paper)}
                 >
                   {/* Checkbox column */}
@@ -530,6 +586,29 @@ export default function PaperList({
                       <kbd>?</kbd>
                     </td>
                     <td>Toggle this help</td>
+                  </tr>
+                  <tr className="shortcuts-section-row">
+                    <td colSpan={2} className="shortcuts-section">
+                      Multi-select
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>Shift</kbd>+click
+                    </td>
+                    <td>Select range from previous selection</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>Ctrl</kbd>+click
+                    </td>
+                    <td>Toggle individual item selection</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>x</kbd>
+                    </td>
+                    <td>Toggle current item checked state</td>
                   </tr>
                   <tr>
                     <td>
