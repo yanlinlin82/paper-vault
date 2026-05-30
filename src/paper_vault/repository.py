@@ -499,6 +499,20 @@ class PaperRepository:
         dst = self.trash_dir / trash_key
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dst))
+        # Save deleted_at timestamp
+        now = datetime.now(UTC).isoformat()
+        trash_meta_path = self.trash_dir / trash_key / "meta.json"
+        trash_meta: dict[str, object] = {}
+        if trash_meta_path.exists():
+            try:
+                trash_meta = json.loads(trash_meta_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                pass
+        trash_meta["deleted_at"] = now
+        trash_meta_path.write_text(
+            json.dumps(trash_meta, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
         return trash_key
 
     def _resolve_trash_key_by_bib_key(self, bib_key: str) -> str | None:
@@ -585,13 +599,15 @@ class PaperRepository:
         if not entries:
             return None
         entry = entries[0]
-        # Load star from meta.json if it exists in trash
+        # Load star and deleted_at from meta.json if it exists in trash
         star = None
+        deleted_at = None
         trash_meta_file = self.trash_dir / key / "meta.json"
         if trash_meta_file.exists():
             try:
                 trash_meta = json.loads(trash_meta_file.read_text(encoding="utf-8"))
                 star = trash_meta.get("star")
+                deleted_at = trash_meta.get("deleted_at")
             except (json.JSONDecodeError, OSError):
                 pass
         return PaperRecord(
@@ -601,6 +617,7 @@ class PaperRepository:
             raw_bib=entry.raw,
             directory=self.trash_dir / key,
             star=star,
+            deleted_at=deleted_at,
         )
 
     def iter_trashed_records(self) -> list[PaperRecord]:

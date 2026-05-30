@@ -15,6 +15,7 @@ class PaperRecord:
     star: str | None = None  # star color: yellow, orange, red, purple, blue, green
     added_at: str | None = None  # ISO-8601 timestamp of creation
     last_read_at: str | None = None  # ISO-8601 timestamp of last read
+    deleted_at: str | None = None  # ISO-8601 timestamp when moved to trash
 
 
 @dataclass(slots=True)
