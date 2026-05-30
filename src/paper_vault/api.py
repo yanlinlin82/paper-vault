@@ -254,6 +254,21 @@ def serve_file(key: str, filename: str):
     return FileResponse(str(file_path), media_type=media_type)
 
 
+@app.put("/api/papers/{key}/files/reorder", response_model=None)
+def reorder_files(key: str, data: dict):
+    """Reorder files. Expects ``{"ordered_names": ["a.pdf", "b.pdf", ...]}``."""
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+
+    ordered_names = data.get("ordered_names", [])
+    if not isinstance(ordered_names, list):
+        return JSONResponse({"error": "ordered_names must be a list"}, status_code=400)
+
+    return repo.reorder_files(key, ordered_names)
+
+
 @app.put("/api/papers/{key}/files/{filename}", response_model=None)
 def update_file(
     key: str,
@@ -285,21 +300,6 @@ def delete_file(key: str, filename: str) -> dict:
     repo = get_repo()
     repo.delete_file(key, filename)
     return {"status": "ok"}
-
-
-@app.put("/api/papers/{key}/files/reorder", response_model=None)
-def reorder_files(key: str, data: dict):
-    """Reorder files. Expects ``{"ordered_names": ["a.pdf", "b.pdf", ...]}``."""
-    repo = get_repo()
-    rec = repo.load(key)
-    if rec is None:
-        return JSONResponse({"error": "Paper not found"}, status_code=404)
-
-    ordered_names = data.get("ordered_names", [])
-    if not isinstance(ordered_names, list):
-        return JSONResponse({"error": "ordered_names must be a list"}, status_code=400)
-
-    return repo.reorder_files(key, ordered_names)
 
 
 @app.post("/api/papers/lookup")
