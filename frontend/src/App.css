@@ -864,6 +864,121 @@ body,
     background: #525659;
 }
 
+/* ── Tabs component inside left panel ───────────────────────── */
+.paper-tab-left .tabs {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.paper-tab-left .tabs-nav {
+    flex-shrink: 0;
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    padding: 0 8px;
+    overflow-x: auto;
+}
+
+.paper-tab-left .tabs-tab-wrap {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.paper-tab-left .tabs-tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+        color 0.15s,
+        border-color 0.15s;
+}
+
+.paper-tab-left .tabs-tab:hover {
+    color: var(--text-primary);
+}
+
+.paper-tab-left .tabs-tab-wrap.active .tabs-tab {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+
+.paper-tab-left .tabs-tab-close {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    padding: 8px 6px 8px 0;
+    color: var(--text-muted);
+    transition: color 0.15s;
+}
+
+.paper-tab-left .tabs-tab-close:hover {
+    color: var(--danger);
+}
+
+.paper-tab-left .tabs-content {
+    flex: 1;
+    overflow: hidden;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+.paper-tab-left .tab-pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+}
+
+/* ── File viewers ──────────────────────────────────────────── */
+.file-viewer-image {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+    padding: 16px;
+    background: var(--bg-secondary);
+}
+
+.file-viewer-image-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 4px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+}
+
+.file-viewer-other {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 40px;
+}
+
+.file-viewer-other-text {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
 .paper-tab-sidebar {
     border-left: 1px solid var(--border-color);
     overflow: hidden;
@@ -1615,47 +1730,83 @@ body,
     padding: 3px 0;
 }
 
-.detail-files a {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--accent);
-    text-decoration: none;
-    font-size: 12px;
-}
-
-.detail-files a:hover {
-    text-decoration: underline;
-}
-
+/* ── File item card ─────────────────────────────────────────── */
 .detail-file-item {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 6px 8px !important;
+    gap: 6px;
+    padding: 8px 10px !important;
     border: 1px solid var(--border-color);
-    border-radius: 4px;
-    margin-bottom: 4px;
+    border-radius: 5px;
+    margin-bottom: 5px;
+    transition:
+        border-color 0.15s,
+        box-shadow 0.15s;
 }
 
 .detail-file-item:hover {
+    background: var(--bg-secondary);
+    border-color: var(--text-muted);
+}
+
+.detail-file-item--viewing {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
     background: var(--bg-secondary);
 }
 
 .detail-file-info {
     display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+/* ── File type badge ────────────────────────────────────────── */
+.detail-file-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+}
+
+.detail-file-type {
+    flex-shrink: 0;
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    width: 36px;
+    height: 28px;
+    font-size: 10px;
+    font-weight: 800;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+    margin-top: 1px;
+}
+
+.detail-file-item--viewing .detail-file-type {
+    background: var(--accent);
+    color: var(--bg-primary);
+}
+
+/* ── File metadata column ───────────────────────────────────── */
+.detail-file-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
 }
 
 .detail-file-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    display: inline-block;
     color: var(--accent);
     text-decoration: none;
     font-size: 12px;
-    flex-wrap: wrap;
+    max-width: 100%;
 }
 
 .detail-file-link:hover {
@@ -1665,12 +1816,29 @@ body,
 .detail-file-name {
     font-weight: 600;
     color: var(--text-primary);
+    overflow-wrap: break-word;
 }
 
 .detail-file-filename {
     color: var(--text-muted);
     font-size: 11px;
     font-family: var(--font-mono, monospace);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-size {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+/* ── Badges row ─────────────────────────────────────────────── */
+.detail-file-badges {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 2px;
 }
 
 .detail-file-badge {
@@ -1687,10 +1855,39 @@ body,
     color: var(--bg-primary);
 }
 
+.badge-viewing {
+    background: #4caf50;
+    color: #fff;
+}
+
+/* ── Action buttons ─────────────────────────────────────────── */
 .detail-file-actions {
     display: flex;
+    align-items: center;
     gap: 4px;
     flex-wrap: wrap;
+}
+
+.detail-file-actions-group {
+    display: inline-flex;
+    gap: 3px;
+    align-items: center;
+}
+
+.detail-file-actions-sep {
+    display: inline-block;
+    width: 1px;
+    height: 16px;
+    background: var(--border-color);
+    margin: 0 3px;
+    flex-shrink: 0;
+}
+
+/* ── Description ────────────────────────────────────────────── */
+.detail-file-desc {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.4;
 }
 
 .detail-file-edit {
@@ -1728,14 +1925,6 @@ body,
     display: flex;
     justify-content: flex-end;
     gap: 4px;
-}
-
-.detail-file-desc {
-    font-size: 11px;
-    color: var(--text-secondary);
-    line-height: 1.4;
-    margin-top: 2px;
-    padding: 2px 0;
 }
 
 .detail-file-confirm-delete {
@@ -1871,12 +2060,6 @@ body,
     font-size: 12px;
     color: var(--text-muted);
     font-style: italic;
-}
-
-.file-size {
-    color: var(--text-muted);
-    font-size: 11px;
-    margin-left: 4px;
 }
 
 /* ===== Alerts ===== */

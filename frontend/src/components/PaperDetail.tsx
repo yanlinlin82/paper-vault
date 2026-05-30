@@ -40,6 +40,12 @@ function getBodyFile(atts?: FileInfo[]): FileInfo | undefined {
   return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
+function getFileType(name: string): "pdf" | "image" | "other" {
+  if (name.toLowerCase().endsWith(".pdf")) return "pdf";
+  if (name.match(/\.(png|jpg|jpeg|gif|webp|bmp|tiff?)$/i)) return "image";
+  return "other";
+}
+
 interface Props {
   paper: Paper | null;
   view: "library" | "trash";
@@ -115,12 +121,36 @@ export default function PaperDetail({
   const lastStarClickRef = useRef<Record<string, number>>({});
   const [leftTab, setLeftTab] = useState("abstract");
   const [sidebarTab, setSidebarTab] = useState("info");
+  // File tabs opened on the left panel
+  interface FileTab {
+    id: string;
+    label: string;
+    type: "pdf" | "image" | "other";
+  }
+  const [openFileTabs, setOpenFileTabs] = useState<FileTab[]>([]);
 
   // Reset tabs when paper changes
   useEffect(() => {
-    setLeftTab(initialLeftTab || "abstract");
     setSidebarTab(initialSidebarTab || "info");
-  }, [paper?.key, initialLeftTab, initialSidebarTab]);
+    setOpenFileTabs([]);
+    setLeftTab("abstract");
+  }, [paper?.key, initialSidebarTab]);
+
+  // Auto-open body PDF as a tab when paper loads
+  useEffect(() => {
+    if (paper) {
+      const bf = getBodyFile(paper.files);
+      if (bf) {
+        const tab = {
+          id: bf.name,
+          label: bf.display_name || bf.name,
+          type: "pdf" as const,
+        };
+        setOpenFileTabs([tab]);
+        setLeftTab(initialLeftTab === "fulltext" ? bf.name : "abstract");
+      }
+    }
+  }, [paper?.key]);
 
   // Load available labels and init pending state when popover opens
   useEffect(() => {
@@ -316,19 +346,35 @@ export default function PaperDetail({
     setEditingAttName(null);
   };
 
+  /** Reorder files on the server, then wait for the parent to refresh. */
+  const syncFileOrder = async (names: string[]) => {
+    if (!paper) return;
+    try {
+      await reorderFiles(paper.key, names);
+      // Wait for the parent to reload paper data so props update
+      await Promise.resolve(onRefresh());
+    } catch (err: unknown) {
+      console.error("Failed to reorder files:", err);
+    }
+  };
+
   const handleMoveFile = async (index: number, direction: 1 | -1) => {
     if (!paper) return;
     const names = paper.files.map((a) => a.name);
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= names.length) return;
-    // Swap
     [names[index], names[targetIndex]] = [names[targetIndex], names[index]];
-    try {
-      await reorderFiles(paper.key, names);
-      onRefresh();
-    } catch (err: unknown) {
-      console.error("Failed to reorder files:", err);
-    }
+    await syncFileOrder(names);
+  };
+
+  const handleSetDefault = async (filename: string) => {
+    if (!paper) return;
+    const names = paper.files.map((a) => a.name);
+    const idx = names.indexOf(filename);
+    if (idx <= 0) return;
+    names.splice(idx, 1);
+    names.unshift(filename);
+    await syncFileOrder(names);
   };
 
   const handleDeleteFile = async (filename: string) => {
@@ -424,13 +470,15 @@ export default function PaperDetail({
   const bodyFile = paper ? getBodyFile(paper.files) : undefined;
   const hasPdf = !!bodyFile;
 
-  // Sync leftTab default when paper changes
-  useEffect(() => {
-    if (paper) {
-      const att = getBodyFile(paper.files);
-      setLeftTab(att ? "fulltext" : "abstract");
-    }
-  }, [paper?.key]);
+  const handleCloseFileTab = useCallback(
+    (id: string) => {
+      setOpenFileTabs((prev) => prev.filter((t) => t.id !== id));
+      if (leftTab === id) {
+        setLeftTab("abstract");
+      }
+    },
+    [leftTab],
+  );
 
   /* ---- early return for null paper ---- */
   if (!paper) {
@@ -781,6 +829,62 @@ export default function PaperDetail({
     </div>
   );
 
+  /* ── Left panel tabs ───────────────────────────────────────── */
+  const activeFileTab = leftTab !== "abstract" ? leftTab : null;
+
+  const leftTabs = [
+    {
+      id: "abstract",
+      label: "Abstract",
+      content: summaryContent,
+      closable: false,
+    },
+    ...openFileTabs.map((ft) => ({
+      id: ft.id,
+      label: ft.label,
+      content: (
+        <div
+          className={
+            ft.type === "pdf"
+              ? "paper-tab-left-content paper-tab-left-content--pdf"
+              : "paper-tab-left-content"
+          }
+        >
+          {ft.type === "pdf" ? (
+            <PdfViewer
+              url={fileUrl(paper!.key, ft.id)}
+              filename={ft.id}
+              paperKey={paper!.key}
+            />
+          ) : ft.type === "image" ? (
+            <div className="file-viewer-image">
+              <img
+                src={fileUrl(paper!.key, ft.id)}
+                alt={ft.label}
+                className="file-viewer-image-img"
+              />
+            </div>
+          ) : (
+            <div className="file-viewer-other">
+              <p className="file-viewer-other-text">
+                This file type cannot be previewed.
+              </p>
+              <a
+                href={fileUrl(paper!.key, ft.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary"
+              >
+                Open file
+              </a>
+            </div>
+          )}
+        </div>
+      ),
+      closable: true,
+    })),
+  ];
+
   /* ── Sidebar tabs ──────────────────────────────────────────── */
   const infoContent = (
     <div className="detail-info">
@@ -918,7 +1022,10 @@ export default function PaperDetail({
         ) : (
           <ul className="detail-files">
             {paper.files.map((a, index) => (
-              <li key={a.name} className="detail-file-item">
+              <li
+                key={a.name}
+                className={`detail-file-item${activeFileTab === a.name ? " detail-file-item--viewing" : ""}`}
+              >
                 <div className="detail-file-info">
                   {editingAttName === a.name ? (
                     <div className="detail-file-edit">
@@ -963,63 +1070,110 @@ export default function PaperDetail({
                     </div>
                   ) : (
                     <>
-                      <a
-                        href={fileUrl(paper.key, a.name)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="detail-file-link"
-                      >
-                        <span className="detail-file-name">
-                          {a.display_name || a.name}
+                      <div className="detail-file-body">
+                        <span className="detail-file-type">
+                          {a.name.toLowerCase().endsWith(".pdf")
+                            ? "PDF"
+                            : a.name.match(/\.(png|jpg|jpeg|gif|webp)$/i)
+                              ? "IMG"
+                              : a.name.toLowerCase().endsWith(".zip")
+                                ? "ZIP"
+                                : "FILE"}
                         </span>
-                        <span className="detail-file-filename">{a.name}</span>
-                        <span className="file-size">
-                          ({formatSize(a.size)})
-                        </span>
-                      </a>
-                      {a.name.toLowerCase().endsWith(".pdf") && index === 0 && (
-                        <span className="detail-file-badge badge-body">
-                          Default
-                        </span>
-                      )}
-                      {a.description && (
-                        <div className="detail-file-desc">{a.description}</div>
-                      )}
+                        <div className="detail-file-meta">
+                          <a
+                            href={fileUrl(paper.key, a.name)}
+                            className="detail-file-link"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              const tab = {
+                                id: a.name,
+                                label: a.display_name || a.name,
+                                type: getFileType(a.name),
+                              };
+                              setOpenFileTabs((prev) => {
+                                if (prev.find((t) => t.id === a.name))
+                                  return prev;
+                                return [...prev, tab];
+                              });
+                              setLeftTab(a.name);
+                            }}
+                          >
+                            <span className="detail-file-name">
+                              {a.display_name || a.name}
+                            </span>
+                          </a>
+                          <span className="detail-file-filename">{a.name}</span>
+                          <span className="file-size">
+                            {formatSize(a.size)}
+                          </span>
+                          <div className="detail-file-badges">
+                            {a.name.toLowerCase().endsWith(".pdf") &&
+                              index === 0 && (
+                                <span className="detail-file-badge badge-body">
+                                  Default
+                                </span>
+                              )}
+                            {activeFileTab === a.name && (
+                              <span className="detail-file-badge badge-viewing">
+                                Viewing
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     </>
                   )}
                 </div>
+                {a.description && (
+                  <div className="detail-file-desc">{a.description}</div>
+                )}
                 {editingAttName !== a.name && (
                   <div className="detail-file-actions">
-                    <button
-                      className="btn btn-small"
-                      title="Rename"
-                      onClick={() => handleStartEditName(a)}
-                    >
-                      Rename
-                    </button>
-                    <button
-                      className="btn btn-small"
-                      title="Show in folder"
-                      onClick={() => handleShowFile(a.name)}
-                    >
-                      Show file
-                    </button>
-                    <button
-                      className="btn btn-small"
-                      title="Move up"
-                      disabled={index === 0}
-                      onClick={() => handleMoveFile(index, -1)}
-                    >
-                      Up
-                    </button>
-                    <button
-                      className="btn btn-small"
-                      title="Move down"
-                      disabled={index === paper.files.length - 1}
-                      onClick={() => handleMoveFile(index, 1)}
-                    >
-                      Down
-                    </button>
+                    <span className="detail-file-actions-group">
+                      <button
+                        className="btn btn-small"
+                        title="Rename"
+                        onClick={() => handleStartEditName(a)}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        className="btn btn-small"
+                        title="Show in folder"
+                        onClick={() => handleShowFile(a.name)}
+                      >
+                        Show file
+                      </button>
+                      {a.name.toLowerCase().endsWith(".pdf") && index !== 0 && (
+                        <button
+                          className="btn btn-small"
+                          title="Set as default PDF for left panel"
+                          onClick={() => handleSetDefault(a.name)}
+                        >
+                          Set as default
+                        </button>
+                      )}
+                    </span>
+                    <span className="detail-file-actions-sep" />
+                    <span className="detail-file-actions-group">
+                      <button
+                        className="btn btn-small"
+                        title="Move up"
+                        disabled={index === 0}
+                        onClick={() => handleMoveFile(index, -1)}
+                      >
+                        Up
+                      </button>
+                      <button
+                        className="btn btn-small"
+                        title="Move down"
+                        disabled={index === paper.files.length - 1}
+                        onClick={() => handleMoveFile(index, 1)}
+                      >
+                        Down
+                      </button>
+                    </span>
                     {confirmDeleteAtt === a.name ? (
                       <span className="detail-file-confirm-delete">
                         <button
@@ -1266,35 +1420,13 @@ export default function PaperDetail({
       {/* Main content: left tabs + right sidebar */}
       <div className="paper-tab-body">
         <div className="paper-tab-left">
-          <nav className="paper-tab-left-nav">
-            <button
-              className={`paper-tab-left-btn ${leftTab === "abstract" ? "active" : ""}`}
-              onClick={() => setLeftTab("abstract")}
-            >
-              Abstract
-            </button>
-            <button
-              className={`paper-tab-left-btn ${leftTab === "fulltext" ? "active" : ""}`}
-              onClick={() => setLeftTab("fulltext")}
-            >
-              Full Text
-            </button>
-          </nav>
-          <div
-            className={`paper-tab-left-content ${leftTab === "fulltext" ? "paper-tab-left-content--pdf" : ""}`}
-          >
-            {leftTab === "fulltext" &&
-              (hasPdf ? (
-                <PdfViewer
-                  url={fileUrl(paper.key, bodyFile!.name)}
-                  filename={bodyFile!.name}
-                  paperKey={paper.key}
-                />
-              ) : (
-                <div className="paper-detail-empty">No PDF available.</div>
-              ))}
-            {leftTab === "abstract" && summaryContent}
-          </div>
+          <Tabs
+            tabs={leftTabs}
+            activeTab={leftTab}
+            onTabChange={setLeftTab}
+            onClose={handleCloseFileTab}
+            keepMounted
+          />
         </div>
         {onSidebarResize && <ResizableHandle onResize={onSidebarResize} />}
         <div className="paper-tab-sidebar" style={{ width: sidebarWidth }}>
