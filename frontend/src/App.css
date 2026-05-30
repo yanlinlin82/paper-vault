@@ -511,6 +511,19 @@ body,
     color: var(--text-primary);
 }
 
+.shortcuts-section-row td {
+    border-top: 1px solid var(--border);
+    padding-top: 10px !important;
+}
+
+.shortcuts-section {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+
 .library-table-th-labels {
     width: 120px;
     min-width: 80px;
@@ -525,6 +538,7 @@ body,
 
 .library-table-row {
     cursor: default;
+    user-select: none;
 }
 
 .library-table-row:hover td {
@@ -532,6 +546,14 @@ body,
 }
 
 .library-table-row.selected td {
+    background: var(--bg-selected);
+}
+
+.library-table-row.checked td {
+    background: var(--bg-checked, rgba(26, 115, 232, 0.08));
+}
+
+.library-table-row.selected.checked td {
     background: var(--bg-selected);
 }
 
