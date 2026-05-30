@@ -10,6 +10,7 @@ import {
   restorePaper,
   deletePaperPermanently,
   emptyTrash,
+  translatePapersBatch,
 } from "./api";
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
@@ -103,6 +104,7 @@ export default function App() {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
+  const [translating, setTranslating] = useState(false);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
   /* ── Tab management ───────────────────────────────────────────── */
@@ -211,6 +213,22 @@ export default function App() {
     setSelectedKey((prev) => (prev && checkedKeys.has(prev) ? null : prev));
     await Promise.all([loadPapers(), loadAllPapers(), loadStats()]);
   }, [checkedKeys, loadPapers, loadAllPapers, loadStats]);
+
+  const handleBatchTranslate = useCallback(async () => {
+    const keys = Array.from(checkedKeys);
+    if (keys.length === 0) return;
+    setTranslating(true);
+    try {
+      await translatePapersBatch({ keys });
+      setCheckedKeys(new Set());
+      await Promise.all([loadPapers(), loadAllPapers()]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      alert(`Translation failed: ${msg}`);
+    } finally {
+      setTranslating(false);
+    }
+  }, [checkedKeys, loadPapers, loadAllPapers]);
 
   const handlePaperSidebarResize = useCallback((delta: number) => {
     setPaperSidebarWidth((w) => {
@@ -750,6 +768,13 @@ export default function App() {
                   )}
                   {view !== "trash" && checkedKeys.size > 0 && (
                     <>
+                      <button
+                        className="btn btn-secondary"
+                        disabled={translating}
+                        onClick={handleBatchTranslate}
+                      >
+                        {translating ? "Translating..." : "Translate"}
+                      </button>
                       <div
                         style={{
                           position: "relative",

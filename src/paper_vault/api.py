@@ -787,6 +787,45 @@ def ai_translate(req: TranslateRequest) -> dict:
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 
+class BatchTranslateRequest(BaseModel):
+    keys: list[str]
+    target_lang: str = "Chinese"
+
+
+@app.post("/api/ai/translate-batch")
+def ai_translate_batch(req: BatchTranslateRequest) -> dict:
+    """Batch translate papers by keys, looking up data from the repository."""
+    repo = get_repo()
+    results: list[dict] = []
+    errors: list[dict] = []
+    for key in req.keys:
+        rec = repo.load(key)
+        if rec is None:
+            errors.append({"key": key, "error": "Paper not found"})
+            continue
+        title = rec.fields.get("title", "")
+        abstract = rec.fields.get("abstract", "")
+        if not title and not abstract:
+            errors.append({"key": key, "error": "No title or abstract to translate"})
+            continue
+        try:
+            result = translate_title_abstract(title, abstract, target_lang=req.target_lang)
+            repo.save_ai_data(
+                key,
+                {"translate": {"result": result, "updated_at": datetime.now(UTC).isoformat()}},
+            )
+            results.append(
+                {
+                    "key": key,
+                    "title": result.get("title", ""),
+                    "abstract": result.get("abstract", ""),
+                }
+            )
+        except RuntimeError as exc:
+            errors.append({"key": key, "error": str(exc)})
+    return {"results": results, "errors": errors}
+
+
 class SummarizeRequest(BaseModel):
     key: str
     title: str
