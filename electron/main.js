@@ -296,6 +296,26 @@ function startVite() {
 
 function createWindow() {
   const saved = loadWindowState();
+
+  // Helper: determine if a URL should open inside the Electron window
+  // (local API / dev server) vs. in the system default browser.
+  function isInternalURL(url) {
+    try {
+      const parsed = new URL(url);
+      // Allow local API server
+      if (parsed.hostname === "127.0.0.1") {
+        const port = Number(parsed.port);
+        if (port === apiPort) return true;
+        if (!isPackaged && port === VITE_PORT) return true;
+      }
+      // Allow file:// protocol (packaged frontend)
+      if (parsed.protocol === "file:") return true;
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
   const windowOpts = {
     width: 1400,
     height: 900,
@@ -320,6 +340,27 @@ function createWindow() {
   windowOpts.webPreferences.additionalArguments = [`--api-port=${apiPort}`];
 
   mainWindow = new BrowserWindow(windowOpts);
+
+  // Intercept page navigation (e.g. <a> without target="_blank").
+  // If the URL is external, open it in the system browser.
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isInternalURL(url)) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+
+  // Intercept target="_blank" / window.open() requests.
+  // This is the path taken by DOI, URL, and file links in PaperDetail.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isInternalURL(url)) {
+      // Allow opening internal URLs in a new window
+      return { action: "allow" };
+    }
+    // Open external URLs in the system default browser
+    shell.openExternal(url);
+    return { action: "deny" };
+  });
 
   // Restore maximized state
   if (saved && saved.isMaximized) {
