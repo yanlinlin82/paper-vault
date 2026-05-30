@@ -795,6 +795,11 @@ export default function App() {
                 showTrashActions={view === "trash"}
                 checkedKeys={view !== "trash" ? checkedKeys : undefined}
                 onCheckChange={view !== "trash" ? setCheckedKeys : undefined}
+                onBatchLabel={
+                  view !== "trash"
+                    ? () => setShowBatchLabel((v) => !v)
+                    : undefined
+                }
               />
             </div>
           </>
