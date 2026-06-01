@@ -979,6 +979,63 @@ body,
     color: var(--text-muted);
 }
 
+/* ── Text file viewer ─────────────────────────────── */
+.file-viewer-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.file-viewer-text-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.file-viewer-text-filename {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-family: var(--font-mono, monospace);
+}
+
+.file-viewer-text-content {
+    flex: 1;
+    overflow: auto;
+    padding: 16px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    font-family: var(--font-mono, monospace);
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    tab-size: 2;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+}
+
+.file-viewer-text-content code {
+    font-family: inherit;
+}
+
+.file-viewer-text-loading,
+.file-viewer-text-error {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
 .paper-tab-sidebar {
     border-left: 1px solid var(--border-color);
     overflow: hidden;

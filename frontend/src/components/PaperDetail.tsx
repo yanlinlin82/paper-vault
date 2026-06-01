@@ -26,6 +26,7 @@ import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import AiPanel from "./AiPanel";
 import PdfViewer from "./PdfViewer";
+import { isTextFile, TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
 import ResizableHandle from "./ResizableHandle";
 
@@ -40,9 +41,10 @@ function getBodyFile(atts?: FileInfo[]): FileInfo | undefined {
   return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
-function getFileType(name: string): "pdf" | "image" | "other" {
+function getFileType(name: string): "pdf" | "image" | "text" | "other" {
   if (name.toLowerCase().endsWith(".pdf")) return "pdf";
   if (name.match(/\.(png|jpg|jpeg|gif|webp|bmp|tiff?)$/i)) return "image";
+  if (isTextFile(name)) return "text";
   return "other";
 }
 
@@ -125,7 +127,7 @@ export default function PaperDetail({
   interface FileTab {
     id: string;
     label: string;
-    type: "pdf" | "image" | "other";
+    type: "pdf" | "image" | "text" | "other";
   }
   const [openFileTabs, setOpenFileTabs] = useState<FileTab[]>([]);
 
@@ -847,7 +849,9 @@ export default function PaperDetail({
           className={
             ft.type === "pdf"
               ? "paper-tab-left-content paper-tab-left-content--pdf"
-              : "paper-tab-left-content"
+              : ft.type === "text"
+                ? "paper-tab-left-content paper-tab-left-content--text"
+                : "paper-tab-left-content"
           }
         >
           {ft.type === "pdf" ? (
@@ -864,6 +868,8 @@ export default function PaperDetail({
                 className="file-viewer-image-img"
               />
             </div>
+          ) : ft.type === "text" ? (
+            <TextViewer url={fileUrl(paper!.key, ft.id)} filename={ft.id} />
           ) : (
             <div className="file-viewer-other">
               <p className="file-viewer-other-text">
