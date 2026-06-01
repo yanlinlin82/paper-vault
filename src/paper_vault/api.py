@@ -523,6 +523,46 @@ def create_paper(data: dict):
     }
 
 
+@app.put("/api/papers/{key}", response_model=None)
+def update_paper(key: str, data: dict) -> dict | JSONResponse:
+    """Update an existing paper's fields (title, author, year, etc.).
+
+    Accepts ``entry_type`` and ``fields`` (key-value pairs of BibTeX fields).
+    The raw bib entry is regenerated automatically.
+    """
+    repo = get_repo()
+    rec = repo.load(key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+
+    entry_type = (data.get("entry_type") or "").strip() or rec.entry_type
+    fields = data.get("fields", {})
+    if not isinstance(fields, dict):
+        return JSONResponse({"error": "fields must be a dict"}, status_code=400)
+
+    # Merge with existing fields (only override provided keys)
+    merged = dict(rec.fields)
+    merged.update(fields)
+    # Remove empty values
+    merged = {k: v for k, v in merged.items() if v}
+
+    repo.save_fields(key, entry_type=entry_type, fields=merged, overwrite=True)
+
+    # Reload to get fresh data
+    updated = repo.load(key)
+    if updated is None:
+        return JSONResponse({"error": "Failed to reload paper"}, status_code=500)
+
+    return {
+        "key": updated.key,
+        "entry_type": updated.entry_type,
+        **updated.fields,
+        "raw_bib": updated.raw_bib,
+        "files": repo.list_files(key),
+        "has_notes": False,
+    }
+
+
 # ── Labels API ────────────────────────────────────────────────
 
 

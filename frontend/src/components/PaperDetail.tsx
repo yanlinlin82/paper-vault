@@ -19,6 +19,7 @@ import {
   fetchAiData,
   fetchNotes,
   saveNotes,
+  updatePaper,
 } from "../api";
 import type { DownloadResult } from "../api";
 import type { LabelInfo, FileInfo } from "../types";
@@ -130,6 +131,36 @@ export default function PaperDetail({
     type: "pdf" | "image" | "text" | "other";
   }
   const [openFileTabs, setOpenFileTabs] = useState<FileTab[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [editFields, setEditFields] = useState<Record<string, string>>({});
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+
+  // Populate editFields when entering edit mode
+  useEffect(() => {
+    if (editing && paper) {
+      const fields: Record<string, string> = {};
+      const keyNames = [
+        "title",
+        "author",
+        "year",
+        "journal",
+        "doi",
+        "url",
+        "volume",
+        "number",
+        "pages",
+        "publisher",
+        "abstract",
+      ];
+      for (const k of keyNames) {
+        const v = (paper as any)[k];
+        if (v) fields[k] = String(v);
+      }
+      setEditFields(fields);
+      setEditError("");
+    }
+  }, [editing, paper?.key]);
 
   // Reset tabs when paper changes
   useEffect(() => {
@@ -467,6 +498,26 @@ export default function PaperDetail({
     } catch {}
     setNotesSaving(false);
   }, [paper, notesContent]);
+
+  const handleSaveEdit = useCallback(async () => {
+    if (!paper) return;
+    setEditSaving(true);
+    setEditError("");
+    try {
+      await updatePaper(paper.key, { fields: editFields });
+      setEditing(false);
+      onRefresh();
+    } catch (e: unknown) {
+      setEditError(e instanceof Error ? e.message : "Failed to save");
+    } finally {
+      setEditSaving(false);
+    }
+  }, [paper, editFields, onRefresh]);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditing(false);
+    setEditError("");
+  }, []);
 
   /* ---- body file detection (before early return for hooks) ---- */
   const bodyFile = paper ? getBodyFile(paper.files) : undefined;
@@ -1314,8 +1365,102 @@ export default function PaperDetail({
     </div>
   );
 
+  const editContent = !paper ? null : editing ? (
+    <div className="detail-info">
+      <div className="detail-section">
+        <div className="detail-section-title">Edit Fields</div>
+        {editError && <div className="dialog-error">{editError}</div>}
+        {[
+          ["title", "Title"],
+          ["author", "Author"],
+          ["year", "Year"],
+          ["journal", "Journal"],
+          ["doi", "DOI"],
+          ["url", "URL"],
+          ["volume", "Volume"],
+          ["number", "Number"],
+          ["pages", "Pages"],
+          ["publisher", "Publisher"],
+        ].map(([field, label]) => (
+          <div className="detail-field" key={field}>
+            <span className="field-label">{label}</span>
+            <input
+              className="dialog-input"
+              type="text"
+              value={editFields[field] || ""}
+              onChange={(e) =>
+                setEditFields((prev) => ({ ...prev, [field]: e.target.value }))
+              }
+              disabled={editSaving}
+              style={{ width: "100%" }}
+            />
+          </div>
+        ))}
+        <div className="detail-field" key="abstract">
+          <span className="field-label">Abstract</span>
+          <textarea
+            className="dialog-input"
+            value={editFields["abstract"] || ""}
+            onChange={(e) =>
+              setEditFields((prev) => ({
+                ...prev,
+                abstract: e.target.value,
+              }))
+            }
+            disabled={editSaving}
+            style={{ width: "100%", minHeight: "80px", resize: "vertical" }}
+          />
+        </div>
+      </div>
+      <div className="sidebar-actions" style={{ gap: "8px" }}>
+        <button
+          className="btn btn-primary"
+          onClick={handleSaveEdit}
+          disabled={editSaving}
+          style={{ flex: 1 }}
+        >
+          {editSaving && <span className="spinner" />}
+          {editSaving ? "Saving..." : "Save"}
+        </button>
+        <button
+          className="btn"
+          onClick={handleCancelEdit}
+          disabled={editSaving}
+          style={{ flex: 1 }}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  ) : (
+    <div className="detail-info">
+      <div className="detail-section">
+        <div className="detail-section-title">Edit</div>
+        <p
+          style={{
+            fontSize: "13px",
+            color: "var(--text-secondary)",
+            margin: 0,
+          }}
+        >
+          Edit the paper&apos;s metadata fields.
+        </p>
+      </div>
+      <div className="sidebar-actions">
+        <button
+          className="btn btn-primary"
+          onClick={() => setEditing(true)}
+          style={{ width: "100%" }}
+        >
+          Edit fields
+        </button>
+      </div>
+    </div>
+  );
+
   const sidebarTabs = [
     { id: "info", label: "Info", content: infoContent },
+    { id: "edit", label: "Edit", content: editContent },
     { id: "files", label: "Files", content: filesContent },
     { id: "notes", label: "Notes", content: notesTabContent },
     { id: "ai", label: "AI", content: <AiPanel paper={paper} /> },
