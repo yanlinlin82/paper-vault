@@ -219,6 +219,22 @@ export async function createPaper(data: {
   return res.json();
 }
 
+export async function updatePaper(
+  key: string,
+  data: { entry_type?: string; fields: Record<string, string> },
+): Promise<Paper> {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function emptyTrash(): Promise<void> {
   const res = await fetch(`${BASE}/trash/empty`, { method: "POST" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
