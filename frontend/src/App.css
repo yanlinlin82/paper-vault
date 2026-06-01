@@ -2537,6 +2537,28 @@ body,
     color: #c5221f;
 }
 
+.dialog-browser-verify {
+    margin-top: 12px;
+    padding: 12px 16px;
+    border-radius: 6px;
+    background: #fff8e1;
+    border: 1px solid #ffe082;
+    color: #6d4c00;
+    text-align: center;
+}
+
+[data-theme="dark"] .dialog-browser-verify {
+    background: #332e00;
+    border-color: #665800;
+    color: #ffd54f;
+}
+
+.browser-verify-message {
+    margin: 0 0 10px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
 .dialog-preview {
     margin-top: 16px;
     border-top: 1px solid var(--border-color);

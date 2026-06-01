@@ -12,6 +12,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import urllib.request
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -19,9 +20,16 @@ import pytest
 
 from paper_vault.url_utils import (
     _clean_doi,
+    _jsonld_find,
+    _jsonld_get_authors,
+    _jsonld_get_keywords,
+    _jsonld_get_text,
+    _parse_jsonld,
     extract_id_from_url,
     extract_ids_from_html,
+    extract_metadata_from_html,
     fetch_page_ids,
+    fetch_page_metadata,
     load_patterns,
     lookup_from_url,
     match_url,
@@ -195,10 +203,14 @@ class TestMatchUrl:
         assert match_url("", default_patterns) is None
         assert match_url("not-a-url", default_patterns) is None
 
-    def test_nature_returns_none_falls_through(self, default_patterns) -> None:
-        """Nature URLs match a pattern but have extract_func, so return None."""
+    def test_nature_doi(self, default_patterns) -> None:
+        """Nature URLs extract DOI via doi_prefix."""
         url = "https://www.nature.com/articles/s41586-024-07123-4"
-        assert match_url(url, default_patterns) is None
+        assert match_url(url, default_patterns) == ("doi", "10.1038/s41586-024-07123-4")
+
+        # d41586 Nature News articles also work
+        url2 = "https://www.nature.com/articles/d41586-026-01706-2"
+        assert match_url(url2, default_patterns) == ("doi", "10.1038/d41586-026-01706-2")
 
     def test_elsevier_returns_none_falls_through(self, default_patterns) -> None:
         url = "https://www.sciencedirect.com/science/article/pii/S0006291X24012345"
@@ -494,6 +506,277 @@ class TestCleanDoi:
     def test_clean_idempotent(self) -> None:
         clean = "10.1000/clean.test"
         assert _clean_doi(clean) == clean
+
+
+# ── Article metadata extraction ────────────────────────────────
+
+
+_LONG = (
+    "Science sleuths uncover more than 100 suspicious images in Thermo Fisher antibody catalogue"
+)
+_DESC = (
+    "Scientists have long worried about the reliability "
+    "of commercial antibodies, and the latest findings "
+    "have sparked fresh concerns."
+)
+_JSONLD = (
+    '{"mainEntity":{'
+    '"headline":"' + _LONG + '",'
+    '"description":"' + _DESC + '",'
+    '"datePublished":"2026-05-29T00:00:00Z",'
+    '"dateModified":"2026-05-29T00:00:00Z",'
+    '"sameAs":"https://doi.org/10.1038/d41586-026-01706-2",'
+    '"keywords":["Ethics","Lab life","Scientific community","Science"],'
+    '"image":["https://images.nature.com/lw1200/magazine-assets/'  # noqa: E501
+    'd41586-026-01706-2/d41586-026-01706-2_52489364.jpg"],'
+    '"isPartOf":{"name":"Nature","@type":["Periodical"]},'
+    '"publisher":{"name":"Nature Publishing Group UK",'
+    '"@type":"Organization"},'
+    '"author":[{"name":"Dan Garisto","@type":"Person"}],'
+    '"isAccessibleForFree":true,'
+    '"@type":"NewsArticle"},'
+    '"@context":"https://schema.org",'
+    '"@type":"WebPage"}'
+)
+NATURE_HTML_SNIPPET = f"""<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="canonical" href="https://www.nature.com/articles/d41586-026-01706-2">
+<title>{_LONG}</title>
+<meta name="dc.title" content="{_LONG}"/>
+<meta name="dc.source" content="Nature 2026"/>
+<meta name="dc.publisher" content="Nature Publishing Group"/>
+<meta name="dc.date" content="2026-05-29"/>
+<meta name="dc.type" content="News"/>
+<meta name="dc.language" content="En"/>
+<meta name="dc.description" content="{_DESC}"/>
+<meta name="dc.creator" content="Garisto, Dan"/>
+<meta name="dc.subject" content="Ethics"/>
+<meta name="dc.subject" content="Lab life"/>
+<meta name="dc.subject" content="Scientific community"/>
+<meta name="citation_journal_title" content="Nature"/>
+<meta name="citation_doi" content="10.1038/d41586-026-01706-2"/>
+<meta property="og:image" content="https://media.nature.com/lw1200/magazine-assets/d41586-026-01706-2/d41586-026-01706-2_52489364.jpg"/>
+<meta name="robots" content="max-image-preview:large">
+<script type="application/ld+json">{_JSONLD}</script>
+</head>
+<body></body>
+</html>"""
+
+
+class TestParseJsonld:
+    def test_parses_single_object(self) -> None:
+        html = '<script type="application/ld+json">{"@type": "Article", "name": "Test"}</script>'
+        result = _parse_jsonld(html)
+        assert len(result) == 1
+        assert result[0]["@type"] == "Article"
+
+    def test_parses_array(self) -> None:
+        html = '<script type="application/ld+json">[{"@type": "A"}, {"@type": "B"}]</script>'
+        result = _parse_jsonld(html)
+        assert len(result) == 2
+
+    def test_skips_invalid_json(self) -> None:
+        html = '<script type="application/ld+json">{invalid}</script>'
+        result = _parse_jsonld(html)
+        assert result == []
+
+    def test_no_jsonld_blocks(self) -> None:
+        html = "<html><head></head><body></body></html>"
+        result = _parse_jsonld(html)
+        assert result == []
+
+    def test_parses_nature_snippet(self) -> None:
+        result = _parse_jsonld(NATURE_HTML_SNIPPET)
+        assert len(result) == 1  # single JSON-LD block with WebPage + mainEntity
+
+
+class TestJsonldFind:
+    def test_finds_exact_type(self) -> None:
+        data = [
+            {"@type": "WebPage"},
+            {"@type": "NewsArticle", "headline": "Found"},
+        ]
+        result = _jsonld_find(data, "NewsArticle")
+        assert result is not None
+        assert result["headline"] == "Found"
+
+    def test_falls_back_to_article_like(self) -> None:
+        data = [{"@type": "ScholarlyArticle", "headline": "Fallback"}]
+        result = _jsonld_find(data, "NewsArticle")
+        assert result is not None
+        assert result["headline"] == "Fallback"
+
+    def test_returns_first_if_no_match(self) -> None:
+        data = [{"@type": "BreadcrumbList"}, {"@type": "Person"}]
+        result = _jsonld_find(data, "NewsArticle")
+        assert result is not None
+        assert result["@type"] == "BreadcrumbList"
+
+    def test_returns_none_for_empty(self) -> None:
+        assert _jsonld_find([]) is None
+
+
+class TestJsonldGetText:
+    def test_string_value(self) -> None:
+        obj = {"headline": "My Title", "name": "Ignored"}
+        assert _jsonld_get_text(obj, "headline", "name") == "My Title"
+
+    def test_list_value(self) -> None:
+        obj = {"name": ["First", "Second"]}
+        assert _jsonld_get_text(obj, "name") == "First"
+
+    def test_empty_missing(self) -> None:
+        assert _jsonld_get_text({}, "headline", "name") == ""
+
+
+class TestJsonldGetAuthors:
+    def test_extracts_names(self) -> None:
+        obj = {"author": [{"name": "Alice Lee"}, {"name": "Bob Chen"}]}
+        assert _jsonld_get_authors(obj) == ["Alice Lee", "Bob Chen"]
+
+    def test_empty_if_no_authors(self) -> None:
+        assert _jsonld_get_authors({}) == []
+
+    def test_skips_non_dict_entries(self) -> None:
+        obj = {"author": [{"name": "Alice"}, "not a dict"]}
+        assert _jsonld_get_authors(obj) == ["Alice"]
+
+
+class TestJsonldGetKeywords:
+    def test_comma_separated_string(self) -> None:
+        obj = {"keywords": "Ethics, Lab life, Science"}
+        assert _jsonld_get_keywords(obj) == ["Ethics", "Lab life", "Science"]
+
+    def test_list_of_strings(self) -> None:
+        obj = {"keywords": ["Ethics", "Lab life"]}
+        assert _jsonld_get_keywords(obj) == ["Ethics", "Lab life"]
+
+    def test_empty(self) -> None:
+        assert _jsonld_get_keywords({}) == []
+
+
+class TestExtractMetadataFromHtml:
+    def test_full_nature_article(self) -> None:
+        """Extract from the Nature article HTML snippet."""
+        meta = extract_metadata_from_html(
+            NATURE_HTML_SNIPPET,
+            source_url="https://www.nature.com/articles/d41586-026-01706-2",
+        )
+        assert meta.title == (
+            "Science sleuths uncover more than 100 suspicious images "
+            "in Thermo Fisher antibody catalogue"
+        )
+        assert meta.description == (
+            "Scientists have long worried about the reliability "
+            "of commercial antibodies, and the latest findings "
+            "have sparked fresh concerns."
+        )
+        assert meta.authors == ["Dan Garisto"]
+        assert meta.date_published == "2026-05-29T00:00:00Z"
+        assert meta.journal == "Nature"
+        assert meta.doi == "10.1038/d41586-026-01706-2"
+        assert "Ethics" in meta.keywords
+        assert "Lab life" in meta.keywords
+        assert "Scientific community" in meta.keywords
+        assert meta.publisher == "Nature Publishing Group UK"
+        assert meta.language == "En"
+        assert meta.article_type == "NewsArticle"
+        assert meta.image.startswith("https://")
+        assert meta.is_open_access is True
+        assert meta.url == "https://www.nature.com/articles/d41586-026-01706-2"
+
+    def test_meta_tags_only_no_jsonld(self) -> None:
+        """Fallback to meta tags when no JSON-LD is present."""
+        html = """<html>
+<head>
+<title>Page Title</title>
+<meta name="dc.title" content="Fallback Title"/>
+<meta name="dc.creator" content="Author, First"/>
+<meta name="dc.date" content="2025-01-15"/>
+<meta name="citation_journal_title" content="Test Journal"/>
+<meta name="dc.description" content="A test description."/>
+<meta name="dc.subject" content="topic1, topic2"/>
+</head>
+<body></body>
+</html>"""
+        meta = extract_metadata_from_html(html)
+        assert meta.title == "Fallback Title"
+        assert meta.authors == ["Author, First"]
+        assert meta.date_published == "2025-01-15"
+        assert meta.journal == "Test Journal"
+        assert meta.description == "A test description."
+        assert meta.keywords == ["topic1", "topic2"]
+
+    def test_title_tag_fallback(self) -> None:
+        """Fallback to <title> tag when no dc.title or JSON-LD."""
+        html = "<html><head><title>  Just a Title  </title></head></html>"
+        meta = extract_metadata_from_html(html)
+        assert meta.title == "Just a Title"
+
+    def test_empty_html(self) -> None:
+        meta = extract_metadata_from_html("")
+        assert meta.title == ""
+        assert meta.authors == []
+        assert meta.keywords == []
+        assert meta.is_open_access is None
+
+    def test_no_doi_in_html(self) -> None:
+        html = "<html><head><title>No DOI</title></head></html>"
+        meta = extract_metadata_from_html(html)
+        assert meta.doi == ""
+
+    def test_extracts_open_access_from_jsonld(self) -> None:
+        html = (
+            '<script type="application/ld+json">'
+            '{"@type":"Article","isAccessibleForFree":false}</script>'
+        )
+        meta = extract_metadata_from_html(html)
+        assert meta.is_open_access is False
+
+    def test_extracts_language_from_html_tag(self) -> None:
+        html = '<html lang="fr"><head><title>Bonjour</title></head></html>'
+        meta = extract_metadata_from_html(html)
+        assert meta.language == "fr"
+
+
+class TestFetchPageMetadata:
+    @patch("paper_vault.url_utils.urllib.request.urlopen")
+    def test_fetch_and_extract(self, mock_urlopen: Mock) -> None:
+        mock_response = Mock()
+        mock_response.read.return_value = NATURE_HTML_SNIPPET.encode("utf-8")
+        mock_urlopen.return_value.__enter__.return_value = mock_response
+
+        meta = fetch_page_metadata("https://www.nature.com/articles/d41586-026-01706-2")
+        assert meta.title == (
+            "Science sleuths uncover more than 100 suspicious images "
+            "in Thermo Fisher antibody catalogue"
+        )
+        assert meta.authors == ["Dan Garisto"]
+        assert meta.doi == "10.1038/d41586-026-01706-2"
+        assert meta.is_open_access is True
+
+    @patch("paper_vault.url_utils.urllib.request.urlopen")
+    def test_network_error_returns_empty(self, mock_urlopen: Mock) -> None:
+        from urllib.error import URLError
+
+        mock_urlopen.side_effect = URLError("Connection failed")
+
+        meta = fetch_page_metadata("https://example.com/article")
+        assert meta.title == ""
+        assert meta.url == "https://example.com/article"
+
+    @patch("paper_vault.url_utils.urllib.request.urlopen")
+    def test_sends_proper_headers(self, mock_urlopen: Mock) -> None:
+        mock_response = Mock()
+        mock_response.read.return_value = b"<html><head><title>OK</title></head></html>"
+        mock_urlopen.return_value.__enter__.return_value = mock_response
+
+        fetch_page_metadata("https://nature.com/articles/test")
+        request = mock_urlopen.call_args[0][0]
+        assert isinstance(request, urllib.request.Request)
+        assert request.get_full_url() == "https://nature.com/articles/test"
+        mock_urlopen.assert_called_once()
 
 
 # ── Round-trip examples from the specification ────────────────────

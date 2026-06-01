@@ -23,6 +23,18 @@ export interface Paper {
   added_at?: string;
   last_read_at?: string;
   deleted_at?: string;
+
+  /** Set when the publisher page requires browser verification (CAPTCHA). */
+  requires_browser?: boolean;
+  /** URL to open in the browser for verification. */
+  browser_url?: string;
+  /** Human-readable message about the verification requirement. */
+  browser_message?: string;
+
+  /** Set when the URL could not be looked up, but can be added as a fallback. */
+  url_fallback?: boolean;
+  /** Suggested display title for the fallback entry. */
+  url_suggestion?: string;
 }
 
 export interface FileInfo {
