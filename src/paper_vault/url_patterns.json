@@ -72,11 +72,11 @@
   },
   {
     "name": "nature-doi-path",
-    "url_pattern": "^https?://(?:www\\.)?nature\\.com/articles/[\\w-]+$",
+    "url_pattern": "^https?://(?:www\\.)?nature\\.com/articles/([\\w-]+)$",
     "id_type": "doi",
-    "id_group": 0,
-    "extract_func": "fetch_page_meta",
-    "description": "Nature article page, DOI found via HTML meta tags"
+    "id_group": 1,
+    "doi_prefix": "10.1038/",
+    "description": "Nature article page, DOI derived from URL path"
   },
   {
     "name": "elsevier-doi-path",

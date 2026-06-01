@@ -173,6 +173,33 @@ export async function lookupPaper(id: string): Promise<Paper> {
   return res.json();
 }
 
+export interface WebPageMeta {
+  title: string;
+  description?: string;
+  keywords?: string[];
+  doi?: string;
+  journal?: string;
+  authors?: string[];
+  date_published?: string;
+  publisher?: string;
+  language?: string;
+  key: string;
+  url: string;
+}
+
+export async function extractWebPage(url: string): Promise<WebPageMeta> {
+  const res = await fetch(`${BASE}/pages/extract`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function createPaper(data: {
   key: string;
   entry_type: string;

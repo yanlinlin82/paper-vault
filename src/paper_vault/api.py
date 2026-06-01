@@ -19,7 +19,12 @@ from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_file
 from paper_vault.repository import PaperRepository
-from paper_vault.url_utils import extract_id_from_url_or_fetch
+from paper_vault.url_utils import (
+    doi_to_article_url,
+    extract_id_from_url_or_fetch,
+    fetch_page_metadata,
+    fetch_page_metadata_detailed,
+)
 
 app = FastAPI(title="Paper Vault API")
 
@@ -319,23 +324,39 @@ def lookup_paper(data: dict):
     if url_result:
         _, clean_id = url_result
     elif raw.startswith(("http://", "https://")):
-        return JSONResponse(
-            {
-                "error": (
-                    "Could not access the page to extract a paper ID. "
-                    "The site may require authentication or block automated requests. "
-                    "Try entering the DOI / ID directly instead."
-                )
-            },
-            status_code=400,
-        )
+        # URL entered but no ID could be extracted — offer fallback
+        meta = fetch_page_metadata(raw)
+        return {
+            "url_fallback": True,
+            "url": raw,
+            "title": meta.title or "",
+            "url_suggestion": (
+                "This URL could not be matched to a known paper ID. "
+                "You can still add it as a web page entry."
+            ),
+        }
     else:
         clean_id = raw  # treat raw input as a direct ID
 
-    # 2. Look up the ID
+    # 2. Look up the ID via CrossRef / PubMed / arXiv API
     try:
         entry = lookup_id(clean_id)
     except ValueError:
+        # DOI/ID not recognized by CrossRef — try as URL fallback
+        if clean_id.startswith("10."):
+            article_url = doi_to_article_url(clean_id)
+            if article_url:
+                meta = fetch_page_metadata(article_url)
+                return {
+                    "url_fallback": True,
+                    "url": article_url,
+                    "title": meta.title or "",
+                    "doi": clean_id,
+                    "url_suggestion": (
+                        "Could not find metadata for this DOI. "
+                        "You can still add it as a web page entry."
+                    ),
+                }
         return JSONResponse(
             {
                 "error": (
@@ -346,6 +367,21 @@ def lookup_paper(data: dict):
             status_code=400,
         )
     except urllib.error.HTTPError as exc:
+        # API lookup failed — try URL fallback for DOIs
+        if clean_id.startswith("10."):
+            article_url = doi_to_article_url(clean_id)
+            if article_url:
+                meta = fetch_page_metadata(article_url)
+                return {
+                    "url_fallback": True,
+                    "url": article_url,
+                    "title": meta.title or "",
+                    "doi": clean_id,
+                    "url_suggestion": (
+                        f"Metadata lookup failed (HTTP {exc.code}). "
+                        "You can still add it as a web page entry."
+                    ),
+                }
         return JSONResponse(
             {"error": f"Lookup failed: HTTP {exc.code} ({exc.reason})"},
             status_code=502,
@@ -353,13 +389,75 @@ def lookup_paper(data: dict):
     except Exception as exc:
         return JSONResponse({"error": f"Lookup failed: {exc}"}, status_code=502)
 
-    return {
+    result: dict = {
         "key": entry.key,
         "entry_type": entry.entry_type,
         **entry.fields,
         "raw_bib": entry.raw,
         "files": [],
         "has_notes": False,
+    }
+
+    # 3. Try to get richer metadata from the publisher's article page
+    #    (e.g. description, keywords, open access status)
+    if clean_id.startswith("10."):
+        article_url = doi_to_article_url(clean_id)
+        if article_url:
+            meta, captcha = fetch_page_metadata_detailed(article_url)
+            if captcha:
+                result["requires_browser"] = True
+                result["browser_url"] = article_url
+                result["browser_message"] = (
+                    "This site requires browser verification. "
+                    "Open the link in your browser to complete the check."
+                )
+            elif meta.title:
+                # Supplement CrossRef metadata with richer page metadata
+                if meta.description and "abstract" not in result:
+                    result["abstract"] = meta.description
+                if meta.keywords and "keywords" not in result:
+                    result["keywords"] = ", ".join(meta.keywords)
+                if meta.is_open_access is not None and "is_open_access" not in result:
+                    result["is_open_access"] = meta.is_open_access
+                if meta.date_published and "year" in result:
+                    result["date_published"] = meta.date_published
+
+    return result
+
+
+@app.post("/api/pages/extract")
+def extract_page_metadata(data: dict):
+    """Fetch a URL and extract metadata from its HTML.
+
+    Used when adding a web page as a fallback entry.
+    Returns title, description, keywords, and a generated BibTeX key.
+    """
+    url = (data.get("url") or "").strip()
+    if not url:
+        return JSONResponse({"error": "No URL provided"}, status_code=400)
+    if not url.startswith(("http://", "https://")):
+        return JSONResponse({"error": "Not a valid URL"}, status_code=400)
+
+    meta = fetch_page_metadata(url)
+    import re
+
+    title = meta.title or url
+    key = re.sub(r"[^a-z0-9_]", "", title.lower()[:40].replace(" ", "_"))
+    if not key:
+        key = "webpage"
+
+    return {
+        "title": title,
+        "description": meta.description,
+        "keywords": meta.keywords,
+        "doi": meta.doi,
+        "journal": meta.journal,
+        "authors": meta.authors,
+        "date_published": meta.date_published,
+        "publisher": meta.publisher,
+        "language": meta.language,
+        "key": key,
+        "url": url,
     }
 
 

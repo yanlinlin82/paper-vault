@@ -36,6 +36,7 @@ import logging
 import re
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,89 @@ logger = logging.getLogger(__name__)
 _PATTERNS_FILE = Path(__file__).resolve().parent / "url_patterns.json"
 
 # ── HTML meta-tag / text patterns ─────────────────────────────────
+
+# Meta tag patterns for metadata extraction (used by fetch_page_metadata)
+META_TITLE_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:dc\.title|citation_title|og:title|twitter:title)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_DESCRIPTION_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:dc\.description|citation_abstract|og:description|twitter:description|description)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_AUTHOR_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:dc\.creator|citation_author(?:\[?\d*\]?)?)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_DATE_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:dc\.date|citation_date|citation_publication_date|date)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_JOURNAL_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:citation_journal_title|dc\.source|prism\.publicationName)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_KEYWORDS_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:citation_keywords|dc\.subject|keywords)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_PUBLISHER_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:dc\.publisher|citation_publisher|prism\.copyright)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_LANGUAGE_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:dc\.language|citation_language)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_TYPE_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:dc\.type|citation_type|prism\.section)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_IMAGE_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
+    r"(?:og:image|twitter:image)"
+    r'["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+META_ROBOTS_PATTERN = re.compile(
+    r'<\s*meta\s+[^>]*?name\s*=\s*["\']robots["\'][^>]*?content\s*=\s*["\']\s*(.+?)\s*["\']',
+    re.IGNORECASE,
+)
+
+# JSON-LD script block pattern
+JSONLD_PATTERN = re.compile(
+    r'<script\s+[^>]*?type\s*=\s*["\']application/ld\+json["\'][^>]*?>'
+    r"\s*(.*?)\s*</script>",
+    re.IGNORECASE | re.DOTALL,
+)
 
 META_DOI_PATTERN = re.compile(
     r'<\s*meta\s+[^>]*?(?:name|property)\s*=\s*["\']'
@@ -84,6 +168,78 @@ TEXT_ARXIV_PATTERN = re.compile(r"\b(\d{4}\.\d{4,5}(?:v\d+)?)\b")
 TEXT_PMCID_PATTERN = re.compile(r"\b(PMC\d+)\b", re.IGNORECASE)
 
 USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
+
+# ── CAPTCHA / bot-detection patterns ─────────────────────────────
+
+# HTTP status codes that typically indicate bot blocking
+CAPTCHA_STATUS_CODES = {403, 503}
+
+# HTML body patterns that suggest a CAPTCHA / challenge page
+CAPTCHA_BODY_PATTERNS = [
+    re.compile(r"captcha", re.IGNORECASE),
+    re.compile(r"cf-challenge", re.IGNORECASE),
+    re.compile(r"challenge-platform", re.IGNORECASE),
+    re.compile(r"Just a moment", re.IGNORECASE),
+    re.compile(r"checking your browser", re.IGNORECASE),
+    re.compile(r"verifying you are human", re.IGNORECASE),
+    re.compile(r"__cf_chl_f_tk", re.IGNORECASE),
+    re.compile(r"attention.*required", re.IGNORECASE),
+    re.compile(r"blocked.*(?:request|access)", re.IGNORECASE),
+    re.compile(r"access.*denied", re.IGNORECASE),
+]
+
+CAPTCHA_TITLE_PATTERNS = [
+    re.compile(r"Just a moment", re.IGNORECASE),
+    re.compile(r"Please wait", re.IGNORECASE),
+    re.compile(r"Attention Required", re.IGNORECASE),
+    re.compile(r"Access Denied", re.IGNORECASE),
+    re.compile(r"Bot Detection", re.IGNORECASE),
+]
+
+# ── DOI → article URL helpers ────────────────────────────────────
+
+# Known publisher URL patterns for resolving DOIs to article pages
+_PUBLISHER_URL_PATTERNS: dict[str, str] = {
+    "nature.com": "https://www.nature.com/articles/{suffix}",
+}
+
+
+def doi_to_article_url(doi: str) -> str | None:
+    """Resolve a DOI to a publisher article page URL.
+
+    Returns ``None`` if no known pattern matches the DOI.
+    """
+    doi = doi.strip()
+    for domain, template in _PUBLISHER_URL_PATTERNS.items():
+        if domain in doi:
+            suffix = doi.split("/", 1)[-1]
+            return template.format(suffix=urllib.request.quote(suffix, safe=""))
+    return None
+
+
+def _is_captcha_body(html: str) -> bool:
+    """Check if the HTML body indicates a CAPTCHA / challenge page."""
+    if any(p.search(html) for p in CAPTCHA_BODY_PATTERNS):
+        return True
+    m = re.search(r"<title>\s*(.+?)\s*</title>", html, re.IGNORECASE | re.DOTALL)
+    if m:
+        title = m.group(1).strip()
+        if any(p.search(title) for p in CAPTCHA_TITLE_PATTERNS):
+            return True
+    return False
+
+
+def _check_captcha(
+    url: str,
+    status_code: int = 200,
+    html: str = "",
+) -> bool:
+    """Detect if a response indicates a CAPTCHA / browser challenge."""
+    if status_code in CAPTCHA_STATUS_CODES:
+        return True
+    if html and _is_captcha_body(html):
+        return True
+    return False
 
 
 # ── Pattern loading ───────────────────────────────────────────────
@@ -130,6 +286,7 @@ def load_patterns(patterns_path: str | Path | None = None) -> list[dict[str, Any
                 "regex": compiled,
                 "id_type": entry["id_type"],
                 "id_group": entry.get("id_group", 1),
+                "doi_prefix": entry.get("doi_prefix", ""),
                 "extract_func": entry.get("extract_func"),
                 "description": entry.get("description", ""),
             }
@@ -186,6 +343,9 @@ def match_url(
         if id_group > 0 and id_group <= m.lastindex:
             clean_id = m.group(id_group).strip()
             if clean_id:
+                doi_prefix = pat.get("doi_prefix", "")
+                if doi_prefix:
+                    clean_id = f"{doi_prefix}{clean_id}"
                 return (pat["id_type"], clean_id)
 
     return None
@@ -347,6 +507,397 @@ def _clean_doi(raw: str) -> str:
     return raw.strip()
 
 
+# ── Article metadata extraction (from HTML pages) ────────────────
+
+
+@dataclass(slots=True)
+class ArticleMetadata:
+    """Rich metadata extracted from an article HTML page.
+
+    Fields are optional (empty string / empty list) when not found.
+    """
+
+    title: str = ""
+    description: str = ""
+    authors: list[str] = field(default_factory=list)
+    date_published: str = ""
+    journal: str = ""
+    doi: str = ""
+    url: str = ""
+    keywords: list[str] = field(default_factory=list)
+    publisher: str = ""
+    language: str = ""
+    article_type: str = ""
+    image: str = ""
+    is_open_access: bool | None = None
+
+
+def _parse_jsonld(html: str) -> list[dict[str, Any]]:
+    """Parse all JSON-LD blocks from HTML and return as a list of dicts."""
+    results: list[dict[str, Any]] = []
+    for m in JSONLD_PATTERN.finditer(html):
+        raw = m.group(1).strip()
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        # Handle both single objects and arrays
+        if isinstance(data, list):
+            results.extend(data)
+        else:
+            results.append(data)
+    return results
+
+
+def _jsonld_find(
+    data: list[dict[str, Any]],
+    *type_names: str,
+) -> dict[str, Any] | None:
+    """Find the first JSON-LD block matching one of *type_names (e.g. "NewsArticle").
+
+    When a matching block has a ``mainEntity`` key (Nature-style), the nested
+    object is returned instead.  Falls back to any article-like type, then the
+    first block.
+    """
+
+    def _unwrap(obj: dict[str, Any]) -> dict[str, Any]:
+        """Unwrap mainEntity if present."""
+        main = obj.get("mainEntity")
+        if isinstance(main, dict):
+            return main
+        return obj
+
+    # Exact match first
+    for entry in data:
+        entry_type = entry.get("@type", "")
+        if isinstance(entry_type, str) and entry_type in type_names:
+            return _unwrap(entry)
+        if isinstance(entry_type, list):
+            for t in entry_type:
+                if t in type_names:
+                    return _unwrap(entry)
+
+    # Fallback: any type that looks like an article
+    article_like = {"Article", "WebPage", "ScholarlyArticle", "SocialMediaPosting"}
+    for entry in data:
+        entry_type = entry.get("@type", "")
+        if isinstance(entry_type, str) and entry_type in article_like:
+            return _unwrap(entry)
+        if isinstance(entry_type, list):
+            for t in entry_type:
+                if t in article_like:
+                    return _unwrap(entry)
+
+    # Last resort: first entry
+    return _unwrap(data[0]) if data else None
+
+
+def _jsonld_get_text(obj: dict[str, Any], *keys: str) -> str:
+    """Get the first string value from obj following *keys in order."""
+    for key in keys:
+        val = obj.get(key)
+        if isinstance(val, str):
+            return val.strip()
+        if isinstance(val, list) and val and isinstance(val[0], str):
+            return val[0].strip()
+        if isinstance(val, dict):
+            nested = val.get("@value")
+            if isinstance(nested, str):
+                return nested.strip()
+    return ""
+
+
+def _jsonld_get_authors(obj: dict[str, Any]) -> list[str]:
+    """Extract author names from a JSON-LD object."""
+    authors: list[str] = []
+    for author in obj.get("author", []):
+        if isinstance(author, dict):
+            name = author.get("name", "")
+            if name:
+                authors.append(str(name).strip())
+    return authors
+
+
+def _jsonld_get_keywords(obj: dict[str, Any]) -> list[str]:
+    """Extract keywords from a JSON-LD object."""
+    keywords: list[str] = []
+    raw = obj.get("keywords", "")
+    if isinstance(raw, str):
+        keywords = [k.strip() for k in raw.split(",") if k.strip()]
+    elif isinstance(raw, list):
+        keywords = [str(k).strip() for k in raw if k]
+    return keywords
+
+
+def _jsonld_get_images(obj: dict[str, Any]) -> list[str]:
+    """Extract image URLs from a JSON-LD object."""
+    images: list[str] = []
+    raw = obj.get("image", [])
+    if isinstance(raw, str):
+        images.append(raw.strip())
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str):
+                images.append(item.strip())
+            elif isinstance(item, dict):
+                url = item.get("url", "")
+                if url:
+                    images.append(str(url).strip())
+    return images
+
+
+def extract_metadata_from_html(html: str, source_url: str = "") -> ArticleMetadata:
+    """Parse HTML content and extract rich article metadata.
+
+    Sources (in priority order for each field):
+    * ``<script type="application/ld+json">`` (JSON-LD structured data)
+    * HTML ``<meta>`` tags (``dc.*``, ``citation_*``, ``og:*``, ``twitter:*``)
+    * ``<title>`` tag (fallback for title)
+
+    Parameters
+    ----------
+    html:
+        Raw HTML content of the page.
+    source_url:
+        Optional source URL, stored in the result for provenance.
+
+    Returns
+    -------
+    ArticleMetadata
+        Populated with whatever metadata could be extracted.
+    """
+    meta = ArticleMetadata(url=source_url)
+
+    # ── 1. JSON-LD (richest source) ───────────────────────────
+    jsonld = _parse_jsonld(html)
+    ld = _jsonld_find(
+        jsonld,
+        "NewsArticle",
+        "ScholarlyArticle",
+        "Article",
+        "SocialMediaPosting",
+        "WebPage",
+    )
+    if ld is not None:
+        if not meta.title:
+            meta.title = _jsonld_get_text(ld, "headline", "name", "title", "alternativeHeadline")
+        if not meta.description:
+            meta.description = _jsonld_get_text(ld, "description", "abstract")
+        if not meta.authors:
+            meta.authors = _jsonld_get_authors(ld)
+        if not meta.date_published:
+            meta.date_published = _jsonld_get_text(
+                ld, "datePublished", "dateCreated", "dateModified"
+            )
+        if not meta.journal:
+            # journal name may be nested in isPartOf
+            part_of = ld.get("isPartOf", {})
+            if isinstance(part_of, dict):
+                meta.journal = _jsonld_get_text(part_of, "name", "headline")
+            elif isinstance(part_of, list) and part_of:
+                meta.journal = _jsonld_get_text(part_of[0], "name", "headline")
+        if not meta.doi:
+            # Some JSON-LD uses sameAs for DOI URLs
+            same_as = ld.get("sameAs", "")
+            if isinstance(same_as, str) and "doi.org/" in same_as:
+                _, _, raw_doi = same_as.rpartition("doi.org/")
+                if raw_doi:
+                    meta.doi = raw_doi.strip()
+        if not meta.keywords:
+            meta.keywords = _jsonld_get_keywords(ld)
+        if not meta.publisher:
+            pub = ld.get("publisher", {})
+            if isinstance(pub, dict):
+                meta.publisher = _jsonld_get_text(pub, "name")
+        if not meta.language:
+            meta.language = _jsonld_get_text(ld, "inLanguage")
+        if not meta.article_type:
+            entry_type = ld.get("@type", "")
+            if isinstance(entry_type, str):
+                meta.article_type = entry_type
+            elif isinstance(entry_type, list):
+                meta.article_type = ", ".join(entry_type)
+        if not meta.image:
+            images = _jsonld_get_images(ld)
+            if images:
+                meta.image = images[0]
+        if meta.is_open_access is None:
+            oa = ld.get("isAccessibleForFree")
+            if isinstance(oa, bool):
+                meta.is_open_access = oa
+            elif isinstance(oa, str):
+                meta.is_open_access = oa.lower() in ("true", "1")
+
+    # ── 2. HTML meta tags (fallback / supplement) ──────────────
+
+    def _first_match(pattern: re.Pattern[str]) -> str:
+        m = pattern.search(html)
+        return m.group(1).strip() if m else ""
+
+    def _all_matches(pattern: re.Pattern[str]) -> list[str]:
+        return [m.group(1).strip() for m in pattern.finditer(html)]
+
+    if not meta.title:
+        meta.title = _first_match(META_TITLE_PATTERN)
+        # Fallback: <title> tag
+        if not meta.title:
+            m = re.search(r"<title>\s*(.+?)\s*</title>", html, re.IGNORECASE | re.DOTALL)
+            if m:
+                meta.title = m.group(1).strip()
+
+    if not meta.description:
+        meta.description = _first_match(META_DESCRIPTION_PATTERN)
+
+    if not meta.authors:
+        meta.authors = _all_matches(META_AUTHOR_PATTERN)
+
+    if not meta.date_published:
+        meta.date_published = _first_match(META_DATE_PATTERN)
+
+    if not meta.journal:
+        meta.journal = _first_match(META_JOURNAL_PATTERN)
+
+    if not meta.doi:
+        doi_matches = [d["clean_id"] for d in extract_ids_from_html(html) if d["id_type"] == "doi"]
+        if doi_matches:
+            meta.doi = doi_matches[0]
+
+    if not meta.keywords:
+        kw = _first_match(META_KEYWORDS_PATTERN)
+        if kw:
+            meta.keywords = [k.strip() for k in kw.split(",") if k.strip()]
+
+    if not meta.publisher:
+        meta.publisher = _first_match(META_PUBLISHER_PATTERN)
+        # Prism copyright often holds "2026 Springer Nature Limited" - strip year prefix
+        if meta.publisher:
+            m2 = re.match(r"\d{4}\s+(.+)", meta.publisher)
+            if m2:
+                meta.publisher = m2.group(1).strip()
+
+    if not meta.language:
+        meta.language = _first_match(META_LANGUAGE_PATTERN)
+        if not meta.language:
+            m = re.search(r'<html\s+[^>]*?lang\s*=\s*["\']([\w-]+)["\']', html, re.IGNORECASE)
+            if m:
+                meta.language = m.group(1).strip()
+
+    if not meta.article_type:
+        meta.article_type = _first_match(META_TYPE_PATTERN)
+
+    if not meta.image:
+        meta.image = _first_match(META_IMAGE_PATTERN)
+
+    # ── 3. Title tag as last resort ────────────────────────────
+    if not meta.title:
+        m = re.search(r"<title>\s*(.+?)\s*</title>", html, re.IGNORECASE | re.DOTALL)
+        if m:
+            meta.title = m.group(1).strip()
+
+    return meta
+
+
+def fetch_page_metadata(url: str, timeout: int = 30) -> ArticleMetadata:
+    """Fetch an article URL and extract rich metadata from its HTML.
+
+    This function retrieves the HTML page and parses:
+    * JSON-LD structured data (``<script type="application/ld+json">``)
+    * HTML ``<meta>`` tags (Dublin Core, Highwire, Open Graph, Twitter Card)
+    * ``<title>`` tag
+
+    Parameters
+    ----------
+    url:
+        The URL of the article page to fetch.
+    timeout:
+        Request timeout in seconds.
+
+    Returns
+    -------
+    ArticleMetadata
+        Populated with whatever metadata could be extracted.
+        Returns an empty metadata object if the page cannot be fetched.
+
+    Examples
+    --------
+    >>> meta = fetch_page_metadata(
+    ...     "https://www.nature.com/articles/d41586-026-01706-2"
+    ... )
+    >>> meta.title
+    'Science sleuths uncover more than 100 suspicious images in Thermo Fisher antibody catalogue'
+    >>> meta.authors
+    ['Dan Garisto']
+    >>> meta.doi
+    '10.1038/d41586-026-01706-2'
+    >>> meta.is_open_access
+    True
+    """
+    fetch_result = _fetch_with_captcha_check(url, timeout=timeout)
+    return extract_metadata_from_html(fetch_result.html, source_url=url)
+
+
+def fetch_page_metadata_detailed(url: str, timeout: int = 30) -> tuple[ArticleMetadata, bool]:
+    """Fetch article metadata with CAPTCHA detection.
+
+    Like :func:`fetch_page_metadata`, but also returns whether the
+    page triggered a CAPTCHA / browser challenge.
+
+    Returns
+    -------
+    (ArticleMetadata, captcha_detected)
+    """
+    fetch_result = _fetch_with_captcha_check(url, timeout=timeout)
+    meta = extract_metadata_from_html(fetch_result.html, source_url=url)
+    return meta, fetch_result.captcha_detected
+
+
+# ── CAPTCHA-aware fetching ───────────────────────────────────────
+
+
+@dataclass(slots=True)
+class FetchResult:
+    """Result of fetching a page, including CAPTCHA detection."""
+
+    html: str = ""
+    captcha_detected: bool = False
+    article_url: str = ""  # URL that triggered the challenge
+
+
+def _fetch_with_captcha_check(url: str, timeout: int = 30) -> FetchResult:
+    """Fetch a URL and check for CAPTCHA/challenge pages.
+
+    Returns a ``FetchResult`` with the HTML content (empty on failure)
+    and ``captcha_detected`` flag.
+    """
+    result = FetchResult(article_url=url)
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": USER_AGENT,
+                "Accept": "text/html,application/xhtml+xml",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            try:
+                result.html = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                result.html = raw.decode("latin-1")
+            status = getattr(resp, "status", 200)
+            if not result.captcha_detected:
+                result.captcha_detected = _check_captcha(url, status, result.html)
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        if not result.captcha_detected:
+            result.captcha_detected = _check_captcha(url, status)
+        logger.warning("HTTP error fetching %s: %d %s", url, status, exc.reason)
+    except Exception as exc:
+        logger.warning("Failed to fetch %s: %s", url, exc)
+
+    return result
+
+
 def fetch_page_ids(url: str, timeout: int = 30) -> list[dict[str, str]]:
     """Fetch a URL and extract paper IDs from its HTML content.
 
@@ -373,37 +924,28 @@ def fetch_page_ids(url: str, timeout: int = 30) -> list[dict[str, str]]:
     >>> ids[0]["id_type"]
     'doi'
     """
-    try:
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": USER_AGENT,
-                "Accept": "text/html,application/xhtml+xml",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
-            # Try UTF-8 first, fall back to latin-1
-            try:
-                html = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                html = raw.decode("latin-1")
-    except Exception as exc:
-        logger.warning("Failed to fetch %s: %s", url, exc)
-        return []
-
-    return extract_ids_from_html(html, source_url=url)
+    fetch_result = _fetch_with_captcha_check(url, timeout=timeout)
+    if fetch_result.captcha_detected:
+        logger.info("CAPTCHA detected when fetching %s", url)
+    return extract_ids_from_html(fetch_result.html, source_url=url)
 
 
 def extract_id_from_url_or_fetch(url: str, timeout: int = 30) -> tuple[str, str] | None:
     """Extract a paper ID from *url*, falling back to HTML scraping.
 
     Attempts URL pattern matching first (no network).  If no pattern
-    matches, fetches the page and extracts IDs from HTML ``<meta>``
-    tags / free text.
+    matches and the input looks like a URL, fetches the page and
+    extracts IDs from HTML ``<meta>`` tags / free text.
 
     When multiple IDs are found via scraping, the best candidate is
     auto-selected (DOI first, then the first found).
+
+    Parameters
+    ----------
+    url:
+        The URL or raw ID to extract from.
+    timeout:
+        Request timeout in seconds (only used when fetching).
 
     Returns
     -------
@@ -421,7 +963,10 @@ def extract_id_from_url_or_fetch(url: str, timeout: int = 30) -> tuple[str, str]
     if result:
         return result
 
-    # 2. Fall back to HTML scraping
+    # 2. Only fetch if input looks like a URL
+    if not url.startswith(("http://", "https://")):
+        return None
+
     ids = fetch_page_ids(url, timeout=timeout)
     if not ids:
         return None
