@@ -708,7 +708,27 @@ export default function PaperDetail({
             </div>
           )}
           <div className="upload-dialog-field">
-            <label>Display name</label>
+            <label>
+              Display name
+              <span className="upload-dialog-presets">
+                {["Full Text", "Supplementary Information"].map((preset) => (
+                  <span
+                    key={preset}
+                    className="upload-dialog-preset"
+                    onClick={() => setUploadDisplayName(preset)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        setUploadDisplayName(preset);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="button"
+                  >
+                    {preset}
+                  </span>
+                ))}
+              </span>
+            </label>
             <input
               type="text"
               value={uploadDisplayName}
