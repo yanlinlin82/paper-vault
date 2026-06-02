@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Paper, Stats } from "./types";
 import {
+  fetchPaper,
   fetchPapers,
   fetchStats,
   fetchTrashedPapers,
@@ -948,6 +949,11 @@ export default function App() {
             setShowAddDialog(false);
             await handleRefreshAll();
             setSelectedKey(key);
+            // Open the newly added paper tab and show the PDF
+            const newPaper = await fetchPaper(key);
+            if (newPaper) {
+              handleOpenPaper(newPaper, "fulltext");
+            }
           }}
         />
       )}
