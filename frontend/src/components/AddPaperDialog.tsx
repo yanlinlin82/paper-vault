@@ -256,7 +256,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           abstract: preview.abstract || "",
         },
         raw_bib: preview.raw_bib,
-        download_pdf: false,
+        download_pdf: true,
       });
       onAdded(result.key);
     } catch (e: unknown) {

@@ -330,12 +330,14 @@ export default function PaperDetail({
 
   const handleUploadFileSubmit = async () => {
     if (!pendingUploadFile) return;
+    const fileName = pendingUploadFile.name;
+    const displayName = uploadDisplayName || fileName;
     setUploading(true);
     try {
       await uploadFile(
         paper!.key,
         pendingUploadFile,
-        uploadDisplayName || pendingUploadFile.name,
+        displayName,
         uploadDescription || undefined,
       );
       onRefresh();
@@ -344,6 +346,15 @@ export default function PaperDetail({
       setPendingUploadFile(null);
       setUploadDisplayName("");
       setUploadDescription("");
+
+      // Auto-open the uploaded file if it is a PDF
+      if (fileName.toLowerCase().endsWith(".pdf")) {
+        setOpenFileTabs((prev) => {
+          if (prev.find((t) => t.id === fileName)) return prev;
+          return [...prev, { id: fileName, label: displayName, type: "pdf" }];
+        });
+        setLeftTab(fileName);
+      }
     } catch (err: unknown) {
       alert(
         `Upload failed: ${err instanceof Error ? err.message : "Unknown error"}`,
