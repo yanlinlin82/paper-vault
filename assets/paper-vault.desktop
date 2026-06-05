@@ -1,8 +1,8 @@
 [Desktop Entry]
 Name=Paper Vault
 Comment=File-based reference manager for researchers
-Exec=/full/path/to/paper-vault/electron/electron-wrapper.sh
-Icon=/full/path/to/paper-vault/assets/icon.png
+Exec=PROJECT_DIR/electron/electron-wrapper.sh
+Icon=PROJECT_DIR/assets/icon.svg
 Terminal=false
 Type=Application
 Categories=Office;Education;Utility;
