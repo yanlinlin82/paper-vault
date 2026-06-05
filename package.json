@@ -21,6 +21,7 @@
     "start:web": "npm --prefix frontend run preview",
     "build:electron": "npm --prefix frontend run build && npx electron-builder",
     "build:web": "npm --prefix frontend run build",
+    "install:icon": "bash scripts/install-icon.sh",
     "clean": "rm -rf frontend/dist electron/out release out"
   },
   "build": {
