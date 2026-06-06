@@ -18,7 +18,14 @@ USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 # ── ID pattern detection ──────────────────────────────────────────
 
 DOI_PATTERN = re.compile(r"^(10\.\d{4,}/.+)$")
-ARXIV_PATTERN = re.compile(r"^(?:arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?$", re.IGNORECASE)
+
+# arXiv ID patterns (see https://info.arxiv.org/help/api/user-manual.html)
+# New-style: YYYY.NNNNN (e.g. 2105.12345)
+# Old-style: archive/YYMMNNN (e.g. physics/0004057, astro-ph/9901001)
+ARXIV_PATTERN = re.compile(
+    r"^(?:arXiv:)?(?:(\d{4}\.\d{4,5})|([a-z-]+/\d{7}))(?:v\d+)?$",
+    re.IGNORECASE,
+)
 PMID_PATTERN = re.compile(r"^(\d+)$")
 PMCID_PATTERN = re.compile(r"^PMC(\d+)$", re.IGNORECASE)
 
@@ -36,7 +43,7 @@ def detect_id_type(raw: str) -> tuple[str, str] | None:
 
     m = ARXIV_PATTERN.match(s)
     if m:
-        return ("arxiv", m.group(1))
+        return ("arxiv", m.group(1) or m.group(2))
 
     m = PMCID_PATTERN.match(s)
     if m:
@@ -257,7 +264,7 @@ def lookup_doi(doi: str) -> BibEntry:
 
 # ── arXiv ─────────────────────────────────────────────────────────
 
-ARXIV_API = "http://export.arxiv.org/api/query?id_list={id}"
+ARXIV_API = "https://export.arxiv.org/api/query?id_list={id}"
 
 
 def _arxiv_type_to_bib(arxiv_type: str) -> str:
@@ -270,10 +277,83 @@ def _arxiv_type_to_bib(arxiv_type: str) -> str:
     return mapping.get(arxiv_type.lower(), "article")
 
 
+def _arxiv_lookup_via_abs_page(arxiv_id: str) -> BibEntry:
+    """Scrape the arXiv abstract page HTML for metadata.
+
+    Used as a fallback when the OAI-PMH API is unavailable.  Fetches
+    ``https://arxiv.org/abs/{arxiv_id}`` and extracts metadata from
+    ``<meta name="citation_*">`` tags.
+    """
+    url = f"https://arxiv.org/abs/{arxiv_id}"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        html = resp.read().decode("utf-8", errors="replace")
+
+    def _meta(name: str) -> str:
+        m = re.search(
+            rf'<\s*meta\s+[^>]*?name\s*=\s*["\']{re.escape(name)}["\'][^>]*?'
+            rf'content\s*=\s*["\']\s*(.+?)\s*["\']',
+            html,
+            re.IGNORECASE | re.DOTALL,
+        )
+        return m.group(1).strip() if m else ""
+
+    def _all_meta(name: str) -> list[str]:
+        return [
+            m.group(1).strip()
+            for m in re.finditer(
+                rf'<\s*meta\s+[^>]*?name\s*=\s*["\']{re.escape(name)}["\'][^>]*?'
+                rf'content\s*=\s*["\']\s*(.+?)\s*["\']',
+                html,
+                re.IGNORECASE | re.DOTALL,
+            )
+        ]
+
+    title = _meta("citation_title")
+    title = re.sub(r"\s+", " ", title)
+
+    raw_authors = _all_meta("citation_author")
+    author_parts: list[str] = [a for a in raw_authors if a]
+    author_str = " and ".join(author_parts)
+
+    raw_date = _meta("citation_date")
+    year = raw_date[:4] if raw_date else ""
+
+    abstract = _meta("citation_abstract")
+    abstract = re.sub(r"\s+", " ", abstract)
+    abstract = abstract.replace("&#39;", "'").replace("&quot;", '"')
+
+    fields: dict[str, str] = {}
+    if title:
+        fields["title"] = title
+    if author_str:
+        fields["author"] = author_str
+    if year:
+        fields["year"] = year
+    if abstract:
+        fields["abstract"] = abstract
+    fields["eprint"] = arxiv_id
+    fields["archiveprefix"] = "arXiv"
+    fields["url"] = f"https://arxiv.org/abs/{arxiv_id}"
+
+    key = _arxiv_generate_key(author_parts, year, arxiv_id)
+    raw = build_entry_text("article", key, fields)
+    return BibEntry(entry_type="article", key=key, fields=fields, raw=raw)
+
+
 def lookup_arxiv(arxiv_id: str) -> BibEntry:
-    """Look up an arXiv ID and return a BibEntry."""
-    url = ARXIV_API.format(id=arxiv_id)
-    xml_text = _fetch_xml(url)
+    """Look up an arXiv ID and return a BibEntry.
+
+    Tries the arXiv OAI-PMH API first.  If that fails (network error,
+    rate limit, server error) falls back to scraping the HTML abstract
+    page at ``https://arxiv.org/abs/{arxiv_id}``.
+    """
+    try:
+        url = ARXIV_API.format(id=arxiv_id)
+        xml_text = _fetch_xml(url)
+    except Exception:
+        logger.info("arXiv API unavailable for %s, falling back to HTML scraping", arxiv_id)
+        return _arxiv_lookup_via_abs_page(arxiv_id)
 
     root = ElementTree.fromstring(xml_text)
     ns = {
@@ -359,7 +439,8 @@ def _arxiv_generate_key(author_parts: list[str], year: str, arxiv_id: str) -> st
         if first and year:
             return f"{first}{year}"
     # Fallback: arxivYYYY
-    return f"arxiv{arxiv_id.replace('.', '')}"
+    clean = arxiv_id.replace(".", "").replace("/", "_")
+    return f"arxiv{clean}"
 
 
 # ── NCBI E-utilities (PMID / PMCID) ───────────────────────────────

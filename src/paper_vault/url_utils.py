@@ -144,7 +144,7 @@ META_DOI_PATTERN = re.compile(
 
 META_ARXIV_PATTERN = re.compile(
     r'<\s*meta\s+[^>]*?name\s*=\s*["\']citation_arxiv_id["\'][^>]*?'
-    r'content\s*=\s*["\']\s*(\d{4}\.\d{4,5}(?:v\d+)?)\s*["\']',
+    r'content\s*=\s*["\']\s*((?:\d{4}\.\d{4,5}|[a-z-]+/\d{7})(?:v\d+)?)\s*["\']',
     re.IGNORECASE,
 )
 
@@ -163,7 +163,7 @@ META_PMCID_PATTERN = re.compile(
 # Free-text DOI pattern (looser than the strict detect, used for text mining)
 TEXT_DOI_PATTERN = re.compile(r"\b(10\.\d{4,}/[^\s\"'<>()]+)")
 
-TEXT_ARXIV_PATTERN = re.compile(r"\b(\d{4}\.\d{4,5}(?:v\d+)?)\b")
+TEXT_ARXIV_PATTERN = re.compile(r"\b(?:(\d{4}\.\d{4,5}(?:v\d+)?)|([a-z-]+/\d{7}(?:v\d+)?))\b")
 
 TEXT_PMCID_PATTERN = re.compile(r"\b(PMC\d+)\b", re.IGNORECASE)
 
@@ -463,12 +463,14 @@ def extract_ids_from_html(html: str, source_url: str = "") -> list[dict[str, str
     already_has_arxiv = any(f["id_type"] == "arxiv" for f in found)
     if not already_has_arxiv:
         for m in TEXT_ARXIV_PATTERN.finditer(html):
-            clean_id = m.group(1).strip()
-            # Avoid matching DOI suffixes like "10.1234/1234.56789"
+            clean_id = (m.group(1) or m.group(2)).strip()
+            if not clean_id:
+                continue
+            # Avoid matching DOI suffixes like "10.1234/1234.56789" (new-style only)
             context_before = html[max(0, m.start() - 20) : m.start()]
             if "10." in context_before:
                 continue
-            if clean_id and clean_id not in seen:
+            if clean_id not in seen:
                 seen.add(clean_id)
                 found.append(
                     {
