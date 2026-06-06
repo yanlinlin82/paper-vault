@@ -9,7 +9,7 @@
     "name": "Linlin Yan",
     "email": "linlin.yan@bioinfo.app"
   },
-  "main": "electron/main.js",
+  "main": "electron/dev.js",
   "scripts": {
     "setup": "npm install && uv sync",
     "postinstall": "npm --prefix frontend install",
@@ -19,7 +19,7 @@
     "dev:web": "npm --prefix frontend run dev",
     "start:electron": "electron .",
     "start:web": "npm --prefix frontend run preview",
-    "build:electron": "npm --prefix frontend run build && npx electron-builder",
+    "build:electron": "tsc -p electron/tsconfig.json && npm --prefix frontend run build && npx electron-builder",
     "build:web": "npm --prefix frontend run build",
     "install:icon": "bash scripts/install-icon.sh",
     "clean": "rm -rf frontend/dist electron/out release out"
@@ -86,6 +86,9 @@
   },
   "devDependencies": {
     "electron": "^33.0.0",
-    "electron-builder": "^26.8.1"
+    "electron-builder": "^26.8.1",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.3",
+    "@types/node": "^22.0.0"
   }
 }
