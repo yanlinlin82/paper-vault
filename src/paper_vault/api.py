@@ -131,9 +131,13 @@ def list_papers(
     title: str | None = Query(None),
     label: str | None = Query(None),
     preset: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
 ) -> list[dict]:
     repo = get_repo()
-    if query or year or entry_type or author or title or label or preset:
+    if date_from or date_to:
+        records = repo.search_by_date_range(date_from=date_from, date_to=date_to)
+    elif query or year or entry_type or author or title or label or preset:
         records = repo.search(
             query=query,
             year=year,
@@ -156,6 +160,21 @@ def list_papers(
             logging.exception("Skipping corrupt paper %s", r.key)
             continue
     return result
+
+
+@app.get("/api/papers/calendar")
+def calendar_counts(year: int | None = Query(None)) -> dict:
+    """Return a map of YYYY-MM-DD -> count for papers added on each day."""
+    repo = get_repo()
+    counts: dict[str, int] = {}
+    for rec in repo.iter_records():
+        if not rec.added_at:
+            continue
+        day = rec.added_at[:10]
+        if year is not None and not day.startswith(str(year)):
+            continue
+        counts[day] = counts.get(day, 0) + 1
+    return counts
 
 
 @app.get("/api/papers/{key}")

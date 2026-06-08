@@ -6,7 +6,7 @@ import { labelColorClass } from "../labelColors";
 
 interface Props {
   stats: Stats | null;
-  view: "library" | "trash";
+  view: "library" | "trash" | "calendar";
   trashCount: number;
   filterYear: string | null;
   filterType: string | null;
@@ -16,7 +16,7 @@ interface Props {
   onFilterType: (type: string | null) => void;
   onFilterLabel: (label: string | null) => void;
   onFilterPreset: (preset: string | null) => void;
-  onViewChange: (view: "library" | "trash") => void;
+  onViewChange: (view: "library" | "trash" | "calendar") => void;
   onManageLabels?: () => void;
   style?: CSSProperties;
 }
@@ -84,12 +84,14 @@ export default function Sidebar({
       .catch(() => {});
   }, [stats]);
 
-  const years = stats
-    ? Object.entries(stats.by_year).sort(([a], [b]) => Number(b) - Number(a))
-    : [];
-  const types = stats
-    ? Object.entries(stats.by_type).sort(([, a], [, b]) => b - a)
-    : [];
+  const years =
+    stats && stats.by_year
+      ? Object.entries(stats.by_year).sort(([a], [b]) => Number(b) - Number(a))
+      : [];
+  const types =
+    stats && stats.by_type
+      ? Object.entries(stats.by_type).sort(([, a], [, b]) => b - a)
+      : [];
 
   const tree = buildTree(labels);
 
@@ -201,6 +203,10 @@ export default function Sidebar({
     onViewChange("trash");
   };
 
+  const handleCalendarClick = () => {
+    onViewChange("calendar");
+  };
+
   const handleAllPapersClick = () => {
     onViewChange("library");
     onFilterYear(null);
@@ -247,6 +253,13 @@ export default function Sidebar({
         >
           <span>Trash</span>
           {trashCount > 0 && <span className="count">{trashCount}</span>}
+        </button>
+        <div className="sidebar-divider" />
+        <button
+          className={`sidebar-item ${view === "calendar" ? "active" : ""}`}
+          onClick={handleCalendarClick}
+        >
+          <span>Calendar</span>
         </button>
       </div>
 
