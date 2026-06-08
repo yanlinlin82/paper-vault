@@ -27,8 +27,10 @@ const PROJECT_ROOT = isPackaged
   : path.resolve(__dirname, "..");
 
 const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
-const VITE_PORT = parseInt(process.env.DEV_PORT || "9000", 10);
 const STATE_FILE = path.join(app.getPath("userData"), "window-state.json");
+
+// Dynamically assigned port for the Vite dev server, set after finding a free port.
+let vitePort = 0;
 
 /* ------------------------------------------------------------------ */
 /*  App icon resolution                                               */
@@ -253,6 +255,7 @@ function startVite(): Promise<void> {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       VITE_API_URL: `http://127.0.0.1:${apiPort}`,
+      DEV_PORT: String(vitePort),
     };
 
     viteProcess = spawn(cmd, args, {
@@ -268,7 +271,11 @@ function startVite(): Promise<void> {
       if (!text.includes("hmr") && !text.includes("Request") && text.trim()) {
         process.stdout.write(`[vite] ${text}`);
       }
-      if (!started && text.includes("Local:")) {
+      if (
+        !started &&
+        text.includes(`Local:`) &&
+        text.includes(String(vitePort))
+      ) {
         started = true;
         resolve();
       }
@@ -285,7 +292,7 @@ function startVite(): Promise<void> {
       if (!started) reject(new Error(`Vite process exited with code ${code}`));
     });
 
-    waitForURL200(`http://127.0.0.1:${VITE_PORT}`)
+    waitForURL200(`http://127.0.0.1:${vitePort}`)
       .then(() => {
         if (!started) {
           started = true;
@@ -299,15 +306,15 @@ function startVite(): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  CSP header generation                                             */
+/*  CSP header generation                                            */
 /* ------------------------------------------------------------------ */
 
-function makeCSP(servePort: number): string[] {
+function makeCSP(): string[] {
   return [
     "default-src 'self'; " +
       "script-src 'self' 'unsafe-inline'; " +
       "style-src 'self' 'unsafe-inline'; " +
-      `connect-src 'self' ws://127.0.0.1:${servePort} http://127.0.0.1:${apiPort}; ` +
+      `connect-src 'self' ws://127.0.0.1:${vitePort} http://127.0.0.1:${apiPort}; ` +
       "img-src 'self' data:; " +
       "worker-src 'self' blob:",
   ];
@@ -326,7 +333,7 @@ function createWindow(): void {
       if (parsed.hostname === "127.0.0.1") {
         const port = Number(parsed.port);
         if (port === apiPort) return true;
-        if (!isPackaged && port === VITE_PORT) return true;
+        if (!isPackaged && port === vitePort) return true;
       }
       if (parsed.protocol === "file:") return true;
       return false;
@@ -408,14 +415,14 @@ function createWindow(): void {
         callback({
           responseHeaders: {
             ...details.responseHeaders,
-            "Content-Security-Policy": makeCSP(VITE_PORT),
+            "Content-Security-Policy": makeCSP(),
           },
         });
       },
     );
 
     const hash = saved?.hash ?? "";
-    mainWindow.loadURL(`http://127.0.0.1:${VITE_PORT}${hash}`);
+    mainWindow.loadURL(`http://127.0.0.1:${vitePort}${hash}`);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -489,6 +496,8 @@ app
     await startPythonBackend();
 
     if (!isPackaged) {
+      vitePort = await findFreePort();
+      console.log(`[electron] Using port ${vitePort} for Vite dev server`);
       console.log("[electron] Starting Vite dev server...");
       await startVite();
     }
