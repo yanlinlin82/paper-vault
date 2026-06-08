@@ -16,6 +16,7 @@ import {
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
 import Sidebar from "./components/Sidebar";
+import CalendarView from "./components/CalendarView";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
 import SearchBar from "./components/SearchBar";
@@ -90,6 +91,8 @@ export default function App() {
   const [filterPreset, setFilterPreset] = useState<string | null>(
     initialURL.filterPreset ?? null,
   );
+  const [dateFrom, setDateFrom] = useState<string | null>(null);
+  const [dateTo, setDateTo] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showTranslation, setShowTranslation] = useState(true);
   const [paperTabHint, setPaperTabHint] = useState<{
@@ -140,6 +143,8 @@ export default function App() {
       if (filterType) params.type = filterType;
       if (filterLabel) params.label = filterLabel;
       if (filterPreset) params.preset = filterPreset;
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
       const data = await fetchPapers(params);
       let filtered = data;
       filtered.sort((a, b) =>
@@ -152,7 +157,15 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, filterYear, filterType, filterLabel, filterPreset]);
+  }, [
+    searchQuery,
+    filterYear,
+    filterType,
+    filterLabel,
+    filterPreset,
+    dateFrom,
+    dateTo,
+  ]);
 
   // ── Load all papers (unfiltered, for paper tabs) ───────────────
 
@@ -499,6 +512,21 @@ export default function App() {
     setFilterType(null);
     setFilterLabel(null);
     setFilterPreset(null);
+    setDateFrom(null);
+    setDateTo(null);
+  }, []);
+
+  const handleDateSelect = useCallback((from: string, to: string) => {
+    setDateFrom(from);
+    setDateTo(to);
+    setView("library");
+    setSelectedKey(null);
+    setCheckedKeys(new Set());
+    setSearchQuery("");
+    setFilterYear(null);
+    setFilterType(null);
+    setFilterLabel(null);
+    setFilterPreset(null);
   }, []);
 
   // ── Tab handlers ────────────────────────────────────────────────
@@ -730,8 +758,29 @@ export default function App() {
 
       {/* ── Content area ──────────────────────────────────────── */}
       <div className="app-body">
-        {activeTabId === "library" ? (
-          /* ══════ Library layout: sidebar + content ════════════ */
+        {activeTabId === "library" && view === "calendar" ? (
+          /* ⭐⭐⭐⭐⭐ Calendar view ⭐⭐⭐⭐⭐ */
+          <>
+            <Sidebar
+              stats={stats}
+              view={view}
+              trashCount={trashCount}
+              filterYear={filterYear}
+              filterType={filterType}
+              filterLabel={filterLabel}
+              filterPreset={filterPreset}
+              onFilterYear={setFilterYear}
+              onFilterType={setFilterType}
+              onFilterLabel={setFilterLabel}
+              onFilterPreset={setFilterPreset}
+              onViewChange={handleViewChange}
+              onManageLabels={() => setShowLabelManager(true)}
+              style={{ width: sidebarWidth }}
+            />
+            <CalendarView onDateSelect={handleDateSelect} />
+          </>
+        ) : activeTabId === "library" ? (
+          /* ⭐⭐⭐⭐⭐ Library layout: sidebar + content ⭐⭐⭐⭐⭐ */
           <>
             <Sidebar
               stats={stats}
@@ -865,6 +914,23 @@ export default function App() {
                   </button>
                 </div>
               </div>
+              {(dateFrom || dateTo) && view !== "trash" && (
+                <div className="date-range-bar">
+                  <span className="date-range-label">
+                    Date: {dateFrom} ~ {dateTo}
+                  </span>
+                  <button
+                    className="btn btn-small"
+                    onClick={() => {
+                      setDateFrom(null);
+                      setDateTo(null);
+                    }}
+                    title="Clear date filter"
+                  >
+                    &times;
+                  </button>
+                </div>
+              )}
               <PaperList
                 papers={currentPapers}
                 selectedKey={selectedKey}

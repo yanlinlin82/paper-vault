@@ -393,6 +393,25 @@ class PaperRepository:
         matching_keys = [k for k, v in paper_labels.items() if label in v]
         return [rec for rec in self.iter_records() if rec.key in matching_keys]
 
+    def search_by_date_range(
+        self, date_from: str | None = None, date_to: str | None = None
+    ) -> list[PaperRecord]:
+        """Get papers added within a date range (ISO-8601 date strings, inclusive)."""
+        result: list[PaperRecord] = []
+        for rec in self.iter_records():
+            if not rec.added_at:
+                continue
+            try:
+                added = rec.added_at[:10]  # YYYY-MM-DD
+                if date_from and added < date_from:
+                    continue
+                if date_to and added > date_to:
+                    continue
+                result.append(rec)
+            except (ValueError, TypeError):
+                pass
+        return result
+
     def search_by_star(self) -> list[PaperRecord]:
         """Get all papers that are starred."""
         result: list[PaperRecord] = []

@@ -345,6 +345,22 @@ body,
     margin: 0;
 }
 
+.date-range-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 16px;
+    background: var(--bg-tertiary);
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+    font-size: 12px;
+}
+
+.date-range-label {
+    color: var(--accent);
+    font-weight: 600;
+}
+
 /* ===== Library Table ===== */
 .library-table-wrapper {
     height: 100%;
@@ -3280,4 +3296,175 @@ body,
 
 ::-webkit-scrollbar-thumb:hover {
     background: var(--text-muted);
+}
+
+/* ===== Calendar View (3x4 month blocks) ===== */
+.calendar-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 12px 16px;
+    background: var(--bg-primary);
+}
+
+.calendar-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
+}
+
+.calendar-year-label {
+    font-size: 16px;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text-primary);
+}
+
+.calendar-total-count {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-left: auto;
+}
+
+/* ── 3x4 month grid ── */
+.cal-month-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    flex: 1;
+    min-height: 0;
+}
+
+/* ── Single month block ── */
+.cal-month-block {
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-secondary);
+    min-height: 0;
+}
+
+.cal-block-title {
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+    padding: 4px 0 2px;
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+}
+
+.cal-block-title:hover {
+    color: var(--accent);
+}
+
+.cal-block-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    text-align: center;
+    font-size: 9px;
+    color: var(--text-muted);
+    font-weight: 600;
+    padding: 2px 0;
+}
+
+.cal-block-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 1px;
+    flex: 1;
+    align-content: start;
+}
+
+.cal-block-day {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 0;
+    cursor: pointer;
+    border-radius: 3px;
+    color: var(--text-primary);
+    transition: background 0.1s;
+    aspect-ratio: 1;
+}
+
+.cal-block-day:hover {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+    z-index: 1;
+}
+
+.cal-block-empty {
+    cursor: default;
+    background: transparent !important;
+}
+
+.cal-block-empty:hover {
+    outline: none;
+}
+
+.cal-block-today {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.cal-cell-low {
+    background: rgba(26, 115, 232, 0.12);
+}
+
+.cal-cell-medium {
+    background: rgba(26, 115, 232, 0.3);
+}
+
+.cal-cell-high {
+    background: rgba(26, 115, 232, 0.55);
+}
+
+[data-theme="dark"] .cal-cell-low {
+    background: rgba(74, 158, 255, 0.15);
+}
+
+[data-theme="dark"] .cal-cell-medium {
+    background: rgba(74, 158, 255, 0.35);
+}
+
+[data-theme="dark"] .cal-cell-high {
+    background: rgba(74, 158, 255, 0.6);
+}
+
+/* ── Legend ── */
+.calendar-legend {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 0 2px;
+    flex-shrink: 0;
+    justify-content: flex-end;
+}
+
+.calendar-legend-label {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin: 0 3px;
+}
+
+.calendar-legend .cal-block-day {
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border-radius: 2px;
+    border: 1px solid var(--border-color);
+    cursor: default;
+    aspect-ratio: 1;
+}
+
+.calendar-legend .cal-block-day:hover {
+    outline: none;
 }

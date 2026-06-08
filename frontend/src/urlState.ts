@@ -1,4 +1,4 @@
-export type View = "library" | "trash";
+export type View = "library" | "trash" | "calendar";
 
 export interface URLState {
   view: View;
@@ -36,7 +36,9 @@ export function parseHash(): URLState {
   let filterType: string | null = null;
   let filterPreset: string | null = null;
 
-  if (segment === "trash") {
+  if (segment === "calendar") {
+    view = "calendar";
+  } else if (segment === "trash") {
     view = "trash";
     selectedKey = parts[1] ? decodeURIComponent(parts[1]) : null;
   } else if (segment === "label") {
@@ -78,6 +80,10 @@ export function buildHash(state: URLState): string {
     filterPreset,
     selectedKey,
   } = state;
+
+  if (view === "calendar") {
+    return "#calendar";
+  }
 
   if (view === "trash") {
     return selectedKey ? `#trash/${encodeURIComponent(selectedKey)}` : "#trash";

@@ -18,6 +18,8 @@ export async function fetchPapers(params?: {
   title?: string;
   label?: string;
   preset?: string;
+  date_from?: string;
+  date_to?: string;
 }): Promise<Paper[]> {
   const search = new URLSearchParams();
   if (params?.query) search.set("query", params.query);
@@ -27,6 +29,8 @@ export async function fetchPapers(params?: {
   if (params?.title) search.set("title", params.title);
   if (params?.label) search.set("label", params.label);
   if (params?.preset) search.set("preset", params.preset);
+  if (params?.date_from) search.set("date_from", params.date_from);
+  if (params?.date_to) search.set("date_to", params.date_to);
   const qs = search.toString();
   const url = `${BASE}/papers${qs ? "?" + qs : ""}`;
   const res = await fetch(url);
@@ -37,6 +41,15 @@ export async function fetchPapers(params?: {
 export async function fetchPaper(key: string): Promise<Paper | null> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}`);
   if (!res.ok) return null;
+  return res.json();
+}
+
+export async function fetchCalendarCounts(
+  year?: number,
+): Promise<Record<string, number>> {
+  const params = year ? `?year=${year}` : "";
+  const res = await fetch(`${BASE}/papers/calendar${params}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
