@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell } from "electron";
 import { spawn, type ChildProcess } from "child_process";
+import os from "os";
 import path from "path";
 import http from "http";
 import net from "net";
@@ -170,21 +171,17 @@ async function startPythonBackend(): Promise<void> {
       String(apiPort),
     ];
 
-    const userDataPath = app.getPath("userData");
-    const cwdData = path.join(process.cwd(), "data");
-    const dataDir =
-      process.env.PAPER_VAULT_DATA_DIR ||
-      (isPackaged
-        ? fs.existsSync(cwdData) && fs.statSync(cwdData).isDirectory()
-          ? cwdData
-          : path.join(userDataPath, "data")
-        : path.join(PROJECT_ROOT, "data"));
+    // Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
+    const xdgDataHome =
+      process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
+    const defaultDataDir = path.join(xdgDataHome, "paper-vault");
+    const dataDir = process.env.PAPER_VAULT_DATA_DIR || defaultDataDir;
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PAPER_VAULT_DATA_DIR: dataDir,
       UV_PROJECT_ENVIRONMENT:
         process.env.UV_PROJECT_ENVIRONMENT ||
-        (isPackaged ? path.join(userDataPath, ".venv") : undefined),
+        (isPackaged ? path.join(app.getPath("userData"), ".venv") : undefined),
     };
 
     console.log(`[electron] Starting: ${cmd} ${args.join(" ")}`);

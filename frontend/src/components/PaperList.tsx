@@ -24,6 +24,7 @@ interface SortConfig {
 
 interface Props {
   papers: Paper[];
+  total?: number;
   selectedKey: string | null;
   onSelect: (key: string) => void;
   onOpenPaper: (paper: Paper, tab?: string) => void;
@@ -38,6 +39,9 @@ interface Props {
   showTrashActions?: boolean;
   checkedKeys?: Set<string>;
   onCheckChange?: (keys: Set<string>) => void;
+  page?: number;
+  pageSize?: number;
+  onPageChange?: (page: number, autoSelect?: "first" | "last") => void;
 }
 
 /** Rapid-click window for cycling star colors (ms). */
@@ -102,6 +106,7 @@ function sortPapers(
 
 export default function PaperList({
   papers,
+  total,
   selectedKey,
   onSelect,
   onOpenPaper,
@@ -116,6 +121,9 @@ export default function PaperList({
   showTrashActions,
   checkedKeys,
   onCheckChange,
+  page = 0,
+  pageSize = 50,
+  onPageChange,
 }: Props) {
   const [sortConfig, setSortConfig] = useState<SortConfig>({
     column: "added_at",
@@ -240,12 +248,25 @@ export default function PaperList({
         const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
         if (idx > 0) {
           onSelect(sortedPapers[idx - 1].key);
+        } else if (idx === 0 && onPageChange && page > 0) {
+          // Auto page-up: go to previous page, select last item
+          onPageChange(page - 1, "last");
         }
       } else if (isDown) {
         e.preventDefault();
         const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
         if (idx < sortedPapers.length - 1) {
           onSelect(sortedPapers[idx + 1].key);
+        } else if (
+          idx === sortedPapers.length - 1 &&
+          onPageChange &&
+          total != null
+        ) {
+          const lastPage = Math.ceil(total / pageSize) - 1;
+          if (page < lastPage) {
+            // Auto page-down: go to next page, select first item
+            onPageChange(page + 1, "first");
+          }
         }
       }
     },
@@ -259,6 +280,10 @@ export default function PaperList({
       onCheckChange,
       onBatchLabel,
       showHelp,
+      onPageChange,
+      page,
+      pageSize,
+      total,
     ],
   );
 
@@ -298,6 +323,33 @@ export default function PaperList({
   return (
     <>
       <div className="library-table-wrapper" style={style} ref={tableRef}>
+        {/* ── Pagination (top) ────────────────────────────── */}
+        {!loading && onPageChange && total != null && total > pageSize && (
+          <div className="library-table-pagination-bar">
+            <span className="library-table-status-count">
+              {total} paper{total !== 1 ? "s" : ""}
+            </span>
+            <div className="library-table-pagination">
+              <button
+                className="btn btn-small"
+                disabled={page <= 0}
+                onClick={() => onPageChange(page - 1, "last")}
+              >
+                &larr; Prev
+              </button>
+              <span className="library-table-page-info">
+                Page {page + 1} / {Math.max(1, Math.ceil(total / pageSize))}
+              </span>
+              <button
+                className="btn btn-small"
+                disabled={page >= Math.ceil(total / pageSize) - 1}
+                onClick={() => onPageChange(page + 1, "first")}
+              >
+                Next &rarr;
+              </button>
+            </div>
+          </div>
+        )}
         <table className="library-table">
           <thead>
             <tr>
@@ -580,6 +632,15 @@ export default function PaperList({
             })}
           </tbody>
         </table>
+
+        {/* ── Bottom info ────────────────────────────────── */}
+        {!loading && total != null && (
+          <div className="library-table-footer">
+            <span className="library-table-status-count">
+              {total} paper{total !== 1 ? "s" : ""}
+            </span>
+          </div>
+        )}
       </div>
 
       {showHelp && (

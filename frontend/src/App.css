@@ -368,6 +368,50 @@ body,
     background: var(--bg-primary);
 }
 
+/* ── Load more / pagination status ───────────────────────────── */
+.library-table-status-count {
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* ── Pagination bar (top) ──────────────────────────────── */
+.library-table-pagination-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    flex-shrink: 0;
+}
+
+.library-table-pagination {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.library-table-page-info {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    min-width: 80px;
+    text-align: center;
+}
+
+/* ── Footer (bottom) ───────────────────────────────────── */
+.library-table-footer {
+    display: flex;
+    align-items: center;
+    padding: 6px 16px;
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    flex-shrink: 0;
+}
+
 .library-table-header {
     display: flex;
     align-items: center;
@@ -3467,4 +3511,42 @@ body,
 
 .calendar-legend .cal-block-day:hover {
     outline: none;
+}
+
+/* ===== Reindex Progress Bar ===== */
+.reindex-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 16px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
+.reindex-bar--error {
+    background: #fef2f2;
+}
+
+[data-theme="dark"] .reindex-bar--error {
+    background: #3b1010;
+}
+
+.reindex-bar-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.reindex-bar-track {
+    height: 6px;
+    background: var(--bg-tertiary);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.reindex-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 3px;
+    transition: width 0.3s ease;
 }

@@ -12,7 +12,10 @@ import {
   deletePaperPermanently,
   emptyTrash,
   translatePapersBatch,
+  startReindex,
+  fetchReindexProgress,
 } from "./api";
+import type { ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
 import Sidebar from "./components/Sidebar";
@@ -72,6 +75,8 @@ export default function App() {
   const [view, setView] = useState<View>(initialURL.view);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [allPapers, setAllPapers] = useState<Paper[]>([]);
+  const [paperTotal, setPaperTotal] = useState(0);
+  const [currentPage, setCurrentPage] = useState(0);
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
@@ -109,6 +114,8 @@ export default function App() {
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [reindexProgress, setReindexProgress] =
+    useState<ReindexProgress | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
   /* ── Tab management ───────────────────────────────────────────── */
@@ -134,29 +141,16 @@ export default function App() {
 
   // ── Load active papers (filtered for library) ────────────────
 
-  const loadPapers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params: Record<string, string> = {};
-      if (searchQuery) params.query = searchQuery;
-      if (filterYear) params.year = filterYear;
-      if (filterType) params.type = filterType;
-      if (filterLabel) params.label = filterLabel;
-      if (filterPreset) params.preset = filterPreset;
-      if (dateFrom) params.date_from = dateFrom;
-      if (dateTo) params.date_to = dateTo;
-      const data = await fetchPapers(params);
-      let filtered = data;
-      filtered.sort((a, b) =>
-        (b.added_at || "").localeCompare(a.added_at || ""),
-      );
-      setPapers(filtered);
-    } catch (e) {
-      console.error("Failed to load papers:", e);
-      setPapers([]);
-    } finally {
-      setLoading(false);
-    }
+  const getFilterParams = useCallback((): Record<string, string | number> => {
+    const params: Record<string, string | number> = {};
+    if (searchQuery) params.query = searchQuery;
+    if (filterYear) params.year = filterYear;
+    if (filterType) params.type = filterType;
+    if (filterLabel) params.label = filterLabel;
+    if (filterPreset) params.preset = filterPreset;
+    if (dateFrom) params.date_from = dateFrom;
+    if (dateTo) params.date_to = dateTo;
+    return params;
   }, [
     searchQuery,
     filterYear,
@@ -167,16 +161,63 @@ export default function App() {
     dateTo,
   ]);
 
+  const PAGE_SIZE = 25;
+
+  const goToPage = useCallback(
+    async (page: number, autoSelect?: "first" | "last") => {
+      if (page < 0) return;
+      setCurrentPage(page);
+      setLoading(true);
+      try {
+        const offset = page * PAGE_SIZE;
+        const params = { ...getFilterParams(), limit: PAGE_SIZE, offset };
+        const result = await fetchPapers(params);
+        setPapers(result.items);
+        setPaperTotal(result.total);
+        if (autoSelect === "first" && result.items.length > 0) {
+          setSelectedKey(result.items[0].key);
+        } else if (autoSelect === "last" && result.items.length > 0) {
+          setSelectedKey(result.items[result.items.length - 1].key);
+        }
+      } catch (e) {
+        console.error("Failed to load papers:", e);
+        setPapers([]);
+        setPaperTotal(0);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [getFilterParams],
+  );
+
+  const loadPapers = useCallback(async () => {
+    await goToPage(0);
+  }, [goToPage]);
+
   // ── Load all papers (unfiltered, for paper tabs) ───────────────
 
   const loadAllPapers = useCallback(async () => {
     try {
-      const data = await fetchPapers();
-      setAllPapers(data);
+      // Load a generous initial batch for tab metadata lookups
+      const result = await fetchPapers({ limit: 2000, offset: 0 });
+      setAllPapers(result.items);
     } catch (e) {
       console.error("Failed to load all papers:", e);
     }
   }, []);
+
+  // Reset to page 0 when filters change
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [
+    searchQuery,
+    filterYear,
+    filterType,
+    filterLabel,
+    filterPreset,
+    dateFrom,
+    dateTo,
+  ]);
 
   // ── Load trashed papers ─────────────────────────────────────────
 
@@ -211,6 +252,41 @@ export default function App() {
     loadPapers();
     loadAllPapers();
     loadStats();
+  }, [loadPapers, loadAllPapers, loadStats]);
+
+  // ── Reindex progress polling ───────────────────────────────────
+
+  useEffect(() => {
+    let mounted = true;
+    let pollTimer: ReturnType<typeof setTimeout>;
+
+    const poll = async () => {
+      try {
+        const progress = await fetchReindexProgress();
+        if (!mounted) return;
+        setReindexProgress(progress);
+        if (progress.status === "building") {
+          pollTimer = setTimeout(poll, 1000);
+        } else if (progress.status === "ready" || progress.status === "error") {
+          // Index became ready: refresh data
+          loadPapers();
+          loadAllPapers();
+          loadStats();
+        }
+      } catch {
+        if (mounted) {
+          pollTimer = setTimeout(poll, 3000);
+        }
+      }
+    };
+
+    // Start polling on mount
+    poll();
+
+    return () => {
+      mounted = false;
+      clearTimeout(pollTimer);
+    };
   }, [loadPapers, loadAllPapers, loadStats]);
 
   /* ── Batch actions ──────────────────────────────────────────── */
@@ -756,6 +832,29 @@ export default function App() {
         </div>
       </nav>
 
+      {/* ── Reindex progress bar ─────────────────────────────── */}
+      {reindexProgress && reindexProgress.status === "building" && (
+        <div className="reindex-bar">
+          <div className="reindex-bar-label">
+            Building search index... {reindexProgress.percent.toFixed(1)}% (
+            {reindexProgress.current}/{reindexProgress.total})
+          </div>
+          <div className="reindex-bar-track">
+            <div
+              className="reindex-bar-fill"
+              style={{ width: `${reindexProgress.percent}%` }}
+            />
+          </div>
+        </div>
+      )}
+      {reindexProgress && reindexProgress.status === "error" && (
+        <div className="reindex-bar reindex-bar--error">
+          <div className="reindex-bar-label">
+            Index rebuild failed: {reindexProgress.error}
+          </div>
+        </div>
+      )}
+
       {/* ── Content area ──────────────────────────────────────── */}
       <div className="app-body">
         {activeTabId === "library" && view === "calendar" ? (
@@ -933,6 +1032,7 @@ export default function App() {
               )}
               <PaperList
                 papers={currentPapers}
+                total={view === "trash" ? currentPapers.length : paperTotal}
                 selectedKey={selectedKey}
                 onSelect={setSelectedKey}
                 onOpenPaper={handleOpenPaper}
@@ -952,6 +1052,9 @@ export default function App() {
                     ? () => setShowBatchLabel((v) => !v)
                     : undefined
                 }
+                page={currentPage}
+                pageSize={PAGE_SIZE}
+                onPageChange={view !== "trash" ? goToPage : undefined}
               />
             </div>
           </>

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .bibtex import BibEntry, build_entry_text, parse_entries
+from .db_index import PaperDbIndex
 from .models import ImportResult, LabelInfo, PaperRecord
 
 
@@ -20,6 +21,7 @@ class PaperRepository:
         self.root = root
         self.papers_dir = self.root / "papers"
         self.trash_dir = self.root / "trash"
+        self.db_index = PaperDbIndex(self.root)
 
     # ── Paper metadata (meta.json) ────────────────────────────
 
@@ -97,13 +99,19 @@ class PaperRepository:
             now = datetime.now(UTC).isoformat()
             self._save_meta(entry.key, {"added_at": now})
 
+        # Sync index
+        self.db_index.upsert(entry.key, self)
+
         return True
 
     def update_meta(self, key: str, data: dict) -> bool:
         """Merge data into the paper's meta.json."""
         meta = self._load_meta(key)
         meta.update(data)
-        return self._save_meta(key, meta)
+        saved = self._save_meta(key, meta)
+        if saved:
+            self.db_index.upsert(key, self)
+        return saved
 
     def save_fields(
         self, key: str, entry_type: str, fields: dict[str, str], overwrite: bool = True
@@ -123,6 +131,9 @@ class PaperRepository:
         if is_new:
             now = datetime.now(UTC).isoformat()
             self._save_meta(key, {"added_at": now})
+
+        # Sync index
+        self.db_index.upsert(key, self)
 
         return True
 
@@ -369,6 +380,7 @@ class PaperRepository:
         current.append(label)
         paper_labels[key] = current
         self._save_labels_data(data)
+        self.db_index.upsert(key, self)
         return True
 
     def remove_paper_label(self, key: str, label: str) -> bool:
@@ -384,6 +396,7 @@ class PaperRepository:
         else:
             paper_labels.pop(key, None)
         self._save_labels_data(data)
+        self.db_index.upsert(key, self)
         return True
 
     def search_by_label(self, label: str) -> list[PaperRecord]:
@@ -430,6 +443,7 @@ class PaperRepository:
         # Also remove legacy "starred" label if present
         if saved:
             self.remove_paper_label(key, "starred")
+            self.db_index.upsert(key, self)
         return saved
 
     def remove_star(self, key: str) -> bool:
@@ -438,7 +452,10 @@ class PaperRepository:
         if not meta:
             return False
         meta.pop("star", None)
-        return self._save_meta(key, meta)
+        saved = self._save_meta(key, meta)
+        if saved:
+            self.db_index.upsert(key, self)
+        return saved
 
     def search_recent_added(self, days: int = 30) -> list[PaperRecord]:
         """Get papers added within the last N days."""
@@ -482,7 +499,10 @@ class PaperRepository:
             if bib_file.exists():
                 mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=UTC)
                 meta["added_at"] = mtime.isoformat()
-        return self._save_meta(key, meta)
+        saved = self._save_meta(key, meta)
+        if saved:
+            self.db_index.upsert(key, self)
+        return saved
 
     # ── Trash ──────────────────────────────────────────────────────
 
@@ -532,6 +552,8 @@ class PaperRepository:
             json.dumps(trash_meta, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
+        # Sync index: remove from active papers
+        self.db_index.delete(key)
         return trash_key
 
     def _resolve_trash_key_by_bib_key(self, bib_key: str) -> str | None:
@@ -590,6 +612,8 @@ class PaperRepository:
                     bib_file.write_text(raw, encoding="utf-8")
 
         shutil.move(str(src), str(dst))
+        # Sync index: add back to active papers
+        self.db_index.upsert(target_key, self)
         return target_key
 
     def delete_paper_permanently(self, key: str) -> bool:
@@ -700,6 +724,7 @@ class PaperRepository:
         if description is not None:
             meta[filename]["description"] = description
         self._save_files_meta(key, meta)
+        self.db_index.sync_file_info(key, self)
         return target
 
     def update_file_meta(
@@ -744,6 +769,7 @@ class PaperRepository:
         meta = self._load_files_meta(key)
         meta.pop(filename, None)
         self._save_files_meta(key, meta)
+        self.db_index.sync_file_info(key, self)
         return True
 
     def _sorted_files(self, key: str) -> list[dict]:
@@ -850,6 +876,7 @@ class PaperRepository:
                 path.chmod(0o666)
             except PermissionError:
                 pass
+            self.db_index.sync_ai_data(key, self)
             return True
         except PermissionError:
             return False
