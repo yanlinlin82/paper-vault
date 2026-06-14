@@ -10,6 +10,11 @@ import type {
 // In browser/Vite dev, fall back to /api (proxied by Vite).
 const BASE = (window as any).electronAPI?.apiUrl || "/api";
 
+export interface PaginatedPapers {
+  items: Paper[];
+  total: number;
+}
+
 export async function fetchPapers(params?: {
   query?: string;
   year?: string;
@@ -20,7 +25,9 @@ export async function fetchPapers(params?: {
   preset?: string;
   date_from?: string;
   date_to?: string;
-}): Promise<Paper[]> {
+  limit?: number;
+  offset?: number;
+}): Promise<PaginatedPapers> {
   const search = new URLSearchParams();
   if (params?.query) search.set("query", params.query);
   if (params?.year) search.set("year", params.year);
@@ -31,6 +38,8 @@ export async function fetchPapers(params?: {
   if (params?.preset) search.set("preset", params.preset);
   if (params?.date_from) search.set("date_from", params.date_from);
   if (params?.date_to) search.set("date_to", params.date_to);
+  if (params?.limit != null) search.set("limit", String(params.limit));
+  if (params?.offset != null) search.set("offset", String(params.offset));
   const qs = search.toString();
   const url = `${BASE}/papers${qs ? "?" + qs : ""}`;
   const res = await fetch(url);
@@ -527,6 +536,33 @@ export async function saveNotes(key: string, content: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content }),
   });
+}
+
+/* ===== Reindex API ===== */
+
+export interface ReindexProgress {
+  status: "idle" | "building" | "ready" | "error";
+  total: number;
+  current: number;
+  percent: number;
+  phase: string;
+  error: string | null;
+  elapsed: number;
+}
+
+export async function startReindex(): Promise<{
+  status: string;
+  progress: ReindexProgress;
+}> {
+  const res = await fetch(`${BASE}/reindex`, { method: "POST" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchReindexProgress(): Promise<ReindexProgress> {
+  const res = await fetch(`${BASE}/reindex/progress`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 export interface DownloadResult {

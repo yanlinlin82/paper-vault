@@ -863,8 +863,9 @@ def main() -> None:
         eprint(f"Error: source directory not found: {zotero_dir}")
         sys.exit(1)
 
-    # Output goes to data/ under the project root
-    data_dir = Path(__file__).resolve().parent.parent / "data"
+    # Default data directory follows XDG Base Directory spec
+    xdg_data = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    data_dir = Path(os.getenv("PAPER_VAULT_DATA_DIR", str(xdg_data / "paper-vault"))).resolve()
 
     conn = open_db(zotero_dir)
 
@@ -949,7 +950,7 @@ def main() -> None:
     write_json_file(all_meta_path, all_meta, dry_run)
 
     # ------------------------------------------------------------------
-    # Update labels.json with import-date label
+    # Update labels.json with import-date label + Zotero collections
     # ------------------------------------------------------------------
     import_label = "imported-" + datetime.now().strftime("%Y%m%d")
     labels_path = data_dir / "labels.json"
@@ -964,13 +965,24 @@ def main() -> None:
         if import_label not in labels_data["labels"]:
             labels_data["labels"].append(import_label)
 
-        # Tag each imported paper with the import-date label
         for meta in all_meta:
             key = meta["key"]
             if key not in labels_data["paper_labels"]:
                 labels_data["paper_labels"][key] = []
+
+            # --- import-date label ---
             if import_label not in labels_data["paper_labels"][key]:
                 labels_data["paper_labels"][key].append(import_label)
+
+            # --- Zotero collections as labels ---
+            for col_path in meta.get("collections", []):
+                if col_path not in labels_data["labels"]:
+                    labels_data["labels"].append(col_path)
+                if col_path not in labels_data["paper_labels"][key]:
+                    labels_data["paper_labels"][key].append(col_path)
+
+        # Sort labels list for consistent display
+        labels_data["labels"] = sorted(labels_data["labels"])
 
         labels_path.write_text(
             json.dumps(labels_data, ensure_ascii=False, indent=2) + "\n",
@@ -978,7 +990,8 @@ def main() -> None:
         )
     else:
         eprint(
-            f"    [dry-run] add label '{import_label}' to {len(all_meta)} papers in {labels_path}"
+            f"    [dry-run] add label '{import_label}' + collections to "
+            f"{len(all_meta)} papers in {labels_path}"
         )
 
     # Summary

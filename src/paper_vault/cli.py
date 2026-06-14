@@ -754,6 +754,39 @@ def _human_size(size: int) -> str:
     return f"{size:.1f} TB"
 
 
+# ── Reindex ────────────────────────────────────────────────────
+
+
+@app.command()
+def reindex(
+    ctx: typer.Context,
+    progress: bool = typer.Option(False, "--progress", "-p", help="Show progress bar"),
+):
+    """Rebuild the SQLite search index from file system."""
+    repo = get_repo()
+    db = repo.db_index
+
+    total = len(repo.list_keys())
+    if total == 0:
+        typer.echo("No papers found. Nothing to index.")
+        return
+
+    typer.echo(f"Rebuilding index for {total} papers...")
+
+    def progress_cb(current: int, total: int, phase: str) -> None:
+        if progress:
+            pct = current / total * 100
+            bar = "=" * int(pct / 2) + ">" if pct < 100 else "=" * 50
+            typer.echo(f"\r  [{bar:<50}] {pct:5.1f}% ({current}/{total})", nl=False)
+
+    if not progress:
+        progress_cb = lambda current, total, phase: None  # noqa: E731
+
+    db.rebuild(repo, progress_callback=progress_cb)
+    typer.echo()
+    typer.echo("Index rebuilt successfully.")
+
+
 # ── Entry point ────────────────────────────────────────────────
 
 
