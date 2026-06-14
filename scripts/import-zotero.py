@@ -242,12 +242,19 @@ def get_item_keywords(conn: sqlite3.Connection, item_id: int) -> list[str]:
 def get_attachments(conn: sqlite3.Connection, item_id: int, zotero_dir: Path) -> list[dict]:
     """Return attachment info.
 
-    Each result: {title, contentType, srcPath, filename, linkMode, storageKey}.
+    Each result: {title, contentType, srcPath, filename, linkMode}.
+
+    Zotero stores attached files at:
+        {zotero_dir}/storage/{attachment_item_key}/{filename}
+    where attachment_item_key comes from items.key and the filename
+    is extracted from itemAttachments.path ("storage:{filename}" or
+    "storage:{hash}/{filename}").
     """
     rows = conn.execute(
         """
-        SELECT ia.itemID, ia.contentType, ia.path, ia.linkMode, ia.storageHash
+        SELECT ia.itemID, ia.contentType, ia.path, ia.linkMode, i.key
         FROM itemAttachments ia
+        JOIN items i ON i.itemID = ia.itemID
         WHERE ia.parentItemID = ?
         """,
         (item_id,),
@@ -267,21 +274,31 @@ def get_attachments(conn: sqlite3.Connection, item_id: int, zotero_dir: Path) ->
         content_type = r["contentType"] or ""
         raw_path = r["path"] or ""
         link_mode = r["linkMode"]
+        att_key = r["key"]
 
-        src_path: str | None = None
+        # Extract filename from the path field.
+        #   "storage:filename.pdf"           -> filename.pdf
+        #   "storage:hash/filename.pdf"      -> filename.pdf
+        #   absolute/path/to/file             -> file (linked mode)
         filename: str = ""
-
         if raw_path.startswith("storage:"):
             rel = raw_path[len("storage:") :]
-            candidate = (zotero_dir / "storage" / rel).resolve()
+            # rel may be "filename.pdf" or "hash/filename.pdf"
+            filename = Path(rel).name
+        elif raw_path:
+            filename = Path(raw_path).name
+
+        # Resolve the actual file on disk.
+        # Stored files live under storage/{attachment_key}/.
+        src_path: str | None = None
+        if raw_path.startswith("storage:"):
+            candidate = (zotero_dir / "storage" / att_key / filename).resolve()
             if candidate.exists():
                 src_path = str(candidate)
-            filename = Path(rel).name
         elif raw_path:
             candidate = Path(raw_path)
             if candidate.exists():
                 src_path = str(candidate.resolve())
-            filename = candidate.name
 
         link_mode_label = {0: "stored", 1: "linked", 2: "linked_dir", 3: "url"}.get(
             link_mode, str(link_mode)
@@ -534,7 +551,17 @@ def build_bibtex_entry(
 
 
 def hardlink_file(src: str, dst: Path, dry_run: bool) -> None:
-    """Create a hard link from src to dst (atomically via temp name)."""
+    """Create a hard link from src to dst (atomically via temp name).
+
+    Sets permissions to 0o666 after linking, matching the backend's
+    save_file() behaviour so the Electron app and Docker can both
+    access the files.
+
+    Falls back to a regular copy (shutil.copy2) when the source and
+    destination are on different filesystems (Errno 18 / EXDEV).
+    """
+    import shutil
+
     if dst.exists():
         return  # already present
     if dry_run:
@@ -544,10 +571,27 @@ def hardlink_file(src: str, dst: Path, dry_run: bool) -> None:
     tmp = dst.with_suffix(dst.suffix + ".tmp")
     try:
         os.link(src, str(tmp))
-        os.replace(str(tmp), str(dst))
     except OSError as exc:
-        eprint(f"    [warn] failed to link {src}: {exc}")
-        # Clean up temp if it was created
+        if exc.errno == 18:  # EXDEV: cross-device link, fall back to copy
+            try:
+                shutil.copy2(src, str(tmp))
+            except OSError as exc2:
+                eprint(f"    [warn] failed to copy {src}: {exc2}")
+                if tmp.exists():
+                    tmp.unlink()
+                return
+        else:
+            eprint(f"    [warn] failed to link {src}: {exc}")
+            if tmp.exists():
+                tmp.unlink()
+            return
+    try:
+        os.replace(str(tmp), str(dst))
+        dst.chmod(0o666)
+    except PermissionError:
+        pass
+    except OSError as exc:
+        eprint(f"    [warn] failed to finalize {dst}: {exc}")
         if tmp.exists():
             tmp.unlink()
 
@@ -694,19 +738,23 @@ def import_paper(
     # ================================================================
     files_meta: dict[str, dict] = {}
     files_imported = 0
+    files_dir = paper_dir / "files"
+    if not dry_run:
+        files_dir.mkdir(parents=True, exist_ok=True)
     for att in attachments:
         if not att["srcPath"]:
             continue  # URL-only attachment, skip
-        dst = paper_dir / "files" / att["filename"]
+        dst = files_dir / att["filename"]
         hardlink_file(att["srcPath"], dst, dry_run)
         files_imported += 1
         stats["files_total"] += 1
         # Record file metadata for the backend's files.json
+        disp_name = att["title"]
+        if disp_name in ("(unnamed attachment)", ""):
+            disp_name = att["filename"]
         files_meta[att["filename"]] = {
-            "display_name": att["title"],
+            "display_name": disp_name,
             "sort_order": files_imported,
-            "contentType": att["contentType"],
-            "linkMode": att["linkMode"],
         }
 
     if files_imported > 0:
