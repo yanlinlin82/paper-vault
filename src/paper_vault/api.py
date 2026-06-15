@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from paper_vault import __version__
 from paper_vault.ai import chat_about_paper, summarize_paper, translate_title_abstract
+from paper_vault.bibtex import BibEntry
 from paper_vault.downloader import download_paper_pdf
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository
@@ -25,6 +26,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("startup")
+def startup():
+    """Eagerly initialise the repository and trigger index rebuild."""
+    import sys
+
+    print("  [startup] Initialising repository...", file=sys.stderr, flush=True)
+    get_repo()
+    print("  [startup] Repository ready, rebuild thread started.", file=sys.stderr, flush=True)
+
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
 _XDG_DEFAULT = Path.home() / ".local" / "share" / "paper-vault"
@@ -63,11 +75,19 @@ def _trigger_rebuild_async(repo: PaperRepository, db) -> None:
 
     def _rebuild_worker():
         try:
+            import sys
+            import time
+
+            print("  [index] Starting rebuild...", file=sys.stderr)
+            t0 = time.time()
             db.rebuild(repo)
+            elapsed = time.time() - t0
+            print(f"  [index] Rebuild complete in {elapsed:.1f}s", file=sys.stderr)
         except Exception:
             import logging
 
             logging.exception("Index rebuild failed")
+            print("  [index] Rebuild FAILED", file=sys.stderr)
 
     _reindex_thread = threading.Thread(target=_rebuild_worker, daemon=True)
     _reindex_thread.start()
@@ -90,7 +110,11 @@ def _sqlite_row_to_dict(row, repo: PaperRepository) -> dict:
     labels = row["labels"].split(",") if row["labels"] else []
     files_cache: list[dict] = []
     if row["has_pdf"]:
-        files_cache.append({"name": "fulltext.pdf", "size": 0, "sort_order": 0})
+        # Look up the actual PDF filename from the files directory.
+        # We cannot hardcode "fulltext.pdf" because the user may have
+        # uploaded or imported a PDF with a different name.
+        pdf_name = _find_pdf_filename(repo, row["key"])
+        files_cache.append({"name": pdf_name or "fulltext.pdf", "size": 0, "sort_order": 0})
     elif row["file_count"] > 0:
         files_cache.append({"name": "(files)", "size": 0, "sort_order": 0})
 
@@ -186,6 +210,22 @@ def _trashed_record_to_dict(rec, repo: PaperRepository) -> dict:
 # ── Paper listing (uses SQLite index) ──────────────────────────
 
 
+def _key_added_at(repo, key: str) -> str:
+    """Return the added_at timestamp for a paper key.
+
+    Lightweight — reads meta.json without parsing BibTeX.
+    """
+    import json
+
+    meta_path = repo.key_dir(key) / "meta.json"
+    if meta_path.exists():
+        try:
+            return json.loads(meta_path.read_text(encoding="utf-8")).get("added_at", "")
+        except (json.JSONDecodeError, OSError):
+            pass
+    return ""
+
+
 @app.get("/api/papers")
 def list_papers(
     query: str | None = Query(None),
@@ -208,33 +248,23 @@ def list_papers(
     db = repo.db_index
 
     if not db.is_ready():
-        # Fallback: load everything, paginate in memory
-        if date_from or date_to:
-            records = repo.search_by_date_range(date_from=date_from, date_to=date_to)
-        elif query or year or entry_type or author or title or label or preset:
-            records = repo.search(
-                query=query,
-                year=year,
-                entry_type=entry_type,
-                author=author,
-                title=title,
-                label=label,
-                preset=preset,
-            )
-        else:
-            records = repo.iter_records()
-        records.sort(key=lambda r: r.added_at or "", reverse=True)
-        total = len(records)
-        page = records[offset : offset + limit]
+        # Index still building — load papers directly from filesystem.
+        # Only load the first page worth (limit + offset) to avoid
+        # iterating all 30K papers on every request.
+        keys = repo.list_keys()
+        keys.sort(key=lambda k: _key_added_at(repo, k), reverse=True)
+        total = len(keys)
+        page_keys = keys[offset : offset + limit]
         items = []
-        for r in page:
-            try:
-                items.append(_record_to_dict(r, repo))
-            except Exception:
-                import logging
+        for k in page_keys:
+            rec = repo.load(k)
+            if rec is not None:
+                try:
+                    items.append(_record_to_dict(rec, repo))
+                except Exception:
+                    import logging
 
-                logging.exception("Skipping corrupt paper %s", r.key)
-                continue
+                    logging.exception("Skipping corrupt paper %s", k)
         return {"items": items, "total": total}
 
     rows, total = db.search(
@@ -284,7 +314,7 @@ def get_paper(key: str) -> dict:
     repo = get_repo()
     rec = repo.load(key)
     if rec is None:
-        raise JSONResponse({"error": "Paper not found"}, status_code=404)
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
     return _record_to_dict(rec, repo)
 
 
@@ -293,14 +323,21 @@ def download_file(key: str):
     repo = get_repo()
     rec = repo.load(key)
     if rec is None:
-        raise JSONResponse({"error": "Paper not found"}, status_code=404)
-    pdf_path = find_pdf_file(rec)
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    pdf_path = find_pdf_file(repo.files_dir(key))
     if pdf_path is not None:
         return FileResponse(pdf_path, media_type="application/pdf")
-    doi = rec.fields.get("doi", "")
-    if not doi:
-        raise JSONResponse({"error": "No DOI found for this paper"}, status_code=400)
-    result = download_paper_pdf(rec.fields)
+    # No existing PDF — build a BibEntry and try to download
+    entry = BibEntry(
+        entry_type=rec.entry_type,
+        key=rec.key,
+        fields=dict(rec.fields),
+        raw=rec.raw_bib,
+    )
+    result = download_paper_pdf(entry, repo.files_dir(key))
+    if result.get("status") == "ok":
+        # Sync the index so has_pdf / file_count are up to date
+        repo.db_index.sync_file_info(key, repo)
     return result
 
 
@@ -313,7 +350,7 @@ async def upload_file(
 ):
     repo = get_repo()
     if not repo.exists(key):
-        raise JSONResponse({"error": "Paper not found"}, status_code=404)
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
     data = await file.read()
     target = repo.save_file(key, file.filename or "file", data, display_name, description)
     return {"status": "ok", "name": target.name, "size": len(data)}
@@ -330,7 +367,7 @@ def serve_file(key: str, filename: str):
     repo = get_repo()
     file_path = repo.files_dir(key) / filename
     if not file_path.exists() or not file_path.is_file():
-        raise JSONResponse({"error": "File not found"}, status_code=404)
+        return JSONResponse({"error": "File not found"}, status_code=404)
     media_type = _guess_media_type(filename)
     return FileResponse(file_path, media_type=media_type)
 
@@ -340,7 +377,7 @@ def reorder_files(key: str, data: dict):
     repo = get_repo()
     ordered = data.get("ordered_names", [])
     if not ordered:
-        raise JSONResponse({"error": "ordered_names required"}, status_code=400)
+        return JSONResponse({"error": "ordered_names required"}, status_code=400)
     return repo.reorder_files(key, ordered)
 
 
@@ -354,7 +391,7 @@ def update_file(key: str, filename: str, data: dict):
         description=data.get("description"),
     )
     if result is None:
-        raise JSONResponse({"error": "File not found"}, status_code=404)
+        return JSONResponse({"error": "File not found"}, status_code=404)
     return result
 
 
@@ -363,7 +400,7 @@ def delete_file(key: str, filename: str):
     repo = get_repo()
     ok = repo.delete_file(key, filename)
     if not ok:
-        raise JSONResponse({"error": "File not found"}, status_code=404)
+        return JSONResponse({"error": "File not found"}, status_code=404)
     return {"status": "ok"}
 
 
@@ -481,7 +518,7 @@ def lookup_paper(data: dict):
 def extract_page_metadata(data: dict):
     url = (data.get("url") or "").strip()
     if not url:
-        raise JSONResponse({"error": "url is required"}, status_code=400)
+        return JSONResponse({"error": "url is required"}, status_code=400)
     from paper_vault.url_utils import fetch_page_metadata as _fetch
 
     result = _fetch(url)
@@ -493,14 +530,14 @@ def create_paper(data: dict) -> dict:
     repo = get_repo()
     key = (data.get("key") or "").strip()
     if not key:
-        raise JSONResponse({"error": "key is required"}, status_code=400)
+        return JSONResponse({"error": "key is required"}, status_code=400)
     entry_type = data.get("entry_type", "article")
     fields = data.get("fields", {})
     raw_bib = data.get("raw_bib", "")
     download = data.get("download_pdf", False)
 
     if repo.exists(key):
-        raise JSONResponse({"error": f"Paper '{key}' already exists"}, status_code=409)
+        return JSONResponse({"error": f"Paper '{key}' already exists"}, status_code=409)
 
     if raw_bib:
         from .bibtex import parse_entries
@@ -509,7 +546,7 @@ def create_paper(data: dict) -> dict:
         if entries:
             repo.save_entry(entries[0], overwrite=True)
         else:
-            raise JSONResponse({"error": "Invalid BibTeX"}, status_code=400)
+            return JSONResponse({"error": "Invalid BibTeX"}, status_code=400)
     else:
         repo.save_fields(key, entry_type, fields, overwrite=True)
 
@@ -532,7 +569,7 @@ def create_paper(data: dict) -> dict:
 def update_paper(key: str, data: dict) -> dict:
     repo = get_repo()
     if not repo.exists(key):
-        raise JSONResponse({"error": "Paper not found"}, status_code=404)
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
 
     entry_type = data.get("entry_type")
     fields = data.get("fields")
@@ -564,10 +601,10 @@ def create_label(data: dict):
     repo = get_repo()
     name = (data.get("name") or "").strip()
     if not name:
-        raise JSONResponse({"error": "name is required"}, status_code=400)
+        return JSONResponse({"error": "name is required"}, status_code=400)
     ok = repo.create_label(name)
     if not ok:
-        raise JSONResponse({"error": "Label already exists or invalid"}, status_code=409)
+        return JSONResponse({"error": "Label already exists or invalid"}, status_code=409)
     return {"status": "ok"}
 
 
@@ -577,10 +614,12 @@ def rename_label(data: dict):
     old = (data.get("name") or "").strip()
     new = (data.get("new_name") or "").strip()
     if not old or not new:
-        raise JSONResponse({"error": "name and new_name are required"}, status_code=400)
+        return JSONResponse({"error": "name and new_name are required"}, status_code=400)
     ok = repo.rename_label(old, new)
     if not ok:
-        raise JSONResponse({"error": "Label not found or new name already exists"}, status_code=409)
+        return JSONResponse(
+            {"error": "Label not found or new name already exists"}, status_code=409
+        )
     return {"status": "ok"}
 
 
@@ -589,10 +628,10 @@ def delete_label(data: dict):
     repo = get_repo()
     name = (data.get("name") or "").strip()
     if not name:
-        raise JSONResponse({"error": "name is required"}, status_code=400)
+        return JSONResponse({"error": "name is required"}, status_code=400)
     ok = repo.delete_label(name)
     if not ok:
-        raise JSONResponse({"error": "Label not found"}, status_code=404)
+        return JSONResponse({"error": "Label not found"}, status_code=404)
     return {"status": "ok"}
 
 
@@ -614,7 +653,7 @@ def add_paper_label(key: str, label: str):
     repo = get_repo()
     ok = repo.add_paper_label(key, label)
     if not ok:
-        raise JSONResponse({"error": "Label not found or already applied"}, status_code=409)
+        return JSONResponse({"error": "Label not found or already applied"}, status_code=409)
     return {"labels": repo.get_paper_labels(key)}
 
 
@@ -623,7 +662,7 @@ def remove_paper_label(key: str, label: str):
     repo = get_repo()
     ok = repo.remove_paper_label(key, label)
     if not ok:
-        raise JSONResponse({"error": "Label not applied"}, status_code=409)
+        return JSONResponse({"error": "Label not applied"}, status_code=409)
     return {"labels": repo.get_paper_labels(key)}
 
 
@@ -635,10 +674,10 @@ def set_star(key: str, data: dict):
     repo = get_repo()
     color = (data.get("color") or "").strip()
     if not color:
-        raise JSONResponse({"error": "color is required"}, status_code=400)
+        return JSONResponse({"error": "color is required"}, status_code=400)
     ok = repo.set_star(key, color)
     if not ok:
-        raise JSONResponse({"error": "Paper not found"}, status_code=404)
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
     return {"star": color}
 
 
@@ -647,7 +686,7 @@ def remove_star(key: str):
     repo = get_repo()
     ok = repo.remove_star(key)
     if not ok:
-        raise JSONResponse({"error": "Paper not found"}, status_code=404)
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
     return {"status": "ok"}
 
 
@@ -660,31 +699,8 @@ def get_stats() -> dict:
     db = repo.db_index
     if db.is_ready():
         return db.get_stats()
-
-    import re
-
-    records = repo.iter_records()
-    total = len(records)
-    by_type: dict[str, int] = {}
-    by_year: dict[str, int] = {}
-    starred = 0
-
-    for rec in records:
-        t = rec.entry_type or "unknown"
-        by_type[t] = by_type.get(t, 0) + 1
-        y = rec.fields.get("year", "") or ""
-        if not y:
-            date = rec.fields.get("date", "")
-            m = re.match(r"\d{4}", date)
-            if m:
-                y = m.group()
-            else:
-                y = "unknown"
-        by_year[y] = by_year.get(y, 0) + 1
-        if rec.star:
-            starred += 1
-
-    return {"total": total, "by_type": by_type, "by_year": by_year, "starred": starred}
+    # Index still building — return empty stats.
+    return {"total": 0, "by_type": {}, "by_year": {}, "starred": 0}
 
 
 # ── Touch / Trash / Restore ────────────────────────────────────
@@ -946,6 +962,17 @@ def reindex_progress():
 
 
 # ── Helpers ────────────────────────────────────────────────────
+
+
+def _find_pdf_filename(repo, key: str) -> str | None:
+    """Return the filename of the first PDF in the paper's files directory."""
+    files_dir = repo.files_dir(key)
+    if not files_dir.exists():
+        return None
+    for f in files_dir.iterdir():
+        if f.is_file() and f.suffix.lower() == ".pdf":
+            return f.name
+    return None
 
 
 def _guess_media_type(filename: str) -> str:

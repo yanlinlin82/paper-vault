@@ -179,6 +179,7 @@ async function startPythonBackend(): Promise<void> {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PAPER_VAULT_DATA_DIR: dataDir,
+      PAPER_VAULT_LOCAL_DATA_DIR: dataDir,
       UV_PROJECT_ENVIRONMENT:
         process.env.UV_PROJECT_ENVIRONMENT ||
         (isPackaged ? path.join(app.getPath("userData"), ".venv") : undefined),
@@ -446,6 +447,8 @@ function createWindow(): void {
 
       saveWindowState(state);
       mainWindow!.destroy();
+      cleanup();
+      app.quit();
     }
   });
 

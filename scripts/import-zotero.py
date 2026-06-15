@@ -33,7 +33,7 @@ import sqlite3
 import sys
 from argparse import ArgumentParser, Namespace
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -850,6 +850,11 @@ def parse_args(argv: list[str] | None = None) -> Namespace:
         default=0,
         help="Limit number of papers to import (0 = all)",
     )
+    parser.add_argument(
+        "--reindex",
+        action="store_true",
+        help="Rebuild the SQLite index after import (avoids slow rebuild on next app start)",
+    )
     return parser.parse_args(argv)
 
 
@@ -1015,6 +1020,83 @@ def main() -> None:
     print(f"  Import-date label      : {import_label}")
     print(f"  all_metadata.json      : {all_meta_path}")
     print(f"  labels.json updated    : {labels_path}")
+
+    # ------------------------------------------------------------------
+    # Rebuild index (optional, avoids slow rebuild on next app start)
+    # ------------------------------------------------------------------
+    if args.reindex and not dry_run:
+        print()
+        print("  Rebuilding index...")
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+        from paper_vault.db_index import SCHEMA_SQL  # type: ignore
+
+        idx_path = data_dir / "index.db"
+        idx_path.parent.mkdir(parents=True, exist_ok=True)
+        cxn = sqlite3.connect(str(idx_path))
+        cxn.execute("PRAGMA journal_mode=WAL")
+        cxn.execute("PRAGMA busy_timeout=30000")
+
+        cxn.executescript(SCHEMA_SQL)
+        cur = cxn.cursor()
+        cur.execute("BEGIN")
+        batch = 0
+        for meta in all_meta:
+            key = meta["key"]
+            labels_list = labels_data["paper_labels"].get(key, [])  # type: ignore
+            labels_str = ",".join(labels_list)
+            has_pdf = 1 if meta["attachments_count"] > 0 else 0
+            has_notes = 1 if meta["notes_count"] > 0 else 0
+            # Extract author & year from meta for index
+            authors = meta.get("authors", [])
+            author_str = "; ".join(a["name"] for a in authors)
+            year_str = ""
+            date_str = meta.get("date", "")
+            if date_str:
+                m = re.match(r"(\d{4})", date_str)
+                if m:
+                    year_str = m.group(1)
+            cur.execute(
+                """INSERT OR REPLACE INTO papers
+                (key, entry_type, title, author, year, raw_bib, fields_json,
+                 star, added_at, last_read_at, labels,
+                 has_pdf, file_count, has_notes, has_ai_data, translated_title)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    key,
+                    meta["type"],
+                    meta.get("title", ""),
+                    author_str,
+                    year_str,
+                    "",
+                    "{}",
+                    None,
+                    meta.get("dateAdded", ""),
+                    None,
+                    labels_str,
+                    has_pdf,
+                    meta["attachments_count"],
+                    has_notes,
+                    0,
+                    None,
+                ),
+            )
+            batch += 1
+            if batch >= 500:
+                cur.execute("COMMIT")
+                cur.execute("BEGIN")
+                batch = 0
+        cur.execute("COMMIT")
+
+        # Rebuild FTS index
+        cxn.execute("INSERT INTO papers_fts(papers_fts) VALUES('rebuild')")
+        cxn.commit()
+        cxn.execute(
+            "UPDATE _meta SET rebuilt_at=?, paper_count=?",
+            (datetime.now(timezone.utc).isoformat(), len(all_meta)),
+        )
+        cxn.commit()
+        cxn.close()
+        print(f"  Index rebuilt: {len(all_meta)} papers indexed → {idx_path}")
 
     conn.close()
 
