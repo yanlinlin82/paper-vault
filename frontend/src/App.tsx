@@ -39,6 +39,9 @@ const LS_KEY_OPEN_TABS = "paper-vault:openTabs";
 interface OpenTabInfo {
   key: string;
   title: string;
+  /** Cached paper object, set when the tab is opened so PaperDetail has
+   *  data even if the paper is not yet indexed or outside the first 2000. */
+  paper?: Paper;
 }
 
 function loadNumber(key: string, fallback: number): number {
@@ -131,6 +134,7 @@ export default function App() {
 
   /* ── Guard against re-entrant hash updates ─────────────────────── */
   const syncingFromHash = useRef(false);
+  const appChangedHash = useRef(false);
 
   const restoreSelectedRef = useRef(false);
 
@@ -382,7 +386,14 @@ export default function App() {
       setFilterLabel(u.filterLabel);
       setFilterPreset(u.filterPreset);
       setSelectedKey(u.selectedKey);
-      setSearchQuery("");
+      // Only clear non-hash state on real browser navigation (back/forward),
+      // not when the app itself changes the hash (e.g. selectedKey during pagination).
+      if (!appChangedHash.current) {
+        setSearchQuery("");
+        setDateFrom(null);
+        setDateTo(null);
+      }
+      appChangedHash.current = false;
       syncingFromHash.current = false;
     };
 
@@ -403,6 +414,7 @@ export default function App() {
       selectedKey,
     });
     if (window.location.hash !== hash) {
+      appChangedHash.current = true;
       window.location.hash = hash;
     }
   }, [view, filterYear, filterType, filterLabel, filterPreset, selectedKey]);
@@ -610,7 +622,10 @@ export default function App() {
   const handleOpenPaper = useCallback((paper: Paper, tab?: string) => {
     setOpenTabs((prev) => {
       if (prev.find((t) => t.key === paper.key)) return prev;
-      return [...prev, { key: paper.key, title: paper.title || paper.key }];
+      return [
+        ...prev,
+        { key: paper.key, title: paper.title || paper.key, paper },
+      ];
     });
     setActiveTabId(paper.key);
     touchPaper(paper.key).catch(() => {});
@@ -722,13 +737,16 @@ export default function App() {
     });
   }, []);
 
-  // Update tab title when paper data changes
+  // Update tab title and cached paper when allPapers data changes
   useEffect(() => {
     setOpenTabs((prev) =>
       prev.map((tab) => {
         const p = allPapers.find((pp) => pp.key === tab.key);
-        if (p && p.title && p.title !== tab.title) {
-          return { ...tab, title: p.title };
+        if (p) {
+          // Always keep the cached paper up-to-date so PaperDetail
+          // has the freshest data even if the paper falls outside
+          // the currently visible `papers` page.
+          return { ...tab, title: p.title || tab.title, paper: p };
         }
         return tab;
       }),
@@ -751,8 +769,12 @@ export default function App() {
   // ── Build paper tabs data ──────────────────────────────────────
 
   const paperTabData = openTabs.map((tab) => {
+    // Use cached paper from the tab (set when opened, refreshed via the
+    // title-sync effect above), falling back to allPapers / trashPapers.
     const paper =
-      paperMap(tab.key) || trashPapers.find((p) => p.key === tab.key);
+      tab.paper ||
+      paperMap(tab.key) ||
+      trashPapers.find((p) => p.key === tab.key);
     const isTrash = trashPapers.some((p) => p.key === tab.key);
     const tabView: View = isTrash ? "trash" : "library";
     return {
