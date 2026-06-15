@@ -11,7 +11,9 @@ Architecture
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -230,31 +232,134 @@ class PaperDbIndex:
             return True
 
     def ensure_index(self, repo) -> bool:
-        """Ensure the index exists and is fresh. Returns True if a rebuild was needed.
+        """Check whether a full rebuild is needed.
 
-        This is lightweight - just checks schema version and paper count.
-        Actual rebuilding happens in `rebuild()`.
+        Only reads schema info — does NOT create or lock tables, to
+        avoid conflicts with the async rebuild thread.
+
+        Returns True if a full rebuild is needed.
         """
         if self._ready:
             return False
-        if not self._table_exists("papers"):
-            self._create_schema()
+        try:
+            conn = self._get_conn()
+            has_tables = bool(
+                conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='papers'"
+                ).fetchone()
+            )
+            if not has_tables:
+                return True
+            version = self._get_schema_version()
+            if version < self.SCHEMA_VERSION:
+                return True
+            # Check paper count — if the rebuild was interrupted, the
+            # index will have fewer papers than the filesystem.
+            try:
+                row = conn.execute("SELECT paper_count FROM _meta LIMIT 1").fetchone()
+                indexed_count = row["paper_count"] if row else 0
+                key_count = len(repo.list_keys())
+                if indexed_count != key_count:
+                    return True
+            except (sqlite3.OperationalError, sqlite3.DatabaseError):
+                return True
+            # Index exists, schema matches, count matches — ready
             self._ready = True
+            return False
+        except sqlite3.OperationalError:
             return True
-        version = self._get_schema_version()
-        if version < self.SCHEMA_VERSION:
-            self._create_schema()
-            self._ready = True
-            return True
-        # Check freshness
-        keys = repo.list_keys()
-        if self.is_stale(len(keys)):
-            self._ready = True
-            return True
-        self._ready = True
-        return False
 
     # ── Rebuild (full) ──────────────────────────────────────────
+
+    _FIELD_RE = re.compile(
+        r"""^\s*(\w+)\s*=\s*\{?([^}]*)\}?\s*,""",
+        re.MULTILINE,
+    )
+    _TYPE_RE = re.compile(r"^@(\w+)\s*\{\s*(\S+)", re.MULTILINE)
+
+    def _load_for_index(self, key: str, repo, labels: dict[str, list[str]]) -> dict | None:
+        """Load a paper's index data directly from the filesystem.
+
+        Much faster than repo.load() because it avoids the full BibTeX parser.
+        """
+        key_dir = repo.key_dir(key)
+        bib_path = key_dir / "meta.bib"
+        if not bib_path.exists():
+            return None
+
+        raw = bib_path.read_text(encoding="utf-8")
+
+        # Entry type and key
+        m = self._TYPE_RE.search(raw)
+        if not m:
+            return None
+        entry_type = m.group(1).lower()
+        bib_key = m.group(2)  # not used, just validating
+
+        # Extract fields with regex (much faster than full BibTeX parser)
+        fields: dict[str, str] = {}
+        for m in self._FIELD_RE.finditer(raw):
+            fields[m.group(1).lower()] = m.group(2).strip()
+
+        # Read extra metadata from meta.json
+        meta_path = key_dir / "meta.json"
+        meta: dict = {}
+        if meta_path.exists():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                pass
+
+        # Labels
+        paper_labels = labels.get(key, [])
+        labels_str = ",".join(paper_labels)
+
+        # Files
+        has_pdf = 0
+        file_count = 0
+        files_dir = repo.files_dir(key)
+        if files_dir.exists():
+            for f in files_dir.iterdir():
+                if f.is_file():
+                    file_count += 1
+                    if f.suffix.lower() == ".pdf":
+                        has_pdf = 1
+
+        # Notes
+        has_notes = 1 if repo.notes_file(key).exists() else 0
+
+        # AI data (translated title)
+        has_ai_data = 0
+        translated_title = None
+        ai_path = repo.ai_data_file(key)
+        if ai_path.exists():
+            has_ai_data = 1
+            try:
+                ai_data = json.loads(ai_path.read_text(encoding="utf-8"))
+                tr = ai_data.get("translate", {}).get("result", {})
+                if isinstance(tr, dict) and tr.get("title"):
+                    translated_title = tr["title"]
+            except (json.JSONDecodeError, OSError):
+                pass
+
+        return {
+            "key": key,
+            "entry_type": entry_type,
+            "title": fields.get("title", ""),
+            "author": fields.get("author", ""),
+            "year": fields.get("year", ""),
+            "raw_bib": raw,
+            "fields_json": json.dumps(fields, ensure_ascii=False),
+            "star": meta.get("star"),
+            "added_at": meta.get("added_at"),
+            "last_read_at": meta.get("last_read_at"),
+            "labels_str": labels_str,
+            "has_pdf": has_pdf,
+            "file_count": file_count,
+            "has_notes": has_notes,
+            "has_ai_data": has_ai_data,
+            "translated_title": translated_title,
+        }
 
     def rebuild(self, repo, progress_callback=None) -> None:
         """Rebuild the entire index from the file system.
@@ -271,122 +376,131 @@ class PaperDbIndex:
         self.progress.start(total)
         self.progress._update(phase="scanning")
 
+        # Pre-load all labels once (avoids repeated file I/O)
+        labels_data = repo._load_labels_data()
+        all_labels: dict[str, list[str]] = labels_data.get("paper_labels", {})
+
+        print(
+            f"  [index] {total} papers to index",
+            file=sys.__stdout__,
+            flush=True,
+        )
+
+        # Use a separate connection for the rebuild.
+        # Do NOT change journal_mode - the main connection (from
+        # ensure_index -> _get_conn) already opened the database
+        # in WAL mode, and we cannot switch modes while it is open.
+        db_path = self._db_path
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        cxn = sqlite3.connect(str(db_path))
+        cxn.execute("PRAGMA busy_timeout=30000")
+
         try:
-            with self._conn_lock:
-                conn = self._get_conn()
+            cxn.executescript("""
+                DROP TABLE IF EXISTS papers_fts;
+                DROP TABLE IF EXISTS papers;
+                DROP TABLE IF EXISTS _meta;
+            """)
+            cxn.executescript(SCHEMA_SQL)
 
-                conn.execute("PRAGMA synchronous=OFF")
-                conn.execute("PRAGMA cache_size=-80000")
+            self.progress._update(phase="indexing")
 
-                conn.executescript("""
-                    DROP TABLE IF EXISTS papers_fts;
-                    DROP TABLE IF EXISTS papers;
-                    DROP TABLE IF EXISTS _meta;
-                """)
-                self._create_schema()
+            cur = cxn.cursor()
+            cur.execute("BEGIN")
 
-                self.progress._update(phase="indexing")
-
-                c = conn.cursor()
-                c.execute("BEGIN")
-
-                batch_count = 0
-                for i, key in enumerate(keys):
-                    rec = repo.load(key)
-                    if rec is None:
-                        if progress_callback:
-                            progress_callback(i + 1, total, "indexing")
-                        self.progress.advance()
-                        continue
-
-                    labels_str = ",".join(rec.labels)
-                    has_pdf = 0
-                    file_count = 0
-                    has_notes = 0
-                    has_ai_data = 0
-                    translated_title = None
-
-                    files_dir = repo.files_dir(key)
-                    if files_dir.exists():
-                        for f in files_dir.iterdir():
-                            if f.is_file():
-                                file_count += 1
-                                if f.suffix.lower() == ".pdf":
-                                    has_pdf = 1
-
-                    if repo.notes_file(key).exists():
-                        has_notes = 1
-
-                    ai_path = repo.ai_data_file(key)
-                    if ai_path.exists():
-                        has_ai_data = 1
-                        try:
-                            ai_data = json.loads(ai_path.read_text(encoding="utf-8"))
-                            translate_result = ai_data.get("translate", {}).get("result", {})
-                            if isinstance(translate_result, dict) and translate_result.get("title"):
-                                translated_title = translate_result["title"]
-                        except (json.JSONDecodeError, OSError):
-                            pass
-
-                    c.execute(
-                        """INSERT OR REPLACE INTO papers
-                        (key, entry_type, title, author, year, raw_bib, fields_json,
-                         star, added_at, last_read_at, labels,
-                         has_pdf, file_count, has_notes, has_ai_data, translated_title)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                        (
-                            rec.key,
-                            rec.entry_type,
-                            rec.fields.get("title", ""),
-                            rec.fields.get("author", ""),
-                            rec.fields.get("year", ""),
-                            rec.raw_bib,
-                            json.dumps(rec.fields, ensure_ascii=False),
-                            rec.star,
-                            rec.added_at,
-                            rec.last_read_at,
-                            labels_str,
-                            has_pdf,
-                            file_count,
-                            has_notes,
-                            has_ai_data,
-                            translated_title,
-                        ),
+            batch_count = 0
+            log_every = max(1, total // 100)  # log every ~1%
+            for i, key in enumerate(keys):
+                try:
+                    rec = self._load_for_index(key, repo, all_labels)
+                except Exception as exc:
+                    print(
+                        f"  [index] skip {key}: {exc}",
+                        file=sys.__stdout__,
+                        flush=True,
                     )
-
-                    batch_count += 1
-                    if batch_count >= 500:
-                        c.execute("COMMIT")
-                        c.execute("BEGIN")
-                        batch_count = 0
-
+                    rec = None
+                if rec is None:
                     if progress_callback:
                         progress_callback(i + 1, total, "indexing")
                     self.progress.advance()
+                    continue
 
-                c.execute("COMMIT")
-
-                self.progress._update(phase="rebuilding FTS index")
-                if progress_callback:
-                    progress_callback(total, total, "rebuilding FTS index")
-                conn.execute("INSERT INTO papers_fts(papers_fts) VALUES('rebuild')")
-                conn.commit()
-
-                conn.execute(
-                    "UPDATE _meta SET rebuilt_at=?, paper_count=?",
-                    (datetime.now(UTC).isoformat(), total),
+                cur.execute(
+                    """INSERT OR REPLACE INTO papers
+                    (key, entry_type, title, author, year, raw_bib, fields_json,
+                     star, added_at, last_read_at, labels,
+                     has_pdf, file_count, has_notes, has_ai_data, translated_title)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        rec["key"],
+                        rec["entry_type"],
+                        rec["title"],
+                        rec["author"],
+                        rec["year"],
+                        rec["raw_bib"],
+                        rec["fields_json"],
+                        rec["star"],
+                        rec["added_at"],
+                        rec["last_read_at"],
+                        rec["labels_str"],
+                        rec["has_pdf"],
+                        rec["file_count"],
+                        rec["has_notes"],
+                        rec["has_ai_data"],
+                        rec["translated_title"],
+                    ),
                 )
-                conn.commit()
 
-                self._ready = True
-                self.progress.finish()
+                batch_count += 1
+                if batch_count >= 500:
+                    cur.execute("COMMIT")
+                    # Mark index as ready after the first batch so
+                    # the frontend can start showing papers immediately.
+                    if not self._ready:
+                        self._ready = True
+                        print(
+                            "  [index] First batch committed, index now ready for reads.",
+                            file=sys.__stdout__,
+                            flush=True,
+                        )
+                    cur.execute("BEGIN")
+                    batch_count = 0
+
+                if progress_callback:
+                    progress_callback(i + 1, total, "indexing")
+                self.progress.advance()
+                if (i + 1) % log_every == 0 or i == total - 1:
+                    pct = 100.0 * (i + 1) / total
+                    print(
+                        f"  [index] {pct:.0f}%  ({i + 1}/{total})",
+                        file=sys.__stdout__,
+                        flush=True,
+                    )
+
+            cur.execute("COMMIT")
+
+            self.progress._update(phase="rebuilding FTS index")
+            if progress_callback:
+                progress_callback(total, total, "rebuilding FTS index")
+            cxn.execute("INSERT INTO papers_fts(papers_fts) VALUES('rebuild')")
+            cxn.commit()
+
+            cxn.execute(
+                "UPDATE _meta SET rebuilt_at=?, paper_count=?",
+                (datetime.now(UTC).isoformat(), total),
+            )
+            cxn.commit()
+
+            self._ready = True
+            self.progress.finish()
 
         except Exception as exc:
             self.progress.fail(str(exc))
             raise
 
         finally:
-            self._exec("PRAGMA synchronous=NORMAL")
+            cxn.close()
 
     # ── Incremental sync ───────────────────────────────────────
 

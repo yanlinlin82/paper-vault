@@ -323,33 +323,6 @@ export default function PaperList({
   return (
     <>
       <div className="library-table-wrapper" style={style} ref={tableRef}>
-        {/* ── Pagination (top) ────────────────────────────── */}
-        {!loading && onPageChange && total != null && total > pageSize && (
-          <div className="library-table-pagination-bar">
-            <span className="library-table-status-count">
-              {total} paper{total !== 1 ? "s" : ""}
-            </span>
-            <div className="library-table-pagination">
-              <button
-                className="btn btn-small"
-                disabled={page <= 0}
-                onClick={() => onPageChange(page - 1, "last")}
-              >
-                &larr; Prev
-              </button>
-              <span className="library-table-page-info">
-                Page {page + 1} / {Math.max(1, Math.ceil(total / pageSize))}
-              </span>
-              <button
-                className="btn btn-small"
-                disabled={page >= Math.ceil(total / pageSize) - 1}
-                onClick={() => onPageChange(page + 1, "first")}
-              >
-                Next &rarr;
-              </button>
-            </div>
-          </div>
-        )}
         <table className="library-table">
           <thead>
             <tr>

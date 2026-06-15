@@ -1030,6 +1030,36 @@ export default function App() {
                   </button>
                 </div>
               )}
+              {/* ── Pagination bar (fixed, does NOT scroll) ── */}
+              {!loading && view !== "trash" && paperTotal > PAGE_SIZE && (
+                <div className="library-table-pagination-bar">
+                  <span className="library-table-status-count">
+                    {paperTotal} paper{paperTotal !== 1 ? "s" : ""}
+                  </span>
+                  <div className="library-table-pagination">
+                    <button
+                      className="btn btn-small"
+                      disabled={currentPage <= 0}
+                      onClick={() => goToPage(currentPage - 1, "last")}
+                    >
+                      &larr; Prev
+                    </button>
+                    <span className="library-table-page-info">
+                      Page {currentPage + 1} /{" "}
+                      {Math.max(1, Math.ceil(paperTotal / PAGE_SIZE))}
+                    </span>
+                    <button
+                      className="btn btn-small"
+                      disabled={
+                        currentPage >= Math.ceil(paperTotal / PAGE_SIZE) - 1
+                      }
+                      onClick={() => goToPage(currentPage + 1, "first")}
+                    >
+                      Next &rarr;
+                    </button>
+                  </div>
+                </div>
+              )}
               <PaperList
                 papers={currentPapers}
                 total={view === "trash" ? currentPapers.length : paperTotal}
