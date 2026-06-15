@@ -487,8 +487,9 @@ class PaperDbIndex:
             cxn.commit()
 
             cxn.execute(
-                "UPDATE _meta SET rebuilt_at=?, paper_count=?",
-                (datetime.now(UTC).isoformat(), total),
+                "INSERT OR REPLACE INTO _meta (schema_version, rebuilt_at, paper_count) "
+                "VALUES (?, ?, ?)",
+                (self.SCHEMA_VERSION, datetime.now(UTC).isoformat(), total),
             )
             cxn.commit()
 
