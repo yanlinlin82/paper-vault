@@ -730,8 +730,13 @@ class PaperDbIndex:
             conditions.append("added_at >= ?")
             params.append(date_from)
         if date_to:
-            conditions.append("added_at <= ?")
-            params.append(date_to)
+            # Use exclusive upper bound: convert YYYY-MM-DD -> next day
+            # so that ISO timestamps like "2026-01-15T10:30:00" are included.
+            from datetime import timedelta
+
+            next_day = datetime.fromisoformat(date_to) + timedelta(days=1)
+            conditions.append("added_at < ?")
+            params.append(next_day.isoformat())
         if year:
             conditions.append("year = ?")
             params.append(year)
