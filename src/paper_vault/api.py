@@ -347,6 +347,36 @@ def download_file(key: str):
     return result
 
 
+class BatchDownloadRequest(BaseModel):
+    keys: list[str]
+
+
+@app.post("/api/papers/batch-download")
+def batch_download_pdfs(body: BatchDownloadRequest):
+    repo = get_repo()
+    results: dict[str, Any] = {}
+    for key in body.keys:
+        rec = repo.load(key)
+        if rec is None:
+            results[key] = {"status": "error", "message": "Paper not found"}
+            continue
+        pdf_path = find_pdf_file(repo.files_dir(key))
+        if pdf_path is not None:
+            results[key] = {"status": "ok", "message": "PDF already exists"}
+            continue
+        entry = BibEntry(
+            entry_type=rec.entry_type,
+            key=rec.key,
+            fields=dict(rec.fields),
+            raw=rec.raw_bib,
+        )
+        result = download_paper_pdf(entry, repo.files_dir(key))
+        if result.get("status") == "ok":
+            repo.db_index.sync_file_info(key, repo)
+        results[key] = result
+    return results
+
+
 @app.post("/api/papers/{key}/files")
 async def upload_file(
     key: str,

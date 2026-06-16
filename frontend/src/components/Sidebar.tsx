@@ -21,6 +21,7 @@ interface Props {
   labelIncludeSub?: boolean;
   onLabelIncludeSubChange?: (v: boolean) => void;
   style?: CSSProperties;
+  onReindexStart?: () => void;
 }
 
 /* ---- Tree node type ---- */
@@ -140,6 +141,7 @@ export default function Sidebar({
   labelIncludeSub = true,
   onLabelIncludeSubChange,
   style,
+  onReindexStart,
 }: Props) {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
 
@@ -493,7 +495,10 @@ export default function Sidebar({
         {appVersion && <div className="sidebar-version">{appVersion}</div>}
         <button
           className="sidebar-reindex-btn"
-          onClick={() => startReindex().catch(() => {})}
+          onClick={() => {
+            startReindex().catch(() => {});
+            onReindexStart?.();
+          }}
           title="Rebuild search index (fixes label matching issues)"
         >
           Rebuild index

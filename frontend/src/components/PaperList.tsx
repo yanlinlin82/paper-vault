@@ -33,6 +33,7 @@ interface Props {
   onEmptyTrash?: () => void;
   onStarToggle?: (key: string, star: string | null) => void;
   onBatchLabel?: () => void;
+  onBatchDownload?: () => void;
   loading: boolean;
   style?: CSSProperties;
   showTranslation?: boolean;
@@ -118,6 +119,7 @@ export default function PaperList({
   onEmptyTrash,
   onStarToggle,
   onBatchLabel,
+  onBatchDownload,
   loading,
   style,
   showTranslation,
@@ -215,6 +217,17 @@ export default function PaperList({
         return;
       }
 
+      if (
+        e.key === "d" &&
+        onBatchDownload &&
+        checkedKeys &&
+        checkedKeys.size > 0
+      ) {
+        e.preventDefault();
+        onBatchDownload();
+        return;
+      }
+
       if (e.key === "/") {
         e.preventDefault();
         const searchInput =
@@ -273,6 +286,7 @@ export default function PaperList({
       checkedKeys,
       onCheckChange,
       onBatchLabel,
+      onBatchDownload,
       showHelp,
       onPageChange,
       page,
@@ -677,6 +691,12 @@ export default function PaperList({
                       <kbd>x</kbd>
                     </td>
                     <td>Toggle current item checked state</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>d</kbd>
+                    </td>
+                    <td>Fetch full text for selected papers</td>
                   </tr>
                   <tr>
                     <td>
