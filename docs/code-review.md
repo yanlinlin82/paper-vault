@@ -273,6 +273,7 @@ Model names change. Make this configurable via `config.json`.
 | 2.5 | ✅ Done | 7 tests in `test_api_serializers.py` |
 | 2.6 | ✅ Done | (no new tests needed, existing pass) |
 | 2.7 | ✅ Done | (no new tests needed, existing pass) |
+| 3.1 db_index | ✅ Done | 20 tests in `test_db_index.py` |
 
 ### Phase 1: Bug Fixes (urgency: critical)
 
