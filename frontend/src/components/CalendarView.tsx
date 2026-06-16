@@ -3,6 +3,10 @@ import { fetchCalendarCounts } from "../api";
 
 interface Props {
   onDateSelect: (dateFrom: string, dateTo: string) => void;
+  onYearSelect?: (year: string) => void;
+  onViewPapers?: () => void;
+  initialYear?: number;
+  onYearChange?: (year: number) => void;
 }
 
 const DAYS_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
@@ -65,8 +69,16 @@ function getMonthRange(
   };
 }
 
-export default function CalendarView({ onDateSelect }: Props) {
-  const [year, setYear] = useState<number>(new Date().getFullYear());
+export default function CalendarView({
+  onDateSelect,
+  onYearSelect,
+  onViewPapers,
+  initialYear,
+  onYearChange,
+}: Props) {
+  const [year, setYear] = useState<number>(
+    initialYear ?? new Date().getFullYear(),
+  );
   const [counts, setCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -75,8 +87,21 @@ export default function CalendarView({ onDateSelect }: Props) {
       .catch(() => setCounts({}));
   }, [year]);
 
-  const handlePrevYear = useCallback(() => setYear((y) => y - 1), []);
-  const handleNextYear = useCallback(() => setYear((y) => y + 1), []);
+  const handlePrevYear = useCallback(() => {
+    setYear((y) => {
+      const ny = y - 1;
+      onYearChange?.(ny);
+      return ny;
+    });
+  }, [onYearChange]);
+
+  const handleNextYear = useCallback(() => {
+    setYear((y) => {
+      const ny = y + 1;
+      onYearChange?.(ny);
+      return ny;
+    });
+  }, [onYearChange]);
 
   const handleDayClick = useCallback(
     (month: number, day: number) => {
@@ -180,13 +205,25 @@ export default function CalendarView({ onDateSelect }: Props) {
         <button className="btn btn-small" onClick={handlePrevYear}>
           &larr;
         </button>
-        <h2 className="calendar-year-label">{year}</h2>
+        <h2
+          className="calendar-year-label calendar-year-label--clickable"
+          onClick={() => {
+            onYearSelect?.(String(year));
+            onViewPapers?.();
+          }}
+          title="View all papers from this year"
+        >
+          {year}
+        </h2>
         <button className="btn btn-small" onClick={handleNextYear}>
           &rarr;
         </button>
         <button
           className="btn btn-small"
-          onClick={() => setYear(new Date().getFullYear())}
+          onClick={() => {
+            setYear(new Date().getFullYear());
+            onYearChange?.(new Date().getFullYear());
+          }}
           style={{ marginLeft: 8 }}
         >
           Today

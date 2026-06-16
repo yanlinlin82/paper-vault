@@ -118,6 +118,9 @@ export default function App() {
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [calendarYear, setCalendarYear] = useState(() =>
+    new Date().getFullYear(),
+  );
   const [reindexProgress, setReindexProgress] =
     useState<ReindexProgress | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
@@ -925,7 +928,16 @@ export default function App() {
               onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
             />
-            <CalendarView onDateSelect={handleDateSelect} />
+            <CalendarView
+              onDateSelect={handleDateSelect}
+              onYearSelect={setFilterYear}
+              onViewPapers={() => {
+                setView("library");
+                setSelectedKey(null);
+              }}
+              initialYear={calendarYear}
+              onYearChange={setCalendarYear}
+            />
           </>
         ) : activeTabId === "library" ? (
           /* ⭐⭐⭐⭐⭐ Library layout: sidebar + content ⭐⭐⭐⭐⭐ */
@@ -1081,20 +1093,24 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              {(dateFrom || dateTo) && view !== "trash" && (
+              {(dateFrom || dateTo || filterYear) && view !== "trash" && (
                 <div className="date-range-bar">
                   <span className="date-range-label">
-                    Date: {dateFrom} ~ {dateTo}
+                    {filterYear
+                      ? `Year: ${filterYear}`
+                      : `Date: ${dateFrom} ~ ${dateTo}`}
                   </span>
                   <button
                     className="btn btn-small"
                     onClick={() => {
+                      setFilterYear(null);
                       setDateFrom(null);
                       setDateTo(null);
+                      handleViewChange("calendar");
                     }}
-                    title="Clear date filter"
+                    title="Back to Calendar"
                   >
-                    &times;
+                    Back to Calendar
                   </button>
                 </div>
               )}
