@@ -103,13 +103,8 @@ def _trigger_rebuild_async(repo: PaperRepository, db) -> None:
     _reindex_thread.start()
 
 
-def _sqlite_row_to_dict(row, repo: PaperRepository) -> dict:
-    """Convert a SQLite index row to API response dict.
-
-    Uses cached fields from the index (has_pdf, has_notes, translated_title, etc.)
-    to avoid filesystem I/O for every paper in a list.
-    """
-    fields = json.loads(row["fields_json"]) if row["fields_json"] else {}
+def _extract_year_from_fields(fields: dict) -> None:
+    """Backfill ``year`` from ``date`` if ``year`` is missing."""
     if not fields.get("year") and fields.get("date"):
         import re
 
@@ -117,62 +112,64 @@ def _sqlite_row_to_dict(row, repo: PaperRepository) -> dict:
         if m:
             fields["year"] = m.group()
 
-    labels = row["labels"].split(",") if row["labels"] else []
-    files_cache: list[dict] = []
-    if row["has_pdf"]:
-        # Look up the actual PDF filename from the files directory.
-        # We cannot hardcode "fulltext.pdf" because the user may have
-        # uploaded or imported a PDF with a different name.
-        pdf_name = _find_pdf_filename(repo, row["key"])
-        files_cache.append({"name": pdf_name or "fulltext.pdf", "size": 0, "sort_order": 0})
-    elif row["file_count"] > 0:
-        files_cache.append({"name": "(files)", "size": 0, "sort_order": 0})
 
+def to_api_dict(source, repo: PaperRepository) -> dict:
+    """Convert a ``PaperRecord`` or SQLite index row to an API response dict.
+
+    When *source* is a ``PaperRecord`` (filesystem path), fetches the full
+    file list and checks for notes/translations on disk.  When it is a
+    SQLite row (index path), uses cached fields for performance.
+    """
+    from paper_vault.models import PaperRecord
+
+    if isinstance(source, PaperRecord):
+        fields = dict(source.fields)
+        _extract_year_from_fields(fields)
+        has_notes = repo.notes_file(source.key).exists()
+        translated_title = None
+        try:
+            ai_data = repo.load_ai_data(source.key)
+            translate_result = ai_data.get("translate", {}).get("result", {})
+            if isinstance(translate_result, dict) and translate_result.get("title"):
+                translated_title = translate_result["title"]
+        except Exception:
+            pass
+        return {
+            "key": source.key,
+            "entry_type": source.entry_type,
+            **fields,
+            "raw_bib": source.raw_bib,
+            "files": repo.list_files(source.key),
+            "labels": source.labels,
+            "star": source.star,
+            "has_notes": has_notes,
+            "translated_title": translated_title,
+            "added_at": source.added_at,
+            "last_read_at": source.last_read_at,
+        }
+
+    # SQLite index row (dict-like object with column access)
+    fields = json.loads(source["fields_json"]) if source["fields_json"] else {}
+    _extract_year_from_fields(fields)
+    labels = source["labels"].split(",") if source["labels"] else []
+    files_cache: list[dict] = []
+    if source["has_pdf"]:
+        pdf_name = _find_pdf_filename(repo, source["key"])
+        files_cache.append({"name": pdf_name or "fulltext.pdf", "size": 0, "sort_order": 0})
+    elif source["file_count"] > 0:
+        files_cache.append({"name": "(files)", "size": 0, "sort_order": 0})
     return {
-        "key": row["key"],
-        "entry_type": row["entry_type"],
+        "key": source["key"],
+        "entry_type": source["entry_type"],
         **fields,
-        "raw_bib": row["raw_bib"],
+        "raw_bib": source["raw_bib"],
         "files": files_cache,
         "labels": labels,
-        "star": row["star"],
-        "has_notes": bool(row["has_notes"]),
-        "translated_title": row["translated_title"],
-        "added_at": row["added_at"],
-        "last_read_at": row["last_read_at"],
-    }
-
-
-def _record_to_dict(rec, repo: PaperRepository) -> dict:
-    """Convert a PaperRecord (loaded from filesystem) to API response dict."""
-    fields = dict(rec.fields)
-    if not fields.get("year") and fields.get("date"):
-        import re
-
-        m = re.match(r"\d{4}", fields["date"])
-        if m:
-            fields["year"] = m.group()
-    has_notes = repo.notes_file(rec.key).exists()
-    translated_title = None
-    try:
-        ai_data = repo.load_ai_data(rec.key)
-        translate_result = ai_data.get("translate", {}).get("result", {})
-        if isinstance(translate_result, dict) and translate_result.get("title"):
-            translated_title = translate_result["title"]
-    except Exception:
-        pass
-    return {
-        "key": rec.key,
-        "entry_type": rec.entry_type,
-        **fields,
-        "raw_bib": rec.raw_bib,
-        "files": repo.list_files(rec.key),
-        "labels": rec.labels,
-        "star": rec.star,
-        "has_notes": has_notes,
-        "translated_title": translated_title,
-        "added_at": rec.added_at,
-        "last_read_at": rec.last_read_at,
+        "star": source["star"],
+        "has_notes": bool(source["has_notes"]),
+        "translated_title": source["translated_title"],
+        "added_at": source["added_at"],
+        "last_read_at": source["last_read_at"],
     }
 
 
@@ -273,7 +270,7 @@ def list_papers(
             rec = repo.load(k)
             if rec is not None:
                 try:
-                    items.append(_record_to_dict(rec, repo))
+                    items.append(to_api_dict(rec, repo))
                 except Exception:
                     import logging
 
@@ -299,7 +296,7 @@ def list_papers(
     items = []
     for row in rows:
         try:
-            items.append(_sqlite_row_to_dict(row, repo))
+            items.append(to_api_dict(row, repo))
         except Exception:
             import logging
 
@@ -331,7 +328,7 @@ def get_paper(key: str) -> dict:
     rec = repo.load(key)
     if rec is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
-    return _record_to_dict(rec, repo)
+    return to_api_dict(rec, repo)
 
 
 @app.post("/api/papers/{key}/download")
@@ -633,7 +630,7 @@ def create_paper(data: dict) -> dict:
                 logging.exception("PDF download failed for %s", key)
 
     repo.db_index.upsert(key, repo)
-    return _record_to_dict(rec, repo)
+    return to_api_dict(rec, repo)
 
 
 @app.put("/api/papers/{key}")
@@ -655,7 +652,7 @@ def update_paper(key: str, data: dict) -> dict:
 
     rec = repo.load(key)
     repo.db_index.upsert(key, repo)
-    return _record_to_dict(rec, repo)
+    return to_api_dict(rec, repo)
 
 
 # ── Labels ─────────────────────────────────────────────────────
