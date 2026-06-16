@@ -678,6 +678,7 @@ class PaperDbIndex:
         author: str | None = None,
         title: str | None = None,
         label: str | None = None,
+        label_include_sub: bool = False,
         preset: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
@@ -745,8 +746,13 @@ class PaperDbIndex:
             conditions.append("entry_type = ?")
             params.append(entry_type)
         if label:
-            conditions.append("',' || labels || ',' LIKE ?")
-            params.append(f"%,{label},%")
+            if label_include_sub:
+                conditions.append("(',' || labels || ',' LIKE ? OR ',' || labels || ',' LIKE ?)")
+                params.append(f"%,{label},%")
+                params.append(f"%,{label}/,%")
+            else:
+                conditions.append("',' || labels || ',' LIKE ?")
+                params.append(f"%,{label},%")
         if query:
             pass  # Handled separately via FTS
         if author:
@@ -846,7 +852,8 @@ class PaperDbIndex:
                 continue
             if label_l:
                 row_labels = (row["labels"] or "").split(",")
-                if label_l not in row_labels:
+                prefix = label_l + "/"
+                if not any(lb == label_l or lb.startswith(prefix) for lb in row_labels):
                     continue
             matched.append(row)
         return matched

@@ -345,6 +345,7 @@ class PaperRepository:
         data = self._load_labels_data()
         label_names: list[str] = data.get("labels", [])
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        label_colors: dict[str, str] = data.get("label_colors", {})
 
         counts: dict[str, int] = {}
         for lbls in paper_labels.values():
@@ -352,11 +353,37 @@ class PaperRepository:
                 if lbl != "starred":
                     counts[lbl] = counts.get(lbl, 0) + 1
 
+        # Deduplicate labels to prevent duplicates in sidebar tree
+        seen: set[str] = set()
+        deduped: list[str] = []
+        for name in label_names:
+            if name != "starred" and name not in seen:
+                seen.add(name)
+                deduped.append(name)
+
         return [
-            LabelInfo(name=name, count=counts.get(name, 0))
-            for name in sorted(label_names)
-            if name != "starred"
+            LabelInfo(
+                name=name,
+                count=counts.get(name, 0),
+                color=label_colors.get(name),
+            )
+            for name in sorted(deduped)
         ]
+
+    def update_label_color(self, name: str, color: str | None) -> bool:
+        """Set or clear the persisted color for a label. Returns False if label doesn't exist."""
+        data = self._load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if name not in labels:
+            return False
+        label_colors: dict[str, str] = data.get("label_colors", {})
+        if color:
+            label_colors[name] = color
+        else:
+            label_colors.pop(name, None)
+        data["label_colors"] = label_colors
+        self._save_labels_data(data)
+        return True
 
     def create_label(self, name: str) -> bool:
         """Create a new label. Returns False if invalid, already exists, or reserved."""
@@ -365,10 +392,12 @@ class PaperRepository:
             return False
         data = self._load_labels_data()
         labels: list[str] = data.get("labels", [])
-        if name in labels:
-            return False
+        name_lower = name.lower()
+        for existing in labels:
+            if existing.lower() == name_lower:
+                return False
         labels.append(name)
-        data["labels"] = sorted(labels)
+        data["labels"] = sorted(labels, key=str.lower)
         self._save_labels_data(data)
         return True
 
@@ -376,11 +405,13 @@ class PaperRepository:
         """Rename a label. Returns False if old_name doesn't exist or new_name already exists."""
         data = self._load_labels_data()
         labels: list[str] = data.get("labels", [])
-        if old_name not in labels or new_name in labels:
+        new_lower = new_name.lower()
+        name_conflict = any(lbl != old_name and lbl.lower() == new_lower for lbl in labels)
+        if old_name not in labels or name_conflict:
             return False
         labels.remove(old_name)
         labels.append(new_name)
-        data["labels"] = sorted(labels)
+        data["labels"] = sorted(labels, key=str.lower)
 
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         for key in paper_labels:

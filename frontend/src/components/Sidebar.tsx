@@ -18,6 +18,8 @@ interface Props {
   onFilterPreset: (preset: string | null) => void;
   onViewChange: (view: "library" | "trash" | "calendar") => void;
   onManageLabels?: () => void;
+  labelIncludeSub?: boolean;
+  onLabelIncludeSubChange?: (v: boolean) => void;
   style?: CSSProperties;
 }
 
@@ -25,12 +27,20 @@ interface Props {
 interface TreeNode {
   name: string; // full path
   label: string; // display name (last segment)
-  count: number;
+  directCount: number; // papers with this exact label
+  count: number; // accumulated count including all sub-labels
+  color?: string | null; // persisted colour
   children: TreeNode[];
 }
 
 function buildTree(labels: LabelInfo[]): TreeNode[] {
   const root: TreeNode[] = [];
+
+  // Build a map for quick look-up of LabelInfo by name
+  const labelMap = new Map<string, LabelInfo>();
+  for (const li of labels) {
+    labelMap.set(li.name, li);
+  }
 
   for (const li of labels) {
     const parts = li.name.split("/");
@@ -41,7 +51,15 @@ function buildTree(labels: LabelInfo[]): TreeNode[] {
       const fullName = parts.slice(0, i + 1).join("/");
       let existing = current.find((n) => n.name === fullName);
       if (!existing) {
-        existing = { name: fullName, label: part, count: 0, children: [] };
+        const exactLi = labelMap.get(fullName);
+        existing = {
+          name: fullName,
+          label: part,
+          directCount: exactLi ? exactLi.count : 0,
+          count: 0,
+          color: exactLi?.color,
+          children: [],
+        };
         current.push(existing);
       }
       // Accumulate count at parent level
@@ -67,17 +85,33 @@ export default function Sidebar({
   onFilterPreset,
   onViewChange,
   onManageLabels,
+  labelIncludeSub = true,
+  onLabelIncludeSubChange,
   style,
 }: Props) {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
+
+  // Deduplicate labels by name before setting state
+  const handleLabelsFetched = (fetched: LabelInfo[]) => {
+    const seen = new Set<string>();
+    const deduped: LabelInfo[] = [];
+    for (const li of fetched) {
+      if (!seen.has(li.name)) {
+        seen.add(li.name);
+        deduped.push(li);
+      }
+    }
+    setLabels(deduped);
+  };
   const [showCreateInput, setShowCreateInput] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
+  const [labelCreateError, setLabelCreateError] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [appVersion, setAppVersion] = useState<string | null>(null);
 
   useEffect(() => {
     fetchLabels()
-      .then(setLabels)
+      .then(handleLabelsFetched)
       .catch(() => {});
     fetchConfig()
       .then((cfg) => setAppVersion(cfg.version))
@@ -98,14 +132,17 @@ export default function Sidebar({
   const handleCreateLabel = async () => {
     const name = newLabelName.trim();
     if (!name) return;
+    setLabelCreateError("");
     try {
       await createLabel(name);
       const updated = await fetchLabels();
-      setLabels(updated);
+      handleLabelsFetched(updated);
       setNewLabelName("");
       setShowCreateInput(false);
-    } catch {
-      // ignore
+    } catch (e: unknown) {
+      setLabelCreateError(
+        e instanceof Error ? e.message : "Failed to create label",
+      );
     }
   };
 
@@ -144,6 +181,9 @@ export default function Sidebar({
     !filterLabel;
 
   /* ---- Render tree node ---- */
+  const showCount = (node: TreeNode) =>
+    labelIncludeSub ? node.count : node.directCount;
+
   const renderTree = (nodes: TreeNode[], depth: number): React.ReactNode[] => {
     return nodes
       .sort((a, b) => a.label.localeCompare(b.label))
@@ -175,10 +215,10 @@ export default function Sidebar({
               onClick={() => handleLabelClick(node.name)}
             >
               <span
-                className={`sidebar-label-dot ${labelColorClass(node.name)}`}
+                className={`sidebar-label-dot ${labelColorClass(node.name, node.color)}`}
               />
               <span className="sidebar-label-name">{node.label}</span>
-              <span className="count">{node.count}</span>
+              <span className="count">{showCount(node)}</span>
             </button>
           </div>,
         );
@@ -293,12 +333,16 @@ export default function Sidebar({
               type="text"
               placeholder="Label name (use / for hierarchy)"
               value={newLabelName}
-              onChange={(e) => setNewLabelName(e.target.value)}
+              onChange={(e) => {
+                setNewLabelName(e.target.value);
+                if (labelCreateError) setLabelCreateError("");
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") handleCreateLabel();
                 if (e.key === "Escape") {
                   setShowCreateInput(false);
                   setNewLabelName("");
+                  setLabelCreateError("");
                 }
               }}
               autoFocus
@@ -306,6 +350,9 @@ export default function Sidebar({
             <button className="btn btn-small" onClick={handleCreateLabel}>
               Add
             </button>
+            {labelCreateError && (
+              <div className="sidebar-create-error">{labelCreateError}</div>
+            )}
           </div>
         )}
         {labels.length === 0 && !showCreateInput && (

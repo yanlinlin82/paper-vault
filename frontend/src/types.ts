@@ -88,6 +88,7 @@ export interface AnnotationStore {
 export interface LabelInfo {
   name: string;
   count: number;
+  color?: string | null;
 }
 
 export interface Stats {

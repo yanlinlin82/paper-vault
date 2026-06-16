@@ -29,3 +29,4 @@ class ImportResult:
 class LabelInfo:
     name: str
     count: int
+    color: str | None = None  # persisted color, None = auto-assign by frontend
