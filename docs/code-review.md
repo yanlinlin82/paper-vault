@@ -274,6 +274,7 @@ Model names change. Make this configurable via `config.json`.
 | 2.6 | ✅ Done | (no new tests needed, existing pass) |
 | 2.7 | ✅ Done | (no new tests needed, existing pass) |
 | 3.1 db_index | ✅ Done | 20 tests in `test_db_index.py` |
+| 3.2 lookup | ✅ Done | 32 tests in `test_lookup.py` |
 
 ### Phase 1: Bug Fixes (urgency: critical)
 
