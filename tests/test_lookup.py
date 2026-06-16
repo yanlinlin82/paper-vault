@@ -1,0 +1,303 @@
+"""Tests for the lookup module (DOI/arXiv/PubMed/PMCID)."""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+from paper_vault.bibtex import BibEntry
+from paper_vault.lookup import (
+    _arxiv_generate_key,
+    _arxiv_type_to_bib,
+    _clean_text,
+    _crossref_message_to_entry,
+    _generate_key,
+    _map_crossref_type,
+    detect_id_type,
+    lookup_arxiv,
+    lookup_doi,
+    lookup_id,
+    lookup_pmcid,
+    lookup_pmid,
+)
+
+
+class TestDetectIdType:
+    """ID pattern detection."""
+
+    def test_detect_doi(self) -> None:
+        assert detect_id_type("10.1000/xyz123") == ("doi", "10.1000/xyz123")
+
+    def test_detect_arxiv_new(self) -> None:
+        assert detect_id_type("2105.12345") == ("arxiv", "2105.12345")
+
+    def test_detect_arxiv_old(self) -> None:
+        assert detect_id_type("astro-ph/9901001") == ("arxiv", "astro-ph/9901001")
+
+    def test_detect_arxiv_with_prefix(self) -> None:
+        assert detect_id_type("arXiv:2105.12345") == ("arxiv", "2105.12345")
+
+    def test_detect_pmcid(self) -> None:
+        assert detect_id_type("PMC1234567") == ("pmcid", "PMC1234567")
+
+    def test_detect_pmid(self) -> None:
+        assert detect_id_type("12345678") == ("pmid", "12345678")
+
+    def test_detect_short_pmid_is_not_pmid(self) -> None:
+        assert detect_id_type("12345") is None  # < 6 digits
+
+    def test_detect_invalid(self) -> None:
+        assert detect_id_type("") is None
+        assert detect_id_type("not-an-id") is None
+        assert detect_id_type("10.123") is None  # no slash
+
+
+class TestCrossrefMessageToEntry:
+    """Convert CrossRef message to BibEntry."""
+
+    def test_basic_entry(self) -> None:
+        message = {
+            "title": ["Test Paper"],
+            "author": [{"given": "John", "family": "Smith"}],
+            "issued": {"date-parts": [[2024]]},
+            "container-title": ["Test Journal"],
+            "DOI": "10.1000/test",
+            "type": "journal-article",
+        }
+        entry = _crossref_message_to_entry(message)
+        assert entry.key == "smith2024"
+        assert entry.entry_type == "article"
+        assert entry.fields["title"] == "Test Paper"
+        assert entry.fields["author"] == "Smith, John"
+        assert entry.fields["year"] == "2024"
+
+    def test_multiple_authors(self) -> None:
+        message = {
+            "title": ["Multi Author"],
+            "author": [
+                {"given": "Alice", "family": "Lee"},
+                {"given": "Bob", "family": "Chen"},
+            ],
+            "issued": {"date-parts": [[2023]]},
+            "DOI": "10.1000/multi",
+            "type": "journal-article",
+        }
+        entry = _crossref_message_to_entry(message)
+        assert entry.fields["author"] == "Lee, Alice and Chen, Bob"
+
+    def test_strips_html_from_abstract(self) -> None:
+        message = {
+            "title": ["Paper"],
+            "author": [{"given": "John", "family": "Smith"}],
+            "issued": {"date-parts": [[2024]]},
+            "DOI": "10.1000/test",
+            "type": "journal-article",
+            "abstract": "<p>This is <b>important</b>.</p>",
+        }
+        entry = _crossref_message_to_entry(message)
+        assert "important" in entry.fields.get("abstract", "")
+
+    def test_missing_title(self) -> None:
+        message = {
+            "author": [{"given": "Jane", "family": "Doe"}],
+            "issued": {"date-parts": [[2025]]},
+            "DOI": "10.1000/no-title",
+            "type": "journal-article",
+        }
+        entry = _crossref_message_to_entry(message)
+        assert entry.key == "doe2025"
+
+
+class TestGenerateKey:
+    """BibTeX key generation from CrossRef message."""
+
+    def test_with_author_and_year(self) -> None:
+        msg = {"author": [{"family": "Smith"}], "issued": {"date-parts": [[2024]]}}
+        assert _generate_key(msg) == "smith2024"
+
+    def test_no_year_falls_back_to_doi(self) -> None:
+        msg = {"author": [{"family": "Smith"}], "DOI": "10.1000/fallback"}
+        key = _generate_key(msg)
+        assert "fallback" in key
+
+    def test_no_author_falls_back_to_doi(self) -> None:
+        msg = {"issued": {"date-parts": [[2024]]}, "DOI": "10.1000/test123"}
+        key = _generate_key(msg)
+        assert "test123" in key
+
+
+class TestMapCrossrefType:
+    """CrossRef type → BibTeX type mapping."""
+
+    def test_known_types(self) -> None:
+        assert _map_crossref_type("journal-article") == "article"
+        assert _map_crossref_type("book-chapter") == "incollection"
+        assert _map_crossref_type("proceedings-article") == "inproceedings"
+        assert _map_crossref_type("thesis") == "phdthesis"
+
+    def test_unknown_defaults_to_article(self) -> None:
+        assert _map_crossref_type("unknown-type") == "article"
+        assert _map_crossref_type("") == "article"
+
+
+class TestArxivHelpers:
+    """arXiv-specific helpers."""
+
+    def test_type_to_bib(self) -> None:
+        assert _arxiv_type_to_bib("article") == "article"
+        assert _arxiv_type_to_bib("book") == "book"
+
+    def test_generate_key(self) -> None:
+        key = _arxiv_generate_key(["Smith"], "2024", "2105.12345")
+        assert key == "smith2024"
+
+
+class TestCleanText:
+    """HTML cleaning."""
+
+    def test_strips_tags(self) -> None:
+        assert _clean_text("<p>Hello <b>World</b></p>") == "Hello World"
+
+    def test_decodes_entities(self) -> None:
+        assert _clean_text("a &amp; b &lt; c") == "a & b < c"
+
+    def test_strips_whitespace(self) -> None:
+        assert _clean_text("  hello  ") == "hello"
+
+    def test_empty(self) -> None:
+        assert _clean_text("") == ""
+
+
+class TestLookupDoi:
+    """DOI lookup (mocked network)."""
+
+    @patch("paper_vault.lookup._fetch_json")
+    def test_lookup_doi(self, mock_fetch) -> None:
+        mock_fetch.return_value = {
+            "message": {
+                "title": ["DOI Paper"],
+                "author": [{"given": "Jane", "family": "Doe"}],
+                "issued": {"date-parts": [[2025]]},
+                "DOI": "10.1000/doi-paper",
+                "type": "journal-article",
+            }
+        }
+        entry = lookup_doi("10.1000/doi-paper")
+        assert entry.key == "doe2025"
+        assert entry.fields["title"] == "DOI Paper"
+        mock_fetch.assert_called_once()
+
+    @patch("paper_vault.lookup._fetch_json")
+    def test_lookup_doi_network_error(self, mock_fetch) -> None:
+        from urllib.error import HTTPError
+
+        mock_fetch.side_effect = HTTPError(
+            url="http://example.com",
+            code=404,
+            msg="Not Found",
+            hdrs={},
+            fp=None,
+        )
+        import pytest
+
+        with pytest.raises(HTTPError):
+            lookup_doi("10.1000/nonexistent")
+
+
+class TestLookupArxiv:
+    """arXiv lookup (mocked network)."""
+
+    @patch("paper_vault.lookup._fetch_xml", side_effect=Exception("API down"))
+    @patch("paper_vault.lookup._arxiv_lookup_via_abs_page")
+    def test_lookup_arxiv(self, mock_abs, mock_xml) -> None:
+        mock_abs.return_value = BibEntry(
+            entry_type="article",
+            key="smith2024",
+            fields={"title": "ArXiv Paper", "author": "Smith, J", "year": "2024"},
+            raw="@article{smith2024, title={ArXiv Paper}}",
+        )
+        entry = lookup_arxiv("2105.12345")
+        assert entry.key == "smith2024"
+        assert entry.fields["title"] == "ArXiv Paper"
+        mock_abs.assert_called_once_with("2105.12345")
+
+
+class TestLookupPmid:
+    """PubMed ID lookup (mocked network)."""
+
+    @patch("paper_vault.lookup.lookup_doi")
+    @patch("paper_vault.lookup._ncbi_fetch_summary")
+    @patch("paper_vault.lookup._fetch_xml")
+    def test_lookup_pmid(self, mock_xml, mock_summary, mock_lookup_doi) -> None:
+        mock_xml.return_value = """<?xml version="1.0"?>
+        <eSummaryResult>
+          <DocSum>
+            <Id>12345678</Id>
+            <Item Name="PubDate">2024 Jan 1</Item>
+            <Item Name="Title">Test PubMed Paper</Item>
+            <Item Name="AuthorList">Smith J, Doe J</Item>
+            <Item Name="FullJournalName">Test Journal</Item>
+            <Item Name="Volume">10</Item>
+            <Item Name="Issue">2</Item>
+            <Item Name="Pages">100-110</Item>
+            <Item Name="DOI">10.1000/pmid-test</Item>
+          </DocSum>
+        </eSummaryResult>"""
+        mock_lookup_doi.return_value = BibEntry(
+            entry_type="article",
+            key="smith2024",
+            fields={"title": "Test PubMed Paper", "author": "Smith, J", "year": "2024"},
+            raw="@article{smith2024}",
+        )
+        entry = lookup_pmid("12345678")
+        assert entry.fields["title"] == "Test PubMed Paper"
+        assert "Smith" in entry.fields.get("author", "")
+
+    @patch("paper_vault.lookup._ncbi_fetch_summary")
+    def test_lookup_pmid_empty(self, mock_summary) -> None:
+        mock_summary.return_value = {}
+        entry = lookup_pmid("99999999")
+        # Empty summary falls through to building entry from empty fields
+        assert entry.fields.get("title", "") == ""
+
+
+class TestLookupPmcid:
+    """PMC ID lookup (mocked network)."""
+
+    @patch("paper_vault.lookup._ncbi_fetch_summary")
+    def test_lookup_pmcid(self, mock_summary) -> None:
+        mock_summary.return_value = {
+            "title": "PMC Paper",
+            "authors": [{"name": "Lee A"}],
+            "pubdate": "2024",
+            "source": "PMC Journal",
+            "articleids": [],
+        }
+        entry = lookup_pmcid("PMC12345678")
+        assert entry.fields["title"] == "PMC Paper"
+        assert "Lee" in entry.fields.get("author", "")
+
+
+class TestLookupId:
+    """Unified ID dispatcher."""
+
+    @patch("paper_vault.lookup.lookup_doi")
+    def test_lookup_id_doi(self, mock_doi) -> None:
+        from paper_vault.bibtex import BibEntry
+
+        mock_doi.return_value = BibEntry(entry_type="article", key="test2024", fields={}, raw="")
+        entry = lookup_id("10.1000/some-doi")
+        assert entry.key == "test2024"
+
+    @patch("paper_vault.lookup.lookup_arxiv")
+    def test_lookup_id_arxiv(self, mock_arxiv) -> None:
+        from paper_vault.bibtex import BibEntry
+
+        mock_arxiv.return_value = BibEntry(entry_type="article", key="arxiv2024", fields={}, raw="")
+        entry = lookup_id("2105.12345")
+        assert entry.key == "arxiv2024"
+
+    def test_lookup_id_unknown(self) -> None:
+        import pytest
+
+        with pytest.raises(ValueError, match="Unrecognised ID"):
+            lookup_id("not-an-id")
