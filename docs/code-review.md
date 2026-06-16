@@ -266,6 +266,7 @@ Model names change. Make this configurable via `config.json`.
 | 1.3 | ❌ False alarm (not a bug) | None |
 | 1.4 | ✅ Done | `test_startup_initializes_repo` |
 | 1.5 | ⬜ Pending | None |
+| 2.1 | ✅ Done | 35 tests in `test_label_manager.py` |
 
 ### Phase 1: Bug Fixes (urgency: critical)
 

@@ -408,7 +408,7 @@ class PaperDbIndex:
         self.progress._update(phase="scanning")
 
         # Pre-load all labels once (avoids repeated file I/O)
-        labels_data = repo._load_labels_data()
+        labels_data = repo.labels.load_labels_data()
         all_labels: dict[str, list[str]] = labels_data.get("paper_labels", {})
 
         print(
