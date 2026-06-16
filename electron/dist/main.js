@@ -299,7 +299,9 @@ function createWindow() {
         height: 900,
         icon: APP_ICON,
         webPreferences: {
-            preload: path_1.default.join(__dirname, "preload.js"),
+            preload: isPackaged
+                ? path_1.default.join(__dirname, "..", "preload.js")
+                : path_1.default.join(__dirname, "preload.js"),
             nodeIntegration: false,
             contextIsolation: true,
         },

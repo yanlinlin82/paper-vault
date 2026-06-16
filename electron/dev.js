@@ -6,14 +6,12 @@
  * In production (npm start:electron or packaged), the pre-compiled dist/main.js
  * is loaded instead.
  */
-const fs = require("fs");
+const { app } = require("electron");
 const path = require("path");
 
-// Development mode: always load TypeScript source via tsx for hot-reload.
-// Production mode: load pre-compiled dist/main.js.
-// Determined by whether NODE_ENV is explicitly set to "production".
-if (process.env.NODE_ENV === "production") {
-  require(path.join(__dirname, "dist", "main.js"));
+const distMain = path.join(__dirname, "dist", "main.js");
+if (app.isPackaged || process.env.NODE_ENV === "production") {
+  require(distMain);
 } else {
   require("tsx/cjs");
   require("./main.ts");
