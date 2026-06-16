@@ -488,50 +488,6 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* By Year */}
-      {years.length > 0 && (
-        <div className="sidebar-section">
-          <div className="sidebar-section-title">Year</div>
-          {years.map(([year, count]) => (
-            <button
-              key={year}
-              className={`sidebar-item ${filterYear === year ? "active" : ""}`}
-              onClick={() => {
-                onViewChange("library");
-                onFilterYear(filterYear === year ? null : year);
-                onFilterLabel(null);
-                onFilterPreset(null);
-              }}
-            >
-              <span>{year}</span>
-              <span className="count">{count}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* By Type */}
-      {types.length > 0 && (
-        <div className="sidebar-section">
-          <div className="sidebar-section-title">Type</div>
-          {types.map(([type, count]) => (
-            <button
-              key={type}
-              className={`sidebar-item ${filterType === type ? "active" : ""}`}
-              onClick={() => {
-                onViewChange("library");
-                onFilterType(filterType === type ? null : type);
-                onFilterLabel(null);
-                onFilterPreset(null);
-              }}
-            >
-              <span>{type}</span>
-              <span className="count">{count}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Version & Reindex */}
       <div className="sidebar-footer">
         {appVersion && <div className="sidebar-version">{appVersion}</div>}

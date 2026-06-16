@@ -3430,6 +3430,16 @@ body,
     color: var(--text-primary);
 }
 
+.calendar-year-label--clickable {
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+
+.calendar-year-label--clickable:hover {
+    color: var(--accent-color);
+}
+
 .calendar-total-count {
     font-size: 11px;
     color: var(--text-muted);
