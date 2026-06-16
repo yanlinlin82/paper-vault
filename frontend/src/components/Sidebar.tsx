@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
 import type { LabelInfo, Stats } from "../types";
 import { fetchLabels, createLabel, fetchConfig } from "../api";
@@ -34,41 +34,93 @@ interface TreeNode {
 }
 
 function buildTree(labels: LabelInfo[]): TreeNode[] {
-  const root: TreeNode[] = [];
-
-  // Build a map for quick look-up of LabelInfo by name
-  const labelMap = new Map<string, LabelInfo>();
+  // Normalise: strip whitespace from each path segment and deduplicate.
+  // This handles both trailing spaces AND spaces around `/` separators.
+  const seen = new Set<string>();
+  const cleanLabels: LabelInfo[] = [];
   for (const li of labels) {
+    const normalised = li.name
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join("/");
+    if (!seen.has(normalised)) {
+      seen.add(normalised);
+      cleanLabels.push({ ...li, name: normalised });
+    }
+  }
+
+  // Build a name→LabelInfo lookup
+  const labelMap = new Map<string, LabelInfo>();
+  for (const li of cleanLabels) {
     labelMap.set(li.name, li);
   }
 
-  for (const li of labels) {
-    const parts = li.name.split("/");
-    let current = root;
+  // Node storage: fullName → TreeNode (guarantees uniqueness)
+  const nodeMap = new Map<string, TreeNode>();
+  const rootChildren: TreeNode[] = [];
 
+  // First pass: create all nodes
+  for (const li of cleanLabels) {
+    const parts = li.name.split("/");
     for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
       const fullName = parts.slice(0, i + 1).join("/");
-      let existing = current.find((n) => n.name === fullName);
-      if (!existing) {
+      if (!nodeMap.has(fullName)) {
         const exactLi = labelMap.get(fullName);
-        existing = {
+        const node: TreeNode = {
           name: fullName,
-          label: part,
-          directCount: exactLi ? exactLi.count : 0,
+          label: parts[i],
+          directCount: 0,
           count: 0,
           color: exactLi?.color,
           children: [],
         };
-        current.push(existing);
+        nodeMap.set(fullName, node);
       }
-      // Accumulate count at parent level
-      existing.count += li.count;
-      current = existing.children;
     }
   }
 
-  return root;
+  // Second pass: accumulate counts
+  for (const li of cleanLabels) {
+    const parts = li.name.split("/");
+    for (let i = 0; i < parts.length; i++) {
+      const fullName = parts.slice(0, i + 1).join("/");
+      const node = nodeMap.get(fullName)!;
+      node.count += li.count;
+    }
+  }
+
+  // Third pass: set directCount from exact LabelInfo
+  for (const li of cleanLabels) {
+    const node = nodeMap.get(li.name);
+    if (node) {
+      node.directCount = li.count;
+    }
+  }
+
+  // Build parent→child relationships
+  for (const li of cleanLabels) {
+    const parts = li.name.split("/");
+    for (let i = 0; i < parts.length; i++) {
+      const fullName = parts.slice(0, i + 1).join("/");
+      const node = nodeMap.get(fullName)!;
+      if (i === 0) {
+        // Root-level node: add to root array if not already there
+        if (!rootChildren.find((n) => n.name === fullName)) {
+          rootChildren.push(node);
+        }
+      } else {
+        // Child node: add to parent's children if not already there
+        const parentName = parts.slice(0, i).join("/");
+        const parent = nodeMap.get(parentName)!;
+        if (!parent.children.find((n) => n.name === fullName)) {
+          parent.children.push(node);
+        }
+      }
+    }
+  }
+
+  return rootChildren;
 }
 
 export default function Sidebar({
@@ -96,9 +148,10 @@ export default function Sidebar({
     const seen = new Set<string>();
     const deduped: LabelInfo[] = [];
     for (const li of fetched) {
-      if (!seen.has(li.name)) {
-        seen.add(li.name);
-        deduped.push(li);
+      const trimmed = li.name.trim();
+      if (!seen.has(trimmed)) {
+        seen.add(trimmed);
+        deduped.push({ ...li, name: trimmed });
       }
     }
     setLabels(deduped);
@@ -106,7 +159,38 @@ export default function Sidebar({
   const [showCreateInput, setShowCreateInput] = useState(false);
   const [newLabelName, setNewLabelName] = useState("");
   const [labelCreateError, setLabelCreateError] = useState("");
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const collapsedRestored = useRef(false);
+
+  // Restore collapsed state from Electron IPC or localStorage
+  useEffect(() => {
+    const key = "sidebar-collapsed";
+    const restore = async () => {
+      const api = (window as any).electronAPI;
+      if (api?.loadUiState) {
+        try {
+          const data = await api.loadUiState(key);
+          if (data) {
+            setCollapsed(new Set(data));
+            collapsedRestored.current = true;
+            return;
+          }
+        } catch {
+          /* fall through */
+        }
+      }
+      try {
+        const saved = localStorage.getItem("paper-vault:" + key);
+        if (saved) {
+          setCollapsed(new Set(JSON.parse(saved)));
+        }
+      } catch {
+        /* ignore */
+      }
+      collapsedRestored.current = true;
+    };
+    restore();
+  }, []);
   const [appVersion, setAppVersion] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,7 +211,7 @@ export default function Sidebar({
       ? Object.entries(stats.by_type).sort(([, a], [, b]) => b - a)
       : [];
 
-  const tree = buildTree(labels);
+  const tree = useMemo(() => buildTree(labels), [labels]);
 
   const handleCreateLabel = async () => {
     const name = newLabelName.trim();
@@ -155,9 +239,12 @@ export default function Sidebar({
   };
 
   const toggleCollapse = (name: string) => {
+    console.log("toggleCollapse called with:", name);
     setCollapsed((prev) => {
       const next = new Set(prev);
-      if (next.has(name)) {
+      const wasCollapsed = prev.has(name);
+      console.log("wasCollapsed:", wasCollapsed, "next size:", next.size);
+      if (wasCollapsed) {
         next.delete(name);
       } else {
         next.add(name);
@@ -165,6 +252,22 @@ export default function Sidebar({
       return next;
     });
   };
+
+  // Persist collapsed state to localStorage / Electron IPC (skip initial mount)
+  useEffect(() => {
+    if (!collapsedRestored.current) return;
+    const key = "sidebar-collapsed";
+    const data = Array.from(collapsed);
+    const api = (window as any).electronAPI;
+    if (api?.saveUiState) {
+      api.saveUiState(key, data).catch(() => {});
+    }
+    try {
+      localStorage.setItem("paper-vault:" + key, JSON.stringify(data));
+    } catch {
+      /* ignore */
+    }
+  }, [collapsed]);
 
   const isAllActive =
     view === "library" &&

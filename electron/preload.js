@@ -23,4 +23,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
   quitApp() {
     ipcRenderer.invoke("quit-app");
   },
+
+  /** Persist UI state to the filesystem (survives port changes). */
+  saveUiState(key, data) {
+    return ipcRenderer.invoke("save-ui-state", key, data);
+  },
+
+  /** Restore previously saved UI state. */
+  loadUiState(key) {
+    return ipcRenderer.invoke("load-ui-state", key);
+  },
 });
