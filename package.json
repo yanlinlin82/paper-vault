@@ -17,7 +17,7 @@
     "test": "uv run pytest",
     "dev:electron": "electron .",
     "dev:web": "npm --prefix frontend run dev",
-    "start:electron": "electron .",
+    "start:electron": "node scripts/start-electron.js",
     "start:web": "npm --prefix frontend run preview",
     "build:electron": "tsc -p electron/tsconfig.json && npm --prefix frontend run build && npx electron-builder",
     "build:web": "npm --prefix frontend run build",
