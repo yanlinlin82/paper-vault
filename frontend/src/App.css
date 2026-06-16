@@ -274,12 +274,32 @@ body,
     margin: 8px 12px;
 }
 
-.sidebar-version {
-    padding: 8px 12px;
-    font-size: 10px;
-    color: var(--text-muted);
+.sidebar-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
     border-top: 1px solid var(--border-color);
     margin-top: auto;
+}
+
+.sidebar-version {
+    font-size: 10px;
+    color: var(--text-muted);
+}
+
+.sidebar-reindex-btn {
+    background: none;
+    border: none;
+    font-size: 10px;
+    color: var(--text-muted);
+    cursor: pointer;
+    text-decoration: underline;
+    padding: 0;
+}
+
+.sidebar-reindex-btn:hover {
+    color: var(--accent-color);
 }
 
 /* ===== Library Main Area (sidebar + table) ===== */
@@ -328,7 +348,7 @@ body,
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 0.78rem;
+    font-size: 0.72rem;
     color: var(--text-muted);
     cursor: pointer;
     user-select: none;

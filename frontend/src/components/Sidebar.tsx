@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
 import type { LabelInfo, Stats } from "../types";
-import { fetchLabels, createLabel, fetchConfig } from "../api";
+import { fetchLabels, createLabel, fetchConfig, startReindex } from "../api";
 import { labelColorClass } from "../labelColors";
 
 interface Props {
@@ -510,8 +510,17 @@ export default function Sidebar({
         </div>
       )}
 
-      {/* Version */}
-      {appVersion && <div className="sidebar-version">{appVersion}</div>}
+      {/* Version & Reindex */}
+      <div className="sidebar-footer">
+        {appVersion && <div className="sidebar-version">{appVersion}</div>}
+        <button
+          className="sidebar-reindex-btn"
+          onClick={() => startReindex().catch(() => {})}
+          title="Rebuild search index (fixes label matching issues)"
+        >
+          Rebuild index
+        </button>
+      </div>
     </aside>
   );
 }

@@ -310,9 +310,11 @@ class PaperDbIndex:
             except (json.JSONDecodeError, OSError):
                 pass
 
-        # Labels
+        # Labels (normalise path segments to strip spaces around /)
         paper_labels = labels.get(key, [])
-        labels_str = ",".join(paper_labels)
+        labels_str = ",".join(
+            "/".join(s.strip() for s in lbl.split("/") if s.strip()) for lbl in paper_labels
+        )
 
         # Files
         has_pdf = 0
@@ -516,7 +518,12 @@ class PaperDbIndex:
                 self.delete(key)
                 return
 
-            labels_str = ",".join(rec.labels)
+            # Normalise label names (strip whitespace from each path segment)
+            # before storing in the index, so queries match correctly.
+            normalised_labels = [
+                "/".join(s.strip() for s in lbl.split("/") if s.strip()) for lbl in rec.labels
+            ]
+            labels_str = ",".join(normalised_labels)
             file_count = 0
             has_pdf = 0
             has_notes = 0
@@ -755,7 +762,8 @@ class PaperDbIndex:
             if label_include_sub:
                 conditions.append("(',' || labels || ',' LIKE ? OR ',' || labels || ',' LIKE ?)")
                 params.append(f"%,{label},%")
-                params.append(f"%,{label}/,%")
+                # Match any sub-path under label: label/... followed by comma
+                params.append(f"%,{label}/%,%")
             else:
                 conditions.append("',' || labels || ',' LIKE ?")
                 params.append(f"%,{label},%")
