@@ -1,0 +1,292 @@
+"""Tests for the LabelManager class.
+
+Verifies that label CRUD, paper-label association, and data
+normalisation work correctly independently of PaperRepository.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from paper_vault.label_manager import LabelManager
+
+
+def _make_repo(tmp_path: Path, name: str = "data") -> LabelManager:
+    """Create a minimal mock-like LabelManager backed by real files.
+
+    We bypass PaperRepository and test LabelManager alone by creating
+    a minimal object with the attributes LabelManager accesses.
+    """
+    from unittest.mock import MagicMock
+
+    root = tmp_path / name
+    root.mkdir(parents=True, exist_ok=True)
+
+    repo = MagicMock()
+    repo.root = root
+    repo.db_index = MagicMock()
+    return LabelManager(repo)
+
+
+class TestLabelCrud:
+    """Create, list, rename, delete labels."""
+
+    def test_empty_list(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert mgr.list_labels() == []
+
+    def test_create_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert mgr.create_label("deep-learning")
+        labels = mgr.list_labels()
+        assert len(labels) == 1
+        assert labels[0].name == "deep-learning"
+        assert labels[0].count == 0
+
+    def test_create_duplicate_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert mgr.create_label("nlp")
+        assert not mgr.create_label("nlp")  # exact match
+        assert not mgr.create_label("NLP")  # case-insensitive
+
+    def test_create_invalid_name(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert not mgr.create_label("")  # empty
+        assert not mgr.create_label("   ")  # whitespace
+        assert not mgr.create_label("starred")  # reserved
+
+    def test_create_multiple_labels(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("c")
+        mgr.create_label("a")
+        mgr.create_label("b")
+        names = [li.name for li in mgr.list_labels()]
+        assert names == ["a", "b", "c"]  # sorted case-insensitive
+
+    def test_rename_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("old-name")
+        assert mgr.rename_label("old-name", "new-name")
+        names = [li.name for li in mgr.list_labels()]
+        assert "old-name" not in names
+        assert "new-name" in names
+
+    def test_rename_nonexistent_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert not mgr.rename_label("nonexistent", "new")
+
+    def test_rename_to_existing_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("existing")
+        mgr.create_label("other")
+        assert not mgr.rename_label("other", "existing")
+
+    def test_delete_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("to-delete")
+        assert mgr.delete_label("to-delete")
+        assert mgr.list_labels() == []
+
+    def test_delete_nonexistent_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert not mgr.delete_label("nonexistent")
+
+    def test_label_persistence_across_instances(self, tmp_path: Path) -> None:
+        """Labels are saved to disk and survive LabelManager re-creation."""
+        mgr1 = _make_repo(tmp_path)
+        mgr1.create_label("persistent")
+        mgr1.create_label("labels")
+
+        mgr2 = _make_repo(tmp_path)
+        names = [li.name for li in mgr2.list_labels()]
+        assert "persistent" in names
+        assert "labels" in names
+
+
+class TestPaperLabelAssociation:
+    """Add/remove/get labels on paper keys."""
+
+    def test_add_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("review")
+        assert mgr.add_paper_label("paper1", "review")
+        assert mgr.get_paper_labels("paper1") == ["review"]
+
+    def test_add_nonexistent_label_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert not mgr.add_paper_label("paper1", "nonexistent")
+
+    def test_add_duplicate_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("tag")
+        mgr.add_paper_label("paper1", "tag")
+        assert not mgr.add_paper_label("paper1", "tag")
+
+    def test_remove_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("tag")
+        mgr.add_paper_label("paper1", "tag")
+        assert mgr.remove_paper_label("paper1", "tag")
+        assert mgr.get_paper_labels("paper1") == []
+
+    def test_remove_nonexistent_label_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("tag")
+        assert not mgr.remove_paper_label("paper1", "tag")  # not applied
+
+    def test_remove_unapplied_label_fails(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+        mgr.create_label("b")
+        mgr.add_paper_label("paper1", "a")
+        assert not mgr.remove_paper_label("paper1", "b")  # not applied to this paper
+
+    def test_multiple_labels_on_paper(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+        mgr.create_label("b")
+        mgr.create_label("c")
+        mgr.add_paper_label("paper1", "a")
+        mgr.add_paper_label("paper1", "b")
+        assert sorted(mgr.get_paper_labels("paper1")) == ["a", "b"]
+
+    def test_labels_across_multiple_papers(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("shared")
+        mgr.add_paper_label("p1", "shared")
+        mgr.add_paper_label("p2", "shared")
+        mgr.add_paper_label("p3", "shared")
+        counts = {li.name: li.count for li in mgr.list_labels()}
+        assert counts["shared"] == 3
+
+
+class TestLabelCounts:
+    """Label counts reflect paper assignments."""
+
+    def test_count_after_add_and_remove(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("tag")
+        mgr.add_paper_label("p1", "tag")
+        mgr.add_paper_label("p2", "tag")
+        counts = {li.name: li.count for li in mgr.list_labels()}
+        assert counts["tag"] == 2
+
+        mgr.remove_paper_label("p1", "tag")
+        counts = {li.name: li.count for li in mgr.list_labels()}
+        assert counts["tag"] == 1
+
+    def test_count_after_label_rename(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("old")
+        mgr.add_paper_label("p1", "old")
+        mgr.rename_label("old", "new")
+        counts = {li.name: li.count for li in mgr.list_labels()}
+        assert "old" not in counts
+        assert counts["new"] == 1
+
+    def test_count_after_label_delete(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("todelete")
+        mgr.add_paper_label("p1", "todelete")
+        mgr.add_paper_label("p2", "todelete")
+        mgr.delete_label("todelete")
+        counts = {li.name: li.count for li in mgr.list_labels()}
+        assert "todelete" not in counts
+
+
+class TestNormalisation:
+    """Whitespace stripping and deduplication."""
+
+    def test_normalise_label_names_with_whitespace(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        data = {"labels": [" deep learning ", "nlp "], "paper_labels": {}}
+        assert mgr.normalise_labels(data)
+        assert data["labels"] == ["deep learning", "nlp"]
+
+    def test_normalise_noop_when_already_clean(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        data = {"labels": ["a", "b"], "paper_labels": {}}
+        assert not mgr.normalise_labels(data)
+
+    def test_normalise_deduplicates_labels(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        data = {"labels": ["a", "a", "b"], "paper_labels": {}}
+        assert mgr.normalise_labels(data)
+        assert data["labels"] == ["a", "b"]
+
+    def test_normalise_removes_starred(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        data = {"labels": ["starred", "valid"], "paper_labels": {}}
+        assert mgr.normalise_labels(data)
+        assert "starred" not in data["labels"]
+
+    def test_normalise_strips_empty_segments(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        data = {"labels": ["a / b / c"], "paper_labels": {}}
+        assert mgr.normalise_labels(data)
+        assert data["labels"] == ["a/b/c"]
+
+    def test_normalise_paper_labels_dedup(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        data = {
+            "labels": ["a"],
+            "paper_labels": {"p1": ["a", "a", "b"]},
+        }
+        assert mgr.normalise_labels(data)
+        assert data["paper_labels"]["p1"] == ["a", "b"]
+
+    def test_normalise_removes_empty_paper_labels(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        data = {
+            "labels": ["a"],
+            "paper_labels": {"p1": []},
+        }
+        assert mgr.normalise_labels(data)
+        assert "p1" not in data["paper_labels"]
+
+
+class TestSearchMatchingKeys:
+    """Search for paper keys by label."""
+
+    def test_search_matching_keys(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("tag")
+        mgr.add_paper_label("p1", "tag")
+        mgr.add_paper_label("p2", "tag")
+        assert mgr.search_matching_keys("tag") == {"p1", "p2"}
+
+    def test_search_no_match(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("tag")
+        mgr.add_paper_label("p1", "tag")
+        assert mgr.search_matching_keys("nonexistent") == set()
+
+    def test_search_after_remove(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("tag")
+        mgr.add_paper_label("p1", "tag")
+        mgr.remove_paper_label("p1", "tag")
+        assert mgr.search_matching_keys("tag") == set()
+
+
+class TestUpdateLabelColor:
+    """Label color persistence."""
+
+    def test_set_color(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("test")
+        assert mgr.update_label_color("test", "#ff0000")
+        labels = mgr.list_labels()
+        assert labels[0].color == "#ff0000"
+
+    def test_clear_color(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("test")
+        mgr.update_label_color("test", "#ff0000")
+        mgr.update_label_color("test", None)
+        labels = mgr.list_labels()
+        assert labels[0].color is None
+
+    def test_color_nonexistent_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert not mgr.update_label_color("nonexistent", "#ff0000")

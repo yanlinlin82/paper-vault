@@ -1,0 +1,303 @@
+"""Label management for Paper Vault.
+
+Labels are persisted in a ``labels.json`` file at the root of the
+data directory.  This module handles label CRUD, paper-label
+associations, and colour persistence.
+
+Usage::
+
+    from paper_vault.label_manager import LabelManager
+
+    mgr = LabelManager(root=Path("data"), db_index=repo.db_index)
+    mgr.create_label("deep-learning")
+    mgr.add_paper_label("smith2024", "deep-learning")
+    labels = mgr.list_labels()
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from pathlib import Path
+
+from .models import LabelInfo
+
+
+class LabelManager:
+    """Manage label definitions and paper-label associations.
+
+    Owns the I/O for ``labels.json``.  Exposes all label CRUD +
+    paper-label mapping operations that were previously on
+    ``PaperRepository``.
+
+    Accepts a ``PaperRepository`` reference so that label mutations
+    can sync the DB index via ``repo.db_index.upsert()``.
+    """
+
+    def __init__(self, repo) -> None:
+        self._repo = repo
+
+    # ── File I/O ──────────────────────────────────────────────────
+
+    def _labels_file(self) -> Path:
+        return self._repo.root / "labels.json"
+
+    def load_labels_data(self) -> dict:
+        """Load the raw labels data from disk.
+
+        Returns a dict with keys ``labels`` (list of label names),
+        ``paper_labels`` (dict of key → list[str]), and optionally
+        ``label_colors`` (dict of name → color string).
+        """
+        path = self._labels_file()
+        if not path.exists():
+            return {"labels": [], "paper_labels": {}}
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return {"labels": [], "paper_labels": {}}
+
+    def _save_labels_data(self, data: dict) -> None:
+        """Persist labels data to disk."""
+        self._labels_file().write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    # ── Data normalisation ───────────────────────────────────────
+
+    def normalise_labels(self, data: dict) -> bool:
+        """Strip whitespace from all label names and deduplicate.
+
+        Returns True if *data* was modified (caller should persist).
+        """
+        modified = False
+        labels: list[str] = data.get("labels", [])
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for name in labels:
+            normalised = "/".join(s.strip() for s in name.split("/") if s.strip())
+            if normalised != "starred" and normalised not in seen:
+                seen.add(normalised)
+                cleaned.append(normalised)
+        if cleaned != labels:
+            data["labels"] = cleaned
+            modified = True
+
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        for key in list(paper_labels.keys()):
+            orig = paper_labels[key]
+            normalised = ["/".join(s.strip() for s in lbl.split("/") if s.strip()) for lbl in orig]
+            deduped = list(dict.fromkeys(normalised))
+            if deduped != orig:
+                paper_labels[key] = deduped
+                modified = True
+            if not deduped:
+                del paper_labels[key]
+                modified = True
+
+        label_colors: dict = data.get("label_colors", {})
+        stripped_colors = {k.strip(): v for k, v in label_colors.items()}
+        if set(stripped_colors.keys()) != set(label_colors.keys()):
+            data["label_colors"] = stripped_colors
+            modified = True
+
+        return modified
+
+    # ── CRUD ──────────────────────────────────────────────────────
+
+    def list_labels(self, repo=None) -> list[LabelInfo]:
+        """List all labels with paper counts.
+
+        Excludes the reserved label ``starred``.
+
+        When *repo* is provided (a ``PaperRepository`` instance) and
+        data normalisation occurs, triggers an async index rebuild
+        so that stored label names match the normalised versions.
+        """
+        data = self.load_labels_data()
+        if self.normalise_labels(data):
+            logging.warning("list_labels: normalised whitespace in label data, saving.")
+            self._save_labels_data(data)
+            if repo is not None:
+
+                def _rebuild_worker():
+                    repo.db_index.rebuild(repo)
+
+                t = threading.Thread(target=_rebuild_worker, daemon=True)
+                t.start()
+
+        label_names: list[str] = data.get("labels", [])
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        label_colors: dict[str, str] = data.get("label_colors", {})
+
+        counts: dict[str, int] = {}
+        for lbls in paper_labels.values():
+            for lbl in lbls:
+                if lbl != "starred":
+                    counts[lbl] = counts.get(lbl, 0) + 1
+
+        seen: set[str] = set()
+        deduped: list[str] = []
+        for name in label_names:
+            if name != "starred" and name not in seen:
+                seen.add(name)
+                deduped.append(name)
+
+        return [
+            LabelInfo(
+                name=name,
+                count=counts.get(name, 0),
+                color=label_colors.get(name),
+            )
+            for name in sorted(deduped)
+        ]
+
+    def update_label_color(self, name: str, color: str | None) -> bool:
+        """Set or clear the persisted colour for a label.
+
+        Returns False if the label doesn't exist.
+        """
+        data = self.load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if name not in labels:
+            return False
+        label_colors: dict[str, str] = data.get("label_colors", {})
+        if color:
+            label_colors[name] = color
+        else:
+            label_colors.pop(name, None)
+        data["label_colors"] = label_colors
+        self._save_labels_data(data)
+        return True
+
+    def create_label(self, name: str) -> bool:
+        """Create a new label.
+
+        Returns False if the name is invalid, already exists, or is
+        the reserved name ``starred``.
+        """
+        name = name.strip()
+        if not name or name == "starred":
+            return False
+        data = self.load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        name_lower = name.lower()
+        for existing in labels:
+            if existing.lower() == name_lower:
+                return False
+        labels.append(name)
+        data["labels"] = sorted(labels, key=str.lower)
+        self._save_labels_data(data)
+        return True
+
+    def rename_label(self, old_name: str, new_name: str) -> bool:
+        """Rename a label.
+
+        Returns False if *old_name* doesn't exist or *new_name* already
+        exists.
+        """
+        data = self.load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        new_lower = new_name.lower()
+        name_conflict = any(lbl != old_name and lbl.lower() == new_lower for lbl in labels)
+        if old_name not in labels or name_conflict:
+            return False
+        labels.remove(old_name)
+        labels.append(new_name)
+        data["labels"] = sorted(labels, key=str.lower)
+
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        for key in paper_labels:
+            if old_name in paper_labels[key]:
+                paper_labels[key].remove(old_name)
+                paper_labels[key].append(new_name)
+        self._save_labels_data(data)
+        return True
+
+    def delete_label(self, name: str) -> bool:
+        """Delete a label and remove it from all papers.
+
+        Returns False if the label doesn't exist.
+        """
+        data = self.load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if name not in labels:
+            return False
+        labels.remove(name)
+        data["labels"] = sorted(labels)
+
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        for key in list(paper_labels):
+            if name in paper_labels[key]:
+                paper_labels[key].remove(name)
+        self._save_labels_data(data)
+        return True
+
+    # ── Paper-label association ───────────────────────────────────
+
+    def get_paper_labels(self, key: str) -> list[str]:
+        """Get the labels for a specific paper."""
+        data = self.load_labels_data()
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        return paper_labels.get(key, [])
+
+    def add_paper_label(self, key: str, label: str) -> bool:
+        """Add a label to a paper.
+
+        Returns False if the label doesn't exist or is already applied.
+        Syncs the DB index after modification.
+        """
+        data = self.load_labels_data()
+        labels: list[str] = data.get("labels", [])
+        if label not in labels:
+            return False
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        current = paper_labels.get(key, [])
+        if label in current:
+            return False
+        current.append(label)
+        paper_labels[key] = current
+        self._save_labels_data(data)
+        self._repo.db_index.upsert(key, self._repo)
+        return True
+
+    def remove_paper_label(self, key: str, label: str) -> bool:
+        """Remove a label from a paper.
+
+        Returns False if the label is not applied to the paper.
+        Syncs the DB index after modification.
+        """
+        data = self.load_labels_data()
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        current = paper_labels.get(key, [])
+        if label not in current:
+            return False
+        current.remove(label)
+        if current:
+            paper_labels[key] = current
+        else:
+            paper_labels.pop(key, None)
+        self._save_labels_data(data)
+        self._repo.db_index.upsert(key, self._repo)
+        return True
+
+    def search_matching_keys(self, label: str) -> set[str]:
+        """Return the set of paper keys that have a specific label."""
+        data = self.load_labels_data()
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        return {k for k, v in paper_labels.items() if label in v}
+
+    def search_by_label(self, papers: list) -> list:
+        """Filter a list of paper records by label.
+
+        ``papers`` should be iterable of objects with a ``key``
+        attribute (e.g. ``PaperRecord``).
+
+        Returns only the records whose key has the label.
+        """
+        data = self.load_labels_data()
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        matching_keys = {k for k, v in paper_labels.items() if v}
+        return [rec for rec in papers if rec.key in matching_keys]
