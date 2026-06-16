@@ -11,6 +11,8 @@ import {
   deletePaperPermanently,
   emptyTrash,
   translatePapersBatch,
+  setStar,
+  removeStar,
   startReindex,
   fetchReindexProgress,
   addPaperLabel,
@@ -382,6 +384,35 @@ export default function App() {
     await loadAllPapers();
     await loadStats();
   }, [view, loadPapers, loadTrash, loadAllPapers, loadStats]);
+
+  const handleBatchStar = useCallback(
+    async (keys: string[], star: string | null) => {
+      try {
+        if (star) {
+          await Promise.allSettled(keys.map((k) => setStar(k, star)));
+        } else {
+          await Promise.allSettled(keys.map((k) => removeStar(k)));
+        }
+        // Update local state optimistically
+        const delta = star ? keys.length : -keys.length;
+        setPapers((prev) =>
+          prev.map((p) => (keys.includes(p.key) ? { ...p, star } : p)),
+        );
+        setAllPapers((prev) =>
+          prev.map((p) => (keys.includes(p.key) ? { ...p, star } : p)),
+        );
+        setStats((prev) => {
+          if (!prev) return prev;
+          return { ...prev, starred: prev.starred + delta };
+        });
+        setCheckedKeys(new Set());
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("Batch star failed:", msg);
+      }
+    },
+    [],
+  );
 
   const handlePaperSidebarResize = useCallback((delta: number) => {
     setPaperSidebarWidth((w) => {
@@ -1250,6 +1281,7 @@ export default function App() {
                 onBatchDownload={
                   view !== "trash" ? handleBatchDownload : undefined
                 }
+                onBatchStar={view !== "trash" ? handleBatchStar : undefined}
                 page={currentPage}
                 pageSize={PAGE_SIZE}
                 onPageChange={view !== "trash" ? goToPage : undefined}

@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("show-item-in-folder", filePath);
   },
 
+  /** Open a file with the system default application. */
+  openFile(filePath) {
+    ipcRenderer.invoke("open-file", filePath);
+  },
+
   /** Quit the application. */
   quitApp() {
     ipcRenderer.invoke("quit-app");

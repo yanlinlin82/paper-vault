@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
 import { labelColorClass } from "../labelColors";
-import { setStar, removeStar } from "../api";
+import { setStar, removeStar, fetchConfig, fileUrl } from "../api";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 
 type SortColumn =
@@ -34,6 +34,7 @@ interface Props {
   onStarToggle?: (key: string, star: string | null) => void;
   onBatchLabel?: () => void;
   onBatchDownload?: () => void;
+  onBatchStar?: (keys: string[], star: string | null) => void;
   loading: boolean;
   style?: CSSProperties;
   showTranslation?: boolean;
@@ -120,6 +121,7 @@ export default function PaperList({
   onStarToggle,
   onBatchLabel,
   onBatchDownload,
+  onBatchStar,
   loading,
   style,
   showTranslation,
@@ -136,6 +138,11 @@ export default function PaperList({
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
   const [showHelp, setShowHelp] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    paperKeys: string[];
+  } | null>(null);
 
   // Scroll selected row into view
   useEffect(() => {
@@ -167,6 +174,121 @@ export default function PaperList({
       onCheckChange(new Set(sortedPapers.map((p) => p.key)));
     } else {
       onCheckChange(new Set());
+    }
+  };
+
+  /* ── Context menu ────────────────────────────────────────── */
+
+  const handleContextMenu = (e: React.MouseEvent, paper: Paper) => {
+    e.preventDefault();
+    if (checkedKeys && checkedKeys.has(paper.key)) {
+      // Already checked — keep multi-selection intact, operate on full selection
+      setContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        paperKeys: Array.from(checkedKeys),
+      });
+    } else {
+      // Not checked — focus it, check it alone, uncheck others, then show menu for this single paper
+      onSelect(paper.key);
+      if (onCheckChange) {
+        onCheckChange(new Set([paper.key]));
+      }
+      setContextMenu({ x: e.clientX, y: e.clientY, paperKeys: [paper.key] });
+    }
+  };
+
+  // Close context menu on outside click
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, [contextMenu]);
+
+  // Close context menu on Escape / resize
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", close);
+    };
+  }, [contextMenu]);
+
+  const handleContextStar = async (starColor: string | null) => {
+    setContextMenu(null);
+    const keys = contextMenu?.paperKeys;
+    if (!keys || keys.length === 0) return;
+    if (onBatchStar) {
+      onBatchStar(keys, starColor);
+    }
+  };
+
+  const handleContextDownload = () => {
+    setContextMenu(null);
+    onBatchDownload?.();
+  };
+
+  const handleContextOpenDoi = () => {
+    setContextMenu(null);
+    const keys = contextMenu?.paperKeys;
+    if (!keys || keys.length === 0) return;
+    // Find papers with DOIs
+    const dois = sortedPapers
+      .filter((p) => keys.includes(p.key) && p.doi)
+      .map((p) => p.doi!);
+    if (dois.length === 0) return;
+    if (dois.length >= 5) {
+      const msg =
+        dois.length === 1
+          ? `Open 1 page in the browser?`
+          : `Open ${dois.length} pages in the browser?`;
+      if (!window.confirm(msg)) return;
+    }
+    for (const doi of dois) {
+      window.open(`https://doi.org/${doi}`, "_blank");
+    }
+  };
+
+  const handleContextOpenPdf = async () => {
+    setContextMenu(null);
+    const keys = contextMenu?.paperKeys;
+    if (!keys || keys.length !== 1) return;
+    const paper = sortedPapers.find((p) => p.key === keys[0]);
+    if (!paper) return;
+    const pdfFile = paper.files.find((f) =>
+      f.name.toLowerCase().endsWith(".pdf"),
+    );
+    if (!pdfFile) return;
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.openFile) {
+      const config = await fetchConfig();
+      const filePath = `${config.localDataDir}/papers/${paper.key}/files/${pdfFile.name}`;
+      electronAPI.openFile(filePath);
+    }
+  };
+
+  const handleContextShowInFolder = async () => {
+    setContextMenu(null);
+    const keys = contextMenu?.paperKeys;
+    if (!keys || keys.length !== 1) return;
+    const paper = sortedPapers.find((p) => p.key === keys[0]);
+    if (!paper) return;
+    const pdfFile = paper.files.find((f) =>
+      f.name.toLowerCase().endsWith(".pdf"),
+    );
+    if (!pdfFile) return;
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.showItemInFolder) {
+      const config = await fetchConfig();
+      const filePath = `${config.localDataDir}/papers/${paper.key}/files/${pdfFile.name}`;
+      electronAPI.showItemInFolder(filePath);
     }
   };
 
@@ -404,6 +526,7 @@ export default function PaperList({
                   key={paper.key}
                   data-key={paper.key}
                   className={`library-table-row ${selectedKey === paper.key ? "selected" : ""} ${checkedKeys?.has(paper.key) ? "checked" : ""}`}
+                  onContextMenu={(e) => handleContextMenu(e, paper)}
                   onClick={(e) => {
                     if (e.shiftKey) {
                       e.preventDefault();
@@ -435,7 +558,18 @@ export default function PaperList({
                         onCheckChange(next);
                       }
                     } else {
+                      // Plain left click
+                      if (
+                        selectedKey === paper.key &&
+                        checkedKeys?.has(paper.key)
+                      ) {
+                        // Already focused and checked — no-op
+                        return;
+                      }
                       onSelect(paper.key);
+                      if (onCheckChange) {
+                        onCheckChange(new Set([paper.key]));
+                      }
                     }
                   }}
                   onDoubleClick={() => onOpenPaper(paper)}
@@ -716,6 +850,20 @@ export default function PaperList({
           </div>
         </div>
       )}
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          paperKeys={contextMenu.paperKeys}
+          papers={sortedPapers}
+          onStar={handleContextStar}
+          onDownload={handleContextDownload}
+          onOpenDoi={handleContextOpenDoi}
+          onOpenPdf={handleContextOpenPdf}
+          onShowInFolder={handleContextShowInFolder}
+        />
+      )}
     </>
   );
 }
@@ -723,6 +871,114 @@ export default function PaperList({
 function truncateText(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + "...";
+}
+
+/* ── Context menu sub-component ─────────────────────────────── */
+
+interface ContextMenuProps {
+  x: number;
+  y: number;
+  paperKeys: string[];
+  papers: Paper[];
+  onStar: (color: string | null) => void;
+  onDownload: () => void;
+  onOpenDoi: () => void;
+  onOpenPdf: () => void;
+  onShowInFolder: () => void;
+}
+
+function ContextMenu({
+  x,
+  y,
+  paperKeys,
+  papers,
+  onStar,
+  onDownload,
+  onOpenDoi,
+  onOpenPdf,
+  onShowInFolder,
+}: ContextMenuProps) {
+  const isSingle = paperKeys.length === 1;
+  const targetPapers = papers.filter((p) => paperKeys.includes(p.key));
+  const hasPdf = targetPapers.some((p) =>
+    p.files.some((f) => f.name.toLowerCase().endsWith(".pdf")),
+  );
+  const hasDoi = targetPapers.some((p) => p.doi);
+  const allStarred = targetPapers.every((p) => p.star);
+  const anyStarred = targetPapers.some((p) => p.star);
+
+  // Adjust position to avoid going off-screen
+  const menuX = Math.min(x, window.innerWidth - 220);
+  const menuY = Math.min(y, window.innerHeight - 300);
+
+  return (
+    <div
+      className="context-menu"
+      style={{ left: menuX, top: menuY }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Star / Unstar */}
+      <div
+        className={`context-menu-item ${allStarred ? "context-menu-item-active" : ""}`}
+        onClick={() => onStar(allStarred ? null : "yellow")}
+      >
+        {anyStarred ? (
+          <>
+            <span className="context-menu-icon">&#9733;</span>
+            Unstar
+          </>
+        ) : (
+          <>
+            <span className="context-menu-icon">&#9734;</span>
+            Set star
+          </>
+        )}
+        <span className="context-menu-hint">
+          {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+        </span>
+      </div>
+
+      <div className="context-menu-divider" />
+
+      {/* Download full text */}
+      <div className="context-menu-item" onClick={onDownload}>
+        <span className="context-menu-icon">&#8681;</span>
+        Fetch full text
+        <span className="context-menu-hint">
+          {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+        </span>
+      </div>
+
+      <div className="context-menu-divider" />
+
+      {/* Open DOI webpage */}
+      <div
+        className={`context-menu-item ${!hasDoi ? "context-menu-item-disabled" : ""}`}
+        onClick={hasDoi ? onOpenDoi : undefined}
+      >
+        <span className="context-menu-icon">&#8599;</span>
+        Open DOI webpage
+      </div>
+
+      {/* Open PDF */}
+      <div
+        className={`context-menu-item ${!isSingle || !hasPdf ? "context-menu-item-disabled" : ""}`}
+        onClick={isSingle && hasPdf ? onOpenPdf : undefined}
+      >
+        <span className="context-menu-icon">&#128196;</span>
+        Open with default app
+      </div>
+
+      {/* Show in folder */}
+      <div
+        className={`context-menu-item ${!isSingle || !hasPdf ? "context-menu-item-disabled" : ""}`}
+        onClick={isSingle && hasPdf ? onShowInFolder : undefined}
+      >
+        <span className="context-menu-icon">&#128193;</span>
+        Show in folder
+      </div>
+    </div>
+  );
 }
 
 function formatDate(iso: string): string {

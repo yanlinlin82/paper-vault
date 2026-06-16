@@ -3883,3 +3883,64 @@ body,
 [data-theme="dark"] .bdl-status-error::after {
     color: #f85149;
 }
+
+/* ===== Context menu ===== */
+.context-menu {
+    position: fixed;
+    z-index: 2000;
+    min-width: 200px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    padding: 4px 0;
+    font-size: 12px;
+    user-select: none;
+}
+
+.context-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    cursor: pointer;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.context-menu-item:hover {
+    background: var(--bg-hover);
+}
+
+.context-menu-item-disabled {
+    color: var(--text-muted);
+    cursor: default;
+}
+
+.context-menu-item-disabled:hover {
+    background: transparent;
+}
+
+.context-menu-item-active {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.context-menu-icon {
+    width: 18px;
+    text-align: center;
+    flex-shrink: 0;
+    font-size: 13px;
+}
+
+.context-menu-hint {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.context-menu-divider {
+    height: 1px;
+    background: var(--border-color);
+    margin: 4px 8px;
+}

@@ -466,6 +466,10 @@ ipcMain.handle("show-item-in-folder", async (_event, filePath: string) => {
   shell.showItemInFolder(filePath);
 });
 
+ipcMain.handle("open-file", async (_event, filePath: string) => {
+  shell.openPath(filePath);
+});
+
 ipcMain.handle("quit-app", async () => {
   app.quit();
 });
