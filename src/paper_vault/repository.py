@@ -340,9 +340,51 @@ class PaperRepository:
             encoding="utf-8",
         )
 
+    def _normalise_label_data(self, data: dict) -> bool:
+        """Strip whitespace from all label names and deduplicate.
+        Returns True if data was modified."""
+        modified = False
+        labels: list[str] = data.get("labels", [])
+        trimmed = [n.strip() for n in labels]
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for name in trimmed:
+            if name != "starred" and name not in seen:
+                seen.add(name)
+                cleaned.append(name)
+        if cleaned != labels:
+            data["labels"] = cleaned
+            modified = True
+
+        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        for key in list(paper_labels.keys()):
+            orig = paper_labels[key]
+            trimmed_labels = [lbl.strip() for lbl in orig]
+            deduped = list(dict.fromkeys(trimmed_labels))
+            if deduped != orig:
+                paper_labels[key] = deduped
+                modified = True
+            if not deduped:
+                del paper_labels[key]
+                modified = True
+
+        label_colors: dict = data.get("label_colors", {})
+        stripped_colors = {k.strip(): v for k, v in label_colors.items()}
+        if set(stripped_colors.keys()) != set(label_colors.keys()):
+            data["label_colors"] = stripped_colors
+            modified = True
+
+        return modified
+
     def list_labels(self) -> list[LabelInfo]:
         """List all labels with paper counts. Excludes reserved label 'starred'."""
         data = self._load_labels_data()
+        if self._normalise_label_data(data):
+            import logging
+
+            logging.warning("list_labels: normalised whitespace in label data, saving.")
+            self._save_labels_data(data)
+
         label_names: list[str] = data.get("labels", [])
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         label_colors: dict[str, str] = data.get("label_colors", {})

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, shell } from "electron";
+import fs from "fs";
 import { spawn, type ChildProcess } from "child_process";
 import os from "os";
 import path from "path";
@@ -467,6 +468,32 @@ ipcMain.handle("show-item-in-folder", async (_event, filePath: string) => {
 
 ipcMain.handle("quit-app", async () => {
   app.quit();
+});
+
+const UI_STATE_FILE = path.join(app.getPath("userData"), "ui-state.json");
+
+ipcMain.handle("save-ui-state", async (_event, key: string, data: unknown) => {
+  try {
+    let state: Record<string, unknown> = {};
+    if (fs.existsSync(UI_STATE_FILE)) {
+      state = JSON.parse(fs.readFileSync(UI_STATE_FILE, "utf-8"));
+    }
+    state[key] = data;
+    fs.writeFileSync(UI_STATE_FILE, JSON.stringify(state, null, 2) + "\n");
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle("load-ui-state", async (_event, key: string) => {
+  try {
+    if (!fs.existsSync(UI_STATE_FILE)) return null;
+    const state = JSON.parse(fs.readFileSync(UI_STATE_FILE, "utf-8"));
+    return state[key] ?? null;
+  } catch {
+    return null;
+  }
 });
 
 /* ------------------------------------------------------------------ */

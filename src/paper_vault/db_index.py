@@ -696,7 +696,9 @@ class PaperDbIndex:
             rows = conn.execute(
                 "SELECT * FROM papers WHERE star IS NOT NULL ORDER BY added_at DESC"
             ).fetchall()
-            filtered = self._filter_rows(rows, query, year, author, title, entry_type, label)
+            filtered = self._filter_rows(
+                rows, query, year, author, title, entry_type, label, label_include_sub
+            )
             total = len(filtered)
             return filtered[offset : offset + limit], total
 
@@ -708,7 +710,9 @@ class PaperDbIndex:
                 "SELECT * FROM papers WHERE added_at >= ? ORDER BY added_at DESC",
                 (cutoff,),
             ).fetchall()
-            filtered = self._filter_rows(rows, query, year, author, title, entry_type, label)
+            filtered = self._filter_rows(
+                rows, query, year, author, title, entry_type, label, label_include_sub
+            )
             total = len(filtered)
             return filtered[offset : offset + limit], total
 
@@ -720,7 +724,9 @@ class PaperDbIndex:
                 "SELECT * FROM papers WHERE last_read_at >= ? ORDER BY last_read_at DESC",
                 (cutoff,),
             ).fetchall()
-            filtered = self._filter_rows(rows, query, year, author, title, entry_type, label)
+            filtered = self._filter_rows(
+                rows, query, year, author, title, entry_type, label, label_include_sub
+            )
             total = len(filtered)
             return filtered[offset : offset + limit], total
 
@@ -818,6 +824,7 @@ class PaperDbIndex:
         title: str | None,
         entry_type: str | None,
         label: str | None,
+        label_include_sub: bool = False,
     ) -> list[sqlite3.Row]:
         """Apply text-pattern filters to an already-fetched row list."""
         query_l = (query or "").lower().strip()
@@ -852,9 +859,13 @@ class PaperDbIndex:
                 continue
             if label_l:
                 row_labels = (row["labels"] or "").split(",")
-                prefix = label_l + "/"
-                if not any(lb == label_l or lb.startswith(prefix) for lb in row_labels):
-                    continue
+                if label_include_sub:
+                    prefix = label_l + "/"
+                    if not any(lb == label_l or lb.startswith(prefix) for lb in row_labels):
+                        continue
+                else:
+                    if label_l not in row_labels:
+                        continue
             matched.append(row)
         return matched
 
