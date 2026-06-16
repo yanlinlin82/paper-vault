@@ -1,8 +1,15 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import type { CSSProperties } from "react";
 import type { LabelInfo, Stats } from "../types";
-import { fetchLabels, createLabel } from "../api";
+import {
+  fetchLabels,
+  createLabel,
+  renameLabel,
+  updateLabelColor,
+  deleteLabel,
+} from "../api";
 import { labelColorClass } from "../labelColors";
+import LabelContextMenu from "./LabelContextMenu";
 
 interface Props {
   stats: Stats | null;
@@ -161,6 +168,12 @@ export default function Sidebar({
   const [labelCreateError, setLabelCreateError] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const collapsedRestored = useRef(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    node: TreeNode;
+  } | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   // Restore collapsed state from Electron IPC or localStorage
   useEffect(() => {
@@ -195,7 +208,7 @@ export default function Sidebar({
     fetchLabels()
       .then(handleLabelsFetched)
       .catch(() => {});
-  }, [stats]);
+  }, [stats, refreshTick]);
 
   const years =
     stats && stats.by_year
@@ -232,6 +245,94 @@ export default function Sidebar({
     onFilterPreset(null);
     onFilterLabel(filterLabel === label ? null : label);
   };
+
+  /* ── Context menu handlers ───────────────────────────────── */
+
+  const handleLabelContextMenu = useCallback(
+    (e: React.MouseEvent, node: TreeNode) => {
+      e.preventDefault();
+      setContextMenu({ x: e.clientX, y: e.clientY, node });
+    },
+    [],
+  );
+
+  // Close context menu on click outside / Escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", close);
+    };
+  }, [contextMenu]);
+
+  const refreshLabels = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
+
+  const handleContextRename = useCallback(
+    async (oldName: string, newName: string) => {
+      try {
+        await renameLabel(oldName, newName);
+        refreshLabels();
+      } catch {
+        /* ignore */
+      }
+    },
+    [refreshLabels],
+  );
+
+  const handleContextColorChange = useCallback(
+    async (name: string, color: string | null) => {
+      try {
+        await updateLabelColor(name, color);
+        refreshLabels();
+      } catch {
+        /* ignore */
+      }
+    },
+    [refreshLabels],
+  );
+
+  const handleContextCreateSubLabel = useCallback((parentPath: string) => {
+    setNewLabelName(parentPath + "/");
+    setShowCreateInput(true);
+  }, []);
+
+  const handleContextDuplicate = useCallback(
+    async (name: string) => {
+      try {
+        // Duplicate by creating the same label; papers with the original
+        // label won't auto-assign, but the label will appear in the list.
+        await createLabel(name + " (copy)");
+        refreshLabels();
+      } catch {
+        /* ignore */
+      }
+    },
+    [refreshLabels],
+  );
+
+  const handleContextDelete = useCallback(
+    async (name: string) => {
+      try {
+        await deleteLabel(name);
+        refreshLabels();
+      } catch {
+        /* ignore */
+      }
+    },
+    [refreshLabels],
+  );
+
+  /* ── End context menu handlers ───────────────────────────── */
 
   const toggleCollapse = (name: string) => {
     console.log("toggleCollapse called with:", name);
@@ -297,6 +398,7 @@ export default function Sidebar({
             key={node.name}
             className={`sidebar-tree-item ${isActive ? "active" : ""}`}
             style={{ paddingLeft: 8 + depth * 16 }}
+            onContextMenu={(e) => handleLabelContextMenu(e, node)}
           >
             {hasChildren ? (
               <span
@@ -482,6 +584,20 @@ export default function Sidebar({
           <div className="sidebar-tree">{renderTree(tree, 0)}</div>
         )}
       </div>
+
+      {contextMenu && (
+        <LabelContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          node={contextMenu.node}
+          onClose={() => setContextMenu(null)}
+          onRename={handleContextRename}
+          onColorChange={handleContextColorChange}
+          onCreateSubLabel={handleContextCreateSubLabel}
+          onDuplicate={handleContextDuplicate}
+          onDelete={handleContextDelete}
+        />
+      )}
     </aside>
   );
 }
