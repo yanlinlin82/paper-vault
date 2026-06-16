@@ -176,10 +176,15 @@ class PaperDbIndex:
         self._conn_lock = threading.Lock()
         self.progress = RebuildProgress()
         self._ready = False
+        self._needs_reconnect = threading.Event()
 
     # ── Connection management ──────────────────────────────────
 
     def _get_conn(self) -> sqlite3.Connection:
+        if self._needs_reconnect.is_set() and self._conn is not None:
+            self._conn.close()
+            self._conn = None
+            self._needs_reconnect.clear()
         if self._conn is None:
             self._db_path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = sqlite3.connect(
@@ -484,6 +489,7 @@ class PaperDbIndex:
                     # Mark index as ready after the first batch so
                     # the frontend can start showing papers immediately.
                     if not self._ready:
+                        self._needs_reconnect.set()
                         self._ready = True
                         print(
                             "  [index] First batch committed, index now ready for reads.",
@@ -519,6 +525,7 @@ class PaperDbIndex:
             )
             cxn.commit()
 
+            self._needs_reconnect.set()
             self._ready = True
             self.progress.finish()
 

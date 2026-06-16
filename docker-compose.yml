@@ -4,16 +4,16 @@ services:
       context: .
     expose:
       - "8000"
-    user: "${UID:-1000}:${GID:-1000}"
+    user: "${MY_UID:-1000}:${MY_GID:-1000}"
     volumes:
-      - ./data:/data
+      - "${DATA_DIR:-./data}:/data"
       - ./src:/app/src
-      - ./config.json:/app/config.json:ro
+      - "${CONFIG_FILE:-./config.json}:/app/config.json:ro"
     restart: unless-stopped
     command: uvicorn paper_vault.api:app --host 0.0.0.0 --port 8000 --reload
     environment:
       - PAPER_VAULT_DATA_DIR=/data
-      - PAPER_VAULT_LOCAL_DATA_DIR=${PAPER_VAULT_LOCAL_DATA_DIR:-}
+      - PAPER_VAULT_LOCAL_DATA_DIR=/data
 
   frontend:
     build:
@@ -21,7 +21,7 @@ services:
       dockerfile: Dockerfile.dev
     ports:
       - "${DEV_PORT:-8000}:5173"
-    user: "${UID:-1000}:${GID:-1000}"
+    user: "${MY_UID:-1000}:${MY_GID:-1000}"
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/index.html:/app/index.html
@@ -35,4 +35,3 @@ services:
     restart: unless-stopped
     environment:
       - VITE_API_URL=http://backend:8000
-      - DEV_PORT=5173
