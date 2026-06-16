@@ -146,6 +146,19 @@ class PaperDbIndex:
 
     SCHEMA_VERSION = 1
 
+    # Sort columns that can be used in ORDER BY
+    SORT_COLUMNS: dict[str, str] = {
+        "title": "title",
+        "author": "author",
+        "year": "year",
+        "journal": "fields_json",  # extracted later
+        "added_at": "added_at",
+        "star": "star",
+        "pdf": "has_pdf",
+        "notes": "has_notes",
+        "labels": "labels",
+    }
+
     def __init__(self, root: Path) -> None:
         self._db_path = root / "index.db"
         self._conn: sqlite3.Connection | None = None
@@ -689,6 +702,8 @@ class PaperDbIndex:
         preset: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
+        sort_by: str | None = None,
+        sort_dir: str | None = None,
         limit: int = 200,
         offset: int = 0,
     ) -> tuple[list[sqlite3.Row], int]:
@@ -698,10 +713,14 @@ class PaperDbIndex:
         """
         conn = self._get_conn()
 
+        order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")
+        order_dir = "ASC" if sort_dir == "asc" else "DESC"
+        order_sql = f"ORDER BY {order_col} {order_dir}"
+
         # Handle presets that are better done via full table scan
         if preset == "starred":
             rows = conn.execute(
-                "SELECT * FROM papers WHERE star IS NOT NULL ORDER BY added_at DESC"
+                f"SELECT * FROM papers WHERE star IS NOT NULL {order_sql}"
             ).fetchall()
             filtered = self._filter_rows(
                 rows, query, year, author, title, entry_type, label, label_include_sub
@@ -714,7 +733,7 @@ class PaperDbIndex:
 
             cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
             rows = conn.execute(
-                "SELECT * FROM papers WHERE added_at >= ? ORDER BY added_at DESC",
+                f"SELECT * FROM papers WHERE added_at >= ? {order_sql}",
                 (cutoff,),
             ).fetchall()
             filtered = self._filter_rows(
@@ -728,7 +747,7 @@ class PaperDbIndex:
 
             cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
             rows = conn.execute(
-                "SELECT * FROM papers WHERE last_read_at >= ? ORDER BY last_read_at DESC",
+                f"SELECT * FROM papers WHERE last_read_at >= ? {order_sql}",
                 (cutoff,),
             ).fetchall()
             filtered = self._filter_rows(
@@ -805,8 +824,7 @@ class PaperDbIndex:
             ).fetchone()
             total = row["cnt"] if row else 0
             rows = conn.execute(
-                f"SELECT * FROM papers WHERE {where_clause} ORDER BY added_at DESC"
-                " LIMIT ? OFFSET ?",
+                f"SELECT * FROM papers WHERE {where_clause} {order_sql} LIMIT ? OFFSET ?",
                 params + [limit, offset],
             ).fetchall()
 

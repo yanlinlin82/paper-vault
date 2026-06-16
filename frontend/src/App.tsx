@@ -100,6 +100,8 @@ export default function App() {
   const [filterPreset, setFilterPreset] = useState<string | null>(
     initialURL.filterPreset ?? null,
   );
+  const [sortColumn, setSortColumn] = useState("added_at");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [dateFrom, setDateFrom] = useState<string | null>(null);
   const [dateTo, setDateTo] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -161,6 +163,8 @@ export default function App() {
       params.label = filterLabel;
       if (labelIncludeSub) params.label_include_sub = true;
     }
+    params.sort_by = sortColumn;
+    params.sort_dir = sortDirection;
     if (filterPreset) params.preset = filterPreset;
     if (dateFrom) params.date_from = dateFrom;
     if (dateTo) params.date_to = dateTo;
@@ -171,6 +175,8 @@ export default function App() {
     filterType,
     filterLabel,
     labelIncludeSub,
+    sortColumn,
+    sortDirection,
     filterPreset,
     dateFrom,
     dateTo,
@@ -242,6 +248,8 @@ export default function App() {
     filterType,
     filterLabel,
     labelIncludeSub,
+    sortColumn,
+    sortDirection,
     filterPreset,
     dateFrom,
     dateTo,
@@ -1124,7 +1132,7 @@ export default function App() {
                     <button
                       className="btn btn-small"
                       disabled={currentPage <= 0}
-                      onClick={() => goToPage(currentPage - 1, "last")}
+                      onClick={() => goToPage(currentPage - 1, "first")}
                     >
                       &larr; Prev
                     </button>
@@ -1169,6 +1177,12 @@ export default function App() {
                 page={currentPage}
                 pageSize={PAGE_SIZE}
                 onPageChange={view !== "trash" ? goToPage : undefined}
+                sortColumn={sortColumn}
+                sortDirection={sortDirection}
+                onSortChange={(col, dir) => {
+                  setSortColumn(col);
+                  setSortDirection(dir);
+                }}
               />
             </div>
           </>
