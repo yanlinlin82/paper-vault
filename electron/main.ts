@@ -1,11 +1,10 @@
 import { app, BrowserWindow, ipcMain, shell, dialog } from "electron";
 import fs from "fs";
-import { spawn, type ChildProcess } from "child_process";
+import { exec, spawn, type ChildProcess } from "child_process";
 import os from "os";
 import path from "path";
 import http from "http";
 import net from "net";
-import fs from "fs";
 
 /* ------------------------------------------------------------------ */
 /*  Constants & types                                                 */
@@ -24,9 +23,23 @@ const isPackaged = app.isPackaged;
 
 // In production (packaged) the Python source lives in extraResources
 // at process.resourcesPath; in dev it's relative to the project root.
-const PROJECT_ROOT = isPackaged
-  ? process.resourcesPath
-  : path.resolve(__dirname, "..");
+function findProjectRoot(): string {
+  if (isPackaged) return process.resourcesPath;
+
+  // Determine project root by walking up from __dirname.
+  // - tsx dev mode: __dirname = electron/
+  // - Compiled dist/main.js: __dirname = electron/dist/
+  let dir = __dirname;
+  for (let i = 0; i < 3; i++) {
+    if (fs.existsSync(path.join(dir, "package.json"))) {
+      return dir;
+    }
+    dir = path.resolve(dir, "..");
+  }
+  return path.resolve(__dirname, "..");
+}
+
+const PROJECT_ROOT = findProjectRoot();
 
 const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
 const STATE_FILE = path.join(app.getPath("userData"), "window-state.json");
@@ -243,51 +256,55 @@ async function startPythonBackend(): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 function startVite(): Promise<void> {
-  if (isPackaged) {
+  // In production mode, frontend is pre-built and served from disk;
+  // no Vite dev server needed.
+  if (isPackaged || process.env.NODE_ENV === "production") {
     return Promise.resolve();
   }
 
   return new Promise<void>((resolve, reject) => {
-    const cmd = process.platform === "win32" ? "npm.cmd" : "npm";
-    const args = ["run", "dev"];
-
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       VITE_API_URL: `http://127.0.0.1:${apiPort}`,
       DEV_PORT: String(vitePort),
     };
 
-    viteProcess = spawn(cmd, args, {
-      cwd: FRONTEND_DIR,
+    const child = exec(`cd "${FRONTEND_DIR}" && npx vite --port ${vitePort}`, {
       env,
-      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 10 * 1024 * 1024,
     });
+
+    viteProcess = child as unknown as ChildProcess;
 
     let started = false;
 
-    const onData = (data: Buffer): void => {
-      const text = data.toString();
-      if (!text.includes("hmr") && !text.includes("Request") && text.trim()) {
-        process.stdout.write(`[vite] ${text}`);
-      }
-      if (
-        !started &&
-        text.includes(`Local:`) &&
-        text.includes(String(vitePort))
-      ) {
-        started = true;
-        resolve();
-      }
-    };
+    if (child.stderr) {
+      child.stderr.on("data", (data: Buffer) => {
+        const text = data.toString();
+        if (text.trim()) {
+          process.stdout.write(`[vite/stderr] ${text}`);
+        }
+      });
+    }
 
-    viteProcess.stdout!.on("data", onData);
-    viteProcess.stderr!.on("data", onData);
+    if (child.stdout) {
+      child.stdout.on("data", (data: Buffer) => {
+        const text = data.toString();
+        if (text.trim()) {
+          process.stdout.write(`[vite] ${text}`);
+        }
+        if (!started && text.includes("Local:")) {
+          started = true;
+          resolve();
+        }
+      });
+    }
 
-    viteProcess.on("error", (err) => {
+    child.on("error", (err) => {
       if (!started) reject(err);
     });
 
-    viteProcess.on("exit", (code) => {
+    child.on("exit", (code) => {
       if (!started) reject(new Error(`Vite process exited with code ${code}`));
     });
 
