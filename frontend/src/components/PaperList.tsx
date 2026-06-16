@@ -42,6 +42,9 @@ interface Props {
   page?: number;
   pageSize?: number;
   onPageChange?: (page: number, autoSelect?: "first" | "last") => void;
+  sortColumn?: string;
+  sortDirection?: "asc" | "desc";
+  onSortChange?: (column: string, direction: "asc" | "desc") => void;
 }
 
 /** Rapid-click window for cycling star colors (ms). */
@@ -124,11 +127,10 @@ export default function PaperList({
   page = 0,
   pageSize = 50,
   onPageChange,
+  sortColumn = "added_at",
+  sortDirection = "desc",
+  onSortChange,
 }: Props) {
-  const [sortConfig, setSortConfig] = useState<SortConfig>({
-    column: "added_at",
-    direction: "desc",
-  });
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
   const [showHelp, setShowHelp] = useState(false);
@@ -143,15 +145,10 @@ export default function PaperList({
   }, [selectedKey]);
 
   const handleHeaderClick = (column: SortColumn) => {
-    setSortConfig((prev) => {
-      if (prev.column === column) {
-        return {
-          column,
-          direction: prev.direction === "asc" ? "desc" : "asc",
-        };
-      }
-      return { column, direction: "asc" };
-    });
+    if (!onSortChange) return;
+    const dir =
+      sortColumn === column && sortDirection === "asc" ? "desc" : "asc";
+    onSortChange(column, dir);
   };
 
   const handleCheck = (key: string, checked: boolean) => {
@@ -171,10 +168,8 @@ export default function PaperList({
     }
   };
 
-  const sortedPapers = useMemo(
-    () => sortPapers(papers, sortConfig.column, sortConfig.direction),
-    [papers, sortConfig],
-  );
+  // Papers are already sorted by the server
+  const sortedPapers = papers;
 
   // Keyboard navigation: j/k, ? , Enter/o
   const handleListKeyDown = useCallback(
@@ -271,11 +266,10 @@ export default function PaperList({
       }
     },
     [
-      sortedPapers,
+      papers,
       selectedKey,
       onSelect,
       onOpenPaper,
-      papers,
       checkedKeys,
       onCheckChange,
       onBatchLabel,
@@ -318,7 +312,7 @@ export default function PaperList({
   }
 
   const thClass = (col: SortColumn) =>
-    `library-table-th-sortable ${sortConfig.column === col ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`;
+    `library-table-th-sortable ${sortColumn === col ? (sortDirection === "asc" ? "sorted-asc" : "sorted-desc") : ""}`;
 
   return (
     <>
@@ -362,7 +356,7 @@ export default function PaperList({
               {COLUMNS.map((col) => (
                 <th
                   key={col.key}
-                  className={`library-table-th-sortable ${sortConfig.column === col.key ? (sortConfig.direction === "asc" ? "sorted-asc" : "sorted-desc") : ""}`}
+                  className={`library-table-th-sortable ${sortColumn === col.key ? (sortDirection === "asc" ? "sorted-asc" : "sorted-desc") : ""}`}
                   onClick={() => handleHeaderClick(col.key)}
                 >
                   {col.label}
