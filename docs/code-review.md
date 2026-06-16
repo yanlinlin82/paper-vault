@@ -2,7 +2,7 @@
 
 Review date: 2026-06-17
 Scope: Entire codebase (Python backend, frontend TypeScript, Electron shell, tests)
-Tests: 146 passed, 2 warnings
+Tests: 151 passed (146 original + 5 new), 0 warnings (DeprecationWarning eliminated)
 
 ## Table of Contents
 
@@ -110,21 +110,11 @@ All three raise `TypeError` at runtime. The `ai_translate` endpoint is caught by
 
 **Fix**: Remove `paper_key=req.key` from all three calls. If the key is needed for persistence, pass it separately (e.g. `repo.save_ai_data(req.key, ...)` after the call).
 
-### P1: delete_paper_permanently and empty_trash don't clean the index
+### P1: ~~delete_paper_permanently and empty_trash don't clean the index~~ **[FALSE ALARM]**
 
-```python
-# repository.py:741-747
-def delete_paper_permanently(self, key: str) -> bool:
-    src = self.trash_dir / key
-    if not src.exists():
-        return False
-    shutil.rmtree(src)
-    return True  # missing: self.db_index.delete(...) for the original key
-```
+After review: `trash_paper()` (L682) already calls `self.db_index.delete(key)` when a paper is moved to trash, removing it from the active index. `delete_paper_permanently()` and `empty_trash()` only operate on the `trash/` directory, whose contents are NOT in the index. No cleanup is needed.
 
-Trashed papers are not in the active index, but their *original key* could still be referenced. `empty_trash()` has the same blind spot. While not a live data corruption (trashed records aren't indexed), this leaves stale references in the index's paper_keys set.
-
-**Fix**: Add `self.db_index.delete_internal(key)` or ensure the API layer handles this. Best: add a `paper_keys` tracking set to `PaperDbIndex` that is cleaned on `rebuild()`.
+**Verdict**: Not a bug. No action required.
 
 ---
 
@@ -267,6 +257,16 @@ Model names change. Make this configurable via `config.json`.
 
 ## 5. Phase Plan
 
+### Progress Summary
+
+| Phase | Status | Tests added |
+|-------|--------|-------------|
+| 1.1 | ✅ Done | `test_create_paper_calls_download_with_bibentry` |
+| 1.2 | ✅ Done | `test_ai_translate_no_paper_key`, `test_ai_summarize_no_paper_key`, `test_ai_chat_no_paper_key` |
+| 1.3 | ❌ False alarm (not a bug) | None |
+| 1.4 | ✅ Done | `test_startup_initializes_repo` |
+| 1.5 | ⬜ Pending | None |
+
 ### Phase 1: Bug Fixes (urgency: critical)
 
 Estimated effort: 1-2 days
@@ -275,18 +275,18 @@ Estimated effort: 1-2 days
 graph LR
     A1[Fix download_paper_pdf signature] --> D[Done]
     A2[Fix AI handler signatures] --> D
-    A3[Fix trash index cleanup] --> D
+    A3[Fix trash index cleanup] --> D[False alarm]
     A4[Migrate on_event to lifespan] --> D
-    A5[Add shared HTTP retry utility] --> D
+    A5[Add shared HTTP retry utility] --> D[Pending]
 ```
 
-| # | Task | Files | Verification |
-|---|------|-------|-------------|
-| 1.1 | Fix `download_paper_pdf(rec.fields)` to pass `BibEntry + Path` | `api.py` | Create paper with `download_pdf=true`, verify PDF appears |
-| 1.2 | Remove `paper_key=` kwarg from AI function calls | `api.py` | Run `test_api.py` + manual smoke test |
-| 1.3 | Add `db_index.delete()` in `delete_paper_permanently` and `empty_trash` | `repository.py` | `test_repository.py` trash tests |
-| 1.4 | Migrate `on_event("startup")` to `lifespan` protocol | `api.py` | `uv run pytest tests/test_api.py` |
-| 1.5 | Consolidate HTTP fetch into shared utility with retry | `lookup.py`, `doi.py`, `downloader.py`, `url_utils.py` | Existing tests pass |
+| # | Task | Files | Status |
+|---|------|-------|--------|
+| 1.1 | Fix `download_paper_pdf(rec.fields)` to pass `BibEntry + Path` | `api.py` | ✅ |
+| 1.2 | Remove `paper_key=` kwarg from AI function calls | `api.py` | ✅ |
+| 1.3 | ~~Add `db_index.delete()` in `delete_paper_permanently` and `empty_trash`~~ | `repository.py` | ❌ Not needed |
+| 1.4 | Migrate `on_event("startup")` to `lifespan` protocol | `api.py` | ✅ |
+| 1.5 | Consolidate HTTP fetch into shared utility with retry | Multiple | ⬜ Pending |
 
 ### Phase 2: Core Refactoring
 
