@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Paper, Stats } from "./types";
 import {
-  fetchPaper,
   fetchPapers,
   fetchStats,
   fetchTrashedPapers,
@@ -14,6 +13,7 @@ import {
   translatePapersBatch,
   startReindex,
   fetchReindexProgress,
+  addPaperLabel,
 } from "./api";
 import type { ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
@@ -1168,13 +1168,14 @@ export default function App() {
           onClose={() => setShowAddDialog(false)}
           onAdded={async (key: string) => {
             setShowAddDialog(false);
+            // If currently filtering by a label, assign it so the paper appears here
+            if (filterLabel) {
+              try {
+                await addPaperLabel(key, filterLabel);
+              } catch {}
+            }
             await handleRefreshAll();
             setSelectedKey(key);
-            // Open the newly added paper tab and show the PDF
-            const newPaper = await fetchPaper(key);
-            if (newPaper) {
-              handleOpenPaper(newPaper, "fulltext");
-            }
           }}
         />
       )}
