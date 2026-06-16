@@ -262,14 +262,26 @@ export async function emptyTrash(): Promise<void> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
+export async function fetchPaperResources(
+  key: string,
+): Promise<{ key: string; files: FileInfo[] } | null> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/resources`,
+  );
+  if (!res.ok) return null;
+  return res.json();
+}
+
 export async function fetchAnnotations(
   key: string,
   filename: string,
-): Promise<AnnotationStore | null> {
+): Promise<AnnotationStore> {
   const res = await fetch(
     `${BASE}/annotations/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`,
   );
-  if (!res.ok) return null;
+  // Backend now returns an empty store (instead of 404) when
+  // no annotations exist, so !res.ok is a genuine error.
+  if (!res.ok) return { formatVersion: 1, annotations: [] };
   return res.json();
 }
 
