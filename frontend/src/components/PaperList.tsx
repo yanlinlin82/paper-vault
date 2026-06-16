@@ -303,13 +303,52 @@ export default function PaperList({
   >([]);
   const [uploading, setUploading] = useState(false);
 
-  const handleContextAttachFiles = () => {
+  const handleContextAttachFiles = async () => {
     setContextMenu(null);
     const keys = contextMenu?.paperKeys;
     if (!keys || keys.length !== 1) return;
-    setAttachTargetKey(keys[0]);
-    // Trigger file picker on next tick (so context menu fully closes first)
-    setTimeout(() => fileInputRef.current?.click(), 0);
+    const paperKey = keys[0];
+    setAttachTargetKey(paperKey);
+
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.openFileDialog) {
+      // Electron native dialog with directory persistence
+      const lastDir = localStorage.getItem("attach-file-dir") || undefined;
+      const paths = await electronAPI.openFileDialog(lastDir);
+      if (!paths || paths.length === 0) {
+        setAttachTargetKey(null);
+        return;
+      }
+      // Save the directory for next time
+      localStorage.setItem("attach-file-dir", paths[0].dir);
+
+      // Convert base64 data to File objects
+      const files: File[] = paths.map(
+        (p: { name: string; data: string; dir: string }) => {
+          const binaryStr = atob(p.data);
+          const bytes = new Uint8Array(binaryStr.length);
+          for (let i = 0; i < binaryStr.length; i++) {
+            bytes[i] = binaryStr.charCodeAt(i);
+          }
+          return new File([bytes], p.name);
+        },
+      );
+      if (files.length === 0) {
+        setAttachTargetKey(null);
+        return;
+      }
+      setAttachFiles(
+        files.map((f) => ({
+          file: f,
+          displayName: f.name.toLowerCase().endsWith(".pdf")
+            ? "Full Text"
+            : f.name,
+        })),
+      );
+    } else {
+      // Browser fallback — trigger hidden input
+      setTimeout(() => fileInputRef.current?.click(), 0);
+    }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -24,6 +24,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("open-file", filePath);
   },
 
+  /** Open a native file selection dialog. Returns array of selected paths. */
+  openFileDialog(defaultPath) {
+    return ipcRenderer.invoke("open-file-dialog", defaultPath);
+  },
+
   /** Quit the application. */
   quitApp() {
     ipcRenderer.invoke("quit-app");
