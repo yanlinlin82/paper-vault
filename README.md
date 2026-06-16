@@ -179,3 +179,7 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - [Architecture](docs/architecture.md)
 - [CLI Reference](docs/cli.md)
 - [Development](docs/development.md)
+
+## Note
+
+Most of this codebase was generated through vibe coding (AI-assisted development).
