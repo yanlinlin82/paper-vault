@@ -13,11 +13,11 @@ import typer
 
 from paper_vault import __version__
 
-from .bibtex import BibEntry
+from .bibtex import BibEntry, build_entry_text, parse_entries
 from .config import get_settings
 from .downloader import download_paper_pdf
 from .lookup import detect_id_type, lookup_doi
-from .repository import PaperRepository
+from .repository import PaperRepository, _parse_urldate
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
 
@@ -153,8 +153,6 @@ def add(
         else:
             # Use the user-provided key, but keep the fetched fields
             entry.key = key.strip()
-            from .bibtex import build_entry_text
-
             entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
 
         # Override with any explicit CLI options
@@ -173,8 +171,6 @@ def add(
                     raise typer.BadParameter(f"Invalid --field format: {item}")
                 name, value = item.split("=", 1)
                 entry.fields[name.strip().lower()] = value.strip()
-
-        from .bibtex import build_entry_text
 
         entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
     else:
@@ -203,8 +199,6 @@ def add(
             raise typer.BadParameter("At least one field is required.")
 
         entry = BibEntry(entry_type=entry_type.lower(), key=key.strip(), fields=fields, raw="")
-        from .bibtex import build_entry_text
-
         entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
 
     # --- save -------------------------------------------------------------
@@ -368,7 +362,6 @@ def import_zotero(
     repo.create_label(today_tag)
 
     content = bib_path.read_text(encoding="utf-8")
-    from .bibtex import parse_entries
 
     entries = parse_entries(content)
     if not entries:
@@ -383,8 +376,6 @@ def import_zotero(
         # --- Extract annotation field into notes (before save) ---
         annotation = (entry.fields.pop("annotation", "") or "").strip()
         if annotation:
-            from .bibtex import build_entry_text
-
             entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
 
         ok = repo.save_entry(entry, overwrite=overwrite)
@@ -404,8 +395,6 @@ def import_zotero(
         urldate = entry.fields.get("urldate", "")
         if urldate:
             try:
-                from .repository import _parse_urldate
-
                 repo.update_meta(entry.key, {"added_at": _parse_urldate(urldate)})
             except Exception:
                 pass

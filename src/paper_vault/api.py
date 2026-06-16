@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
+import sys
 import threading
+import time
 import urllib.error
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,17 +19,24 @@ from pydantic import BaseModel
 
 from paper_vault import __version__
 from paper_vault.ai import chat_about_paper, summarize_paper, translate_title_abstract
-from paper_vault.bibtex import BibEntry, build_entry_text
+from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
+from paper_vault.config import load_deepseek_config
 from paper_vault.downloader import download_paper_pdf
+from paper_vault.lookup import lookup_id
+from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository
+from paper_vault.url_utils import (
+    doi_to_article_url,
+    extract_id_from_url_or_fetch,
+    fetch_page_metadata,
+    fetch_page_metadata_detailed,
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Eagerly initialise the repository and trigger index rebuild on startup."""
-    import sys
-
     print("  [startup] Initialising repository...", file=sys.stderr, flush=True)
     get_repo()
     print("  [startup] Repository ready, rebuild thread started.", file=sys.stderr, flush=True)
@@ -85,17 +96,12 @@ def _trigger_rebuild_async(repo: PaperRepository, db) -> None:
 
     def _rebuild_worker():
         try:
-            import sys
-            import time
-
             print("  [index] Starting rebuild...", file=sys.stderr)
             t0 = time.time()
             db.rebuild(repo)
             elapsed = time.time() - t0
             print(f"  [index] Rebuild complete in {elapsed:.1f}s", file=sys.stderr)
         except Exception:
-            import logging
-
             logging.exception("Index rebuild failed")
             print("  [index] Rebuild FAILED", file=sys.stderr)
 
@@ -106,8 +112,6 @@ def _trigger_rebuild_async(repo: PaperRepository, db) -> None:
 def _extract_year_from_fields(fields: dict) -> None:
     """Backfill ``year`` from ``date`` if ``year`` is missing."""
     if not fields.get("year") and fields.get("date"):
-        import re
-
         m = re.match(r"\d{4}", fields["date"])
         if m:
             fields["year"] = m.group()
@@ -120,8 +124,6 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
     file list and checks for notes/translations on disk.  When it is a
     SQLite row (index path), uses cached fields for performance.
     """
-    from paper_vault.models import PaperRecord
-
     if isinstance(source, PaperRecord):
         fields = dict(source.fields)
         _extract_year_from_fields(fields)
@@ -222,8 +224,6 @@ def _key_added_at(repo, key: str) -> str:
 
     Lightweight — reads meta.json without parsing BibTeX.
     """
-    import json
-
     meta_path = repo.key_dir(key) / "meta.json"
     if meta_path.exists():
         try:
@@ -272,8 +272,6 @@ def list_papers(
                 try:
                     items.append(to_api_dict(rec, repo))
                 except Exception:
-                    import logging
-
                     logging.exception("Skipping corrupt paper %s", k)
         return {"items": items, "total": total}
 
@@ -298,8 +296,6 @@ def list_papers(
         try:
             items.append(to_api_dict(row, repo))
         except Exception:
-            import logging
-
             logging.exception("Skipping corrupt index row %s", row["key"] if row else "?")
             continue
     return {"items": items, "total": total}
@@ -471,14 +467,6 @@ def lookup_paper(data: dict):
     if not raw:
         return JSONResponse({"error": "No ID provided"}, status_code=400)
 
-    from paper_vault.lookup import lookup_id
-    from paper_vault.url_utils import (
-        doi_to_article_url,
-        extract_id_from_url_or_fetch,
-        fetch_page_metadata,
-        fetch_page_metadata_detailed,
-    )
-
     url_result = extract_id_from_url_or_fetch(raw)
     if url_result:
         _, clean_id = url_result
@@ -576,9 +564,7 @@ def extract_page_metadata(data: dict):
     url = (data.get("url") or "").strip()
     if not url:
         return JSONResponse({"error": "url is required"}, status_code=400)
-    from paper_vault.url_utils import fetch_page_metadata as _fetch
-
-    result = _fetch(url)
+    result = fetch_page_metadata(url)
     return result
 
 
@@ -597,8 +583,6 @@ def create_paper(data: dict) -> dict:
     key = repo.resolve_unique_paper_key(key)
 
     if raw_bib:
-        from .bibtex import parse_entries
-
         entries = parse_entries(raw_bib)
         if entries:
             # Update the entry key to match the resolved unique key
@@ -625,8 +609,6 @@ def create_paper(data: dict) -> dict:
                 if result.get("status") == "ok":
                     repo.db_index.sync_file_info(key, repo)
             except Exception:
-                import logging
-
                 logging.exception("PDF download failed for %s", key)
 
     repo.db_index.upsert(key, repo)
@@ -836,8 +818,6 @@ def list_trashed_papers() -> list[dict]:
         try:
             result.append(_trashed_record_to_dict(r, repo))
         except Exception:
-            import logging
-
             logging.exception("Skipping corrupt trash paper %s", r.key)
             continue
     return result
@@ -931,8 +911,6 @@ def get_config():
 
 @app.get("/api/ai/config")
 def ai_config():
-    from paper_vault.config import load_deepseek_config
-
     cfg = load_deepseek_config()
     if cfg is None:
         return {"configured": False, "source": None}

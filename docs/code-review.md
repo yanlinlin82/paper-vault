@@ -272,6 +272,7 @@ Model names change. Make this configurable via `config.json`.
 | 2.4 | ✅ Done | 16 tests in `test_search_service.py` |
 | 2.5 | ✅ Done | 7 tests in `test_api_serializers.py` |
 | 2.6 | ✅ Done | (no new tests needed, existing pass) |
+| 2.7 | ✅ Done | (no new tests needed, existing pass) |
 
 ### Phase 1: Bug Fixes (urgency: critical)
 

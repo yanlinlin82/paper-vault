@@ -16,7 +16,7 @@ import sqlite3
 import sys
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 
@@ -747,8 +747,6 @@ class PaperDbIndex:
             return filtered[offset : offset + limit], total
 
         if preset == "recent_added":
-            from datetime import timedelta
-
             cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
             rows = conn.execute(
                 f"SELECT * FROM papers WHERE added_at >= ? {order_sql}",
@@ -761,8 +759,6 @@ class PaperDbIndex:
             return filtered[offset : offset + limit], total
 
         if preset == "recent_read":
-            from datetime import timedelta
-
             cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
             rows = conn.execute(
                 f"SELECT * FROM papers WHERE last_read_at >= ? {order_sql}",
@@ -784,8 +780,6 @@ class PaperDbIndex:
         if date_to:
             # Use exclusive upper bound: convert YYYY-MM-DD -> next day
             # so that ISO timestamps like "2026-01-15T10:30:00" are included.
-            from datetime import timedelta
-
             next_day = datetime.fromisoformat(date_to) + timedelta(days=1)
             conditions.append("added_at < ?")
             params.append(next_day.isoformat())
@@ -852,9 +846,7 @@ class PaperDbIndex:
     def _sanitize_fts_query(query: str) -> str:
         """Sanitize user query for FTS5 MATCH syntax."""
         # Escape special FTS5 characters: ^ * " ( ) ~ + -
-        import re as _re
-
-        sanitized = _re.sub(r'["*()~+\-^]', " ", query).strip()
+        sanitized = re.sub(r'["*()~+\-^]', " ", query).strip()
         if not sanitized:
             return ""
         # Use prefix matching for each word
