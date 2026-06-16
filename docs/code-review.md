@@ -267,6 +267,9 @@ Model names change. Make this configurable via `config.json`.
 | 1.4 | ✅ Done | `test_startup_initializes_repo` |
 | 1.5 | ⬜ Pending | None |
 | 2.1 | ✅ Done | 35 tests in `test_label_manager.py` |
+| 2.2 | ✅ Done | 22 tests in `test_file_manager.py` |
+| 2.3 | ✅ Done | 15 tests in `test_trash_manager.py` |
+| 2.4 | ✅ Done | 16 tests in `test_search_service.py` |
 
 ### Phase 1: Bug Fixes (urgency: critical)
 

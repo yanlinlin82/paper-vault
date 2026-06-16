@@ -11,6 +11,7 @@ from .db_index import PaperDbIndex
 from .file_manager import FileManager
 from .label_manager import LabelManager
 from .models import ImportResult, LabelInfo, PaperRecord
+from .search_service import SearchService
 from .trash_manager import TrashManager
 
 
@@ -62,6 +63,7 @@ class PaperRepository:
         self.labels = LabelManager(self)
         self.files = FileManager(self)
         self.trash = TrashManager(self)
+        self.search_svc = SearchService(self)
 
     # ── Paper metadata (meta.json) ────────────────────────────
 
@@ -248,61 +250,15 @@ class PaperRepository:
         label: str | None = None,
         preset: str | None = None,
     ) -> list[PaperRecord]:
-        query_l = (query or "").lower().strip()
-        year_l = (year or "").lower().strip()
-        author_l = (author or "").lower().strip()
-        title_l = (title or "").lower().strip()
-        entry_type_l = (entry_type or "").lower().strip()
-        label_l = (label or "").strip()
-
-        if label_l:
-            records = self.search_by_label(label_l)
-        elif preset == "starred":
-            records = self.search_by_star()
-        elif preset == "recent_added":
-            records = self.search_recent_added()
-        elif preset == "recent_read":
-            records = self.search_recent_read()
-        else:
-            records = self.iter_records()
-
-        matched: list[PaperRecord] = []
-        for rec in records:
-            haystack = "\n".join(
-                [
-                    rec.key,
-                    rec.fields.get("title", ""),
-                    rec.fields.get("author", ""),
-                    rec.fields.get("year", ""),
-                    rec.raw_bib,
-                ]
-            ).lower()
-
-            if query_l and query_l not in haystack:
-                continue
-            if year_l:
-                import re
-
-                yr = (rec.fields.get("year") or "").lower()
-                if not yr:
-                    date = rec.fields.get("date", "")
-                    m = re.match(r"\d{4}", date)
-                    if m:
-                        yr = m.group()
-                if yr:
-                    if year_l not in yr:
-                        continue
-                elif year_l != "unknown":
-                    continue
-            if author_l and author_l not in rec.fields.get("author", "").lower():
-                continue
-            if entry_type_l and entry_type_l != rec.entry_type.lower():
-                continue
-            if title_l and title_l not in rec.fields.get("title", "").lower():
-                continue
-            matched.append(rec)
-
-        return matched
+        return self.search_svc.search_filesystem(
+            query=query,
+            year=year,
+            entry_type=entry_type,
+            author=author,
+            title=title,
+            label=label,
+            preset=preset,
+        )
 
     # ── Labels (delegated to LabelManager) ────────────────────────
 
@@ -340,29 +296,10 @@ class PaperRepository:
     def search_by_date_range(
         self, date_from: str | None = None, date_to: str | None = None
     ) -> list[PaperRecord]:
-        """Get papers added within a date range (ISO-8601 date strings, inclusive)."""
-        result: list[PaperRecord] = []
-        for rec in self.iter_records():
-            if not rec.added_at:
-                continue
-            try:
-                added = rec.added_at[:10]  # YYYY-MM-DD
-                if date_from and added < date_from:
-                    continue
-                if date_to and added > date_to:
-                    continue
-                result.append(rec)
-            except (ValueError, TypeError):
-                pass
-        return result
+        return self.search_svc.search_by_date_range(date_from, date_to)
 
     def search_by_star(self) -> list[PaperRecord]:
-        """Get all papers that are starred."""
-        result: list[PaperRecord] = []
-        for rec in self.iter_records():
-            if rec.star:
-                result.append(rec)
-        return result
+        return self.search_svc.search_by_star()
 
     def set_star(self, key: str, color: str) -> bool:
         """Set the star color for a paper. Returns True if saved."""
@@ -389,36 +326,10 @@ class PaperRepository:
         return saved
 
     def search_recent_added(self, days: int = 30) -> list[PaperRecord]:
-        """Get papers added within the last N days."""
-        from datetime import timedelta
-
-        cutoff = datetime.now(UTC) - timedelta(days=days)
-        result: list[PaperRecord] = []
-        for rec in self.iter_records():
-            if rec.added_at:
-                try:
-                    added = datetime.fromisoformat(rec.added_at)
-                    if added >= cutoff:
-                        result.append(rec)
-                except (ValueError, TypeError):
-                    pass
-        return result
+        return self.search_svc.search_recent_added(days)
 
     def search_recent_read(self, days: int = 30) -> list[PaperRecord]:
-        """Get papers read within the last N days."""
-        from datetime import timedelta
-
-        cutoff = datetime.now(UTC) - timedelta(days=days)
-        result: list[PaperRecord] = []
-        for rec in self.iter_records():
-            if rec.last_read_at:
-                try:
-                    read_at = datetime.fromisoformat(rec.last_read_at)
-                    if read_at >= cutoff:
-                        result.append(rec)
-                except (ValueError, TypeError):
-                    pass
-        return result
+        return self.search_svc.search_recent_read(days)
 
     def update_last_read(self, key: str) -> bool:
         """Update the last_read_at timestamp for a paper. Returns True on success."""
