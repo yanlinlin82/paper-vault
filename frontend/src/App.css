@@ -3656,3 +3656,230 @@ body,
     border-radius: 3px;
     transition: width 0.3s ease;
 }
+
+/* ===== Batch Download Dialog ===== */
+.batch-download-dialog {
+    width: 520px;
+}
+
+.bdl-progress-bar-track {
+    height: 6px;
+    background: var(--bg-tertiary);
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+
+.bdl-progress-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 3px;
+    transition: width 0.3s ease;
+}
+
+.bdl-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 12px;
+}
+
+.bdl-summary-results {
+    display: flex;
+    gap: 8px;
+}
+
+.bdl-summary-ok {
+    color: #1e8e3e;
+    font-weight: 600;
+}
+
+.bdl-summary-auth {
+    color: #e37400;
+    font-weight: 600;
+}
+
+.bdl-summary-error {
+    color: #d93025;
+    font-weight: 600;
+}
+
+[data-theme="dark"] .bdl-summary-ok {
+    color: #34d058;
+}
+
+[data-theme="dark"] .bdl-summary-auth {
+    color: #ffa726;
+}
+
+[data-theme="dark"] .bdl-summary-error {
+    color: #f85149;
+}
+
+.bdl-paper-list {
+    max-height: 320px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.bdl-paper-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.bdl-paper-row--ok {
+    background: rgba(30, 142, 62, 0.08);
+}
+
+.bdl-paper-row--auth_required {
+    background: rgba(227, 116, 0, 0.08);
+}
+
+.bdl-paper-row--error {
+    background: rgba(217, 48, 37, 0.08);
+}
+
+.bdl-paper-row--downloading {
+    background: rgba(26, 115, 232, 0.06);
+}
+
+[data-theme="dark"] .bdl-paper-row--ok {
+    background: rgba(52, 208, 88, 0.12);
+}
+
+[data-theme="dark"] .bdl-paper-row--auth_required {
+    background: rgba(255, 167, 38, 0.12);
+}
+
+[data-theme="dark"] .bdl-paper-row--error {
+    background: rgba(248, 81, 73, 0.12);
+}
+
+[data-theme="dark"] .bdl-paper-row--downloading {
+    background: rgba(74, 158, 255, 0.1);
+}
+
+.bdl-paper-row-icon {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+}
+
+.bdl-paper-row-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.bdl-paper-row-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.bdl-paper-row-status {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 1px;
+}
+
+.bdl-paper-row-detail {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+    word-break: break-word;
+    line-height: 1.4;
+}
+
+.bdl-status-pending {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--border-color);
+    border-radius: 50%;
+}
+
+.bdl-status-downloading {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--accent);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+}
+
+.bdl-status-ok {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    position: relative;
+}
+
+.bdl-status-ok::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 4px;
+    width: 8px;
+    height: 4px;
+    border-left: 2px solid #1e8e3e;
+    border-bottom: 2px solid #1e8e3e;
+    transform: rotate(-45deg);
+}
+
+[data-theme="dark"] .bdl-status-ok::after {
+    border-left-color: #34d058;
+    border-bottom-color: #34d058;
+}
+
+.bdl-status-auth {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    position: relative;
+}
+
+.bdl-status-auth::after {
+    content: "!";
+    position: absolute;
+    left: 4px;
+    top: 1px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #e37400;
+}
+
+[data-theme="dark"] .bdl-status-auth::after {
+    color: #ffa726;
+}
+
+.bdl-status-error {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    position: relative;
+}
+
+.bdl-status-error::after {
+    content: "✖";
+    position: absolute;
+    left: 0;
+    top: 0;
+    font-size: 14px;
+    color: #d93025;
+}
+
+[data-theme="dark"] .bdl-status-error::after {
+    color: #f85149;
+}

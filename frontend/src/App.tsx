@@ -25,6 +25,7 @@ import PaperDetail from "./components/PaperDetail";
 import SearchBar from "./components/SearchBar";
 import AddPaperDialog from "./components/AddPaperDialog";
 import BatchLabelDialog from "./components/BatchLabelDialog";
+import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import ThemeToggle from "./components/ThemeToggle";
 import ResizableHandle from "./components/ResizableHandle";
@@ -120,6 +121,7 @@ export default function App() {
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [showBatchDownload, setShowBatchDownload] = useState(false);
   const [calendarYear, setCalendarYear] = useState(() =>
     new Date().getFullYear(),
   );
@@ -291,9 +293,9 @@ export default function App() {
     loadStats();
   }, [loadPapers, loadAllPapers, loadStats]);
 
-  // ── Reindex progress polling ───────────────────────────────────
+  // ── Reindex progress polling (on-demand, no idle polling) ────
 
-  useEffect(() => {
+  const startReindexPolling = useCallback(() => {
     let mounted = true;
     let pollTimer: ReturnType<typeof setTimeout>;
 
@@ -310,18 +312,14 @@ export default function App() {
           loadPapers();
           loadAllPapers();
           loadStats();
-        } else {
-          // idle — keep polling to detect manual reindex trigger
-          pollTimer = setTimeout(poll, 3000);
+          // Stop polling — status will be reset to "idle" on next check
         }
+        // idle → stop, do not poll further
       } catch {
-        if (mounted) {
-          pollTimer = setTimeout(poll, 3000);
-        }
+        // Network error, stop polling
       }
     };
 
-    // Start polling on mount
     poll();
 
     return () => {
@@ -329,6 +327,12 @@ export default function App() {
       clearTimeout(pollTimer);
     };
   }, [loadPapers, loadAllPapers, loadStats]);
+
+  // Check once on mount; only continue if a build is already in progress
+  useEffect(() => {
+    const cleanup = startReindexPolling();
+    return cleanup;
+  }, [startReindexPolling]);
 
   /* ── Batch actions ──────────────────────────────────────────── */
   const handleBatchTrash = useCallback(async () => {
@@ -360,6 +364,24 @@ export default function App() {
       setTranslating(false);
     }
   }, [checkedKeys, loadPapers, loadAllPapers]);
+
+  const handleBatchDownload = useCallback(async () => {
+    const keys = Array.from(checkedKeys);
+    if (keys.length === 0) return;
+    setShowBatchDownload(true);
+  }, [checkedKeys]);
+
+  const handleBatchDownloadDone = useCallback(async () => {
+    setShowBatchDownload(false);
+    setCheckedKeys(new Set());
+    if (view === "trash") {
+      await loadTrash();
+    } else {
+      await loadPapers();
+    }
+    await loadAllPapers();
+    await loadStats();
+  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats]);
 
   const handlePaperSidebarResize = useCallback((delta: number) => {
     setPaperSidebarWidth((w) => {
@@ -935,6 +957,7 @@ export default function App() {
               onManageLabels={() => setShowLabelManager(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
+              onReindexStart={() => startReindexPolling()}
               style={{ width: sidebarWidth }}
             />
             <CalendarView
@@ -967,6 +990,7 @@ export default function App() {
               onManageLabels={() => setShowLabelManager(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
+              onReindexStart={() => startReindexPolling()}
               style={{ width: sidebarWidth }}
             />
             <ResizableHandle
@@ -995,6 +1019,12 @@ export default function App() {
                         onClick={handleBatchTranslate}
                       >
                         {translating ? "Translating..." : "Translate"}
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        onClick={handleBatchDownload}
+                      >
+                        Fetch Full Text ({checkedKeys.size})
                       </button>
                       <div
                         style={{
@@ -1217,6 +1247,9 @@ export default function App() {
                     ? () => setShowBatchLabel((v) => !v)
                     : undefined
                 }
+                onBatchDownload={
+                  view !== "trash" ? handleBatchDownload : undefined
+                }
                 page={currentPage}
                 pageSize={PAGE_SIZE}
                 onPageChange={view !== "trash" ? goToPage : undefined}
@@ -1305,6 +1338,21 @@ export default function App() {
           onChanged={() => {
             handleRefreshAll();
           }}
+        />
+      )}
+
+      {showBatchDownload && checkedKeys.size > 0 && (
+        <BatchDownloadDialog
+          keys={Array.from(checkedKeys)}
+          titleMap={
+            new Map(
+              allPapers
+                .filter((p) => checkedKeys.has(p.key))
+                .map((p) => [p.key, p.title || p.key]),
+            )
+          }
+          onDone={handleBatchDownloadDone}
+          onClose={() => setShowBatchDownload(false)}
         />
       )}
     </div>

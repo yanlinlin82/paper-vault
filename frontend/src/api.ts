@@ -83,6 +83,18 @@ export async function downloadPdf(key: string): Promise<DownloadResult> {
   return res.json();
 }
 
+export async function batchDownloadPdfs(
+  keys: string[],
+): Promise<Record<string, DownloadResult>> {
+  const res = await fetch(`${BASE}/papers/batch-download`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keys }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 export async function uploadFile(
   key: string,
   file: File,
