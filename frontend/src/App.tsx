@@ -123,6 +123,7 @@ export default function App() {
   const [calendarYear, setCalendarYear] = useState(() =>
     new Date().getFullYear(),
   );
+  const [pageInput, setPageInput] = useState<string | null>(null);
   const [reindexProgress, setReindexProgress] =
     useState<ReindexProgress | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
@@ -1126,7 +1127,9 @@ export default function App() {
               {!loading && view !== "trash" && paperTotal > PAGE_SIZE && (
                 <div className="library-table-pagination-bar">
                   <span className="library-table-status-count">
-                    {paperTotal} paper{paperTotal !== 1 ? "s" : ""}
+                    {currentPage * PAGE_SIZE + 1}–
+                    {Math.min((currentPage + 1) * PAGE_SIZE, paperTotal)} of{" "}
+                    {paperTotal}
                   </span>
                   <div className="library-table-pagination">
                     <button
@@ -1136,9 +1139,49 @@ export default function App() {
                     >
                       &larr; Prev
                     </button>
+                    {pageInput !== null ? (
+                      <input
+                        className="library-table-page-input"
+                        type="text"
+                        value={pageInput}
+                        onChange={(e) => setPageInput(e.target.value)}
+                        onBlur={(e) => {
+                          // Navigate on blur if valid
+                          const totalPages = Math.max(
+                            1,
+                            Math.ceil(paperTotal / PAGE_SIZE),
+                          );
+                          const p = Math.max(
+                            1,
+                            Math.min(
+                              totalPages,
+                              parseInt(e.target.value, 10) || 1,
+                            ),
+                          );
+                          goToPage(p - 1, "first");
+                          setPageInput(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            (e.target as HTMLInputElement).blur();
+                          }
+                          if (e.key === "Escape") {
+                            setPageInput(null);
+                          }
+                        }}
+                        autoFocus
+                      />
+                    ) : (
+                      <span
+                        className="library-table-page-text"
+                        onClick={() => setPageInput(String(currentPage + 1))}
+                        title="Click to jump to page"
+                      >
+                        {currentPage + 1}
+                      </span>
+                    )}
                     <span className="library-table-page-info">
-                      Page {currentPage + 1} /{" "}
-                      {Math.max(1, Math.ceil(paperTotal / PAGE_SIZE))}
+                      / {Math.max(1, Math.ceil(paperTotal / PAGE_SIZE))}
                     </span>
                     <button
                       className="btn btn-small"

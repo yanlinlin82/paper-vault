@@ -434,8 +434,41 @@ body,
     font-size: 13px;
     font-weight: 600;
     color: var(--text-primary);
-    min-width: 80px;
+    min-width: 40px;
+    text-align: left;
+}
+
+.library-table-page-text {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    padding: 2px 6px;
+    min-width: 24px;
     text-align: center;
+    border: 1px solid transparent;
+    border-radius: 3px;
+}
+
+.library-table-page-text:hover {
+    border-color: var(--border-color);
+    background: var(--bg-hover);
+}
+
+.library-table-page-input {
+    width: 50px;
+    padding: 2px 6px;
+    font-size: 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: var(--input-bg);
+    color: var(--text-color);
+    text-align: center;
+    outline: none;
+}
+
+.library-table-page-input:focus {
+    border-color: var(--accent-color);
 }
 
 /* ── Footer (bottom) ───────────────────────────────────── */
