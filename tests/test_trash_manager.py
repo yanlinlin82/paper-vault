@@ -1,0 +1,170 @@
+"""Tests for the TrashManager class.
+
+Verifies trash/restore/delete operations independently of
+PaperRepository.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+from paper_vault.trash_manager import TrashManager
+
+
+def _make_tm(tmp_path: Path) -> TrashManager:
+    """Create a TrashManager backed by a mocked PaperRepository."""
+    root = tmp_path / "data"
+    root.mkdir(parents=True, exist_ok=True)
+    papers_dir = root / "papers"
+    trash_dir = root / "trash"
+    papers_dir.mkdir()
+    trash_dir.mkdir()
+
+    def _key_dir(key: str) -> Path:
+        return papers_dir / key
+
+    repo = MagicMock()
+    repo.root = root
+    repo.papers_dir = papers_dir
+    repo.trash_dir = trash_dir
+    repo.key_dir = MagicMock(side_effect=_key_dir)
+    repo.db_index = MagicMock()
+
+    return TrashManager(repo)
+
+
+def _create_paper_on_disk(repo, key: str, title: str = "Title") -> None:
+    """Write a minimal meta.bib for a paper key so PaperRecord can load."""
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True, exist_ok=True)
+    bib = key_dir / "meta.bib"
+    bib.write_text(
+        f"@article{{{key},\n  title = {{{title}}},\n  author = {{Author}},\n  year = {{2024}}\n}}\n"
+    )
+
+
+class TestTrashPaper:
+    """Move paper to trash."""
+
+    def test_trash_moves_directory(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        assert (tm._repo.key_dir("abc")).exists()
+
+        result = tm.trash_paper("abc")
+        assert result == "abc"
+        assert not (tm._repo.key_dir("abc")).exists()
+        assert (tm._repo.trash_dir / "abc").exists()
+
+    def test_trash_nonexistent_returns_none(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        assert tm.trash_paper("nobody") is None
+
+    def test_trash_sets_deleted_at(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        meta_file = tm._repo.trash_dir / "abc" / "meta.json"
+        assert meta_file.exists()
+        import json
+
+        meta = json.loads(meta_file.read_text())
+        assert "deleted_at" in meta
+
+    def test_trash_twice_creates_suffix(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        _create_paper_on_disk(tm._repo, "abc")
+        result2 = tm.trash_paper("abc")
+        assert result2 != "abc"  # should have letter suffix
+        assert result2.startswith("abc")
+
+    def test_trash_deletes_from_index(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        tm._repo.db_index.delete.assert_called_once_with("abc")
+
+
+class TestRestorePaper:
+    """Restore paper from trash."""
+
+    def test_restore_moves_back(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        result = tm.restore_paper("abc")
+        assert result == "abc"
+        assert (tm._repo.key_dir("abc")).exists()
+        assert not (tm._repo.trash_dir / "abc").exists()
+
+    def test_restore_nonexistent_returns_none(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        assert tm.restore_paper("nobody") is None
+
+    def test_restore_with_conflict_adds_suffix(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        # New paper with same key
+        _create_paper_on_disk(tm._repo, "abc", "New Title")
+        result = tm.restore_paper("abc")
+        assert result is not None
+        assert result != "abc"
+        assert result.startswith("abc")
+
+    def test_restore_updates_index(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        tm.restore_paper("abc")
+        tm._repo.db_index.upsert.assert_called_once()
+
+
+class TestListTrashed:
+    """List and load trashed papers."""
+
+    def test_list_empty(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        assert tm.list_trashed_keys() == []
+
+    def test_list_after_trash(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        _create_paper_on_disk(tm._repo, "xyz")
+        tm.trash_paper("abc")
+        assert tm.list_trashed_keys() == ["abc"]
+
+    def test_iter_trashed_records(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        records = tm.iter_trashed_records()
+        assert len(records) == 1
+        assert records[0].key == "abc"
+
+
+class TestPermanentDelete:
+    """Permanently delete trashed papers."""
+
+    def test_delete_trashed(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        assert tm.delete_paper_permanently("abc")
+        assert not (tm._repo.trash_dir / "abc").exists()
+
+    def test_delete_nonexistent(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        assert not tm.delete_paper_permanently("nobody")
+
+    def test_empty_trash(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "a")
+        _create_paper_on_disk(tm._repo, "b")
+        tm.trash_paper("a")
+        tm.trash_paper("b")
+        assert tm.empty_trash() == 2
+        assert tm.list_trashed_keys() == []

@@ -377,15 +377,15 @@ def test_resolve_trash_key_by_bib_key(tmp_path: Path) -> None:
     _assert_trashed_count(repo, 2)
 
     # Both directories should be resolvable by bib key "abc"
-    result1 = repo._resolve_trash_key_by_bib_key("abc")
+    result1 = repo.trash._resolve_trash_key_by_bib_key("abc")
     assert result1 is not None
-    result2 = repo._resolve_trash_key_by_bib_key("abc")
+    result2 = repo.trash._resolve_trash_key_by_bib_key("abc")
     assert result2 is not None
     # The helper returns the first match; at least one should be "abc"
     assert "abc" in (result1, result2)
 
     # Non-existent key returns None
-    assert repo._resolve_trash_key_by_bib_key("zzz") is None
+    assert repo.trash._resolve_trash_key_by_bib_key("zzz") is None
 
 
 def test_trash_and_restore_preserves_files(tmp_path: Path) -> None:
@@ -509,7 +509,9 @@ def test_resolve_unique_paper_key_legacy_numeric(tmp_path: Path) -> None:
 
 def test_letter_suffixes_order(tmp_path: Path) -> None:
     """Verify _letter_suffixes produces the expected order."""
-    suffixes = list(PaperRepository._letter_suffixes())
+    from paper_vault.repository import _letter_suffixes
+
+    suffixes = list(_letter_suffixes())
     assert suffixes[0] == "a"
     assert suffixes[25] == "z"
     assert suffixes[26] == "aa"

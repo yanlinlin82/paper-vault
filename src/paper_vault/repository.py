@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import shutil
 import string
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,12 +11,46 @@ from .db_index import PaperDbIndex
 from .file_manager import FileManager
 from .label_manager import LabelManager
 from .models import ImportResult, LabelInfo, PaperRecord
+from .trash_manager import TrashManager
 
 
 def _parse_urldate(urldate: str) -> str:
     """Convert Zotero urldate (e.g. 2026-03-30) to ISO-8601 datetime."""
     date = urldate.strip().split("T", 1)[0]
     return f"{date}T00:00:00+00:00"
+
+
+def _letter_suffixes() -> itertools.chain[str]:
+    """Generate letter suffixes: a, b, ..., z, aa, ab, ..., zz, aaa, ..."""
+    letters = string.ascii_lowercase
+    return itertools.chain.from_iterable(
+        ("".join(tpl) for tpl in itertools.product(letters, repeat=n)) for n in range(1, 5)
+    )
+
+
+def _resolve_unique_key(base_key: str, parent_dir: Path) -> str:
+    """Find the next available unique key by appending letter suffixes.
+
+    If *base_key* itself is available (i.e. ``parent_dir / base_key``
+    does not exist), returns it unchanged.  Otherwise tries
+    ``base_key + 'a'``, ``'b'``, …, ``'z'``, ``'aa'``, ``'ab'``, …
+
+    Also checks for legacy numeric suffixes (``-1``, ``-2``, …) to
+    avoid any collision with existing data from an earlier version.
+    """
+    if not (parent_dir / base_key).exists():
+        return base_key
+    for suffix in _letter_suffixes():
+        candidate = f"{base_key}{suffix}"
+        if not (parent_dir / candidate).exists():
+            return candidate
+    # Ultimate fallback (practically unreachable)
+    counter = 1
+    while True:
+        candidate = f"{base_key}-{counter}"
+        if not (parent_dir / candidate).exists():
+            return candidate
+        counter += 1
 
 
 class PaperRepository:
@@ -28,6 +61,7 @@ class PaperRepository:
         self.db_index = PaperDbIndex(self.root)
         self.labels = LabelManager(self)
         self.files = FileManager(self)
+        self.trash = TrashManager(self)
 
     # ── Paper metadata (meta.json) ────────────────────────────
 
@@ -88,40 +122,6 @@ class PaperRepository:
     def exists(self, key: str) -> bool:
         return self.meta_file(key).exists()
 
-    @staticmethod
-    def _letter_suffixes() -> itertools.chain[str]:
-        """Generate letter suffixes: a, b, ..., z, aa, ab, ..., zz, aaa, ..."""
-        letters = string.ascii_lowercase
-        # Chain single letters, then 2-letter, then 3-letter, then 4-letter
-        # 26 + 26^2 + 26^3 + 26^4 = 475,254 variants — more than enough
-        return itertools.chain.from_iterable(
-            ("".join(tpl) for tpl in itertools.product(letters, repeat=n)) for n in range(1, 5)
-        )
-
-    def _resolve_unique_key(self, base_key: str, parent_dir: Path) -> str:
-        """Find the next available unique key by appending letter suffixes.
-
-        If *base_key* itself is available (i.e. ``parent_dir / base_key``
-        does not exist), returns it unchanged.  Otherwise tries
-        ``base_key + 'a'``, ``'b'``, …, ``'z'``, ``'aa'``, ``'ab'``, …
-
-        Also checks for legacy numeric suffixes (``-1``, ``-2``, …) to
-        avoid any collision with existing data from an earlier version.
-        """
-        if not (parent_dir / base_key).exists():
-            return base_key
-        for suffix in self._letter_suffixes():
-            candidate = f"{base_key}{suffix}"
-            if not (parent_dir / candidate).exists():
-                return candidate
-        # Ultimate fallback (practically unreachable)
-        counter = 1
-        while True:
-            candidate = f"{base_key}-{counter}"
-            if not (parent_dir / candidate).exists():
-                return candidate
-            counter += 1
-
     def resolve_unique_paper_key(self, key: str) -> str:
         """Return a unique paper key by resolving conflicts in the
         ``papers/`` directory via letter-suffix disambiguation.
@@ -129,7 +129,7 @@ class PaperRepository:
         This is intended for use by the create-paper API so that
         new papers never trigger a "Paper already exists" error.
         """
-        return self._resolve_unique_key(key, self.papers_dir)
+        return _resolve_unique_key(key, self.papers_dir)
 
     def save_entry(self, entry: BibEntry, overwrite: bool = True) -> bool:
         key_dir = self.key_dir(entry.key)
@@ -435,166 +435,31 @@ class PaperRepository:
             self.db_index.upsert(key, self)
         return saved
 
-    # ── Trash ──────────────────────────────────────────────────────
+    # ── Trash (delegated to TrashManager) ──────────────────────────
 
     def trash_key_dir(self, key: str) -> Path:
-        return self.trash_dir / key
+        return self.trash.trash_key_dir(key)
 
     def list_trashed_keys(self) -> list[str]:
-        if not self.trash_dir.exists():
-            return []
-        return sorted(item.name for item in self.trash_dir.iterdir() if item.is_dir())
+        return self.trash.list_trashed_keys()
 
     def trash_paper(self, key: str) -> str | None:
-        """Move a paper from papers/ to trash/.
-
-        If a paper with the same key already exists in trash, appends
-        a letter suffix (``a``, ``b``, …, ``z``, ``aa``, ``ab``, …) to
-        make the trashed key unique so that previous trashed copies are
-        not overwritten.
-
-        Returns the (possibly modified) trashed key on success,
-        or None if the source paper does not exist.
-        """
-        src = self.key_dir(key)
-        if not src.exists():
-            return None
-
-        # Resolve unique trash key via letter-suffix disambiguation
-        trash_key = self._resolve_unique_key(key, self.trash_dir)
-
-        dst = self.trash_dir / trash_key
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dst))
-        # Save deleted_at timestamp
-        now = datetime.now(UTC).isoformat()
-        trash_meta_path = self.trash_dir / trash_key / "meta.json"
-        trash_meta: dict[str, object] = {}
-        if trash_meta_path.exists():
-            try:
-                trash_meta = json.loads(trash_meta_path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                pass
-        trash_meta["deleted_at"] = now
-        trash_meta_path.write_text(
-            json.dumps(trash_meta, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        # Sync index: remove from active papers
-        self.db_index.delete(key)
-        return trash_key
-
-    def _resolve_trash_key_by_bib_key(self, bib_key: str) -> str | None:
-        """Search trash directories for one whose bib key matches.
-
-        When a paper is trashed and the directory was renamed
-        (e.g. ``abc-1`` because ``abc`` already existed in trash),
-        the directory name differs from the bib key.  This helper
-        scans all trash directories to find the right one.
-        """
-        for candidate in self.list_trashed_keys():
-            rec = self.load_trashed(candidate)
-            if rec is not None and rec.key == bib_key:
-                return candidate
-        return None
+        return self.trash.trash_paper(key)
 
     def restore_paper(self, key: str) -> str | None:
-        """Move a paper from trash/ back to papers/.
-
-        If a paper with the same key already exists in the library,
-        appends a letter suffix (``a``, ``b``, …, ``z``, ``aa``,
-        ``ab``, …) to make the key unique.  The ``meta.bib`` inside
-        the trashed directory is updated to reflect the new key.
-
-        Returns the (possibly modified) key on success, or None on failure.
-        """
-        src = self.trash_dir / key
-        if not src.exists():
-            # The given key may be a bib key that differs from the
-            # directory name (e.g. bib key "abc" in directory "abca").
-            resolved = self._resolve_trash_key_by_bib_key(key)
-            if resolved is None:
-                return None
-            key = resolved
-            src = self.trash_dir / key
-
-        # Resolve unique key via letter-suffix disambiguation
-        target_key = self._resolve_unique_key(key, self.papers_dir)
-
-        dst = self.key_dir(target_key)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-
-        # Ensure the bib key inside meta.bib matches the new directory key
-        bib_file = src / "meta.bib"
-        if bib_file.exists():
-            raw = bib_file.read_text(encoding="utf-8")
-            entries = parse_entries(raw)
-            if entries:
-                bib_key = entries[0].key
-                if bib_key != target_key:
-                    raw = raw.replace(f"{{{bib_key},", f"{{{target_key},", 1)
-                    bib_file.write_text(raw, encoding="utf-8")
-
-        shutil.move(str(src), str(dst))
-        # Sync index: add back to active papers
-        self.db_index.upsert(target_key, self)
-        return target_key
+        return self.trash.restore_paper(key)
 
     def delete_paper_permanently(self, key: str) -> bool:
-        """Permanently delete a paper from trash/. Returns True on success."""
-        src = self.trash_dir / key
-        if not src.exists():
-            return False
-        shutil.rmtree(src)
-        return True
+        return self.trash.delete_paper_permanently(key)
 
     def empty_trash(self) -> int:
-        """Permanently delete all trashed papers. Returns count deleted."""
-        count = 0
-        for key in self.list_trashed_keys():
-            shutil.rmtree(self.trash_dir / key)
-            count += 1
-        return count
+        return self.trash.empty_trash()
 
     def load_trashed(self, key: str) -> PaperRecord | None:
-        """Load a trashed paper record."""
-        meta = self.trash_dir / key / "meta.bib"
-        if not meta.exists():
-            return None
-        raw = meta.read_text(encoding="utf-8")
-        entries = parse_entries(raw)
-        if not entries:
-            return None
-        entry = entries[0]
-        # Load star and deleted_at from meta.json if it exists in trash
-        star = None
-        deleted_at = None
-        trash_meta_file = self.trash_dir / key / "meta.json"
-        if trash_meta_file.exists():
-            try:
-                trash_meta = json.loads(trash_meta_file.read_text(encoding="utf-8"))
-                star = trash_meta.get("star")
-                deleted_at = trash_meta.get("deleted_at")
-            except (json.JSONDecodeError, OSError):
-                pass
-        return PaperRecord(
-            key=entry.key,
-            entry_type=entry.entry_type,
-            fields=entry.fields,
-            raw_bib=entry.raw,
-            directory=self.trash_dir / key,
-            star=star,
-            deleted_at=deleted_at,
-        )
+        return self.trash.load_trashed(key)
 
     def iter_trashed_records(self) -> list[PaperRecord]:
-        """Iterate over all trashed paper records."""
-        result: list[PaperRecord] = []
-        for key in self.list_trashed_keys():
-            rec = self.load_trashed(key)
-            if rec is not None:
-                result.append(rec)
-        return result
+        return self.trash.iter_trashed_records()
 
     # ── File management (delegated to FileManager) ───────────────
 
