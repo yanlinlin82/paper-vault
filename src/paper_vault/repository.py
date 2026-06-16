@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .bibtex import BibEntry, build_entry_text, parse_entries
 from .db_index import PaperDbIndex
+from .file_manager import FileManager
 from .label_manager import LabelManager
 from .models import ImportResult, LabelInfo, PaperRecord
 
@@ -26,6 +27,7 @@ class PaperRepository:
         self.trash_dir = self.root / "trash"
         self.db_index = PaperDbIndex(self.root)
         self.labels = LabelManager(self)
+        self.files = FileManager(self)
 
     # ── Paper metadata (meta.json) ────────────────────────────
 
@@ -301,22 +303,6 @@ class PaperRepository:
             matched.append(rec)
 
         return matched
-
-    def attach_file(self, key: str, source_path: Path, output_name: str | None = None) -> Path:
-        if not source_path.exists() or not source_path.is_file():
-            raise FileNotFoundError(f"File not found: {source_path}")
-
-        record = self.load(key)
-        if record is None:
-            raise FileNotFoundError(f"Paper key not found: {key}")
-
-        files_dir = self.files_dir(key)
-        files_dir.mkdir(parents=True, exist_ok=True)
-
-        target_name = output_name or source_path.name
-        target = files_dir / target_name
-        shutil.copy2(source_path, target)
-        return target
 
     # ── Labels (delegated to LabelManager) ────────────────────────
 
@@ -610,31 +596,7 @@ class PaperRepository:
                 result.append(rec)
         return result
 
-    # ── File metadata (files.json) ────────────────────────────
-
-    def _files_meta_file(self, key: str) -> Path:
-        return self.key_dir(key) / "files.json"
-
-    def _load_files_meta(self, key: str) -> dict[str, dict]:
-        path = self._files_meta_file(key)
-        if not path.exists():
-            return {}
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return {}
-
-    def _save_files_meta(self, key: str, data: dict[str, dict]) -> None:
-        path = self._files_meta_file(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        try:
-            path.chmod(0o666)
-        except PermissionError:
-            pass
+    # ── File management (delegated to FileManager) ───────────────
 
     def save_file(
         self,
@@ -644,26 +606,7 @@ class PaperRepository:
         display_name: str | None = None,
         description: str | None = None,
     ) -> Path:
-        """Save a file for a paper."""
-        files_dir = self.files_dir(key)
-        files_dir.mkdir(parents=True, exist_ok=True)
-        target = files_dir / filename
-        target.write_bytes(data)
-        # Update metadata
-        meta = self._load_files_meta(key)
-        if filename not in meta:
-            max_order = max((v.get("sort_order", 0) for v in meta.values()), default=-1)
-            meta[filename] = {
-                "display_name": display_name or filename,
-                "sort_order": max_order + 1,
-            }
-        if display_name:
-            meta[filename]["display_name"] = display_name
-        if description is not None:
-            meta[filename]["description"] = description
-        self._save_files_meta(key, meta)
-        self.db_index.sync_file_info(key, self)
-        return target
+        return self.files.save_file(key, filename, data, display_name, description)
 
     def update_file_meta(
         self,
@@ -672,117 +615,22 @@ class PaperRepository:
         display_name: str | None = None,
         description: str | None = None,
     ) -> dict | None:
-        """Update file metadata (display_name, description).
-        Returns the updated file info, or None if not found."""
-        files_dir = self.files_dir(key)
-        target = files_dir / filename
-        if not target.exists():
-            return None
-        meta = self._load_files_meta(key)
-        if filename not in meta:
-            max_order = max((v.get("sort_order", 0) for v in meta.values()), default=-1)
-            meta[filename] = {
-                "display_name": filename,
-                "sort_order": max_order + 1,
-            }
-        if display_name is not None:
-            meta[filename]["display_name"] = display_name
-        if description is not None:
-            meta[filename]["description"] = description
-        self._save_files_meta(key, meta)
-        return {
-            "name": filename,
-            "display_name": meta[filename]["display_name"],
-            "description": meta[filename].get("description", ""),
-            "size": target.stat().st_size,
-        }
+        return self.files.update_file_meta(key, filename, display_name, description)
 
     def delete_file(self, key: str, filename: str) -> bool:
-        """Delete a file and its metadata."""
-        files_dir = self.files_dir(key)
-        target = files_dir / filename
-        if not target.exists():
-            return False
-        target.unlink()
-        meta = self._load_files_meta(key)
-        meta.pop(filename, None)
-        self._save_files_meta(key, meta)
-        self.db_index.sync_file_info(key, self)
-        return True
-
-    def _sorted_files(self, key: str) -> list[dict]:
-        """Return files sorted by sort_order, then by filename.
-
-        Ensures legacy entries without sort_order get one assigned,
-        persisting the updated meta back.
-        """
-        files_dir = self.files_dir(key)
-        if not files_dir.exists():
-            return []
-        meta = self._load_files_meta(key)
-        needs_save = False
-        files: list[dict] = []
-        for item in sorted(files_dir.iterdir()):
-            if item.is_file() and item.name != "notes.md":
-                info = meta.get(item.name, {})
-                if "sort_order" not in info:
-                    info["sort_order"] = 0
-                    needs_save = True
-                files.append(
-                    {
-                        "name": item.name,
-                        "size": item.stat().st_size,
-                        "display_name": info.get("display_name", item.name),
-                        "sort_order": info["sort_order"],
-                        "description": info.get("description", ""),
-                    }
-                )
-        if needs_save:
-            self._save_files_meta(key, meta)
-        files.sort(key=lambda f: (f["sort_order"], f["name"]))
-        return files
+        return self.files.delete_file(key, filename)
 
     def get_body_file(self, key: str) -> dict | None:
-        """Return the first PDF file by sort order."""
-        for att in self._sorted_files(key):
-            if att["name"].lower().endswith(".pdf"):
-                return att
-        return None
+        return self.files.get_body_file(key)
 
     def list_files(self, key: str) -> list[dict]:
-        """List files sorted by sort_order, then filename."""
-        return self._sorted_files(key)
+        return self.files.list_files(key)
 
     def reorder_files(self, key: str, ordered_names: list[str]) -> list[dict]:
-        """Reorder files by the given list of filenames.
+        return self.files.reorder_files(key, ordered_names)
 
-        Only filenames that actually exist on disk are included;
-        unknown names are appended at the end.
-        """
-        meta = self._load_files_meta(key)
-        files_dir = self.files_dir(key)
-        existing_names = (
-            {f.name for f in files_dir.iterdir() if f.is_file()} if files_dir.exists() else set()
-        )
-
-        # Build the ordered list: known names first, then any leftovers
-        seen = set()
-        ordered: list[str] = []
-        for name in ordered_names:
-            if name in existing_names and name not in seen:
-                ordered.append(name)
-                seen.add(name)
-        for name in sorted(existing_names - seen):
-            ordered.append(name)
-
-        # Update sort_order
-        for idx, name in enumerate(ordered):
-            if name not in meta:
-                meta[name] = {"display_name": name}
-            meta[name]["sort_order"] = idx
-        self._save_files_meta(key, meta)
-
-        return self.list_files(key)
+    def attach_file(self, key: str, source_path: Path, output_name: str | None = None) -> Path:
+        return self.files.attach_file(key, source_path, output_name)
 
     # ── AI data ───────────────────────────────────────────
 
