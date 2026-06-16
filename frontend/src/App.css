@@ -324,6 +324,22 @@ body,
     flex: 0 0 auto;
 }
 
+.label-include-sub-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.label-include-sub-toggle input[type="checkbox"] {
+    margin: 0;
+    cursor: pointer;
+}
+
 .dialog-actions {
     display: flex;
     justify-content: flex-end;
@@ -2715,42 +2731,52 @@ body,
 }
 
 /* ---- Label color palette ---- */
+.label-color-blue,
 .label-color-0 {
     background: #3b82f6;
     color: #fff;
 }
+.label-color-red,
 .label-color-1 {
     background: #ef4444;
     color: #fff;
 }
+.label-color-green,
 .label-color-2 {
     background: #22c55e;
     color: #fff;
 }
+.label-color-amber,
 .label-color-3 {
     background: #f59e0b;
     color: #fff;
 }
+.label-color-purple,
 .label-color-4 {
     background: #8b5cf6;
     color: #fff;
 }
+.label-color-pink,
 .label-color-5 {
     background: #ec4899;
     color: #fff;
 }
+.label-color-teal,
 .label-color-6 {
     background: #14b8a6;
     color: #fff;
 }
+.label-color-orange,
 .label-color-7 {
     background: #f97316;
     color: #fff;
 }
+.label-color-indigo,
 .label-color-8 {
     background: #6366f1;
     color: #fff;
 }
+.label-color-cyan,
 .label-color-9 {
     background: #84cc16;
     color: #fff;

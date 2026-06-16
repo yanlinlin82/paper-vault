@@ -234,6 +234,7 @@ def list_papers(
     author: str | None = Query(None),
     title: str | None = Query(None),
     label: str | None = Query(None),
+    label_include_sub: bool = Query(False),
     preset: str | None = Query(None),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
@@ -274,6 +275,7 @@ def list_papers(
         author=author,
         title=title,
         label=label,
+        label_include_sub=label_include_sub,
         preset=preset,
         date_from=date_from,
         date_to=date_to,
@@ -638,6 +640,19 @@ def rename_label(data: dict):
             {"error": "Label not found or new name already exists"}, status_code=409
         )
     return {"status": "ok"}
+
+
+@app.post("/api/labels/color")
+def update_label_color(data: dict):
+    repo = get_repo()
+    name = (data.get("name") or "").strip()
+    color = (data.get("color") or "").strip() or None
+    if not name:
+        return JSONResponse({"error": "name is required"}, status_code=400)
+    ok = repo.update_label_color(name, color)
+    if not ok:
+        return JSONResponse({"error": "Label not found"}, status_code=404)
+    return {"status": "ok", "color": color}
 
 
 @app.post("/api/labels/delete")

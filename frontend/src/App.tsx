@@ -96,6 +96,7 @@ export default function App() {
   const [filterLabel, setFilterLabel] = useState<string | null>(
     initialURL.filterLabel,
   );
+  const [labelIncludeSub, setLabelIncludeSub] = useState(true);
   const [filterPreset, setFilterPreset] = useState<string | null>(
     initialURL.filterPreset ?? null,
   );
@@ -145,12 +146,18 @@ export default function App() {
 
   // ── Load active papers (filtered for library) ────────────────
 
-  const getFilterParams = useCallback((): Record<string, string | number> => {
-    const params: Record<string, string | number> = {};
+  const getFilterParams = useCallback((): Record<
+    string,
+    string | number | boolean
+  > => {
+    const params: Record<string, string | number | boolean> = {};
     if (searchQuery) params.query = searchQuery;
     if (filterYear) params.year = filterYear;
     if (filterType) params.type = filterType;
-    if (filterLabel) params.label = filterLabel;
+    if (filterLabel) {
+      params.label = filterLabel;
+      if (labelIncludeSub) params.label_include_sub = true;
+    }
     if (filterPreset) params.preset = filterPreset;
     if (dateFrom) params.date_from = dateFrom;
     if (dateTo) params.date_to = dateTo;
@@ -160,6 +167,7 @@ export default function App() {
     filterYear,
     filterType,
     filterLabel,
+    labelIncludeSub,
     filterPreset,
     dateFrom,
     dateTo,
@@ -210,6 +218,11 @@ export default function App() {
     }
   }, []);
 
+  // Reset labelIncludeSub to default (true) when switching to a different label
+  useEffect(() => {
+    setLabelIncludeSub(true);
+  }, [filterLabel]);
+
   // Reset to page 0 when filters change
   useEffect(() => {
     setCurrentPage(0);
@@ -218,6 +231,7 @@ export default function App() {
     filterYear,
     filterType,
     filterLabel,
+    labelIncludeSub,
     filterPreset,
     dateFrom,
     dateTo,
@@ -896,6 +910,8 @@ export default function App() {
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
+              labelIncludeSub={labelIncludeSub}
+              onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
             />
             <CalendarView onDateSelect={handleDateSelect} />
@@ -917,6 +933,8 @@ export default function App() {
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
+              labelIncludeSub={labelIncludeSub}
+              onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
             />
             <ResizableHandle
@@ -1022,6 +1040,23 @@ export default function App() {
                   </div>
                 </div>
                 <div className="library-top-bar-right">
+                  {filterLabel && (
+                    <label
+                      className="label-include-sub-toggle"
+                      title={
+                        labelIncludeSub
+                          ? "Including sub-label papers"
+                          : "Only this label"
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        checked={labelIncludeSub}
+                        onChange={(e) => setLabelIncludeSub(e.target.checked)}
+                      />
+                      <span>Sub-labels</span>
+                    </label>
+                  )}
                   <button
                     className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
                     onClick={() => setShowTranslation((v) => !v)}

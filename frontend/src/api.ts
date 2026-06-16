@@ -22,6 +22,7 @@ export async function fetchPapers(params?: {
   author?: string;
   title?: string;
   label?: string;
+  label_include_sub?: boolean;
   preset?: string;
   date_from?: string;
   date_to?: string;
@@ -35,6 +36,7 @@ export async function fetchPapers(params?: {
   if (params?.author) search.set("author", params.author);
   if (params?.title) search.set("title", params.title);
   if (params?.label) search.set("label", params.label);
+  if (params?.label_include_sub) search.set("label_include_sub", "true");
   if (params?.preset) search.set("preset", params.preset);
   if (params?.date_from) search.set("date_from", params.date_from);
   if (params?.date_to) search.set("date_to", params.date_to);
@@ -340,6 +342,21 @@ export async function renameLabel(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: oldName, new_name: newName }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function updateLabelColor(
+  name: string,
+  color: string | null,
+): Promise<void> {
+  const res = await fetch(`${BASE}/labels/color`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, color }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
