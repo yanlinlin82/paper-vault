@@ -33,7 +33,12 @@ default = true
 
 [dependency-groups]
 dev = [
+    "pytest>=8.2.0",
     "ruff>=0.15.10",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "python-multipart>=0.0.9",
+    "pypdf>=5.0.0",
 ]
 
 [tool.pytest.ini_options]

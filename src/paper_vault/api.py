@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from paper_vault import __version__
 from paper_vault.ai import chat_about_paper, summarize_paper, translate_title_abstract
-from paper_vault.bibtex import BibEntry
+from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.downloader import download_paper_pdf
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository
@@ -536,14 +536,17 @@ def create_paper(data: dict) -> dict:
     raw_bib = data.get("raw_bib", "")
     download = data.get("download_pdf", False)
 
-    if repo.exists(key):
-        return JSONResponse({"error": f"Paper '{key}' already exists"}, status_code=409)
+    # Automatically resolve key conflicts via letter-suffix disambiguation
+    key = repo.resolve_unique_paper_key(key)
 
     if raw_bib:
         from .bibtex import parse_entries
 
         entries = parse_entries(raw_bib)
         if entries:
+            # Update the entry key to match the resolved unique key
+            entries[0].key = key
+            entries[0].raw = build_entry_text(entries[0].entry_type, key, entries[0].fields)
             repo.save_entry(entries[0], overwrite=True)
         else:
             return JSONResponse({"error": "Invalid BibTeX"}, status_code=400)

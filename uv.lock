@@ -185,7 +185,12 @@ server = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "fastapi" },
+    { name = "pypdf" },
+    { name = "pytest" },
+    { name = "python-multipart" },
     { name = "ruff" },
+    { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
@@ -201,7 +206,14 @@ requires-dist = [
 provides-extras = ["dev", "server"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "ruff", specifier = ">=0.15.10" }]
+dev = [
+    { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "pypdf", specifier = ">=5.0.0" },
+    { name = "pytest", specifier = ">=8.2.0" },
+    { name = "python-multipart", specifier = ">=0.0.9" },
+    { name = "ruff", specifier = ">=0.15.10" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30.0" },
+]
 
 [[package]]
 name = "pluggy"

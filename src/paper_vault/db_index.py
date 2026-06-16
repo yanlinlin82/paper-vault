@@ -294,7 +294,7 @@ class PaperDbIndex:
         if not m:
             return None
         entry_type = m.group(1).lower()
-        bib_key = m.group(2)  # not used, just validating
+        _ = m.group(2)  # not used, just validating
 
         # Extract fields with regex (much faster than full BibTeX parser)
         fields: dict[str, str] = {}

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
+import string
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -81,6 +83,49 @@ class PaperRepository:
 
     def exists(self, key: str) -> bool:
         return self.meta_file(key).exists()
+
+    @staticmethod
+    def _letter_suffixes() -> itertools.chain[str]:
+        """Generate letter suffixes: a, b, ..., z, aa, ab, ..., zz, aaa, ..."""
+        letters = string.ascii_lowercase
+        # Chain single letters, then 2-letter, then 3-letter, then 4-letter
+        # 26 + 26^2 + 26^3 + 26^4 = 475,254 variants — more than enough
+        return itertools.chain.from_iterable(
+            ("".join(tpl) for tpl in itertools.product(letters, repeat=n)) for n in range(1, 5)
+        )
+
+    def _resolve_unique_key(self, base_key: str, parent_dir: Path) -> str:
+        """Find the next available unique key by appending letter suffixes.
+
+        If *base_key* itself is available (i.e. ``parent_dir / base_key``
+        does not exist), returns it unchanged.  Otherwise tries
+        ``base_key + 'a'``, ``'b'``, …, ``'z'``, ``'aa'``, ``'ab'``, …
+
+        Also checks for legacy numeric suffixes (``-1``, ``-2``, …) to
+        avoid any collision with existing data from an earlier version.
+        """
+        if not (parent_dir / base_key).exists():
+            return base_key
+        for suffix in self._letter_suffixes():
+            candidate = f"{base_key}{suffix}"
+            if not (parent_dir / candidate).exists():
+                return candidate
+        # Ultimate fallback (practically unreachable)
+        counter = 1
+        while True:
+            candidate = f"{base_key}-{counter}"
+            if not (parent_dir / candidate).exists():
+                return candidate
+            counter += 1
+
+    def resolve_unique_paper_key(self, key: str) -> str:
+        """Return a unique paper key by resolving conflicts in the
+        ``papers/`` directory via letter-suffix disambiguation.
+
+        This is intended for use by the create-paper API so that
+        new papers never trigger a "Paper already exists" error.
+        """
+        return self._resolve_unique_key(key, self.papers_dir)
 
     def save_entry(self, entry: BibEntry, overwrite: bool = True) -> bool:
         key_dir = self.key_dir(entry.key)
@@ -518,8 +563,9 @@ class PaperRepository:
         """Move a paper from papers/ to trash/.
 
         If a paper with the same key already exists in trash, appends
-        ``-1``, ``-2``, ... to make the trashed key unique so that
-        previous trashed copies are not overwritten.
+        a letter suffix (``a``, ``b``, …, ``z``, ``aa``, ``ab``, …) to
+        make the trashed key unique so that previous trashed copies are
+        not overwritten.
 
         Returns the (possibly modified) trashed key on success,
         or None if the source paper does not exist.
@@ -528,12 +574,8 @@ class PaperRepository:
         if not src.exists():
             return None
 
-        # Resolve unique trash key
-        trash_key = key
-        counter = 1
-        while (self.trash_dir / trash_key).exists():
-            trash_key = f"{key}-{counter}"
-            counter += 1
+        # Resolve unique trash key via letter-suffix disambiguation
+        trash_key = self._resolve_unique_key(key, self.trash_dir)
 
         dst = self.trash_dir / trash_key
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -574,28 +616,24 @@ class PaperRepository:
         """Move a paper from trash/ back to papers/.
 
         If a paper with the same key already exists in the library,
-        appends ``-1``, ``-2``, ... to make the key unique.
-        The ``meta.bib`` inside the trashed directory is updated
-        to reflect the new key.
+        appends a letter suffix (``a``, ``b``, …, ``z``, ``aa``,
+        ``ab``, …) to make the key unique.  The ``meta.bib`` inside
+        the trashed directory is updated to reflect the new key.
 
         Returns the (possibly modified) key on success, or None on failure.
         """
         src = self.trash_dir / key
         if not src.exists():
             # The given key may be a bib key that differs from the
-            # directory name (e.g. bib key "abc" in directory "abc-1").
+            # directory name (e.g. bib key "abc" in directory "abca").
             resolved = self._resolve_trash_key_by_bib_key(key)
             if resolved is None:
                 return None
             key = resolved
             src = self.trash_dir / key
 
-        # Resolve unique key
-        target_key = key
-        counter = 1
-        while self.key_dir(target_key).exists():
-            target_key = f"{key}-{counter}"
-            counter += 1
+        # Resolve unique key via letter-suffix disambiguation
+        target_key = self._resolve_unique_key(key, self.papers_dir)
 
         dst = self.key_dir(target_key)
         dst.parent.mkdir(parents=True, exist_ok=True)
