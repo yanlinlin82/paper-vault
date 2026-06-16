@@ -234,16 +234,16 @@ def test_restore_with_library_conflict(tmp_path: Path) -> None:
     repo.save_entry(_make_entry("you2026", "New Version", "You", "2026"))
     _assert_can_load_and_search(repo, "you2026")
 
-    # Restore — should become you2026-1
+    # Restore — should become you2026a
     restore_result = repo.restore_paper("you2026")
-    assert restore_result == "you2026-1"
+    assert restore_result == "you2026a"
     _assert_trashed_count(repo, 0)
 
     # Both papers loadable, both bib keys match their directories
     _assert_can_load_and_search(repo, "you2026")
-    _assert_can_load_and_search(repo, "you2026-1")
+    _assert_can_load_and_search(repo, "you2026a")
     _assert_bib_key_matches(repo, "you2026")
-    _assert_bib_key_matches(repo, "you2026-1")
+    _assert_bib_key_matches(repo, "you2026a")
 
     # Keys must be unique
     papers = list(repo.iter_records())
@@ -265,21 +265,24 @@ def test_trash_twice_and_restore_both(tmp_path: Path) -> None:
     repo.trash_paper("abc")
     _assert_bib_key_matches(repo, "abc", in_trash=True)
 
-    # Re-create and trash again → trash/abc-1/
+    # Re-create and trash again → trash/abca/
     repo.save_entry(_make_entry("abc", "Second", "A", "2025"))
     result2 = repo.trash_paper("abc")
-    assert result2 == "abc-1"
+    assert result2 == "abca"
     _assert_trashed_count(repo, 2)
-    # The second trashed copy has bib key "abc" but directory "abc-1"
-    bib_key = _read_bib_key(repo, "abc-1", in_trash=True)
+    # The second trashed copy has bib key "abc" but directory "abca"
+    bib_key = _read_bib_key(repo, "abca", in_trash=True)
     assert bib_key == "abc"  # directory != bib key before restore
 
-    # Restore first copy (by bib key) → should become abc or abc-?
+    # Restore first copy (by bib key) → library has "abc", so resolved
+    # to "abca". After that, trash still has "abca" (the second copy).
     r1 = repo.restore_paper("abc")
     assert r1 is not None
     _assert_bib_key_matches(repo, r1)
 
-    # Restore second copy (by bib key) → should find abc-1 dir
+    # Restore second copy (by bib key) → the second trashed copy is in
+    # directory "abca", but library now has "abca" too, so resolves to
+    # "abcaa".
     r2 = repo.restore_paper("abc")
     assert r2 is not None
     assert r2 != r1, f"restored keys must differ: {r1} vs {r2}"
@@ -297,31 +300,32 @@ def test_trash_twice_and_restore_both(tmp_path: Path) -> None:
 def test_restore_by_directory_key(tmp_path: Path) -> None:
     """
     When a trashed paper's directory name differs from its bib key
-    (e.g. directory "abc-1", bib key "abc"), restore_paper should
+    (e.g. directory "abca", bib key "abc"), restore_paper should
     accept the directory key and produce a matching bib key.
     """
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "Paper", "B", "2024"))
 
-    # Trash twice so the second copy goes to abc-1/
+    # Trash twice so the second copy goes to abca/
     repo.trash_paper("abc")
     repo.save_entry(_make_entry("abc", "Paper 2", "B", "2025"))
     repo.trash_paper("abc")
     _assert_trashed_count(repo, 2)
 
-    # Restore using the directory key "abc-1"
-    result = repo.restore_paper("abc-1")
+    # Restore using the directory key "abca"
+    result = repo.restore_paper("abca")
     assert result is not None
-    assert "abc-1" in result  # could be abc-1 or abc-1-1 etc.
+    assert result == "abca"  # library has abc, but abca is free
     _assert_bib_key_matches(repo, result)
     _assert_can_load_and_search(repo, result)
 
 
 def test_restore_with_multiple_library_conflicts(tmp_path: Path) -> None:
     """
-    Restore when library already has the original key AND the -1
-    variant. The restored key should auto-advance to -2 (or beyond).
+    Restore when library already has the original key AND a legacy
+    ``-1`` variant. The restored key should get the first available
+    letter suffix (``abca``).
     """
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
@@ -329,12 +333,12 @@ def test_restore_with_multiple_library_conflicts(tmp_path: Path) -> None:
     repo.save_entry(_make_entry("abc", "Orig", "C", "2020"))
     repo.trash_paper("abc")
 
-    # Library gets abc and abc-1
+    # Library gets abc and abc-1 (legacy numeric suffix)
     repo.save_entry(_make_entry("abc", "V1", "C", "2021"))
     repo.save_entry(_make_entry("abc-1", "V2", "C", "2022"))
 
     result = repo.restore_paper("abc")
-    assert result == "abc-2"
+    assert result == "abca"
     _assert_bib_key_matches(repo, result)
     _assert_can_load_and_search(repo, result)
     _assert_can_load_and_search(repo, "abc")
@@ -429,17 +433,143 @@ def test_trash_and_restore_roundtrip_bib_key_consistency(tmp_path: Path) -> None
 
     # Step 3: restore
     result = repo.restore_paper("roundtrip")
-    assert result == "roundtrip-1"
+    assert result == "roundtripa"
     _assert_bib_key_matches(repo, "roundtrip")
-    _assert_bib_key_matches(repo, "roundtrip-1")
+    _assert_bib_key_matches(repo, "roundtripa")
 
     # Step 4: trash the restored paper, restore again
-    repo.trash_paper("roundtrip-1")
-    _assert_bib_key_matches(repo, "roundtrip-1", in_trash=True)
+    repo.trash_paper("roundtripa")
+    _assert_bib_key_matches(repo, "roundtripa", in_trash=True)
 
-    repo.restore_paper("roundtrip-1")
-    _assert_bib_key_matches(repo, "roundtrip-1")
+    repo.restore_paper("roundtripa")
+    _assert_bib_key_matches(repo, "roundtripa")
 
     # All keys unique
+    keys = [p.key for p in repo.iter_records()]
+    assert len(keys) == len(set(keys)), f"Duplicate keys: {keys}"
+
+
+# ── Unique-key resolution tests ───────────────────────────────────
+
+
+def test_resolve_unique_paper_key_no_conflict(tmp_path: Path) -> None:
+    """If the key does not exist, resolve_unique_paper_key returns it unchanged."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    assert repo.resolve_unique_paper_key("newkey2026") == "newkey2026"
+
+
+def test_resolve_unique_paper_key_first_letter(tmp_path: Path) -> None:
+    """If the key exists, appends 'a'."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("abc", "Paper", "A", "2024"))
+    assert repo.resolve_unique_paper_key("abc") == "abca"
+
+
+def test_resolve_unique_paper_key_multiple_letters(tmp_path: Path) -> None:
+    """
+    When the base key and several letter suffixes already exist,
+    the method advances through a → b → … → z → aa → ab → …
+    """
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("abc", "Base", "A", "2024"))
+    # Create abc through abcz (all single-letter suffixes)
+    for letter in "abcdefghijklmnopqrstuvwxyz":
+        k = f"abc{letter}"
+        repo.save_entry(_make_entry(k, k, "A", "2024"))
+    # abc, abca, ..., abcz all exist → next should be abcaa
+    assert repo.resolve_unique_paper_key("abc") == "abcaa"
+
+
+def test_resolve_unique_paper_key_skips_missing_letter(tmp_path: Path) -> None:
+    """If some letter slots are free, the first available one is used."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("abc", "Base", "A", "2024"))
+    repo.save_entry(_make_entry("abca", "A", "A", "2024"))
+    # abc exists, abca exists → skip to abcb
+    assert repo.resolve_unique_paper_key("abc") == "abcb"
+    # Add abcb → next is abcc
+    repo.save_entry(_make_entry("abcb", "B", "A", "2024"))
+    assert repo.resolve_unique_paper_key("abc") == "abcc"
+
+
+def test_resolve_unique_paper_key_legacy_numeric(tmp_path: Path) -> None:
+    """Legacy ``-1``, ``-2`` numeric suffixes do not interfere with letter-suffix resolution."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("abc", "Base", "A", "2024"))
+    repo.save_entry(_make_entry("abc-1", "Legacy", "A", "2024"))
+    repo.save_entry(_make_entry("abc-2", "Legacy2", "A", "2024"))
+    # abc exists, but letter suffixes a, b, ... are all free → use 'a'
+    assert repo.resolve_unique_paper_key("abc") == "abca"
+
+
+def test_letter_suffixes_order(tmp_path: Path) -> None:
+    """Verify _letter_suffixes produces the expected order."""
+    suffixes = list(PaperRepository._letter_suffixes())
+    assert suffixes[0] == "a"
+    assert suffixes[25] == "z"
+    assert suffixes[26] == "aa"
+    assert suffixes[27] == "ab"
+    # az is the 26th two-letter combination: index 26 + 25 = 51
+    assert suffixes[51] == "az"
+    # ba is the 27th: index 26 + 26 = 52
+    assert suffixes[52] == "ba"
+    # zz is the last two-letter combination: 26 + 26*26 - 1 = 701
+    assert suffixes[701] == "zz"
+    # 3-letter section starts after single (26) + two-letter (26*26 = 676)
+    three_letter_start = 26 + 26 * 26  # 702
+    assert suffixes[three_letter_start] == "aaa"
+    assert suffixes[three_letter_start + 1] == "aab"
+
+
+def test_trash_twice_letter_suffix(tmp_path: Path) -> None:
+    """Trashing the same paper twice uses letter-suffix disambiguation in trash."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("abc", "First", "A", "2024"))
+
+    # First trash → trash/abc/
+    repo.trash_paper("abc")
+    assert (repo.trash_dir / "abc").exists()
+
+    # Re-create
+    repo.save_entry(_make_entry("abc", "Second", "A", "2025"))
+
+    # Second trash → trash/abc/ exists, so → trash/abca/
+    result = repo.trash_paper("abc")
+    assert result == "abca"
+    assert (repo.trash_dir / "abca").exists()
+
+    # Bib key of the second trashed copy should still be "abc"
+    bib_key = _read_bib_key(repo, "abca", in_trash=True)
+    assert bib_key == "abc"
+
+
+def test_restore_multiple_letter_conflicts(tmp_path: Path) -> None:
+    """
+    Restore when library already has the original key AND the
+    ``a`` variant.  Should advance to ``b``.
+    """
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    repo.save_entry(_make_entry("xyz", "Orig", "C", "2020"))
+    repo.trash_paper("xyz")
+
+    # Library gets xyz and xyza
+    repo.save_entry(_make_entry("xyz", "V1", "C", "2021"))
+    repo.save_entry(_make_entry("xyza", "V2", "C", "2022"))
+
+    result = repo.restore_paper("xyz")
+    assert result == "xyzb"
+    _assert_bib_key_matches(repo, result)
+    _assert_can_load_and_search(repo, result)
+    _assert_can_load_and_search(repo, "xyz")
+    _assert_can_load_and_search(repo, "xyza")
+
     keys = [p.key for p in repo.iter_records()]
     assert len(keys) == len(set(keys)), f"Duplicate keys: {keys}"

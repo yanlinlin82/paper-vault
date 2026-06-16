@@ -21,10 +21,13 @@ import type {
 } from "../types";
 import { fetchAnnotations, saveAnnotations } from "../api";
 
-// Load the PDF.js worker from a local copy of react-pdf's bundled
-// pdfjs-dist (avoids CORS issues in Electron and version mismatches).
-// The worker is copied to public/ via the postinstall script.
-pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+// Vite resolves the pdfjs-dist worker at build time and emits it as a
+// separate chunk, returning its public URL.  This avoids a fragile
+// postinstall copy step and keeps the version in sync automatically.
+pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+  "pdfjs-dist/build/pdf.worker.min.mjs",
+  import.meta.url,
+).toString();
 
 interface Props {
   url: string;
