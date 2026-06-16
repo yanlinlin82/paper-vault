@@ -96,4 +96,5 @@ export interface Stats {
   by_type: Record<string, number>;
   by_year: Record<string, number>;
   starred: number;
+  unlabeled?: number;
 }

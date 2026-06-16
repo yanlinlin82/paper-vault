@@ -430,6 +430,28 @@ export default function Sidebar({
             </button>
           </div>
         </div>
+        <button
+          className={`sidebar-tree-item ${filterLabel === "__unlabeled__" ? "active" : ""}`}
+          onClick={() => {
+            onViewChange("library");
+            onFilterYear(null);
+            onFilterType(null);
+            onFilterLabel(
+              filterLabel === "__unlabeled__" ? null : "__unlabeled__",
+            );
+            onFilterPreset(null);
+          }}
+          style={{ paddingLeft: 8 }}
+        >
+          <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
+          <span className="sidebar-tree-label">
+            <span className="sidebar-label-dot sidebar-label-dot--unlabeled" />
+            <span className="sidebar-label-name">Unlabeled</span>
+            {stats && stats.unlabeled != null && stats.unlabeled > 0 && (
+              <span className="count">{stats.unlabeled}</span>
+            )}
+          </span>
+        </button>
         {showCreateInput && (
           <div className="sidebar-create-input">
             <input

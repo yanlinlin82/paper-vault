@@ -758,7 +758,9 @@ class PaperDbIndex:
         if entry_type:
             conditions.append("entry_type = ?")
             params.append(entry_type)
-        if label:
+        if label == "__unlabeled__":
+            conditions.append("(labels IS NULL OR labels = '')")
+        elif label:
             if label_include_sub:
                 conditions.append("(',' || labels || ',' LIKE ? OR ',' || labels || ',' LIKE ?)")
                 params.append(f"%,{label},%")
@@ -865,7 +867,11 @@ class PaperDbIndex:
                 continue
             if title_l and title_l not in (row["title"] or "").lower():
                 continue
-            if label_l:
+            if label_l == "__unlabeled__":
+                row_labels = (row["labels"] or "").split(",")
+                if any(lb for lb in row_labels if lb):
+                    continue
+            elif label_l:
                 row_labels = (row["labels"] or "").split(",")
                 if label_include_sub:
                     prefix = label_l + "/"
@@ -918,4 +924,14 @@ class PaperDbIndex:
             "SELECT COUNT(*) AS cnt FROM papers WHERE star IS NOT NULL"
         ).fetchone()
         starred = starred_row["cnt"] if starred_row else 0
-        return {"total": total, "by_type": by_type, "by_year": by_year, "starred": starred}
+        unlabeled_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM papers WHERE labels IS NULL OR labels = ''"
+        ).fetchone()
+        unlabeled = unlabeled_row["cnt"] if unlabeled_row else 0
+        return {
+            "total": total,
+            "by_type": by_type,
+            "by_year": by_year,
+            "starred": starred,
+            "unlabeled": unlabeled,
+        }
