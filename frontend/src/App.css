@@ -3944,3 +3944,42 @@ body,
     background: var(--border-color);
     margin: 4px 8px;
 }
+
+/* ===== Attach Files Dialog ===== */
+.attach-files-dialog {
+    width: 480px;
+}
+
+.attach-files-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.attach-files-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.attach-files-filename {
+    font-size: 11px;
+    color: var(--text-muted);
+    word-break: break-all;
+}
+
+.attach-files-input {
+    padding: 6px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    font-size: 13px;
+    outline: none;
+    color: var(--text-primary);
+    background: var(--bg-primary);
+}
+
+.attach-files-input:focus {
+    border-color: var(--accent);
+}

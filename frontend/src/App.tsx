@@ -1282,6 +1282,7 @@ export default function App() {
                   view !== "trash" ? handleBatchDownload : undefined
                 }
                 onBatchStar={view !== "trash" ? handleBatchStar : undefined}
+                onFilesAttached={handleRefreshAll}
                 page={currentPage}
                 pageSize={PAGE_SIZE}
                 onPageChange={view !== "trash" ? goToPage : undefined}

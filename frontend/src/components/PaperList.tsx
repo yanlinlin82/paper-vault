@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
 import { labelColorClass } from "../labelColors";
-import { setStar, removeStar, fetchConfig, fileUrl } from "../api";
+import { setStar, removeStar, fetchConfig, fileUrl, uploadFile } from "../api";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 
 type SortColumn =
@@ -35,6 +35,7 @@ interface Props {
   onBatchLabel?: () => void;
   onBatchDownload?: () => void;
   onBatchStar?: (keys: string[], star: string | null) => void;
+  onFilesAttached?: () => void;
   loading: boolean;
   style?: CSSProperties;
   showTranslation?: boolean;
@@ -122,6 +123,7 @@ export default function PaperList({
   onBatchLabel,
   onBatchDownload,
   onBatchStar,
+  onFilesAttached,
   loading,
   style,
   showTranslation,
@@ -290,6 +292,61 @@ export default function PaperList({
       const filePath = `${config.localDataDir}/papers/${paper.key}/files/${pdfFile.name}`;
       electronAPI.showItemInFolder(filePath);
     }
+  };
+
+  /* ── Attach files ─────────────────────────────────────────── */
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [attachTargetKey, setAttachTargetKey] = useState<string | null>(null);
+  const [attachFiles, setAttachFiles] = useState<
+    { file: File; displayName: string }[]
+  >([]);
+  const [uploading, setUploading] = useState(false);
+
+  const handleContextAttachFiles = () => {
+    setContextMenu(null);
+    const keys = contextMenu?.paperKeys;
+    if (!keys || keys.length !== 1) return;
+    setAttachTargetKey(keys[0]);
+    // Trigger file picker on next tick (so context menu fully closes first)
+    setTimeout(() => fileInputRef.current?.click(), 0);
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setAttachFiles(
+      files.map((f) => ({
+        file: f,
+        displayName: f.name.toLowerCase().endsWith(".pdf")
+          ? "Full Text"
+          : f.name,
+      })),
+    );
+    // Reset so onChange fires again if user picks the same files
+    e.target.value = "";
+  };
+
+  const handleAttachUpload = async () => {
+    if (!attachTargetKey || attachFiles.length === 0) return;
+    setUploading(true);
+    try {
+      await Promise.allSettled(
+        attachFiles.map((af) =>
+          uploadFile(attachTargetKey, af.file, af.displayName),
+        ),
+      );
+      setAttachFiles([]);
+      setAttachTargetKey(null);
+      onFilesAttached?.();
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleAttachCancel = () => {
+    setAttachFiles([]);
+    setAttachTargetKey(null);
   };
 
   // Papers are already sorted by the server
@@ -851,6 +908,71 @@ export default function PaperList({
         </div>
       )}
 
+      {/* Hidden file input for attach files */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        style={{ display: "none" }}
+        onChange={handleFileInputChange}
+      />
+
+      {/* Attach files naming dialog */}
+      {attachFiles.length > 0 && attachTargetKey && (
+        <div className="dialog-overlay" onClick={handleAttachCancel}>
+          <div
+            className="dialog attach-files-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dialog-header">
+              <h2>Attach files</h2>
+              <button className="dialog-close" onClick={handleAttachCancel}>
+                &times;
+              </button>
+            </div>
+            <div className="dialog-body">
+              <div className="attach-files-list">
+                {attachFiles.map((af, i) => (
+                  <div key={i} className="attach-files-row">
+                    <span className="attach-files-filename">
+                      {af.file.name}
+                    </span>
+                    <input
+                      type="text"
+                      className="attach-files-input"
+                      value={af.displayName}
+                      placeholder="Display name"
+                      onChange={(e) => {
+                        setAttachFiles((prev) => {
+                          const next = [...prev];
+                          next[i] = { ...next[i], displayName: e.target.value };
+                          return next;
+                        });
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="dialog-actions">
+              <button
+                className="btn btn-small btn-cancel"
+                onClick={handleAttachCancel}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-small btn-primary"
+                disabled={uploading}
+                onClick={handleAttachUpload}
+              >
+                {uploading ? "Uploading..." : "Upload"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {contextMenu && (
         <ContextMenu
           x={contextMenu.x}
@@ -862,6 +984,7 @@ export default function PaperList({
           onOpenDoi={handleContextOpenDoi}
           onOpenPdf={handleContextOpenPdf}
           onShowInFolder={handleContextShowInFolder}
+          onAttachFiles={handleContextAttachFiles}
         />
       )}
     </>
@@ -885,6 +1008,7 @@ interface ContextMenuProps {
   onOpenDoi: () => void;
   onOpenPdf: () => void;
   onShowInFolder: () => void;
+  onAttachFiles: () => void;
 }
 
 function ContextMenu({
@@ -897,6 +1021,7 @@ function ContextMenu({
   onOpenDoi,
   onOpenPdf,
   onShowInFolder,
+  onAttachFiles,
 }: ContextMenuProps) {
   const isSingle = paperKeys.length === 1;
   const targetPapers = papers.filter((p) => paperKeys.includes(p.key));
@@ -917,7 +1042,7 @@ function ContextMenu({
       style={{ left: menuX, top: menuY }}
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Star / Unstar */}
+      {/* Star / Unstar — always shown */}
       <div
         className={`context-menu-item ${allStarred ? "context-menu-item-active" : ""}`}
         onClick={() => onStar(allStarred ? null : "yellow")}
@@ -940,7 +1065,7 @@ function ContextMenu({
 
       <div className="context-menu-divider" />
 
-      {/* Download full text */}
+      {/* Fetch full text — always shown */}
       <div className="context-menu-item" onClick={onDownload}>
         <span className="context-menu-icon">&#8681;</span>
         Fetch full text
@@ -949,34 +1074,47 @@ function ContextMenu({
         </span>
       </div>
 
-      <div className="context-menu-divider" />
+      {/* ── Single-paper-only items ── */}
+      {isSingle && <div className="context-menu-divider" />}
 
-      {/* Open DOI webpage */}
-      <div
-        className={`context-menu-item ${!hasDoi ? "context-menu-item-disabled" : ""}`}
-        onClick={hasDoi ? onOpenDoi : undefined}
-      >
-        <span className="context-menu-icon">&#8599;</span>
-        Open DOI webpage
-      </div>
+      {isSingle && (
+        <>
+          {/* Open DOI webpage */}
+          <div
+            className={`context-menu-item ${!hasDoi ? "context-menu-item-disabled" : ""}`}
+            onClick={hasDoi ? onOpenDoi : undefined}
+          >
+            <span className="context-menu-icon">&#8599;</span>
+            Open DOI webpage
+          </div>
 
-      {/* Open PDF */}
-      <div
-        className={`context-menu-item ${!isSingle || !hasPdf ? "context-menu-item-disabled" : ""}`}
-        onClick={isSingle && hasPdf ? onOpenPdf : undefined}
-      >
-        <span className="context-menu-icon">&#128196;</span>
-        Open with default app
-      </div>
+          {/* Open PDF */}
+          <div
+            className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
+            onClick={hasPdf ? onOpenPdf : undefined}
+          >
+            <span className="context-menu-icon">&#128196;</span>
+            Open with default app
+          </div>
 
-      {/* Show in folder */}
-      <div
-        className={`context-menu-item ${!isSingle || !hasPdf ? "context-menu-item-disabled" : ""}`}
-        onClick={isSingle && hasPdf ? onShowInFolder : undefined}
-      >
-        <span className="context-menu-icon">&#128193;</span>
-        Show in folder
-      </div>
+          {/* Show in folder */}
+          <div
+            className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
+            onClick={hasPdf ? onShowInFolder : undefined}
+          >
+            <span className="context-menu-icon">&#128193;</span>
+            Show in folder
+          </div>
+
+          <div className="context-menu-divider" />
+
+          {/* Attach file(s) */}
+          <div className="context-menu-item" onClick={onAttachFiles}>
+            <span className="context-menu-icon">&#128206;</span>
+            Attach file(s)
+          </div>
+        </>
+      )}
     </div>
   );
 }

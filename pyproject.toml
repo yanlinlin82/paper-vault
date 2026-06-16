@@ -39,6 +39,7 @@ dev = [
     "uvicorn[standard]>=0.30.0",
     "python-multipart>=0.0.9",
     "pypdf>=5.0.0",
+    "httpx>=0.28.0",
 ]
 
 [tool.pytest.ini_options]
