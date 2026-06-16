@@ -662,7 +662,8 @@ class PaperDbIndex:
         Returns (rows, total_count).
         """
         conn = self._get_conn()
-        total = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()["cnt"]
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()
+        total = row["cnt"] if row else 0
         rows = conn.execute(
             "SELECT * FROM papers ORDER BY added_at DESC LIMIT ? OFFSET ?",
             (limit, offset),
@@ -762,10 +763,11 @@ class PaperDbIndex:
             if conditions:
                 where_sql += " AND " + " AND ".join(conditions)
 
-            total = conn.execute(
+            row = conn.execute(
                 "SELECT COUNT(*) AS cnt" + join_sql + where_sql,
                 [fts_query] + params,
-            ).fetchone()["cnt"]
+            ).fetchone()
+            total = row["cnt"] if row else 0
 
             rows = conn.execute(
                 "SELECT papers.*"
@@ -776,9 +778,10 @@ class PaperDbIndex:
             ).fetchall()
         else:
             where_clause = " AND ".join(conditions) if conditions else "1"
-            total = conn.execute(
+            row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM papers WHERE {where_clause}", params
-            ).fetchone()["cnt"]
+            ).fetchone()
+            total = row["cnt"] if row else 0
             rows = conn.execute(
                 f"SELECT * FROM papers WHERE {where_clause} ORDER BY added_at DESC"
                 " LIMIT ? OFFSET ?",
@@ -869,7 +872,8 @@ class PaperDbIndex:
     def get_stats(self) -> dict:
         """Return aggregate stats from the index."""
         conn = self._get_conn()
-        total = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()["cnt"]
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()
+        total = row["cnt"] if row else 0
         by_type = {
             row["entry_type"]: row["cnt"]
             for row in conn.execute(
@@ -884,7 +888,8 @@ class PaperDbIndex:
                 "WHERE year != '' GROUP BY year ORDER BY year DESC"
             ).fetchall()
         }
-        starred = conn.execute(
+        starred_row = conn.execute(
             "SELECT COUNT(*) AS cnt FROM papers WHERE star IS NOT NULL"
-        ).fetchone()["cnt"]
+        ).fetchone()
+        starred = starred_row["cnt"] if starred_row else 0
         return {"total": total, "by_type": by_type, "by_year": by_year, "starred": starred}
