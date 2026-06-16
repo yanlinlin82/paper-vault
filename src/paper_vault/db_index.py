@@ -59,6 +59,17 @@ class RebuildProgress:
             if self.started_at is not None:
                 self.elapsed = time.time() - self.started_at
 
+    def reset(self) -> None:
+        """Reset progress to idle, clearing any previous state."""
+        with self._lock:
+            self.status = "idle"
+            self.total = 0
+            self.current = 0
+            self.phase = ""
+            self.error = None
+            self.started_at = None
+            self.elapsed = 0.0
+
     def start(self, total: int) -> None:
         with self._lock:
             self.status = "building"

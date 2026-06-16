@@ -73,6 +73,11 @@ def _trigger_rebuild_async(repo: PaperRepository, db) -> None:
     if _reindex_thread and _reindex_thread.is_alive():
         return
 
+    # Reset stale progress (e.g. "ready" from a previous run) immediately
+    # so the frontend poll never sees a completed status after initiating
+    # a new rebuild.
+    db.progress.reset()
+
     def _rebuild_worker():
         try:
             import sys

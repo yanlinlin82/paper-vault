@@ -15,6 +15,7 @@ import {
   removeStar,
   startReindex,
   fetchReindexProgress,
+  fetchConfig,
   addPaperLabel,
 } from "./api";
 import type { ReindexProgress } from "./api";
@@ -29,8 +30,9 @@ import AddPaperDialog from "./components/AddPaperDialog";
 import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
-import ThemeToggle from "./components/ThemeToggle";
 import ResizableHandle from "./components/ResizableHandle";
+import RebuildIndexDialog from "./components/RebuildIndexDialog";
+import AboutDialog from "./components/AboutDialog";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -38,6 +40,48 @@ const MAX_SIDEBAR = 400;
 
 const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
 const LS_KEY_OPEN_TABS = "paper-vault:openTabs";
+const LS_KEY_THEME = "paper-vault:theme";
+
+/* ── Theme helpers ──────────────────────────────────────────────── */
+type Theme = "light" | "dark" | "system";
+
+function loadTheme(): Theme {
+  try {
+    const v = localStorage.getItem(LS_KEY_THEME);
+    if (v === "light" || v === "dark" || v === "system") return v;
+  } catch {}
+  return "system";
+}
+
+function applyTheme(theme: Theme) {
+  const root = document.documentElement;
+  if (theme === "dark") {
+    root.setAttribute("data-theme", "dark");
+  } else if (theme === "light") {
+    root.setAttribute("data-theme", "light");
+  } else {
+    const prefersDark = window.matchMedia(
+      "(prefers-color-scheme: dark)",
+    ).matches;
+    root.setAttribute("data-theme", prefersDark ? "dark" : "light");
+  }
+}
+
+const THEME_LABELS: Record<Theme, string> = {
+  system: "System theme",
+  light: "Light mode",
+  dark: "Dark mode",
+};
+
+const THEME_ICONS: Record<Theme, string> = {
+  system:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+  light:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
+  dark: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+};
+
+const THEME_OPTIONS: Theme[] = ["system", "light", "dark"];
 
 interface OpenTabInfo {
   key: string;
@@ -130,6 +174,14 @@ export default function App() {
   const [pageInput, setPageInput] = useState<string | null>(null);
   const [reindexProgress, setReindexProgress] =
     useState<ReindexProgress | null>(null);
+  const [showGearMenu, setShowGearMenu] = useState(false);
+  const [showSettingsSubmenu, setShowSettingsSubmenu] = useState(false);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [showReindexDialog, setShowReindexDialog] = useState(false);
+  const [showAboutDialog, setShowAboutDialog] = useState(false);
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  const gearMenuRef = useRef<HTMLDivElement>(null);
+  const stopReindexPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
   /* ── Tab management ───────────────────────────────────────────── */
@@ -295,40 +347,111 @@ export default function App() {
     loadStats();
   }, [loadPapers, loadAllPapers, loadStats]);
 
-  // ── Reindex progress polling (on-demand, no idle polling) ────
-
-  const startReindexPolling = useCallback(() => {
-    let mounted = true;
-    let pollTimer: ReturnType<typeof setTimeout>;
-
-    const poll = async () => {
-      try {
-        const progress = await fetchReindexProgress();
-        if (!mounted) return;
-        console.log("[reindex] progress:", JSON.stringify(progress));
-        setReindexProgress(progress);
-        if (progress.status === "building") {
-          pollTimer = setTimeout(poll, 1000);
-        } else if (progress.status === "ready" || progress.status === "error") {
-          // Index became ready: refresh data
-          loadPapers();
-          loadAllPapers();
-          loadStats();
-          // Stop polling — status will be reset to "idle" on next check
+  useEffect(() => {
+    fetchConfig()
+      .then((cfg) => setAppVersion(cfg.version))
+      .catch(() => {});
+    // Check if a rebuild was left in progress from a previous session
+    fetchReindexProgress()
+      .then((progress) => {
+        if (progress.status === "building" || progress.status === "error") {
+          setReindexProgress(progress);
+          setShowReindexDialog(true);
+          startReindexPolling();
         }
-        // idle → stop, do not poll further
-      } catch {
-        // Network error, stop polling
+      })
+      .catch(() => {});
+  }, []);
+
+  // ── Apply theme ────────────────────────────────────────────────
+  useEffect(() => {
+    applyTheme(theme);
+    try {
+      localStorage.setItem(LS_KEY_THEME, theme);
+    } catch {}
+  }, [theme]);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handler = (e: MediaQueryListEvent) => {
+      if (theme === "system") {
+        document.documentElement.setAttribute(
+          "data-theme",
+          e.matches ? "dark" : "light",
+        );
       }
     };
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, [theme]);
 
-    poll();
-
-    return () => {
-      mounted = false;
-      clearTimeout(pollTimer);
+  // Close gear menu on outside click
+  useEffect(() => {
+    if (!showGearMenu) return;
+    const handleClick = (e: MouseEvent) => {
+      if (
+        gearMenuRef.current &&
+        !gearMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowGearMenu(false);
+        setShowSettingsSubmenu(false);
+      }
     };
-  }, [loadPapers, loadAllPapers, loadStats]);
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showGearMenu]);
+
+  // ── Reindex progress polling (on-demand, no idle polling) ────
+
+  const startReindexPolling = useCallback(
+    (keepOnIdle = false) => {
+      // Stop any previous polling loop
+      if (stopReindexPollRef.current) {
+        stopReindexPollRef.current();
+        stopReindexPollRef.current = null;
+      }
+
+      let mounted = true;
+      let pollTimer: ReturnType<typeof setTimeout>;
+
+      const poll = async () => {
+        try {
+          const progress = await fetchReindexProgress();
+          if (!mounted) return;
+          console.log("[reindex] progress:", JSON.stringify(progress));
+          if (progress.status !== "idle") {
+            setReindexProgress(progress);
+          }
+          if (progress.status === "building") {
+            pollTimer = setTimeout(poll, 1000);
+          } else if (progress.status === "ready") {
+            // Index is ready: refresh data
+            loadPapers();
+            loadAllPapers();
+            loadStats();
+          } else if (progress.status === "error") {
+            // Keep dialog open to show error
+          } else if (keepOnIdle) {
+            // idle but a rebuild was just initiated — keep polling
+            pollTimer = setTimeout(poll, 1000);
+          }
+          // idle → stop (unless keepOnIdle is true)
+        } catch {
+          // Network error, stop polling
+        }
+      };
+
+      poll();
+
+      const cleanup = () => {
+        mounted = false;
+        clearTimeout(pollTimer);
+      };
+      stopReindexPollRef.current = cleanup;
+      return cleanup;
+    },
+    [loadPapers, loadAllPapers, loadStats],
+  );
 
   // Check once on mount; only continue if a build is already in progress
   useEffect(() => {
@@ -945,32 +1068,165 @@ export default function App() {
           ))}
         </div>
         <div className="app-tab-trailing">
-          <ThemeToggle />
+          <div className="gear-menu-wrap" ref={gearMenuRef}>
+            <button
+              className="gear-btn"
+              onClick={() => {
+                setShowGearMenu((v) => !v);
+                setShowSettingsSubmenu(false);
+              }}
+              title="Menu"
+              aria-label="Menu"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </button>
+            {showGearMenu && !showSettingsSubmenu && (
+              <div className="gear-menu-popup">
+                <button
+                  className="gear-menu-item"
+                  onClick={() => setShowSettingsSubmenu(true)}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                  Settings
+                </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setShowAboutDialog(true);
+                  }}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="16" x2="12" y2="12" />
+                    <line x1="12" y1="8" x2="12.01" y2="8" />
+                  </svg>
+                  About{appVersion ? ` (${appVersion})` : ""}
+                </button>
+                <div className="gear-menu-divider" />
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setShowReindexDialog(true);
+                    setReindexProgress({
+                      status: "building",
+                      total: 0,
+                      current: 0,
+                      percent: 0,
+                      phase: "Starting...",
+                      error: null,
+                      elapsed: 0,
+                    });
+                    startReindex().catch(() => {});
+                    startReindexPolling(true);
+                  }}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="23 4 23 10 17 10" />
+                    <polyline points="1 20 1 14 7 14" />
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                  </svg>
+                  Rebuild index
+                </button>
+              </div>
+            )}
+            {showGearMenu && showSettingsSubmenu && (
+              <div className="gear-menu-popup gear-menu-popup--sub">
+                <button
+                  className="gear-menu-item gear-menu-back"
+                  onClick={() => setShowSettingsSubmenu(false)}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="15 18 9 12 15 6" />
+                  </svg>
+                  Back
+                </button>
+                <div className="gear-menu-divider" />
+                <label className="gear-menu-item gear-menu-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={labelIncludeSub}
+                    onChange={(e) => setLabelIncludeSub(e.target.checked)}
+                  />
+                  <span>Show sub-label papers recursively</span>
+                </label>
+                <div className="gear-menu-divider" />
+                <div className="gear-menu-section-title">Theme</div>
+                {THEME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt}
+                    className={`gear-menu-item ${opt === theme ? "gear-menu-item--active" : ""}`}
+                    onClick={() => setTheme(opt)}
+                  >
+                    <span
+                      className="gear-menu-item-icon"
+                      dangerouslySetInnerHTML={{ __html: THEME_ICONS[opt] }}
+                    />
+                    {THEME_LABELS[opt]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </nav>
-
-      {/* ── Reindex progress bar ─────────────────────────────── */}
-      {reindexProgress && reindexProgress.status === "building" && (
-        <div className="reindex-bar">
-          <div className="reindex-bar-label">
-            Building search index... {reindexProgress.percent.toFixed(1)}% (
-            {reindexProgress.current}/{reindexProgress.total})
-          </div>
-          <div className="reindex-bar-track">
-            <div
-              className="reindex-bar-fill"
-              style={{ width: `${reindexProgress.percent}%` }}
-            />
-          </div>
-        </div>
-      )}
-      {reindexProgress && reindexProgress.status === "error" && (
-        <div className="reindex-bar reindex-bar--error">
-          <div className="reindex-bar-label">
-            Index rebuild failed: {reindexProgress.error}
-          </div>
-        </div>
-      )}
 
       {/* ── Content area ──────────────────────────────────────── */}
       <div className="app-body">
@@ -993,7 +1249,6 @@ export default function App() {
               onManageLabels={() => setShowLabelManager(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
-              onReindexStart={() => startReindexPolling()}
               style={{ width: sidebarWidth }}
             />
             <CalendarView
@@ -1026,7 +1281,6 @@ export default function App() {
               onManageLabels={() => setShowLabelManager(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
-              onReindexStart={() => startReindexPolling()}
               style={{ width: sidebarWidth }}
             />
             <ResizableHandle
@@ -1138,23 +1392,6 @@ export default function App() {
                   </div>
                 </div>
                 <div className="library-top-bar-right">
-                  {filterLabel && (
-                    <label
-                      className="label-include-sub-toggle"
-                      title={
-                        labelIncludeSub
-                          ? "Including sub-label papers"
-                          : "Only this label"
-                      }
-                    >
-                      <input
-                        type="checkbox"
-                        checked={labelIncludeSub}
-                        onChange={(e) => setLabelIncludeSub(e.target.checked)}
-                      />
-                      <span>Show sub-label papers recursively</span>
-                    </label>
-                  )}
                   <button
                     className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
                     onClick={() => setShowTranslation((v) => !v)}
@@ -1376,6 +1613,27 @@ export default function App() {
           onChanged={() => {
             handleRefreshAll();
           }}
+        />
+      )}
+
+      {showReindexDialog && (
+        <RebuildIndexDialog
+          progress={reindexProgress}
+          onClose={() => {
+            setShowReindexDialog(false);
+            setReindexProgress(null);
+            if (stopReindexPollRef.current) {
+              stopReindexPollRef.current();
+              stopReindexPollRef.current = null;
+            }
+          }}
+        />
+      )}
+
+      {showAboutDialog && (
+        <AboutDialog
+          version={appVersion}
+          onClose={() => setShowAboutDialog(false)}
         />
       )}
 

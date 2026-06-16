@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
 import type { LabelInfo, Stats } from "../types";
-import { fetchLabels, createLabel, fetchConfig, startReindex } from "../api";
+import { fetchLabels, createLabel } from "../api";
 import { labelColorClass } from "../labelColors";
 
 interface Props {
@@ -21,7 +21,6 @@ interface Props {
   labelIncludeSub?: boolean;
   onLabelIncludeSubChange?: (v: boolean) => void;
   style?: CSSProperties;
-  onReindexStart?: () => void;
 }
 
 /* ---- Tree node type ---- */
@@ -141,7 +140,6 @@ export default function Sidebar({
   labelIncludeSub = true,
   onLabelIncludeSubChange,
   style,
-  onReindexStart,
 }: Props) {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
 
@@ -193,14 +191,9 @@ export default function Sidebar({
     };
     restore();
   }, []);
-  const [appVersion, setAppVersion] = useState<string | null>(null);
-
   useEffect(() => {
     fetchLabels()
       .then(handleLabelsFetched)
-      .catch(() => {});
-    fetchConfig()
-      .then((cfg) => setAppVersion(cfg.version))
       .catch(() => {});
   }, [stats]);
 
@@ -488,21 +481,6 @@ export default function Sidebar({
         {labels.length > 0 && (
           <div className="sidebar-tree">{renderTree(tree, 0)}</div>
         )}
-      </div>
-
-      {/* Version & Reindex */}
-      <div className="sidebar-footer">
-        {appVersion && <div className="sidebar-version">{appVersion}</div>}
-        <button
-          className="sidebar-reindex-btn"
-          onClick={() => {
-            startReindex().catch(() => {});
-            onReindexStart?.();
-          }}
-          title="Rebuild search index (fixes label matching issues)"
-        >
-          Rebuild index
-        </button>
       </div>
     </aside>
   );
