@@ -214,3 +214,180 @@ class TestDownloadFile:
         client = TestClient(app)
         resp = client.post("/api/papers/nonexistent/download")
         assert resp.status_code == 404
+
+
+class TestCreatePaper:
+    """Tests for the POST /api/papers endpoint."""
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.download_paper_pdf")
+    def test_create_paper_calls_download_with_bibentry(
+        self, mock_download: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        """When download_pdf=true, download_paper_pdf is called with (BibEntry, Path),
+        not a plain dict."""
+        from paper_vault.bibtex import BibEntry
+
+        repo = MagicMock()
+        repo.resolve_unique_paper_key.return_value = "test2024"
+        repo.files_dir.return_value = Path("/tmp/test2024/files")
+
+        fields = {
+            "title": "Test Paper",
+            "author": "Test, Author",
+            "year": "2024",
+            "doi": "10.1000/test",
+        }
+        rec = _make_record("test2024", "Test Paper", "Test, Author", "2024")
+        rec.fields = fields
+        repo.load.return_value = rec
+        mock_download.return_value = {
+            "status": "ok",
+            "files": [{"name": "paper.pdf", "source": "crossref", "label": "DOI"}],
+            "message": "Downloaded from DOI",
+        }
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers",
+            json={
+                "key": "test2024",
+                "entry_type": "article",
+                "fields": fields,
+                "download_pdf": True,
+            },
+        )
+        # If the bug exists (passing rec.fields dict instead of BibEntry),
+        # download_paper_pdf raises TypeError which is silently caught,
+        # and the response still returns 200 with the created paper.
+        # We verify by checking what was passed to the mock.
+        assert resp.status_code == 200
+        mock_download.assert_called_once()
+        args, kwargs = mock_download.call_args
+        # First positional arg must be a BibEntry, not a dict
+        assert len(args) >= 2, (
+            "download_paper_pdf should be called with (BibEntry, target_dir), "
+            f"got args={args} kwargs={kwargs}"
+        )
+        entry_arg = args[0]
+        assert isinstance(entry_arg, BibEntry), (
+            f"First argument should be BibEntry, got {type(entry_arg).__name__}"
+        )
+        assert entry_arg.key == "test2024"
+        assert entry_arg.fields["doi"] == "10.1000/test"
+        # Second arg must be a Path (target directory)
+        target_arg = args[1]
+        assert isinstance(target_arg, Path), (
+            f"Second argument should be Path, got {type(target_arg).__name__}"
+        )
+
+
+class TestLifespan:
+    """Tests for the FastAPI lifespan startup."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_startup_initializes_repo(self, mock_get_repo: MagicMock) -> None:
+        """On app startup, get_repo is called to initialize the repository."""
+        repo = MagicMock()
+        mock_get_repo.return_value = repo
+
+        # TestClient as context manager triggers lifespan startup
+        with TestClient(app) as client:
+            # The startup should have called get_repo
+            mock_get_repo.assert_called_once()
+
+            # The app should be serving requests (hit config endpoint
+            # which doesn't leverage the repo mock serialization)
+            resp = client.get("/api/config")
+            assert resp.status_code == 200
+
+
+class TestAiEndpoints:
+    """Tests for the AI-related API endpoints."""
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.translate_title_abstract")
+    def test_ai_translate_no_paper_key(
+        self, mock_translate: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        """translate_title_abstract is called without paper_key."""
+        repo = MagicMock()
+        mock_get_repo.return_value = repo
+        mock_translate.return_value = {
+            "title": "Translated Title",
+            "abstract": "Translated abstract.",
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/ai/translate",
+            json={
+                "key": "test2024",
+                "title": "Original Title",
+                "abstract": "Original abstract.",
+                "target_lang": "Chinese",
+            },
+        )
+        assert resp.status_code == 200
+        # The mock should have been called without paper_key
+        mock_translate.assert_called_once()
+        _, kwargs = mock_translate.call_args
+        assert "paper_key" not in kwargs, (
+            f"translate_title_abstract should not receive paper_key, got {kwargs}"
+        )
+        assert kwargs.get("title") == "Original Title"
+        assert kwargs.get("abstract") == "Original abstract."
+        assert kwargs.get("target_lang") == "Chinese"
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.summarize_paper")
+    def test_ai_summarize_no_paper_key(
+        self, mock_summarize: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        """summarize_paper is called without paper_key."""
+        repo = MagicMock()
+        mock_get_repo.return_value = repo
+        mock_summarize.return_value = "Summary text"
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/ai/summarize",
+            json={
+                "key": "test2024",
+                "title": "Paper Title",
+                "abstract": "Paper abstract.",
+            },
+        )
+        assert resp.status_code == 200
+        mock_summarize.assert_called_once()
+        _, kwargs = mock_summarize.call_args
+        assert "paper_key" not in kwargs, (
+            f"summarize_paper should not receive paper_key, got {kwargs}"
+        )
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.chat_about_paper")
+    def test_ai_chat_no_paper_key(self, mock_chat: MagicMock, mock_get_repo: MagicMock) -> None:
+        """chat_about_paper is called without paper_key."""
+        repo = MagicMock()
+        mock_get_repo.return_value = repo
+        mock_chat.return_value = "Chat response"
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/ai/chat",
+            json={
+                "key": "test2024",
+                "title": "Paper Title",
+                "abstract": "Paper abstract.",
+                "history": [],
+                "question": "What is this paper about?",
+            },
+        )
+        assert resp.status_code == 200
+        mock_chat.assert_called_once()
+        _, kwargs = mock_chat.call_args
+        assert "paper_key" not in kwargs, (
+            f"chat_about_paper should not receive paper_key, got {kwargs}"
+        )

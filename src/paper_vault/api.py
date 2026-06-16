@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import urllib.error
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Query, UploadFile
@@ -18,7 +19,20 @@ from paper_vault.downloader import download_paper_pdf
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository
 
-app = FastAPI(title="Paper Vault API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Eagerly initialise the repository and trigger index rebuild on startup."""
+    import sys
+
+    print("  [startup] Initialising repository...", file=sys.stderr, flush=True)
+    get_repo()
+    print("  [startup] Repository ready, rebuild thread started.", file=sys.stderr, flush=True)
+    yield
+    # Shutdown: nothing to clean up currently
+
+
+app = FastAPI(title="Paper Vault API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -26,16 +40,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-def startup():
-    """Eagerly initialise the repository and trigger index rebuild."""
-    import sys
-
-    print("  [startup] Initialising repository...", file=sys.stderr, flush=True)
-    get_repo()
-    print("  [startup] Repository ready, rebuild thread started.", file=sys.stderr, flush=True)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
@@ -613,7 +617,15 @@ def create_paper(data: dict) -> dict:
         doi = rec.fields.get("doi", "")
         if doi:
             try:
-                download_paper_pdf(rec.fields)
+                entry = BibEntry(
+                    entry_type=rec.entry_type,
+                    key=rec.key,
+                    fields=dict(rec.fields),
+                    raw=rec.raw_bib,
+                )
+                result = download_paper_pdf(entry, repo.files_dir(key))
+                if result.get("status") == "ok":
+                    repo.db_index.sync_file_info(key, repo)
             except Exception:
                 import logging
 
@@ -940,12 +952,13 @@ class TranslateRequest(BaseModel):
 def ai_translate(req: TranslateRequest):
     repo = get_repo()
     result = translate_title_abstract(
-        paper_key=req.key,
         title=req.title,
         abstract=req.abstract,
         target_lang=req.target_lang,
     )
-    repo.db_index.sync_ai_data(req.key, repo)
+    # Persist the translation result so it's available for future requests
+    # and synced into the search index.
+    repo.save_ai_data(req.key, {"translate": {"result": result}})
     return result
 
 
@@ -978,12 +991,13 @@ class SummarizeRequest(BaseModel):
 
 @app.post("/api/ai/summarize")
 def ai_summarize(req: SummarizeRequest):
+    repo = get_repo()
     result = summarize_paper(
-        paper_key=req.key,
         title=req.title,
-        abstract=req.abstract,
-        content=req.content,
+        abstract=req.abstract or "",
+        content=req.content or "",
     )
+    repo.save_ai_data(req.key, {"summarize": {"result": result}})
     return result
 
 
@@ -998,9 +1012,8 @@ class ChatRequest(BaseModel):
 @app.post("/api/ai/chat")
 def ai_chat(req: ChatRequest):
     result = chat_about_paper(
-        paper_key=req.key,
         title=req.title,
-        abstract=req.abstract,
+        abstract=req.abstract or "",
         history=req.history,
         question=req.question,
     )
