@@ -788,6 +788,7 @@ export default function PaperDetail({
     "author",
     "year",
     "journal",
+    "journaltitle",
     "doi",
     "url",
     "volume",

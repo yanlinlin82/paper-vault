@@ -21,13 +21,10 @@ import type {
 } from "../types";
 import { fetchAnnotations, saveAnnotations } from "../api";
 
-// Vite resolves the pdfjs-dist worker at build time and emits it as a
-// separate chunk, returning its public URL.  This avoids a fragile
-// postinstall copy step and keeps the version in sync automatically.
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
+// Use the worker file from the public directory.
+// In dev mode Vite serves public/ at the root; in production it is
+// bundled alongside the built frontend.
+pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
 interface Props {
   url: string;
