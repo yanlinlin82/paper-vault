@@ -1,3 +1,12 @@
+"""
+Deprecated: use ``paper_vault.lookup`` instead.
+
+This module is kept for backward compatibility.  All callers should
+migrate to ``lookup.lookup_doi()`` and ``downloader.download_paper_pdf()``.
+
+Will be removed in a future version.
+"""
+
 from __future__ import annotations
 
 import json

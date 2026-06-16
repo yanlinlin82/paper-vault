@@ -15,7 +15,8 @@ from paper_vault import __version__
 
 from .bibtex import BibEntry
 from .config import get_settings
-from .doi import get_bib_entry_from_doi, is_doi, try_download_pdf
+from .downloader import download_paper_pdf
+from .lookup import detect_id_type, lookup_doi
 from .repository import PaperRepository
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
@@ -129,7 +130,8 @@ def add(
     repo = get_repo()
 
     # --- resolve DOI ------------------------------------------------------
-    doi_value = doi or (key.strip() if is_doi(key) else None)
+    id_result = detect_id_type(key.strip()) if not doi else None
+    doi_value = doi or (id_result[1] if id_result and id_result[0] == "doi" else None)
     auto_key = False
 
     if doi_value and not doi:
@@ -140,7 +142,7 @@ def add(
     if doi_value:
         typer.echo(f"Fetching metadata for DOI: {doi_value}")
         try:
-            entry = get_bib_entry_from_doi(doi_value)
+            entry = lookup_doi(doi_value)
         except Exception as exc:
             typer.echo(f"Failed to fetch DOI metadata: {exc}")
             raise typer.Exit(code=1) from exc
@@ -215,9 +217,10 @@ def add(
         if doi_value and not no_download:
             files_dir = repo.files_dir(entry.key)
             typer.echo("Attempting to download PDF...")
-            pdf_path = try_download_pdf(doi_value, files_dir)
-            if pdf_path:
-                typer.echo(f"Downloaded PDF: {pdf_path}")
+            result = download_paper_pdf(entry, files_dir)
+            if result.get("status") == "ok":
+                for f in result.get("files", []):
+                    typer.echo(f"Downloaded PDF: {f['name']}")
             else:
                 typer.echo("Could not download PDF (no open-access version found).")
     else:
