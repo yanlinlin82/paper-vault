@@ -7,6 +7,9 @@ declare global {
       isElectron: boolean;
       showItemInFolder: (filePath: string) => void;
       openFile: (filePath: string) => void;
+      openFileDialog: (
+        defaultPath?: string,
+      ) => Promise<{ name: string; dir: string; data: string }[]>;
       quitApp: () => void;
       saveUiState: (key: string, data: unknown) => Promise<void>;
       loadUiState: (key: string) => Promise<unknown>;

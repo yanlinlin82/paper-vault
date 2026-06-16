@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, shell, dialog } from "electron";
 import fs from "fs";
 import { spawn, type ChildProcess } from "child_process";
 import os from "os";
@@ -468,6 +468,23 @@ ipcMain.handle("show-item-in-folder", async (_event, filePath: string) => {
 
 ipcMain.handle("open-file", async (_event, filePath: string) => {
   shell.openPath(filePath);
+});
+
+ipcMain.handle("open-file-dialog", async (_event, defaultPath?: string) => {
+  const result = await dialog.showOpenDialog({
+    properties: ["openFile", "multiSelections"],
+    defaultPath,
+  });
+  if (result.canceled || !result.filePaths.length) return [];
+  // Read each file and return as { name, data: base64 }
+  return result.filePaths.map((fp) => {
+    const data = fs.readFileSync(fp);
+    return {
+      name: path.basename(fp),
+      dir: path.dirname(fp),
+      data: data.toString("base64"),
+    };
+  });
 });
 
 ipcMain.handle("quit-app", async () => {
