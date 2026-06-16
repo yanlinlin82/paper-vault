@@ -2571,6 +2571,131 @@ body,
     line-height: 1;
 }
 
+/* ===== Gear Menu ===== */
+.gear-menu-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.gear-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition:
+        color 0.15s,
+        border-color 0.15s,
+        background 0.15s;
+}
+
+.gear-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--accent);
+    background: var(--bg-hover);
+}
+
+.gear-menu-popup {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 100;
+    min-width: 170px;
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+    overflow: hidden;
+}
+
+.gear-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 14px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-color);
+    text-align: left;
+    white-space: nowrap;
+    transition: background 0.1s;
+}
+
+.gear-menu-item:hover {
+    background: var(--hover-bg);
+}
+
+.gear-menu-divider {
+    height: 1px;
+    background: var(--border-color);
+    margin: 4px 0;
+}
+
+.gear-menu-back {
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.gear-menu-back svg {
+    flex-shrink: 0;
+}
+
+.gear-menu-section-title {
+    display: flex;
+    align-items: center;
+    padding: 4px 14px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.gear-menu-item-icon {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+}
+
+.gear-menu-item--active {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.gear-menu-checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.gear-menu-checkbox-label input[type="checkbox"] {
+    margin: 0;
+    flex-shrink: 0;
+}
+
+.gear-menu-checkbox-label span {
+    flex: 1;
+}
+
+.gear-menu-popup--sub {
+    min-width: 220px;
+}
+
 .search-bar {
     width: 33.33vw;
     min-width: 200px;
@@ -2611,6 +2736,7 @@ body,
 
 .dialog {
     background: var(--bg-primary);
+    border: 1px solid var(--border-color);
     border-radius: 8px;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
     width: 640px;
@@ -3655,6 +3781,168 @@ body,
     background: var(--accent);
     border-radius: 3px;
     transition: width 0.3s ease;
+}
+
+/* ===== Rebuild Index Dialog ===== */
+.rebuild-dialog {
+    width: 420px;
+    text-align: center;
+}
+
+.rebuild-dialog .dialog-header h2 {
+    flex: 1;
+    text-align: center;
+}
+
+.rebuild-dialog .dialog-body {
+    padding: 24px 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+}
+
+.rebuild-dialog-progress-text {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.rebuild-dialog-track {
+    width: 100%;
+    height: 10px;
+    background: var(--bg-tertiary);
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+.rebuild-dialog-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 5px;
+    transition: width 0.3s ease;
+}
+
+.rebuild-dialog-info {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.rebuild-dialog-phase {
+    font-style: italic;
+}
+
+.rebuild-dialog-error {
+    color: var(--text-color);
+    text-align: center;
+}
+
+.rebuild-dialog-error p {
+    margin: 8px 0;
+}
+
+.rebuild-dialog-error-detail {
+    font-size: 13px;
+    color: #d32f2f;
+    word-break: break-word;
+}
+
+[data-theme="dark"] .rebuild-dialog-error-detail {
+    color: #ef5350;
+}
+
+.rebuild-dialog-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.rebuild-dialog-done {
+    color: #2e7d32;
+    font-weight: 600;
+}
+
+[data-theme="dark"] .rebuild-dialog-done {
+    color: #66bb6a;
+}
+
+.rebuild-dialog-done-stats {
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+
+.rebuild-dialog-actions {
+    display: flex;
+    justify-content: center;
+    padding-top: 8px;
+}
+
+/* ===== About Dialog ===== */
+.about-dialog {
+    width: 360px;
+    text-align: center;
+}
+
+.about-dialog .dialog-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 28px 28px 20px;
+}
+
+.about-icon {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+}
+
+.about-name {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.about-version {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.about-desc {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+    max-width: 260px;
+}
+
+.about-links {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.about-links a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.about-links a:hover {
+    text-decoration: underline;
+}
+
+.about-sep {
+    color: var(--text-muted);
+}
+
+.about-actions {
+    display: flex;
+    justify-content: center;
+    padding-top: 6px;
 }
 
 /* ===== Batch Download Dialog ===== */
