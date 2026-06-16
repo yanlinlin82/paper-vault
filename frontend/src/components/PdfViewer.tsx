@@ -131,9 +131,7 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
 
     fetchAnnotations(paperKey, filename).then((data) => {
       if (cancelled) return;
-      if (data && data.annotations) {
-        setStore(data);
-      }
+      setStore(data);
       setAnnLoaded(true);
     });
 

@@ -356,6 +356,20 @@ async def upload_file(
     return {"status": "ok", "name": target.name, "size": len(data)}
 
 
+@app.get("/api/papers/{key}/resources")
+def get_paper_resources(key: str):
+    """Unified resource metadata: files with annotation status."""
+    repo = get_repo()
+    if not repo.exists(key):
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    files = repo.list_files(key)
+    ai_data = repo.load_ai_data(key)
+    annotations_map = ai_data.get("annotations") or {}
+    for f in files:
+        f["has_annotations"] = f["name"] in annotations_map
+    return {"key": key, "files": files}
+
+
 @app.get("/api/papers/{key}/files")
 def list_files(key: str) -> list[dict]:
     repo = get_repo()
@@ -788,7 +802,7 @@ def get_annotations(key: str, filename: str):
     ai_data = repo.load_ai_data(key)
     annotations = (ai_data.get("annotations") or {}).get(filename)
     if annotations is None:
-        return JSONResponse({"error": "No annotations found"}, status_code=404)
+        return {"formatVersion": 1, "annotations": []}
     return annotations
 
 

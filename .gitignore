@@ -4,6 +4,7 @@ __pycache__/
 config.json
 node_modules/
 frontend/dist/
+frontend/public/pdf.worker.min.mjs
 
 # Electron
 out/
