@@ -183,7 +183,14 @@ export default function App() {
       try {
         const offset = page * PAGE_SIZE;
         const params = { ...getFilterParams(), limit: PAGE_SIZE, offset };
+        console.log("[goToPage] fetching with params:", JSON.stringify(params));
         const result = await fetchPapers(params);
+        console.log(
+          "[goToPage] got items:",
+          result.items.length,
+          "total:",
+          result.total,
+        );
         setPapers(result.items);
         setPaperTotal(result.total);
         if (autoSelect === "first" && result.items.length > 0) {
@@ -282,6 +289,7 @@ export default function App() {
       try {
         const progress = await fetchReindexProgress();
         if (!mounted) return;
+        console.log("[reindex] progress:", JSON.stringify(progress));
         setReindexProgress(progress);
         if (progress.status === "building") {
           pollTimer = setTimeout(poll, 1000);
@@ -290,6 +298,9 @@ export default function App() {
           loadPapers();
           loadAllPapers();
           loadStats();
+        } else {
+          // idle — keep polling to detect manual reindex trigger
+          pollTimer = setTimeout(poll, 3000);
         }
       } catch {
         if (mounted) {
@@ -1054,7 +1065,7 @@ export default function App() {
                         checked={labelIncludeSub}
                         onChange={(e) => setLabelIncludeSub(e.target.checked)}
                       />
-                      <span>Sub-labels</span>
+                      <span>Show sub-label papers recursively</span>
                     </label>
                   )}
                   <button

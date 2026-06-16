@@ -345,13 +345,14 @@ class PaperRepository:
         Returns True if data was modified."""
         modified = False
         labels: list[str] = data.get("labels", [])
-        trimmed = [n.strip() for n in labels]
+        # Normalise path segments AND deduplicate
         cleaned: list[str] = []
         seen: set[str] = set()
-        for name in trimmed:
-            if name != "starred" and name not in seen:
-                seen.add(name)
-                cleaned.append(name)
+        for name in labels:
+            normalised = "/".join(s.strip() for s in name.split("/") if s.strip())
+            if normalised != "starred" and normalised not in seen:
+                seen.add(normalised)
+                cleaned.append(normalised)
         if cleaned != labels:
             data["labels"] = cleaned
             modified = True
@@ -359,8 +360,8 @@ class PaperRepository:
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         for key in list(paper_labels.keys()):
             orig = paper_labels[key]
-            trimmed_labels = [lbl.strip() for lbl in orig]
-            deduped = list(dict.fromkeys(trimmed_labels))
+            normalised = ["/".join(s.strip() for s in lbl.split("/") if s.strip()) for lbl in orig]
+            deduped = list(dict.fromkeys(normalised))
             if deduped != orig:
                 paper_labels[key] = deduped
                 modified = True
@@ -381,9 +382,19 @@ class PaperRepository:
         data = self._load_labels_data()
         if self._normalise_label_data(data):
             import logging
+            import threading
 
             logging.warning("list_labels: normalised whitespace in label data, saving.")
             self._save_labels_data(data)
+            # Labels changed — rebuild index asynchronously so stored
+            # label names match the normalised versions used in queries.
+            repo = self
+
+            def _rebuild_worker():
+                repo.db_index.rebuild(repo)
+
+            t = threading.Thread(target=_rebuild_worker, daemon=True)
+            t.start()
 
         label_names: list[str] = data.get("labels", [])
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
