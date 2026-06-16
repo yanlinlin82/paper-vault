@@ -24,7 +24,7 @@ import { fetchAnnotations, saveAnnotations } from "../api";
 // Use the worker file from the public directory.
 // In dev mode Vite serves public/ at the root; in production it is
 // bundled alongside the built frontend.
-pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+pdfjs.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.mjs";
 
 interface Props {
   url: string;
