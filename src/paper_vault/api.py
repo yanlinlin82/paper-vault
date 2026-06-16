@@ -104,7 +104,7 @@ def _sqlite_row_to_dict(row, repo: PaperRepository) -> dict:
     Uses cached fields from the index (has_pdf, has_notes, translated_title, etc.)
     to avoid filesystem I/O for every paper in a list.
     """
-    fields = json.loads(row["fields_json"])
+    fields = json.loads(row["fields_json"]) if row["fields_json"] else {}
     if not fields.get("year") and fields.get("date"):
         import re
 

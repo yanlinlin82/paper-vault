@@ -168,6 +168,7 @@ export default function Sidebar({
   const [labelCreateError, setLabelCreateError] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const collapsedRestored = useRef(false);
+  const collapsedSaved = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -352,6 +353,11 @@ export default function Sidebar({
   // Persist collapsed state to localStorage / Electron IPC (skip initial mount)
   useEffect(() => {
     if (!collapsedRestored.current) return;
+    // Skip saving the initial empty set before restore's re-render takes effect.
+    if (!collapsedSaved.current) {
+      collapsedSaved.current = true;
+      return;
+    }
     const key = "sidebar-collapsed";
     const data = Array.from(collapsed);
     const api = (window as any).electronAPI;

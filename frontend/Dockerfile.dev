@@ -2,13 +2,13 @@ FROM node:20-alpine
 
 WORKDIR /app
 
+# Pre-create public/ before npm install so postinstall can copy pdf worker into it
+RUN mkdir -p public && chmod a+rwX public
+
 # Copy only package.json to leverage Docker cache
 COPY package.json package-lock.json ./
 RUN npm install && npm cache clean --force && \
     chmod -R a+rwX /app/node_modules /app/package.json /app/package-lock.json
-
-# Pre-create public dir and make it writable for the postinstall script at runtime
-RUN mkdir -p public && chmod a+rwX public
 
 EXPOSE 5173
 
