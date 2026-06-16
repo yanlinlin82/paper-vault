@@ -720,12 +720,17 @@ export default function App() {
     setActiveTabId(paper.key);
     touchPaper(paper.key).catch(() => {});
     // Set tab hint for PaperDetail to read
+    const hasPdf = paper.files?.some((f) =>
+      f.name.toLowerCase().endsWith(".pdf"),
+    );
     setPaperTabHint(
       tab === "fulltext"
         ? { leftTab: "fulltext" }
         : tab === "notes"
           ? { sidebarTab: "notes" }
-          : {},
+          : hasPdf
+            ? { leftTab: "fulltext" }
+            : {},
     );
   }, []);
 
