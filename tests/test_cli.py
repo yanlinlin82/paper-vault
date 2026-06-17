@@ -137,3 +137,72 @@ def test_import_and_export(tmp_path: Path, monkeypatch) -> None:
 
     exported = export_file.read_text(encoding="utf-8")
     assert "@article{lee2023," in exported
+
+
+def test_cli_labels_lifecycle(tmp_path: Path, monkeypatch) -> None:
+    """Create, list, assign, rename, delete labels via CLI."""
+    data_dir = tmp_path / "vault-data"
+    monkeypatch.setenv("PAPER_VAULT_DATA_DIR", str(data_dir))
+
+    # Add a paper first
+    add = runner.invoke(
+        app, ["add", "test2024", "--title", "Test", "--author", "Smith", "--year", "2024"]
+    )
+    assert add.exit_code == 0
+
+    # Create label
+    create = runner.invoke(app, ["labels", "create", "review"])
+    assert create.exit_code == 0
+    assert "Created label" in create.output
+
+    # Duplicate create fails
+    dup = runner.invoke(app, ["labels", "create", "review"])
+    assert dup.exit_code != 0
+
+    # List labels
+    lst = runner.invoke(app, ["labels", "list"])
+    assert lst.exit_code == 0
+    assert "review" in lst.output
+
+    # Add label to paper
+    add_label = runner.invoke(app, ["labels", "label-add", "test2024", "review"])
+    assert add_label.exit_code == 0
+
+    # Rename label
+    rename = runner.invoke(app, ["labels", "rename", "review", "peer-review"])
+    assert rename.exit_code == 0
+    assert "Renamed label" in rename.output
+
+    # Remove label from paper
+    remove = runner.invoke(app, ["labels", "remove", "test2024", "peer-review"])
+    assert remove.exit_code == 0
+
+    # Remove already removed (should fail)
+    remove2 = runner.invoke(app, ["labels", "remove", "test2024", "peer-review"])
+    assert remove2.exit_code != 0
+
+    # Delete label
+    delete = runner.invoke(app, ["labels", "delete", "peer-review"])
+    assert delete.exit_code == 0
+
+
+def test_cli_attach_file(tmp_path: Path, monkeypatch) -> None:
+    """Attach a file to a paper via CLI."""
+    data_dir = tmp_path / "vault-data"
+    monkeypatch.setenv("PAPER_VAULT_DATA_DIR", str(data_dir))
+
+    # Add a paper
+    add = runner.invoke(
+        app, ["add", "test2024", "--title", "Test", "--author", "Smith", "--year", "2024"]
+    )
+    assert add.exit_code == 0
+
+    # Create a file to attach
+    src = tmp_path / "attachment.pdf"
+    src.write_bytes(b"%PDF")
+
+    # Attach
+    attach = runner.invoke(app, ["attach", "test2024", str(src)])
+    assert attach.exit_code == 0
+    assert "Attached:" in attach.output
+    assert "attachment.pdf" in attach.output

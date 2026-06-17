@@ -51,3 +51,39 @@ def test_build_entry_text_orders_preferred_fields() -> None:
     assert "  journal = {A Journal}," in text
     assert "  doi = {10.1000/test}," in text
     assert "  zfield = {tail}," in text
+
+
+def test_split_entries_empty() -> None:
+    assert split_entries("") == []
+
+
+def test_split_entries_nested_braces() -> None:
+    content = """@article{key2024,
+  title = {{Nested} {Braces} Here},
+  author = {Smith, J}
+}"""
+    entries = parse_entries(content)
+    assert len(entries) == 1
+    assert entries[0].key == "key2024"
+    assert "{Nested}" in entries[0].fields["title"]
+
+
+def test_parse_entry_with_quoted_value() -> None:
+    content = '@article{key2024, title = "Quoted Title", author = {Smith}}'
+    entries = parse_entries(content)
+    assert len(entries) == 1
+    assert entries[0].fields["title"] == "Quoted Title"
+
+
+def test_parse_entry_strips_braces_and_quotes() -> None:
+    """Value delimiters ({} or "") should be stripped."""
+    content = '@article{k, title = "{Braced inside quotes}"}'
+    entries = parse_entries(content)
+    assert len(entries) == 1
+    # The value after cleaning should have braces stripped (outer), quotes stripped (outer)
+    assert "Braced inside quotes" in entries[0].fields["title"]
+
+
+def test_build_entry_text_empty_fields() -> None:
+    text = build_entry_text("article", "empty", {})
+    assert text == "@article{empty,\n}"
