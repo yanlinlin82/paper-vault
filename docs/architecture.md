@@ -123,15 +123,22 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 |---|---|
 | `cli.py` | Typer-based CLI entry point. Entry: `main()` → `cli.app()` |
 | `api.py` | FastAPI REST API server. Entry: `app` |
-| `repository.py` | `PaperRepository` class — all file I/O and search logic |
+| `repository.py` | `PaperRepository` — coordinator (~480 loc), delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `bibtex.py` | BibTeX parser and text builder |
 | `config.py` | Configuration loading, DeepSeek API key resolution |
-| `doi.py` | CrossRef API client for DOI metadata / PDF download |
 | `lookup.py` | Unified metadata lookup: DOI, arXiv, PMID, PMCID |
 | `downloader.py` | Multi-source PDF downloader with auth detection |
 | `ai.py` | DeepSeek API client (translate, summarize, chat) |
 | `pdf_util.py` | PDF text extraction via pypdf |
+| `db_index.py` | SQLite FTS5 index for fast search (cache over filesystem) |
+| `label_manager.py` | `LabelManager` — label CRUD and paper-label associations |
+| `file_manager.py` | `FileManager` — file upload, metadata, sorting, reordering |
+| `trash_manager.py` | `TrashManager` — trash/restore/permanent-delete lifecycle |
+| `search_service.py` | `SearchService` — filesystem-based search fallback + presets |
+| `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429 |
+| `doi.py` | **Deprecated** — use `lookup.lookup_doi()` instead |
+| `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 
 ### 3.2 CLI (`cli.py`)
 
@@ -203,18 +210,30 @@ FastAPI server with CORS enabled for all origins. Served on port 8000 (configura
 | `GET` | `/api/ai/data/{key}` | Load persisted AI data |
 | `GET` | `/api/config` | Frontend config (data dir paths) |
 
-### 3.4 Repository layer (`repository.py`)
+### 3.4 Repository layer
 
-The `PaperRepository` class is the heart of the data layer. It is initialized with a root path and expects `papers/` and `trash/` subdirectories.
+`PaperRepository` is a **coordinator** that delegates to specialised sub-managers:
+
+```
+PaperRepository
+├── self.labels   → LabelManager     (label CRUD + paper-label mapping)
+├── self.files    → FileManager      (file upload, metadata, sorting)
+├── self.trash    → TrashManager     (trash/restore/permanent-delete)
+├── self.search_svc → SearchService  (filesystem search fallback + presets)
+└── self.db_index → PaperDbIndex     (SQLite FTS5 index cache)
+```
+
+Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 
 **Key design decisions:**
 
-- **File-level search**: `search()` does simple substring matching on concatenated field text. No full-text index.
-- **Labels**: Stored in a single `data/labels.json` file, containing both the label registry and the paper→labels mapping.
+- **File system as source of truth**: The SQLite index (`index.db`) is a cache for fast reads. Every write path simultaneously updates the index via `upsert()`.
+- **Labels**: Stored in `data/labels.json`, containing both the label registry and the paper→labels mapping.
 - **Metadata**: `meta.json` stores runtime-only data (timestamps, star). The canonical bib data is always `meta.bib`.
 - **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
-- **Permissions**: All written files get `chmod 0o666` to allow coexistence between Docker (root) and host user via volume mounts. Errors are non-fatal.
-- **Key deduplication**: When creating a paper with a key that already exists, a numeric suffix (`-1`, `-2`, ...) is automatically appended. Trash restore also deduplicates.
+- **Permissions**: All written files get `chmod 0o666` for Docker/host coexistence. Errors are non-fatal.
+- **Key deduplication**: Letter suffixes (`a`, `b`, …, `z`, `aa`, …) for conflict resolution. Legacy numeric suffixes also detected.
+- **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild.
 
 ### 3.5 Metadata lookup (`lookup.py`)
 
