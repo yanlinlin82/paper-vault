@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import json
 import logging
 import re
-import time
-import urllib.error
 import urllib.request
 from typing import Any
 from xml.etree import ElementTree
 
 from paper_vault.bibtex import BibEntry, build_entry_text
+from paper_vault.http_client import fetch_json, fetch_xml
 
 logger = logging.getLogger(__name__)
 
@@ -61,97 +59,16 @@ def detect_id_type(raw: str) -> tuple[str, str] | None:
 CROSSREF_API = "https://api.crossref.org/works/{doi}"
 
 
-def _fetch_json(url: str) -> dict[str, Any]:
-    return _fetch_with_retry(url, parser="json")
-
-
-def _fetch_xml(url: str) -> str:
-    return _fetch_with_retry(url, parser="xml")
-
-
-_RETRY_DELAYS = [1, 2, 4, 8]  # seconds, for 429 responses
-
-
-def _fetch_with_retry(
-    url: str,
-    parser: str = "json",
-) -> dict[str, Any] | str:
-    """Fetch *url* with automatic retry on 429 (rate limit).
-
-    Uses exponential backoff (1s, 2s, 4s, 8s).  If the response includes a
-    ``Retry-After`` header, that value is used instead (capped at 15s).
-    """
-    last_exc: Exception | None = None
-    for attempt, delay in enumerate(_RETRY_DELAYS):
-        if attempt > 0:
-            time.sleep(delay)
-
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read().decode("utf-8")
-                if parser == "xml":
-                    return data
-                return json.loads(data)
-        except urllib.error.HTTPError as exc:
-            last_exc = exc
-            if exc.code == 429:
-                # Use Retry-After header if present, but cap at 15s
-                retry_after = exc.headers.get("Retry-After")
-                if retry_after:
-                    try:
-                        wait = min(int(retry_after), 15)
-                    except ValueError:
-                        wait = delay
-                else:
-                    wait = delay
-                logger.info(
-                    "Rate limited (429) on %s, retrying in %ds (attempt %d/%d)",
-                    url.split("?")[0],
-                    wait,
-                    attempt + 1,
-                    len(_RETRY_DELAYS),
-                )
-                time.sleep(wait - delay)  # sleep additional time on top of base delay
-                continue
-            # Non-429 HTTP error: propagate immediately
-            raise
-        except (urllib.error.URLError, OSError) as exc:
-            last_exc = exc
-            logger.info(
-                "Network error on %s, retrying in %ds (attempt %d/%d): %s",
-                url.split("?")[0],
-                delay,
-                attempt + 1,
-                len(_RETRY_DELAYS),
-                exc,
-            )
-            continue
-
-    # All retries exhausted
-    raise urllib.error.HTTPError(
-        url=url,
-        code=429,
-        msg="Rate limited after all retries"
-        if isinstance(last_exc, urllib.error.HTTPError) and last_exc.code == 429
-        else "Request failed",
-        hdrs={},
-        fp=None,  # type: ignore[arg-type]
-    ) from last_exc
-
-
 def _crossref_message_to_entry(message: dict[str, Any]) -> BibEntry:
     """Convert a CrossRef message dict to a BibEntry."""
     key = _generate_key(message)
     entry_type = _map_crossref_type(message.get("type", ""))
     fields: dict[str, str] = {}
 
-    # Title
     titles = message.get("title", [])
     if titles:
         fields["title"] = _clean_text(titles[0])
 
-    # Authors
     authors = message.get("author", [])
     author_parts: list[str] = []
     for author in authors:
@@ -162,7 +79,6 @@ def _crossref_message_to_entry(message: dict[str, Any]) -> BibEntry:
     if author_parts:
         fields["author"] = " and ".join(author_parts)
 
-    # Year
     date_parts = (
         message.get("published-print", {}).get("date-parts")
         or message.get("published-online", {}).get("date-parts")
@@ -173,7 +89,6 @@ def _crossref_message_to_entry(message: dict[str, Any]) -> BibEntry:
     if date_parts and date_parts[0]:
         fields["year"] = str(date_parts[0][0])
 
-    # Journal / container
     containers = message.get("container-title", [])
     if containers:
         fields["journal"] = containers[0]
@@ -181,11 +96,9 @@ def _crossref_message_to_entry(message: dict[str, Any]) -> BibEntry:
     doi = message.get("DOI", "")
     if doi:
         fields["doi"] = doi
-
     url = message.get("URL", "")
     if url:
         fields["url"] = url
-
     if message.get("volume"):
         fields["volume"] = str(message["volume"])
     if message.get("issue"):
@@ -194,7 +107,6 @@ def _crossref_message_to_entry(message: dict[str, Any]) -> BibEntry:
         fields["pages"] = str(message["page"])
     if message.get("publisher"):
         fields["publisher"] = str(message["publisher"])
-
     abstract = message.get("abstract", "")
     if abstract:
         fields["abstract"] = _clean_text(abstract)
@@ -257,7 +169,7 @@ def _clean_text(text: str) -> str:
 def lookup_doi(doi: str) -> BibEntry:
     """Look up a DOI via CrossRef and return a BibEntry."""
     url = CROSSREF_API.format(doi=urllib.request.quote(doi, safe=""))
-    data = _fetch_json(url)
+    data = fetch_json(url)
     message = data.get("message", {})
     return _crossref_message_to_entry(message)
 
@@ -350,7 +262,7 @@ def lookup_arxiv(arxiv_id: str) -> BibEntry:
     """
     try:
         url = ARXIV_API.format(id=arxiv_id)
-        xml_text = _fetch_xml(url)
+        xml_text = fetch_xml(url)
     except Exception:
         logger.info("arXiv API unavailable for %s, falling back to HTML scraping", arxiv_id)
         return _arxiv_lookup_via_abs_page(arxiv_id)
@@ -450,7 +362,7 @@ NCBI_SUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
 
 def _ncbi_fetch_summary(db: str, id_: str) -> dict[str, Any]:
     url = f"{NCBI_SUMMARY}?db={db}&id={id_}&retmode=json"
-    data = _fetch_json(url)
+    data = fetch_json(url)
     result = data.get("result", {})
     items = result.get(id_, result.get("uids", []))
     if isinstance(items, dict):

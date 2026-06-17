@@ -61,7 +61,7 @@ def test_cli_add_via_doi(tmp_path: Path, monkeypatch) -> None:
         "link": [],
     }
 
-    with patch("paper_vault.lookup._fetch_json") as mock_fetch:
+    with patch("paper_vault.lookup.fetch_json") as mock_fetch:
         mock_fetch.return_value = {"message": mock_message}
 
         result = runner.invoke(app, ["add", "10.1000/great-paper"])
@@ -93,7 +93,7 @@ def test_cli_add_via_doi_with_explicit_key(tmp_path: Path, monkeypatch) -> None:
         "link": [],
     }
 
-    with patch("paper_vault.lookup._fetch_json") as mock_fetch:
+    with patch("paper_vault.lookup.fetch_json") as mock_fetch:
         mock_fetch.return_value = {"message": mock_message}
 
         result = runner.invoke(
