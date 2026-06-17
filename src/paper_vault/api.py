@@ -271,7 +271,7 @@ def list_papers(
             if rec is not None:
                 try:
                     items.append(to_api_dict(rec, repo))
-                except Exception:
+                except (OSError, json.JSONDecodeError, LookupError):
                     logging.exception("Skipping corrupt paper %s", k)
         return {"items": items, "total": total}
 
@@ -295,7 +295,7 @@ def list_papers(
     for row in rows:
         try:
             items.append(to_api_dict(row, repo))
-        except Exception:
+        except (KeyError, OSError, json.JSONDecodeError):
             logging.exception("Skipping corrupt index row %s", row["key"] if row else "?")
             continue
     return {"items": items, "total": total}
@@ -608,7 +608,7 @@ def create_paper(data: dict) -> dict:
                 result = download_paper_pdf(entry, repo.files_dir(key))
                 if result.get("status") == "ok":
                     repo.db_index.sync_file_info(key, repo)
-            except Exception:
+            except (OSError, PermissionError, json.JSONDecodeError):
                 logging.exception("PDF download failed for %s", key)
 
     repo.db_index.upsert(key, repo)

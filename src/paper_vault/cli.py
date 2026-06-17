@@ -266,9 +266,9 @@ def show(key: str) -> None:
     for name in sorted(rec.fields):
         typer.echo(f"{name}: {rec.fields[name]}")
 
-    meta_file = repo.meta_file(key)
+    meta_path = repo.bib_file_path(key)
     files_dir = repo.files_dir(key)
-    typer.echo(f"meta: {meta_file}")
+    typer.echo(f"meta: {meta_path}")
     typer.echo(f"files: {files_dir}")
 
 
