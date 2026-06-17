@@ -2699,11 +2699,12 @@ body,
 .search-bar {
     width: 33.33vw;
     min-width: 200px;
+    position: relative;
 }
 
 .search-bar input {
     width: 100%;
-    padding: 5px 10px;
+    padding: 5px 5px 5px 5px;
     border: 1px solid var(--border-color);
     border-radius: 4px;
     font-size: 12px;
@@ -2711,6 +2712,11 @@ body,
     color: var(--text-primary);
     outline: none;
     transition: border-color 0.15s;
+    box-sizing: border-box;
+    /* Remove browser-default search styling */
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
 }
 
 .search-bar input:focus {
