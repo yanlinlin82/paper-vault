@@ -275,6 +275,10 @@ Model names change. Make this configurable via `config.json`.
 | 2.7 | ✅ Done | (no new tests needed, existing pass) |
 | 3.1 db_index | ✅ Done | 20 tests in `test_db_index.py` |
 | 3.2 lookup | ✅ Done | 32 tests in `test_lookup.py` |
+| 3.3 downloader | ✅ Done | 21 tests in `test_downloader.py` |
+| 3.4 api endpoints | ✅ Done | 13 tests added to `test_api.py` |
+| 3.5 cli commands | ✅ Done | 2 tests added to `test_cli.py` |
+| 3.6 ai/config/pdf_util/bibtex | ✅ Done | 12 tests in 4 new files |
 
 ### Phase 1: Bug Fixes (urgency: critical)
 

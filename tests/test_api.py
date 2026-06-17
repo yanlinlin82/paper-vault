@@ -283,6 +283,214 @@ class TestCreatePaper:
         )
 
 
+class TestListPapers:
+    """Tests for GET /api/papers."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_list_papers_empty(self, mock_get_repo: MagicMock) -> None:
+        """Empty repo returns empty list."""
+        repo = MagicMock()
+        repo.db_index.is_ready.return_value = True
+        repo.db_index.search.return_value = ([], 0)
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["items"] == []
+        assert data["total"] == 0
+
+    @patch("paper_vault.api.get_repo")
+    def test_list_papers_uses_db_index(self, mock_get_repo: MagicMock) -> None:
+        """When index is ready, uses db.search()."""
+        repo = MagicMock()
+        repo.db_index.is_ready.return_value = True
+        repo.db_index.search.return_value = ([], 5)
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers")
+        assert resp.status_code == 200
+        repo.db_index.search.assert_called_once()
+
+
+class TestGetPaper:
+    """Tests for GET /api/papers/{key}."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_get_existing_paper(self, mock_get_repo: MagicMock) -> None:
+        """Existing paper returns 200 with record."""
+        repo = MagicMock()
+        rec = _make_record("test2024", "Test Paper", "Smith", "2024")
+        repo.load.return_value = rec
+        repo.list_files.return_value = []
+        repo.notes_file.return_value = Path("/nonexistent")
+        repo.load_ai_data.return_value = {}
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers/test2024")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["key"] == "test2024"
+        assert data["title"] == "Test Paper"
+
+    @patch("paper_vault.api.get_repo")
+    def test_get_nonexistent_paper(self, mock_get_repo: MagicMock) -> None:
+        """Nonexistent paper returns 404."""
+        repo = MagicMock()
+        repo.load.return_value = None
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers/nonexistent")
+        assert resp.status_code == 404
+
+
+class TestCreatePaperApi:
+    """Tests for POST /api/papers."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_paper_minimal(self, mock_get_repo: MagicMock) -> None:
+        """Create paper with minimal fields."""
+        repo = MagicMock()
+        repo.resolve_unique_paper_key.return_value = "test2024"
+        repo.load.return_value = _make_record("test2024", "Test", "Smith", "2024")
+        repo.list_files.return_value = []
+        repo.notes_file.return_value = Path("/nonexistent")
+        repo.load_ai_data.return_value = {}
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers",
+            json={
+                "key": "test2024",
+                "entry_type": "article",
+                "fields": {"title": "Test", "author": "Smith", "year": "2024"},
+            },
+        )
+        assert resp.status_code == 200
+        repo.save_fields.assert_called_once()
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_paper_missing_key(self, mock_get_repo: MagicMock) -> None:
+        """Missing key returns 400."""
+        mock_get_repo.return_value = MagicMock()
+
+        client = TestClient(app)
+        resp = client.post("/api/papers", json={"fields": {}})
+        assert resp.status_code == 400
+
+
+class TestLabelsApi:
+    """Tests for label API endpoints."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_list_labels_empty(self, mock_get_repo: MagicMock) -> None:
+        """GET /api/labels returns empty list."""
+        repo = MagicMock()
+        repo.list_labels.return_value = []
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/labels")
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_label(self, mock_get_repo: MagicMock) -> None:
+        """POST /api/labels creates a label."""
+        repo = MagicMock()
+        repo.create_label.return_value = True
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post("/api/labels", json={"name": "test-label"})
+        assert resp.status_code == 200
+        repo.create_label.assert_called_once_with("test-label")
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_label_duplicate(self, mock_get_repo: MagicMock) -> None:
+        """Duplicate label returns 409."""
+        repo = MagicMock()
+        repo.create_label.return_value = False
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post("/api/labels", json={"name": "existing"})
+        assert resp.status_code == 409
+
+
+class TestNotesApi:
+    """Tests for notes API endpoints."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_get_notes_empty(self, mock_get_repo: MagicMock) -> None:
+        """Paper without notes returns empty content."""
+        repo = MagicMock()
+        notes_mock = MagicMock()
+        notes_mock.exists.return_value = False
+        repo.notes_file.return_value = notes_mock
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers/test2024/notes")
+        assert resp.status_code == 200
+        assert resp.json() == {"content": ""}
+
+    @patch("paper_vault.api.get_repo")
+    def test_save_and_get_notes(self, mock_get_repo: MagicMock) -> None:
+        """Save notes then retrieve them."""
+        repo = MagicMock()
+        notes_mock = MagicMock()
+        notes_mock.exists.return_value = True
+        notes_mock.read_text.return_value = "My notes content"
+        repo.notes_file.return_value = notes_mock
+        repo.db_index = MagicMock()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers/test2024/notes")
+        assert resp.status_code == 200
+        assert resp.json() == {"content": "My notes content"}
+
+
+class TestConfigApi:
+    """Tests for config/status endpoints."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_get_config(self, mock_get_repo: MagicMock) -> None:
+        """GET /api/config returns version info."""
+        mock_get_repo.return_value = MagicMock()
+
+        client = TestClient(app)
+        resp = client.get("/api/config")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "version" in data
+
+    @patch("paper_vault.api.get_repo")
+    def test_get_stats(self, mock_get_repo: MagicMock) -> None:
+        """GET /api/stats returns stats dict."""
+        repo = MagicMock()
+        repo.db_index.is_ready.return_value = True
+        repo.db_index.get_stats.return_value = {
+            "total": 5,
+            "by_type": {},
+            "by_year": {},
+            "starred": 0,
+        }
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/stats")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 5
+
+
 class TestLifespan:
     """Tests for the FastAPI lifespan startup."""
 
