@@ -7,7 +7,7 @@ export default function SearchBar({ value, onChange }: Props) {
   return (
     <div className="search-bar">
       <input
-        type="text"
+        type="search"
         placeholder="Search papers..."
         value={value}
         onChange={(e) => onChange(e.target.value)}
