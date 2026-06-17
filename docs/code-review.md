@@ -395,14 +395,14 @@ def test_rebuild_creates_fts_index(tmp_path):
 
 Estimated effort: 2-3 days
 
-| # | Task | Priority | Notes |
-|---|------|----------|-------|
-| 4.1 | Rename `_meta_file` / `meta_file` to disambiguate | Medium | Search all callers |
-| 4.2 | Replace bare `except Exception` with specific types | High | Pair with Phase 1 bug fixes |
-| 4.3 | Replace `shell=True` with `shlex.split` | Medium | `config.py` only |
-| 4.4 | Make `DEEPSEEK_MODEL` configurable via `config.json` | Low | Requires config schema update |
-| 4.5 | Add FastAPI `Depends` dependency for `get_repo` | Medium | Part of Phase 2.4 |
-| 4.6 | Update `architecture.md` to reflect refactored structure | Medium | After Phases 1-2 |
+| # | Task | Status |
+|---|------|--------|
+| 4.1 | Rename `_meta_file` / `meta_file` to disambiguate | ✅ |
+| 4.2 | Replace bare `except Exception` with specific types | ✅ (critical paths) |
+| 4.3 | Replace `shell=True` with `shlex.split` | ✅ |
+| 4.4 | Make `DEEPSEEK_MODEL` configurable via `config.json` | ⬜ |
+| 4.5 | Add FastAPI `Depends` dependency for `get_repo` | ⬜ |
+| 4.6 | Update `architecture.md` to reflect refactored structure | ⬜ |
 
 ---
 

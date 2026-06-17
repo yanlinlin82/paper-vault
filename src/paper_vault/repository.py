@@ -67,11 +67,11 @@ class PaperRepository:
 
     # ── Paper metadata (meta.json) ────────────────────────────
 
-    def _meta_file(self, key: str) -> Path:
+    def _meta_json_path(self, key: str) -> Path:
         return self.key_dir(key) / "meta.json"
 
     def _load_meta(self, key: str) -> dict:
-        path = self._meta_file(key)
+        path = self._meta_json_path(key)
         if not path.exists():
             return {}
         try:
@@ -81,7 +81,7 @@ class PaperRepository:
 
     def _save_meta(self, key: str, data: dict) -> bool:
         """Save meta.json for a paper. Returns True on success."""
-        path = self._meta_file(key)
+        path = self._meta_json_path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             path.write_text(
@@ -105,7 +105,7 @@ class PaperRepository:
     def key_dir(self, key: str) -> Path:
         return self.papers_dir / key
 
-    def meta_file(self, key: str) -> Path:
+    def bib_file_path(self, key: str) -> Path:
         return self.key_dir(key) / "meta.bib"
 
     def files_dir(self, key: str) -> Path:
@@ -122,7 +122,7 @@ class PaperRepository:
         return sorted(keys)
 
     def exists(self, key: str) -> bool:
-        return self.meta_file(key).exists()
+        return self.bib_file_path(key).exists()
 
     def resolve_unique_paper_key(self, key: str) -> str:
         """Return a unique paper key by resolving conflicts in the
@@ -134,16 +134,16 @@ class PaperRepository:
         return _resolve_unique_key(key, self.papers_dir)
 
     def save_entry(self, entry: BibEntry, overwrite: bool = True) -> bool:
+        bib_path = self.bib_file_path(entry.key)
         key_dir = self.key_dir(entry.key)
         key_dir.mkdir(parents=True, exist_ok=True)
-        meta_file = self.meta_file(entry.key)
 
-        is_new = not meta_file.exists()
+        is_new = not bib_path.exists()
 
-        if meta_file.exists() and not overwrite:
+        if bib_path.exists() and not overwrite:
             return False
 
-        meta_file.write_text(entry.raw.strip() + "\n", encoding="utf-8")
+        bib_path.write_text(entry.raw.strip() + "\n", encoding="utf-8")
 
         # Set added_at timestamp for new papers
         if is_new:
@@ -167,17 +167,17 @@ class PaperRepository:
     def save_fields(
         self, key: str, entry_type: str, fields: dict[str, str], overwrite: bool = True
     ) -> bool:
+        bib_path = self.bib_file_path(key)
         key_dir = self.key_dir(key)
         key_dir.mkdir(parents=True, exist_ok=True)
-        meta_file = self.meta_file(key)
 
-        is_new = not meta_file.exists()
+        is_new = not bib_path.exists()
 
-        if meta_file.exists() and not overwrite:
+        if bib_path.exists() and not overwrite:
             return False
 
         text = build_entry_text(entry_type=entry_type, key=key, fields=fields)
-        meta_file.write_text(text + "\n", encoding="utf-8")
+        bib_path.write_text(text + "\n", encoding="utf-8")
 
         if is_new:
             now = datetime.now(UTC).isoformat()
@@ -189,11 +189,11 @@ class PaperRepository:
         return True
 
     def load(self, key: str) -> PaperRecord | None:
-        meta_file = self.meta_file(key)
-        if not meta_file.exists():
+        bib_path = self.bib_file_path(key)
+        if not bib_path.exists():
             return None
 
-        raw = meta_file.read_text(encoding="utf-8")
+        raw = bib_path.read_text(encoding="utf-8")
         entries = parse_entries(raw)
         if not entries:
             return None
@@ -205,9 +205,8 @@ class PaperRepository:
         # Use the .bib file mtime — it reflects the original creation time
         # and is never touched by update_last_read.
         if added_at is None:
-            bib_file = meta_file
-            if bib_file.exists():
-                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=UTC)
+            if bib_path.exists():
+                mtime = datetime.fromtimestamp(bib_path.stat().st_mtime, tz=UTC)
                 added_at = mtime.isoformat()
                 meta["added_at"] = added_at
                 self._save_meta(key, meta)
@@ -304,7 +303,7 @@ class PaperRepository:
     def set_star(self, key: str, color: str) -> bool:
         """Set the star color for a paper. Returns True if saved."""
         meta = self._load_meta(key)
-        if not meta and not self._meta_file(key).parent.exists():
+        if not meta and not self._meta_json_path(key).parent.exists():
             return False
         meta["star"] = color
         saved = self._save_meta(key, meta)
@@ -337,9 +336,9 @@ class PaperRepository:
         meta["last_read_at"] = datetime.now(UTC).isoformat()
         # Backfill added_at from bib file before saving, so we never lose it
         if "added_at" not in meta:
-            bib_file = self.meta_file(key)
-            if bib_file.exists():
-                mtime = datetime.fromtimestamp(bib_file.stat().st_mtime, tz=UTC)
+            bib_path = self.bib_file_path(key)
+            if bib_path.exists():
+                mtime = datetime.fromtimestamp(bib_path.stat().st_mtime, tz=UTC)
                 meta["added_at"] = mtime.isoformat()
         saved = self._save_meta(key, meta)
         if saved:
