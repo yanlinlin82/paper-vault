@@ -1,0 +1,102 @@
+"""Shared HTTP client with retry logic for Paper Vault.
+
+Provides JSON/XML fetching with automatic retry on rate limits (429)
+and transient network errors, using exponential backoff.
+
+Usage::
+
+    from paper_vault.http_client import fetch_json, fetch_xml
+
+    data = fetch_json("https://api.crossref.org/works/10.1000/test")
+    xml_text = fetch_xml("https://export.arxiv.org/oai2?verb=GetRecord")
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+import urllib.error
+import urllib.request
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
+
+_RETRY_DELAYS = [1, 2, 4, 8]  # seconds, for 429 responses
+
+
+def fetch_json(url: str) -> dict[str, Any]:
+    """Fetch a JSON response from *url* with retry on 429/network errors."""
+    return _fetch_with_retry(url, parser="json")
+
+
+def fetch_xml(url: str) -> str:
+    """Fetch an XML response from *url* with retry on 429/network errors."""
+    return _fetch_with_retry(url, parser="xml")
+
+
+def _fetch_with_retry(
+    url: str,
+    parser: str = "json",
+) -> dict[str, Any] | str:
+    """Fetch *url* with automatic retry on 429 (rate limit).
+
+    Uses exponential backoff (1s, 2s, 4s, 8s).  If the response includes a
+    ``Retry-After`` header, that value is used instead (capped at 15s).
+    """
+    last_exc: Exception | None = None
+    for attempt, delay in enumerate(_RETRY_DELAYS):
+        if attempt > 0:
+            time.sleep(delay)
+
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read().decode("utf-8")
+                if parser == "xml":
+                    return data
+                return json.loads(data)
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code == 429:
+                retry_after = exc.headers.get("Retry-After")
+                if retry_after:
+                    try:
+                        wait = min(int(retry_after), 15)
+                    except ValueError:
+                        wait = delay
+                else:
+                    wait = delay
+                logger.info(
+                    "Rate limited (429) on %s, retrying in %ds (attempt %d/%d)",
+                    url.split("?")[0],
+                    wait,
+                    attempt + 1,
+                    len(_RETRY_DELAYS),
+                )
+                time.sleep(wait - delay)
+                continue
+            raise
+        except (urllib.error.URLError, OSError) as exc:
+            last_exc = exc
+            logger.info(
+                "Network error on %s, retrying in %ds (attempt %d/%d): %s",
+                url.split("?")[0],
+                delay,
+                attempt + 1,
+                len(_RETRY_DELAYS),
+                exc,
+            )
+            continue
+
+    raise urllib.error.HTTPError(
+        url=url,
+        code=429,
+        msg="Rate limited after all retries"
+        if isinstance(last_exc, urllib.error.HTTPError) and last_exc.code == 429
+        else "Request failed",
+        hdrs={},
+        fp=None,
+    ) from last_exc

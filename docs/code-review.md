@@ -265,7 +265,7 @@ Model names change. Make this configurable via `config.json`.
 | 1.2 | ✅ Done | `test_ai_translate_no_paper_key`, `test_ai_summarize_no_paper_key`, `test_ai_chat_no_paper_key` |
 | 1.3 | ❌ False alarm (not a bug) | None |
 | 1.4 | ✅ Done | `test_startup_initializes_repo` |
-| 1.5 | ⬜ Pending | None |
+| 1.5 | ✅ Done | (existing tests updated) |
 | 2.1 | ✅ Done | 35 tests in `test_label_manager.py` |
 | 2.2 | ✅ Done | 22 tests in `test_file_manager.py` |
 | 2.3 | ✅ Done | 15 tests in `test_trash_manager.py` |

@@ -170,7 +170,7 @@ class TestCleanText:
 class TestLookupDoi:
     """DOI lookup (mocked network)."""
 
-    @patch("paper_vault.lookup._fetch_json")
+    @patch("paper_vault.lookup.fetch_json")
     def test_lookup_doi(self, mock_fetch) -> None:
         mock_fetch.return_value = {
             "message": {
@@ -186,7 +186,7 @@ class TestLookupDoi:
         assert entry.fields["title"] == "DOI Paper"
         mock_fetch.assert_called_once()
 
-    @patch("paper_vault.lookup._fetch_json")
+    @patch("paper_vault.lookup.fetch_json")
     def test_lookup_doi_network_error(self, mock_fetch) -> None:
         from urllib.error import HTTPError
 
@@ -206,7 +206,7 @@ class TestLookupDoi:
 class TestLookupArxiv:
     """arXiv lookup (mocked network)."""
 
-    @patch("paper_vault.lookup._fetch_xml", side_effect=Exception("API down"))
+    @patch("paper_vault.lookup.fetch_xml", side_effect=Exception("API down"))
     @patch("paper_vault.lookup._arxiv_lookup_via_abs_page")
     def test_lookup_arxiv(self, mock_abs, mock_xml) -> None:
         mock_abs.return_value = BibEntry(
@@ -226,7 +226,7 @@ class TestLookupPmid:
 
     @patch("paper_vault.lookup.lookup_doi")
     @patch("paper_vault.lookup._ncbi_fetch_summary")
-    @patch("paper_vault.lookup._fetch_xml")
+    @patch("paper_vault.lookup.fetch_xml")
     def test_lookup_pmid(self, mock_xml, mock_summary, mock_lookup_doi) -> None:
         mock_xml.return_value = """<?xml version="1.0"?>
         <eSummaryResult>
