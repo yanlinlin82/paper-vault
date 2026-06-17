@@ -1,6 +1,7 @@
 {
   "deepseek": {
     "api_key": "",
-    "api_key_command": ""
+    "api_key_command": "",
+    "model": "deepseek-v4-flash"
   }
 }

@@ -14,7 +14,7 @@ DEEPSEEK_MODEL = "deepseek-v4-flash"
 Role = Literal["system", "user", "assistant"]
 
 
-def _get_api_key() -> str:
+def _get_config():
     cfg = load_deepseek_config()
     if cfg is None:
         raise RuntimeError(
@@ -22,7 +22,10 @@ def _get_api_key() -> str:
             "Create ~/.config/paper-vault/config.json with "
             "'deepseek.api_key' or 'deepseek.api_key_command'."
         )
-    return cfg.api_key
+    return cfg
+
+
+DEFAULT_MODEL = "deepseek-v4-flash"
 
 
 def _call_deepseek(
@@ -31,11 +34,11 @@ def _call_deepseek(
     temperature: float = 0.3,
     max_tokens: int = 2048,
 ) -> str:
-    api_key = _get_api_key()
+    cfg = _get_config()
 
     body = json.dumps(
         {
-            "model": DEEPSEEK_MODEL,
+            "model": cfg.model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -47,7 +50,7 @@ def _call_deepseek(
         data=body,
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
+            "Authorization": f"Bearer {cfg.api_key}",
         },
         method="POST",
     )

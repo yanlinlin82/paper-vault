@@ -10,10 +10,11 @@ from pathlib import Path
 
 @dataclass(slots=True)
 class DeepSeekConfig:
-    """Resolved DeepSeek API key and its source description."""
+    """Resolved DeepSeek API configuration."""
 
     api_key: str
     source: str  # "direct" or "command"
+    model: str = "deepseek-v4-flash"  # model name, configurable via deepseek.model
 
 
 @dataclass(slots=True)
@@ -74,10 +75,12 @@ def load_deepseek_config() -> DeepSeekConfig | None:
     if not ds:
         return None
 
+    model = (ds.get("model") or "").strip() or "deepseek-v4-flash"
+
     # 1. Direct key
     direct_key = (ds.get("api_key") or "").strip()
     if direct_key:
-        return DeepSeekConfig(api_key=direct_key, source="direct")
+        return DeepSeekConfig(api_key=direct_key, source="direct", model=model)
 
     # 2. Command-based key (e.g. "pass show api/deepseek")
     command = (ds.get("api_key_command") or "").strip()
@@ -96,7 +99,7 @@ def load_deepseek_config() -> DeepSeekConfig | None:
             key = result.stdout.strip()
             if not key:
                 raise RuntimeError("Command produced empty output")
-            return DeepSeekConfig(api_key=key, source=f"command: {command}")
+            return DeepSeekConfig(api_key=key, source=f"command: {command}", model=model)
         except subprocess.TimeoutExpired as e:
             raise RuntimeError(f"Command timed out: {command}") from e
 

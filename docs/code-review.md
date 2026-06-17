@@ -400,9 +400,9 @@ Estimated effort: 2-3 days
 | 4.1 | Rename `_meta_file` / `meta_file` to disambiguate | ✅ |
 | 4.2 | Replace bare `except Exception` with specific types | ✅ (critical paths) |
 | 4.3 | Replace `shell=True` with `shlex.split` | ✅ |
-| 4.4 | Make `DEEPSEEK_MODEL` configurable via `config.json` | ⬜ |
-| 4.5 | Add FastAPI `Depends` dependency for `get_repo` | ⬜ |
-| 4.6 | Update `architecture.md` to reflect refactored structure | ⬜ |
+| 4.4 | Make `DEEPSEEK_MODEL` configurable via `config.json` | ✅ |
+| 4.5 | Add FastAPI `Depends` dependency for `get_repo` | ⬜ Skipped (not worth churn) |
+| 4.6 | Update `architecture.md` to reflect refactored structure | ✅ |
 
 ---
 
