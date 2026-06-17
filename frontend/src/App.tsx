@@ -242,13 +242,21 @@ export default function App() {
   const PAGE_SIZE = 25;
 
   const goToPage = useCallback(
-    async (page: number, autoSelect?: "first" | "last") => {
+    async (
+      page: number,
+      autoSelect?: "first" | "last",
+      skipSearch?: boolean,
+    ) => {
       if (page < 0) return;
       setCurrentPage(page);
       setLoading(true);
       try {
         const offset = page * PAGE_SIZE;
-        const params = { ...getFilterParams(), limit: PAGE_SIZE, offset };
+        const filterParams = getFilterParams();
+        if (skipSearch) {
+          delete filterParams.query;
+        }
+        const params = { ...filterParams, limit: PAGE_SIZE, offset };
         console.log("[goToPage] fetching with params:", JSON.stringify(params));
         const result = await fetchPapers(params);
         console.log(
@@ -1595,13 +1603,17 @@ export default function App() {
           onClose={() => setShowAddDialog(false)}
           onAdded={async (key: string) => {
             setShowAddDialog(false);
+            setSearchQuery("");
             // If currently filtering by a label, assign it so the paper appears here
             if (filterLabel) {
               try {
                 await addPaperLabel(key, filterLabel);
               } catch {}
             }
-            await handleRefreshAll();
+            // Reload without search filter, then select the new paper
+            await goToPage(0, undefined, true);
+            await loadAllPapers();
+            await loadStats();
             setSelectedKey(key);
           }}
         />
