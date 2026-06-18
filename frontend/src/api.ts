@@ -1,6 +1,8 @@
 import type {
   AnnotationStore,
   FileInfo,
+  InboxEntry,
+  InboxRule,
   LabelInfo,
   Paper,
   Stats,
@@ -457,6 +459,7 @@ export interface AppConfig {
   localDataDirHost: string;
   canOpenFolder: boolean;
   version: string;
+  pubmedDataDir: string;
 }
 
 let _configCache: AppConfig | null = null;
@@ -606,6 +609,223 @@ export async function startReindex(): Promise<{
 
 export async function fetchReindexProgress(): Promise<ReindexProgress> {
   const res = await fetch(`${BASE}/reindex/progress`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// ── Inbox ──────────────────────────────────────────────────────
+
+export interface InboxRulesResponse {
+  items: InboxRule[];
+}
+
+export async function fetchInboxRules(): Promise<InboxRulesResponse> {
+  const res = await fetch(`${BASE}/inbox/rules`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function createInboxRule(data: {
+  type: string;
+  value: string;
+  label_name?: string;
+  memo?: string;
+}): Promise<{ success: boolean; id: number }> {
+  const res = await fetch(`${BASE}/inbox/rules`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function deleteInboxRule(
+  id: number,
+): Promise<{ success: boolean }> {
+  const res = await fetch(`${BASE}/inbox/rules/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export interface InboxEntriesResponse {
+  items: InboxEntry[];
+  total: number;
+  all_total: number;
+  unread_total: number;
+  read_total: number;
+  limit: number;
+  offset: number;
+}
+
+export async function fetchInboxEntries(params?: {
+  status?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<InboxEntriesResponse> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set("status", params.status);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.offset) qs.set("offset", String(params.offset));
+  const res = await fetch(`${BASE}/inbox/entries?${qs}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchInboxEntry(id: number): Promise<InboxEntry> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function markInboxEntryRead(
+  id: number,
+): Promise<{ success: boolean; id: number }> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}/mark-read`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function restoreInboxEntry(
+  id: number,
+): Promise<{ success: boolean; id: number }> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}/restore`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function addInboxEntryToLibrary(
+  id: number,
+): Promise<{ success: boolean; key: string; paper?: Paper }> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}/add-to-library`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function inboxFetch(data?: {
+  since_days?: number | null;
+  rule_ids?: number[];
+}): Promise<{ success: boolean; task_id: string }> {
+  const res = await fetch(`${BASE}/inbox/fetch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      since_days: data?.since_days !== undefined ? data.since_days : 1,
+      rule_ids: data?.rule_ids ?? null,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export interface InboxFetchProgress {
+  status: "running" | "done" | "error";
+  logs: string[];
+  total_articles: number;
+  matched: number;
+  skipped_files: number;
+  started_at?: number;
+  error?: string;
+}
+
+export async function inboxFetchProgress(
+  taskId: string,
+): Promise<InboxFetchProgress> {
+  const res = await fetch(`${BASE}/inbox/fetch-progress/${taskId}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function inboxFetchCleanup(
+  taskId: string,
+): Promise<{ success: boolean }> {
+  const res = await fetch(`${BASE}/inbox/fetch-cleanup/${taskId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function setPubmedDataDir(
+  dir: string,
+): Promise<{ success: boolean; pubmed_data_dir: string }> {
+  const res = await fetch(`${BASE}/config/pubmed-data-dir`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pubmed_data_dir: dir }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchInboxStats(): Promise<{
+  total: number;
+  unread: number;
+}> {
+  const res = await fetch(`${BASE}/inbox/stats`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function translateInboxTitle(
+  id: number,
+  title: string,
+): Promise<{ translated_title: string }> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}/translate-title`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function translateInboxAbstract(
+  id: number,
+  abstract: string,
+): Promise<{ translated_abstract: string }> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}/translate-abstract`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ abstract }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchScanRecords(): Promise<{
+  items: Array<{
+    source: string;
+    scanned_at: string;
+    num_articles: number;
+    num_matched: number;
+    success: number;
+  }>;
+}> {
+  const res = await fetch(`${BASE}/inbox/scan-records`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

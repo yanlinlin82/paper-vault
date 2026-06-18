@@ -91,6 +91,40 @@ export interface LabelInfo {
   color?: string | null;
 }
 
+/* ===== Inbox types ===== */
+
+export interface InboxRule {
+  id: number;
+  type: string;
+  value: string;
+  label_name: string;
+  memo: string;
+  created_at: string;
+}
+
+export interface InboxEntry {
+  id: number;
+  pmid: string;
+  doi: string;
+  title: string;
+  journal: string;
+  pub_year: number | null;
+  authors: string;
+  published_date: string;
+  abstract: string;
+  keywords: string;
+  urls: string;
+  source: string;
+  matched_rule_ids: string;
+  is_read: number;
+  added_to_library: number;
+  library_key: string;
+  created_at: string;
+  read_at: string | null;
+  translated_title: string;
+  translated_abstract: string;
+}
+
 export interface Stats {
   total: number;
   by_type: Record<string, number>;

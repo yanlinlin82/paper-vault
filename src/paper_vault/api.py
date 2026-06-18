@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import urllib.error
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -20,8 +21,9 @@ from pydantic import BaseModel
 from paper_vault import __version__
 from paper_vault.ai import chat_about_paper, summarize_paper, translate_title_abstract
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
-from paper_vault.config import load_deepseek_config
+from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf
+from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import find_pdf_file
@@ -63,6 +65,16 @@ LOCAL_DATA_DIR = os.getenv("PAPER_VAULT_LOCAL_DATA_DIR", "")
 _reindex_thread: threading.Thread | None = None
 _repo_instance: PaperRepository | None = None
 _repo_lock = threading.Lock()
+
+# Global inbox store
+_inbox_store: InboxStore | None = None
+
+
+def get_inbox_store() -> InboxStore:
+    global _inbox_store
+    if _inbox_store is None:
+        _inbox_store = InboxStore(DATA_DIR)
+    return _inbox_store
 
 
 def get_repo() -> PaperRepository:
@@ -158,7 +170,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
     if source["has_pdf"]:
         pdf_name = _find_pdf_filename(repo, source["key"])
         files_cache.append({"name": pdf_name or "fulltext.pdf", "size": 0, "sort_order": 0})
-    elif source["file_count"] > 0:
+    elif (source["file_count"] or 0) > 0:
         files_cache.append({"name": "(files)", "size": 0, "sort_order": 0})
     return {
         "key": source["key"],
@@ -898,12 +910,38 @@ def save_notes(key: str, data: dict):
 
 @app.get("/api/config")
 def get_config():
+    pubmed_dir = ""
+    config_path = find_config_file()
+    if config_path and config_path.exists():
+        try:
+            raw = json.loads(config_path.read_text(encoding="utf-8"))
+            pubmed_dir = (raw.get("pubmed_data_dir") or "").strip()
+        except (json.JSONDecodeError, OSError):
+            pass
     return {
         "localDataDir": LOCAL_DATA_DIR,
         "localDataDirHost": str(Path(LOCAL_DATA_DIR).resolve()) if LOCAL_DATA_DIR else "",
         "canOpenFolder": bool(LOCAL_DATA_DIR),
         "version": __version__,
+        "pubmedDataDir": pubmed_dir,
     }
+
+
+@app.post("/api/config/pubmed-data-dir")
+def set_pubmed_data_dir(data: dict):
+    """Set pubmed_data_dir in config.json."""
+    config_path = find_config_file()
+    if config_path is None:
+        return JSONResponse({"error": "Config file not found"}, status_code=400)
+    try:
+        raw = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        raw = {}
+
+    new_dir = (data.get("pubmed_data_dir") or "").strip()
+    raw["pubmed_data_dir"] = new_dir
+    config_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"success": True, "pubmed_data_dir": new_dir}
 
 
 # ── AI ─────────────────────────────────────────────────────────
@@ -1019,6 +1057,352 @@ def start_reindex():
 def reindex_progress():
     repo = get_repo()
     return repo.db_index.progress.snapshot()
+
+
+# ── Inbox ─────────────────────────────────────────────────────
+
+
+@app.get("/api/inbox/stats")
+def inbox_stats():
+    """Get inbox entry counts."""
+    return get_inbox_store().get_counts()
+
+
+@app.get("/api/inbox/rules")
+def list_inbox_rules():
+    """List all inbox rules."""
+    return {"items": get_inbox_store().list_rules()}
+
+
+class CreateInboxRuleRequest(BaseModel):
+    type: str
+    value: str
+    label_name: str = ""
+    memo: str = ""
+
+
+@app.post("/api/inbox/rules")
+def create_inbox_rule(data: CreateInboxRuleRequest):
+    """Create a new inbox rule."""
+    store = get_inbox_store()
+    if data.type not in {"keyword", "author", "affiliation", "journal", "cite"}:
+        return JSONResponse({"error": "Invalid rule type"}, status_code=400)
+    if not data.value.strip():
+        return JSONResponse({"error": "Value is required"}, status_code=400)
+    rule_id = store.create_rule(
+        rule_type=data.type,
+        value=data.value.strip(),
+        label_name=data.label_name.strip(),
+        memo=data.memo.strip(),
+    )
+    return {"success": True, "id": rule_id}
+
+
+@app.delete("/api/inbox/rules/{rule_id}")
+def delete_inbox_rule(rule_id: int):
+    """Delete an inbox rule."""
+    ok = get_inbox_store().delete_rule(rule_id)
+    if not ok:
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
+    return {"success": True}
+
+
+@app.get("/api/inbox/entries")
+def list_inbox_entries(
+    status: str = "all",
+    limit: int = 200,
+    offset: int = 0,
+):
+    """List inbox entries with optional status filter."""
+    store = get_inbox_store()
+    is_read = None if status == "all" else (status == "read")
+    items, total = store.list_entries(
+        is_read=is_read,
+        limit=min(limit, 500),
+        offset=offset,
+    )
+    # Count totals
+    all_items, _ = store.list_entries(limit=0)
+    all_total = len(all_items)
+    unread_items, _ = store.list_entries(is_read=False, limit=0)
+    unread_total = len(unread_items)
+    read_items, _ = store.list_entries(is_read=True, limit=0)
+    read_total = len(read_items)
+    return {
+        "items": items,
+        "total": total,
+        "all_total": all_total,
+        "unread_total": unread_total,
+        "read_total": read_total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@app.get("/api/inbox/entries/{entry_id}")
+def get_inbox_entry(entry_id: int):
+    """Get a single inbox entry with full details."""
+    entry = get_inbox_store().get_entry(entry_id)
+    if entry is None:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+    return entry
+
+
+@app.post("/api/inbox/entries/{entry_id}/mark-read")
+def mark_inbox_entry_read(entry_id: int):
+    """Mark an inbox entry as read."""
+    ok = get_inbox_store().mark_read(entry_id)
+    if not ok:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+    return {"success": True, "id": entry_id}
+
+
+@app.post("/api/inbox/entries/{entry_id}/restore")
+def restore_inbox_entry(entry_id: int):
+    """Restore an inbox entry to unread."""
+    ok = get_inbox_store().restore_entry(entry_id)
+    if not ok:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+    return {"success": True, "id": entry_id}
+
+
+@app.post("/api/inbox/entries/{entry_id}/add-to-library")
+def add_inbox_entry_to_library(entry_id: int):
+    """Add an inbox entry's paper to the main library."""
+    store = get_inbox_store()
+    repo = get_repo()
+    entry = store.get_entry(entry_id)
+    if entry is None:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+    if entry["added_to_library"]:
+        return JSONResponse({"error": "Already added to library"}, status_code=409)
+
+    title = entry["title"] or "Untitled"
+    year = str(entry["pub_year"] or "")
+    author = (entry["authors"] or "").split("\n")[0] if entry["authors"] else ""
+    pmid = entry["pmid"] or ""
+    doi = entry["doi"] or ""
+
+    # Build a BibTeX key from authors + year + title
+    key_parts = []
+    if author:
+        last_name = author.split()[-1] if author.split() else "Unknown"
+        key_parts.append(last_name.lower())
+    if year:
+        key_parts.append(year)
+    if title:
+        # Use first few significant words
+        words = [w for w in title.split() if len(w) > 3][:3]
+        if words:
+            key_parts.append("".join(w.lower() for w in words))
+        else:
+            key_parts.append("paper")
+    raw_key = "_".join(key_parts) if key_parts else "inbox_paper"
+
+    key = repo.resolve_unique_paper_key(raw_key)
+
+    fields: dict[str, str] = {
+        "title": title,
+    }
+    if year:
+        fields["year"] = year
+    if author:
+        fields["author"] = entry["authors"]  # type: ignore[assignment]
+    if doi:
+        fields["doi"] = doi
+    if pmid:
+        fields["pmid"] = pmid
+    if entry["journal"]:
+        fields["journal"] = entry["journal"]
+    if entry["abstract"]:
+        fields["abstract"] = entry["abstract"]
+    if entry["urls"]:
+        fields["url"] = entry["urls"].split("\n")[0]
+
+    repo.save_fields(key, "article", fields, overwrite=True)
+    repo.db_index.upsert(key, repo)
+
+    store.mark_added_to_library(entry_id, key)
+
+    rec = repo.load(key)
+    return {"success": True, "key": key, "paper": to_api_dict(rec, repo) if rec else None}
+
+
+# ── Inbox Translation ───────────────────────────────────────
+
+
+class InboxTranslateTitleRequest(BaseModel):
+    title: str
+
+
+class InboxTranslateAbstractRequest(BaseModel):
+    abstract: str
+
+
+@app.post("/api/inbox/entries/{entry_id}/translate-title")
+def inbox_translate_title(entry_id: int, data: InboxTranslateTitleRequest):
+    """Translate an inbox entry's title and save the result."""
+    store = get_inbox_store()
+    entry = store.get_entry(entry_id)
+    if entry is None:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+
+    from paper_vault.ai import translate_title_abstract
+
+    result = translate_title_abstract(title=data.title, abstract="", target_lang="zh")
+    translated_title = (result.get("title") or "").strip()
+    store.update_translation(entry_id, translated_title=translated_title)
+    return {"translated_title": translated_title}
+
+
+@app.post("/api/inbox/entries/{entry_id}/translate-abstract")
+def inbox_translate_abstract(entry_id: int, data: InboxTranslateAbstractRequest):
+    """Translate an inbox entry's abstract and save the result."""
+    store = get_inbox_store()
+    entry = store.get_entry(entry_id)
+    if entry is None:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+
+    from paper_vault.ai import translate_title_abstract
+
+    result = translate_title_abstract(title="", abstract=data.abstract, target_lang="zh")
+    translated_abstract = (result.get("abstract") or "").strip()
+    store.update_translation(entry_id, translated_abstract=translated_abstract)
+    return {"translated_abstract": translated_abstract}
+
+
+# ── In-memory scan task state ────────────────────────────────
+
+_inbox_scan_tasks: dict[str, dict] = {}
+_inbox_scan_lock = threading.Lock()
+
+
+class FetchInboxRequest(BaseModel):
+    since_days: int | None = 3
+    rule_ids: list[int] | None = None
+
+
+@app.post("/api/inbox/fetch")
+def inbox_fetch(data: FetchInboxRequest):
+    """Start an inbox scan in the background and return a task_id."""
+    store = get_inbox_store()
+
+    config_path = find_config_file()
+    if config_path is None:
+        return JSONResponse({"error": "Config file not found"}, status_code=400)
+    try:
+        raw = json.loads(config_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return JSONResponse({"error": "Cannot read config file"}, status_code=400)
+
+    pubmed_dir = (raw.get("pubmed_data_dir") or "").strip()
+    if not pubmed_dir:
+        return JSONResponse({"error": "pubmed_data_dir not configured"}, status_code=400)
+    if not os.path.isdir(pubmed_dir):
+        return JSONResponse({"error": f"Directory not found: {pubmed_dir}"}, status_code=400)
+
+    all_rules = store.list_rules()
+    if not all_rules:
+        return JSONResponse({"error": "No inbox rules defined"}, status_code=400)
+
+    # Filter rules if specific IDs provided
+    if data.rule_ids:
+        rule_ids_set = set(data.rule_ids)
+        rules = [r for r in all_rules if r["id"] in rule_ids_set]
+        if not rules:
+            return JSONResponse({"error": "No matching rules found"}, status_code=400)
+    else:
+        rules = all_rules
+
+    task_id = uuid.uuid4().hex[:12]
+
+    task_state = {
+        "status": "running",
+        "logs": [],
+        "total_articles": 0,
+        "matched": 0,
+        "skipped_files": 0,
+        "started_at": time.time(),
+    }
+    with _inbox_scan_lock:
+        _inbox_scan_tasks[task_id] = task_state
+
+    def log_callback(msg: str) -> None:
+        with _inbox_scan_lock:
+            if task_id in _inbox_scan_tasks:
+                _inbox_scan_tasks[task_id]["logs"].append(msg)
+
+    def run_scan():
+        try:
+            from paper_vault.inbox_scanner import InboxScanner
+
+            scanner = InboxScanner(store)
+            result = scanner.scan_all(
+                pubmed_dir=pubmed_dir,
+                rules=[
+                    {
+                        "id": r["id"],
+                        "type": r["type"],
+                        "value": r["value"],
+                        "label_name": r["label_name"],
+                    }
+                    for r in rules
+                ],
+                prefer="updatefiles",
+                latest_count=0,
+                since_days=data.since_days,
+                force_rescan=False,
+                log_callback=log_callback,
+            )
+            with _inbox_scan_lock:
+                if task_id in _inbox_scan_tasks:
+                    _inbox_scan_tasks[task_id]["status"] = "done"
+                    _inbox_scan_tasks[task_id]["total_articles"] = result["total"]
+                    _inbox_scan_tasks[task_id]["matched"] = result["matched"]
+                    _inbox_scan_tasks[task_id]["skipped_files"] = result["skipped_files"]
+        except Exception as e:
+            log_callback(f"\nERROR: {e}")
+            with _inbox_scan_lock:
+                if task_id in _inbox_scan_tasks:
+                    _inbox_scan_tasks[task_id]["status"] = "error"
+                    _inbox_scan_tasks[task_id]["error"] = str(e)
+
+    thread = threading.Thread(target=run_scan, daemon=True)
+    thread.start()
+
+    return {"success": True, "task_id": task_id}
+
+
+@app.get("/api/inbox/fetch-progress/{task_id}")
+def inbox_fetch_progress(task_id: str):
+    """Get the current progress of a fetch task."""
+    with _inbox_scan_lock:
+        task = _inbox_scan_tasks.get(task_id)
+    if task is None:
+        return JSONResponse({"error": "Task not found"}, status_code=404)
+    return {
+        "status": task["status"],
+        "logs": task["logs"][-200:],  # last 200 lines
+        "total_articles": task["total_articles"],
+        "matched": task["matched"],
+        "skipped_files": task["skipped_files"],
+        "started_at": task.get("started_at"),
+        "error": task.get("error"),
+    }
+
+
+@app.post("/api/inbox/fetch-cleanup/{task_id}")
+def inbox_fetch_cleanup(task_id: str):
+    """Remove a completed fetch task from memory."""
+    with _inbox_scan_lock:
+        _inbox_scan_tasks.pop(task_id, None)
+    return {"success": True}
+
+
+@app.get("/api/inbox/scan-records")
+def list_scan_records():
+    """List scan history records."""
+    return {"items": get_inbox_store().list_scan_records(limit=50)}
 
 
 # ── Helpers ────────────────────────────────────────────────────
