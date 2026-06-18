@@ -16,6 +16,7 @@ import {
   startReindex,
   fetchReindexProgress,
   fetchConfig,
+  fetchInboxStats,
   addPaperLabel,
 } from "./api";
 import type { ReindexProgress } from "./api";
@@ -33,6 +34,7 @@ import LabelManagerDialog from "./components/LabelManagerDialog";
 import ResizableHandle from "./components/ResizableHandle";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
+import Inbox from "./components/Inbox";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -130,6 +132,7 @@ export default function App() {
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
+  const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
   );
@@ -339,9 +342,14 @@ export default function App() {
 
   const loadStats = useCallback(async () => {
     try {
-      const [s, t] = await Promise.all([fetchStats(), fetchTrashStats()]);
+      const [s, t, inboxStats] = await Promise.all([
+        fetchStats(),
+        fetchTrashStats(),
+        fetchInboxStats().catch(() => ({ total: 0, unread: 0 })),
+      ]);
       setStats(s);
       setTrashCount(t.total);
+      setInboxUnreadCount(inboxStats.unread);
     } catch {
       // ignore
     }
@@ -354,6 +362,15 @@ export default function App() {
     loadAllPapers();
     loadStats();
   }, [loadPapers, loadAllPapers, loadStats]);
+
+  // Refresh inbox stats when switching to inbox view
+  useEffect(() => {
+    if (view === "inbox") {
+      fetchInboxStats()
+        .then((s) => setInboxUnreadCount(s.unread))
+        .catch(() => {});
+    }
+  }, [view]);
 
   useEffect(() => {
     fetchConfig()
@@ -1244,6 +1261,7 @@ export default function App() {
             <Sidebar
               stats={stats}
               view={view}
+              inboxUnreadCount={inboxUnreadCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
@@ -1270,12 +1288,52 @@ export default function App() {
               onYearChange={setCalendarYear}
             />
           </>
+        ) : view === "inbox" ? (
+          /* 📥📥📥📥📥 Inbox view 📥📥📥📥📥 */
+          <>
+            <Sidebar
+              stats={stats}
+              view={view}
+              inboxUnreadCount={inboxUnreadCount}
+              trashCount={trashCount}
+              filterYear={filterYear}
+              filterType={filterType}
+              filterLabel={filterLabel}
+              filterPreset={filterPreset}
+              onFilterYear={setFilterYear}
+              onFilterType={setFilterType}
+              onFilterLabel={setFilterLabel}
+              onFilterPreset={setFilterPreset}
+              onViewChange={handleViewChange}
+              onManageLabels={() => setShowLabelManager(true)}
+              labelIncludeSub={labelIncludeSub}
+              onLabelIncludeSubChange={setLabelIncludeSub}
+              style={{ width: sidebarWidth }}
+            />
+            <ResizableHandle
+              onResize={(delta) =>
+                setSidebarWidth((w) =>
+                  Math.max(MIN_SIDEBAR, Math.min(MAX_SIDEBAR, w + delta)),
+                )
+              }
+            />
+            <div className="library-main-area">
+              <Inbox
+                onLocateInLibrary={(key) => {
+                  setView("library");
+                  setSelectedKey(key);
+                  setActiveTabId("library");
+                }}
+              />
+            </div>
+          </>
         ) : activeTabId === "library" ? (
           /* ⭐⭐⭐⭐⭐ Library layout: sidebar + content ⭐⭐⭐⭐⭐ */
           <>
             <Sidebar
               stats={stats}
               view={view}
+              inboxUnreadCount={inboxUnreadCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}

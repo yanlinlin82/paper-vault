@@ -1,0 +1,436 @@
+.inbox-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+}
+
+/* ── Toolbar ─────────────────────────────────────────────────── */
+
+.inbox-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+    gap: 0.75rem;
+    flex-shrink: 0;
+    background: var(--surface);
+}
+
+.inbox-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.inbox-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.inbox-selected-count {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+/* ── Status chips ────────────────────────────────────────────── */
+
+.status-filter-group {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.status-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.8rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.status-chip:hover {
+    background: var(--hover);
+}
+
+.status-chip-active {
+    background: var(--primary);
+    color: var(--on-primary);
+    border-color: var(--primary);
+}
+
+.status-count {
+    font-size: 0.7rem;
+    opacity: 0.7;
+}
+
+/* ── Fetch result ────────────────────────────────────────────── */
+
+.inbox-fetch-result {
+    padding: 0.5rem 1rem;
+    background: var(--surface-hover);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+/* ── Status bar ──────────────────────────────────────────────── */
+
+.inbox-status-bar {
+    padding: 0.35rem 1rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+/* ── Entries list ────────────────────────────────────────────── */
+
+.inbox-entries-list {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.inbox-entry-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 1rem;
+    border-bottom: 1px solid var(--border-subtle);
+    cursor: pointer;
+    user-select: none;
+}
+
+.inbox-entry-row:hover {
+    background: var(--hover);
+}
+
+.inbox-entry-row.entry-selected {
+    background: var(--hover);
+}
+
+.inbox-entry-row.entry-unread {
+    background: var(--surface);
+}
+
+.entry-checkbox {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.entry-checkbox input[type="checkbox"] {
+    margin: 0;
+    cursor: pointer;
+}
+
+.entry-dot {
+    width: 12px;
+    text-align: center;
+    flex-shrink: 0;
+    font-size: 0.7rem;
+}
+
+.dot-unread {
+    color: var(--primary);
+}
+
+.dot-read {
+    color: transparent;
+}
+
+.entry-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.entry-title {
+    font-size: 0.9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.title-unread {
+    font-weight: 600;
+}
+
+.entry-preview {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.entry-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.entry-date {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    min-width: 3rem;
+    text-align: right;
+}
+
+.entry-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.entry-library-badge {
+    font-size: 0.7rem;
+    padding: 0.15rem 0.4rem;
+    border-radius: 4px;
+    background: var(--surface-hover);
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+/* ── Detail overlay ──────────────────────────────────────────── */
+
+.inbox-detail-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.inbox-detail-title {
+    color: var(--text);
+}
+
+.inbox-detail-authors {
+    color: var(--text);
+}
+
+.inbox-detail-abstract p {
+    color: var(--text);
+}
+
+.inbox-detail {
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 1.5rem;
+    max-width: 700px;
+    width: 90%;
+    max-height: 80vh;
+    overflow-y: auto;
+    position: relative;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.inbox-detail-close {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.75rem;
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.inbox-detail-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.1rem;
+    padding-right: 2rem;
+}
+
+.inbox-detail-authors {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin: 0 0 0.5rem;
+}
+
+.inbox-detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-bottom: 0.75rem;
+}
+
+.inbox-detail-keywords {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-bottom: 0.75rem;
+}
+
+.inbox-detail-keyword {
+    font-size: 0.75rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 8px;
+    background: var(--surface-hover);
+    color: var(--text-secondary);
+}
+
+.inbox-detail-abstract {
+    margin-bottom: 0.75rem;
+}
+
+.inbox-detail-abstract h3 {
+    font-size: 0.85rem;
+    margin: 0 0 0.3rem;
+}
+
+.inbox-detail-abstract p {
+    font-size: 0.85rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+.inbox-detail-urls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.inbox-detail-urls a {
+    font-size: 0.8rem;
+    color: var(--primary);
+    text-decoration: none;
+    word-break: break-all;
+}
+
+.inbox-detail-urls a:hover {
+    text-decoration: underline;
+}
+
+/* ── Detail tabs ────────────────────────────────────────────── */
+
+.inbox-detail-tabs {
+    display: flex;
+    gap: 0;
+    margin-bottom: 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.inbox-detail-tab {
+    padding: 0.35rem 0.75rem;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+}
+
+.inbox-detail-tab:hover {
+    color: var(--text-primary);
+}
+
+.inbox-detail-tab-active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+
+.inbox-detail-translating {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.inbox-detail-abstract-content {
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.inbox-detail-abstract-content p {
+    margin: 0;
+}
+
+/* ── Entry translated title ─────────────────────────────────── */
+
+.entry-translated-title {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.entry-translate-btn {
+    font-size: 0.7rem;
+    padding: 0.1rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    align-self: flex-start;
+}
+
+.entry-translate-btn:hover {
+    background: var(--hover-bg);
+}
+
+.entry-translate-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* ── Matched rule labels ────────────────────────────────────── */
+
+.entry-matched-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    margin-top: 0.1rem;
+}
+
+.entry-matched-label {
+    font-size: 0.65rem;
+    padding: 0.05rem 0.35rem;
+    border-radius: 4px;
+    background: var(--bg-selected);
+    color: var(--accent);
+    white-space: nowrap;
+}
+
+/* ── Pagination ─────────────────────────────────────────────── */
+
+.inbox-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 0.5rem 1rem;
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+    background: var(--surface);
+}
+
+.inbox-page-info {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.inbox-total-count {
+    color: var(--text);
+}

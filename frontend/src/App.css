@@ -26,6 +26,17 @@
     --hover-bg: #e8e8e8;
     --active-bg: #cce5ff;
     --text-color: #1a1a1a;
+
+    /* Inbox / FetchDialog / RulesEditor aliases */
+    --surface: var(--bg-primary);
+    --surface-hover: var(--hover-bg);
+    --text: var(--text-primary);
+    --hover: var(--hover-bg);
+    --primary: var(--accent);
+    --on-primary: #ffffff;
+    --primary-soft: var(--active-bg);
+    --border-subtle: var(--border);
+    --success: #22c55e;
 }
 
 [data-theme="dark"] {
@@ -47,6 +58,17 @@
     --hover-bg: #333333;
     --active-bg: #1a3a5c;
     --text-color: #e0e0e0;
+
+    /* Inbox / FetchDialog / RulesEditor aliases */
+    --surface: var(--bg-primary);
+    --surface-hover: var(--hover-bg);
+    --text: var(--text-primary);
+    --hover: var(--hover-bg);
+    --primary: var(--accent);
+    --on-primary: #e0e0e0;
+    --primary-soft: var(--active-bg);
+    --border-subtle: var(--border);
+    --success: #22c55e;
 }
 
 *,
@@ -215,7 +237,13 @@ body,
 }
 
 .sidebar-section {
+    padding-bottom: 4px;
     margin-bottom: 4px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.sidebar-section:last-child {
+    border-bottom: none;
 }
 
 .sidebar-section-title {

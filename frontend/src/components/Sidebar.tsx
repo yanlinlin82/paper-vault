@@ -13,7 +13,8 @@ import LabelContextMenu from "./LabelContextMenu";
 
 interface Props {
   stats: Stats | null;
-  view: "library" | "trash" | "calendar";
+  view: "library" | "trash" | "calendar" | "inbox";
+  inboxUnreadCount: number;
   trashCount: number;
   filterYear: string | null;
   filterType: string | null;
@@ -23,7 +24,7 @@ interface Props {
   onFilterType: (type: string | null) => void;
   onFilterLabel: (label: string | null) => void;
   onFilterPreset: (preset: string | null) => void;
-  onViewChange: (view: "library" | "trash" | "calendar") => void;
+  onViewChange: (view: "library" | "trash" | "calendar" | "inbox") => void;
   onManageLabels?: () => void;
   labelIncludeSub?: boolean;
   onLabelIncludeSubChange?: (v: boolean) => void;
@@ -133,6 +134,7 @@ function buildTree(labels: LabelInfo[]): TreeNode[] {
 export default function Sidebar({
   stats,
   view,
+  inboxUnreadCount,
   trashCount,
   filterYear,
   filterType,
@@ -463,6 +465,19 @@ export default function Sidebar({
 
   return (
     <aside className="sidebar" style={style}>
+      {/* Inbox */}
+      <div className="sidebar-section">
+        <button
+          className={`sidebar-item ${view === "inbox" ? "active" : ""}`}
+          onClick={() => onViewChange("inbox")}
+        >
+          <span>Inbox</span>
+          {inboxUnreadCount > 0 && (
+            <span className="count">{inboxUnreadCount}</span>
+          )}
+        </button>
+      </div>
+
       {/* Library */}
       <div className="sidebar-section">
         <button
@@ -500,7 +515,10 @@ export default function Sidebar({
           <span>Trash</span>
           {trashCount > 0 && <span className="count">{trashCount}</span>}
         </button>
-        <div className="sidebar-divider" />
+      </div>
+
+      {/* Calendar */}
+      <div className="sidebar-section">
         <button
           className={`sidebar-item ${view === "calendar" ? "active" : ""}`}
           onClick={handleCalendarClick}

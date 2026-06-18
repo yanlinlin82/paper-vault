@@ -1,0 +1,318 @@
+"""File-based storage for Inbox rules, entries, and scan records.
+
+All data is stored as JSON files in <data_dir>/inbox/:
+  rules.json       — list of rule objects
+  entries.json     — list of entry objects
+  scan_records.json — list of scan record objects
+
+This avoids SQLite schema migration issues.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()  # noqa: UP017
+
+
+class InboxStore:
+    """File-based store for inbox data."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self._root = data_dir / "inbox"
+        self._root.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._rules: list[dict[str, Any]] = []
+        self._entries: list[dict[str, Any]] = []
+        self._scan_records: list[dict[str, Any]] = []
+        self._next_rule_id = 1
+        self._next_entry_id = 1
+        self._load()
+
+    # ── I/O ────────────────────────────────────────────────────
+
+    def _rules_path(self) -> Path:
+        return self._root / "rules.json"
+
+    def _entries_path(self) -> Path:
+        return self._root / "entries.json"
+
+    def _scan_records_path(self) -> Path:
+        return self._root / "scan_records.json"
+
+    def _load(self) -> None:
+        """Load all data from JSON files."""
+        rules_file = self._rules_path()
+        if rules_file.exists():
+            try:
+                data = json.loads(rules_file.read_text(encoding="utf-8"))
+                self._rules = data.get("rules", [])
+                self._next_rule_id = data.get("next_id", 1)
+            except (json.JSONDecodeError, OSError):
+                self._rules = []
+
+        entries_file = self._entries_path()
+        if entries_file.exists():
+            try:
+                data = json.loads(entries_file.read_text(encoding="utf-8"))
+                self._entries = data.get("entries", [])
+                self._next_entry_id = data.get("next_id", 1)
+            except (json.JSONDecodeError, OSError):
+                self._entries = []
+
+        scan_file = self._scan_records_path()
+        if scan_file.exists():
+            try:
+                self._scan_records = json.loads(scan_file.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                self._scan_records = []
+
+    def _save_rules(self) -> None:
+        self._rules_path().write_text(
+            json.dumps(
+                {"next_id": self._next_rule_id, "rules": self._rules},
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+    def _save_entries(self) -> None:
+        self._entries_path().write_text(
+            json.dumps(
+                {"next_id": self._next_entry_id, "entries": self._entries},
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+    def _save_scan_records(self) -> None:
+        self._scan_records_path().write_text(
+            json.dumps(self._scan_records, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    # ── Rules ──────────────────────────────────────────────────
+
+    def list_rules(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._rules)
+
+    def create_rule(self, rule_type: str, value: str, label_name: str = "", memo: str = "") -> int:
+        with self._lock:
+            rule_id = self._next_rule_id
+            self._next_rule_id += 1
+            self._rules.append(
+                {
+                    "id": rule_id,
+                    "type": rule_type,
+                    "value": value,
+                    "label_name": label_name,
+                    "memo": memo,
+                    "created_at": _now(),
+                }
+            )
+            self._save_rules()
+            return rule_id
+
+    def delete_rule(self, rule_id: int) -> bool:
+        with self._lock:
+            for i, r in enumerate(self._rules):
+                if r["id"] == rule_id:
+                    self._rules.pop(i)
+                    self._save_rules()
+                    return True
+            return False
+
+    def update_rule(self, rule_id: int, **kwargs) -> bool:
+        with self._lock:
+            for r in self._rules:
+                if r["id"] == rule_id:
+                    r.update(kwargs)
+                    self._save_rules()
+                    return True
+            return False
+
+    # ── Entries ────────────────────────────────────────────────
+
+    def list_entries(
+        self,
+        is_read: bool | None = None,
+        added_to_library: bool | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        with self._lock:
+            filtered = list(self._entries)
+            if is_read is not None:
+                filtered = [e for e in filtered if e.get("is_read") == (1 if is_read else 0)]
+            if added_to_library is not None:
+                filtered = [
+                    e
+                    for e in filtered
+                    if e.get("added_to_library") == (1 if added_to_library else 0)
+                ]
+            # Sort by created_at descending, then by id descending
+            filtered.sort(key=lambda e: (e.get("created_at", ""), e.get("id", 0)), reverse=True)
+            total = len(filtered)
+            page = filtered[offset : offset + limit]
+            return page, total
+
+    def get_entry(self, entry_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            for e in self._entries:
+                if e["id"] == entry_id:
+                    return dict(e)
+            return None
+
+    def get_entry_by_pmid(self, pmid: str) -> dict[str, Any] | None:
+        with self._lock:
+            for e in self._entries:
+                if e.get("pmid") == pmid:
+                    return dict(e)
+            return None
+
+    def upsert_entry(self, entry: dict[str, Any]) -> int:
+        """Insert or update an entry. Matching is by pmid."""
+        pmid = entry.get("pmid", "")
+        with self._lock:
+            # Try to find existing by pmid
+            for existing in self._entries:
+                if pmid and existing.get("pmid") == pmid:
+                    existing.update(entry)
+                    existing["id"] = existing["id"]
+                    self._save_entries()
+                    return existing["id"]
+
+            # New entry
+            entry_id = self._next_entry_id
+            self._next_entry_id += 1
+            entry["id"] = entry_id
+            if "created_at" not in entry or not entry["created_at"]:
+                entry["created_at"] = _now()
+            for field in [
+                "pmid",
+                "doi",
+                "title",
+                "journal",
+                "authors",
+                "published_date",
+                "abstract",
+                "keywords",
+                "urls",
+                "source",
+                "matched_rule_ids",
+                "translated_title",
+                "translated_abstract",
+            ]:
+                entry.setdefault(field, "")
+            for field in ["pub_year", "is_read", "added_to_library"]:
+                entry.setdefault(field, 0)
+            entry.setdefault("library_key", "")
+            entry.setdefault("read_at", None)
+            self._entries.append(entry)
+            self._save_entries()
+            return entry_id
+
+    def mark_read(self, entry_id: int) -> bool:
+        with self._lock:
+            for e in self._entries:
+                if e["id"] == entry_id:
+                    e["is_read"] = 1
+                    e["read_at"] = _now()
+                    self._save_entries()
+                    return True
+            return False
+
+    def restore_entry(self, entry_id: int) -> bool:
+        with self._lock:
+            for e in self._entries:
+                if e["id"] == entry_id:
+                    e["is_read"] = 0
+                    e["read_at"] = None
+                    self._save_entries()
+                    return True
+            return False
+
+    def mark_added_to_library(self, entry_id: int, library_key: str) -> bool:
+        with self._lock:
+            for e in self._entries:
+                if e["id"] == entry_id:
+                    e["added_to_library"] = 1
+                    e["library_key"] = library_key
+                    e["added_to_library_at"] = _now()
+                    self._save_entries()
+                    return True
+            return False
+
+    def update_translation(
+        self, entry_id: int, translated_title: str = "", translated_abstract: str = ""
+    ) -> bool:
+        with self._lock:
+            for e in self._entries:
+                if e["id"] == entry_id:
+                    if translated_title:
+                        e["translated_title"] = translated_title
+                    if translated_abstract:
+                        e["translated_abstract"] = translated_abstract
+                    self._save_entries()
+                    return True
+            return False
+
+    def get_counts(self) -> dict[str, int]:
+        with self._lock:
+            total = len(self._entries)
+            unread = sum(1 for e in self._entries if not e.get("is_read"))
+            return {"total": total, "unread": unread}
+
+    # ── Scan Records ───────────────────────────────────────────
+
+    def get_scan_record(self, source: str) -> dict[str, Any] | None:
+        with self._lock:
+            for r in self._scan_records:
+                if r.get("source") == source:
+                    return dict(r)
+            return None
+
+    def upsert_scan_record(
+        self, source: str, num_articles: int, num_matched: int, success: bool
+    ) -> None:
+        with self._lock:
+            for r in self._scan_records:
+                if r.get("source") == source:
+                    r.update(
+                        {
+                            "scanned_at": _now(),
+                            "num_articles": num_articles,
+                            "num_matched": num_matched,
+                            "success": 1 if success else 0,
+                        }
+                    )
+                    self._save_scan_records()
+                    return
+            self._scan_records.append(
+                {
+                    "source": source,
+                    "scanned_at": _now(),
+                    "num_articles": num_articles,
+                    "num_matched": num_matched,
+                    "success": 1 if success else 0,
+                }
+            )
+            self._save_scan_records()
+
+    def list_scan_records(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            sorted_records = sorted(
+                self._scan_records,
+                key=lambda r: r.get("scanned_at", ""),
+                reverse=True,
+            )
+            return sorted_records[:limit]
