@@ -1110,14 +1110,17 @@ def delete_inbox_rule(rule_id: int):
 @app.get("/api/inbox/entries")
 def list_inbox_entries(
     status: str = "all",
+    query: str = "",
     limit: int = 200,
     offset: int = 0,
 ):
-    """List inbox entries with optional status filter."""
+    """List inbox entries with optional status filter and search query."""
     store = get_inbox_store()
     is_read = None if status == "all" else (status == "read")
+    q = query.strip() or None
     items, total = store.list_entries(
         is_read=is_read,
+        query=q,
         limit=min(limit, 500),
         offset=offset,
     )
