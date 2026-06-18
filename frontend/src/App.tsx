@@ -1075,7 +1075,10 @@ export default function App() {
             >
               <button
                 className="app-tab"
-                onClick={() => setActiveTabId(tab.key)}
+                onClick={() => {
+                  setActiveTabId(tab.key);
+                  setView("library");
+                }}
               >
                 {tab.title}
               </button>
