@@ -302,7 +302,8 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
 
   const canLookup =
     idInput.trim().length > 0 && status !== "loading" && status !== "saving";
-  const showPreview = status === "preview" && preview !== null;
+  const showPreview =
+    (status === "preview" || status === "saving") && preview !== null;
 
   return (
     <div className="dialog-overlay">
