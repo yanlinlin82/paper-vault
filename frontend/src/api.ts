@@ -663,11 +663,13 @@ export interface InboxEntriesResponse {
 
 export async function fetchInboxEntries(params?: {
   status?: string;
+  query?: string;
   limit?: number;
   offset?: number;
 }): Promise<InboxEntriesResponse> {
   const qs = new URLSearchParams();
   if (params?.status) qs.set("status", params.status);
+  if (params?.query) qs.set("query", params.query);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.offset) qs.set("offset", String(params.offset));
   const res = await fetch(`${BASE}/inbox/entries?${qs}`);

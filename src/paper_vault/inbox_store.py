@@ -146,6 +146,7 @@ class InboxStore:
         self,
         is_read: bool | None = None,
         added_to_library: bool | None = None,
+        query: str | None = None,
         limit: int = 200,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -159,11 +160,71 @@ class InboxStore:
                     for e in filtered
                     if e.get("added_to_library") == (1 if added_to_library else 0)
                 ]
+            if query:
+                ql = query.lower()
+                filtered = [
+                    e
+                    for e in filtered
+                    if ql in (e.get("title") or "").lower()
+                    or ql in (e.get("translated_title") or "").lower()
+                    or ql in (e.get("authors") or "").lower()
+                    or ql in (e.get("journal") or "").lower()
+                    or ql in (e.get("keywords") or "").lower()
+                    or ql in (e.get("abstract") or "").lower()
+                    or ql in (e.get("translated_abstract") or "").lower()
+                    or ql in (e.get("pmid") or "").lower()
+                    or ql in (e.get("doi") or "").lower()
+                ]
             # Sort by created_at descending, then by id descending
             filtered.sort(key=lambda e: (e.get("created_at", ""), e.get("id", 0)), reverse=True)
             total = len(filtered)
+            if limit == 0:
+                return [], total
             page = filtered[offset : offset + limit]
             return page, total
+
+    def bulk_import_entries(self, entries: list[dict[str, Any]]) -> int:
+        """Bulk import entries. Saves once at the end."""
+        with self._lock:
+            existing_pmids = {e.get("pmid"): e for e in self._entries if e.get("pmid")}
+            imported = 0
+            for entry in entries:
+                pmid = entry.get("pmid", "")
+                if pmid and pmid in existing_pmids:
+                    existing_pmids[pmid].update(entry)
+                    existing_pmids[pmid]["id"] = existing_pmids[pmid]["id"]
+                else:
+                    entry_id = self._next_entry_id
+                    self._next_entry_id += 1
+                    entry["id"] = entry_id
+                    if "created_at" not in entry or not entry["created_at"]:
+                        entry["created_at"] = _now()
+                    for field in [
+                        "pmid",
+                        "doi",
+                        "title",
+                        "journal",
+                        "authors",
+                        "published_date",
+                        "abstract",
+                        "keywords",
+                        "urls",
+                        "source",
+                        "matched_rule_ids",
+                        "translated_title",
+                        "translated_abstract",
+                    ]:
+                        entry.setdefault(field, "")
+                    for field in ["pub_year", "is_read", "added_to_library"]:
+                        entry.setdefault(field, 0)
+                    entry.setdefault("library_key", "")
+                    entry.setdefault("read_at", None)
+                    self._entries.append(entry)
+                    if pmid:
+                        existing_pmids[pmid] = entry
+                    imported += 1
+            self._save_entries()
+            return imported
 
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         with self._lock:

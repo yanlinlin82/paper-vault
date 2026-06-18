@@ -43,9 +43,14 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
 
+  // Search
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+
   // Pagination
-  const [currentPage, setCurrentPage] = useState(0);
   const PAGE_SIZE = 25;
+  const [currentPage, setCurrentPage] = useState(0);
+  const [pageInput, setPageInput] = useState<string | null>(null);
 
   // Detail view
   const [detailEntry, setDetailEntry] = useState<InboxEntry | null>(null);
@@ -78,14 +83,14 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
     }
   }, []);
 
-  // Load entries on mount and when filters/page change.
-  // Direct inline fetch to avoid stale closure issues with useCallback.
+  // Load entries on mount and when filters/search/page change.
   useEffect(() => {
     const doLoad = async () => {
       setLoading(true);
       try {
         const data = await fetchInboxEntries({
           status: statusFilter,
+          query: searchQuery || undefined,
           limit: PAGE_SIZE,
           offset: currentPage * PAGE_SIZE,
         });
@@ -102,7 +107,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
       }
     };
     doLoad();
-  }, [statusFilter, currentPage, refreshTick]);
+  }, [statusFilter, searchQuery, currentPage, refreshTick]);
 
   // Load rules on mount
   useEffect(() => {
@@ -383,6 +388,22 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             ))}
           </div>
         </div>
+        <form
+          className="inbox-search-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSearchQuery(searchInput);
+            setCurrentPage(0);
+          }}
+        >
+          <input
+            type="text"
+            className="inbox-search-input"
+            placeholder="Search inbox..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+        </form>
         <div className="inbox-toolbar-right">
           {selectedIds.size > 0 && (
             <span className="inbox-selected-count">
@@ -405,13 +426,67 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         </div>
       </div>
 
-      {/* Status bar */}
-      <div className="inbox-status-bar">
-        <span>
-          {total} paper{total !== 1 ? "s" : ""}
-          {statusFilter !== "all" && ` (${statusFilter})`}
-        </span>
-      </div>
+      {/* Pagination (top) */}
+      {!loading && total > 0 && (
+        <div className="inbox-pagination-bar">
+          <span className="inbox-status-count">
+            {currentPage * PAGE_SIZE + 1}–
+            {Math.min((currentPage + 1) * PAGE_SIZE, total)} of {total}
+          </span>
+          <div className="inbox-pagination">
+            <button
+              className="btn btn-small"
+              disabled={currentPage <= 0}
+              onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
+            >
+              &larr; Prev
+            </button>
+            {pageInput !== null ? (
+              <input
+                className="library-table-page-input"
+                type="text"
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                onBlur={(e) => {
+                  const p = parseInt(e.target.value, 10);
+                  const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+                  if (!isNaN(p) && p >= 1 && p <= maxPage) {
+                    setCurrentPage(p - 1);
+                  }
+                  setPageInput(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    (e.target as HTMLInputElement).blur();
+                  }
+                  if (e.key === "Escape") {
+                    setPageInput(null);
+                  }
+                }}
+                autoFocus
+              />
+            ) : (
+              <span
+                className="library-table-page-text"
+                onClick={() => setPageInput(String(currentPage + 1))}
+                title="Click to jump to page"
+              >
+                {currentPage + 1}
+              </span>
+            )}
+            <span className="library-table-page-info">
+              / {Math.max(1, Math.ceil(total / PAGE_SIZE))}
+            </span>
+            <button
+              className="btn btn-small"
+              disabled={currentPage >= Math.ceil(total / PAGE_SIZE) - 1}
+              onClick={() => setCurrentPage((p) => p + 1)}
+            >
+              Next &rarr;
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Loading */}
       {loading && <div className="loading">Loading inbox...</div>}
@@ -603,31 +678,6 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
               );
             })
           )}
-        </div>
-      )}
-
-      {/* Pagination */}
-      {!loading && total > PAGE_SIZE && (
-        <div className="inbox-pagination">
-          <button
-            className="btn btn-small"
-            disabled={currentPage === 0}
-            onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
-          >
-            &larr; Prev
-          </button>
-          <span className="inbox-page-info">
-            Page {currentPage + 1} of{" "}
-            {Math.max(1, Math.ceil(total / PAGE_SIZE))}
-            &nbsp;(<span className="inbox-total-count">{total} total</span>)
-          </span>
-          <button
-            className="btn btn-small"
-            disabled={currentPage >= Math.ceil(total / PAGE_SIZE) - 1}
-            onClick={() => setCurrentPage((p) => p + 1)}
-          >
-            Next &rarr;
-          </button>
         </div>
       )}
 
