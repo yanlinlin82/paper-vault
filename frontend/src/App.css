@@ -1384,9 +1384,9 @@ body,
 }
 
 .detail-info-title {
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 700;
-    line-height: 1.35;
+    line-height: 1.4;
     color: var(--text-primary);
     margin-bottom: 4px;
 }
@@ -1935,7 +1935,7 @@ body,
 }
 
 .detail-abstract {
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.6;
     color: var(--text-primary);
 }
