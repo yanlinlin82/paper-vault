@@ -105,6 +105,9 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [abstractTranslatingId, setAbstractTranslatingId] = useState<
     number | null
   >(null);
+  const [abstractTranslatingError, setAbstractTranslatingError] = useState<
+    string | null
+  >(null);
 
   // Fetch dialog
   const [showFetchDialog, setShowFetchDialog] = useState(false);
@@ -256,6 +259,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const handleTranslateAbstract = async (entry: InboxEntry) => {
     if (entry.translated_abstract) return;
     setAbstractTranslatingId(entry.id);
+    setAbstractTranslatingError(null);
     try {
       const result = await translateInboxAbstract(entry.id, entry.abstract);
       setEntries((prev) =>
@@ -265,11 +269,38 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             : e,
         ),
       );
-    } catch {
-      // ignore
+      // Also update detail entry directly so the dialog shows the result immediately
+      setDetailEntry((prev) =>
+        prev && prev.id === entry.id
+          ? { ...prev, translated_abstract: result.translated_abstract }
+          : prev,
+      );
+    } catch (err) {
+      setAbstractTranslatingError(
+        err instanceof Error ? err.message : "Translation failed",
+      );
     } finally {
       setAbstractTranslatingId(null);
     }
+  };
+
+  const handleReTranslateAbstract = async (entry: InboxEntry) => {
+    setEntries((prev) =>
+      prev.map((e) =>
+        e.id === entry.id ? { ...e, translated_abstract: "" } : e,
+      ),
+    );
+    setDetailEntry((prev) =>
+      prev && prev.id === entry.id
+        ? { ...prev, translated_abstract: "" }
+        : prev,
+    );
+    setAbstractTranslatingError(null);
+    await handleTranslateAbstract(entry);
+  };
+
+  const handleDismissAbstractError = () => {
+    setAbstractTranslatingError(null);
   };
 
   const handleOpenFetchDialog = () => {
@@ -489,7 +520,85 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             </div>
           </div>
           <div className="inbox-detail-content">
-            <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
+            {/* Title with inline translate */}
+            <div className="inbox-detail-title-section">
+              <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
+              {(() => {
+                const isTranslating = translatingIds.has(e.id);
+                const transError = translatingError[e.id];
+                if (!e.translated_title && !isTranslating && !transError) {
+                  return (
+                    <button
+                      className="inbox-detail-translate-btn"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        handleTranslateTitle(e);
+                      }}
+                    >
+                      Translate
+                    </button>
+                  );
+                }
+                return null;
+              })()}
+              {(() => {
+                const isTranslating = translatingIds.has(e.id);
+                const transError = translatingError[e.id];
+                return (
+                  <>
+                    {isTranslating && (
+                      <div className="inbox-detail-translate-status">
+                        <span className="inbox-translate-spinner" />
+                        <span className="inbox-translate-label">
+                          Translating...
+                        </span>
+                      </div>
+                    )}
+                    {transError && !isTranslating && (
+                      <div className="inbox-detail-translate-status inbox-translate-error">
+                        <span className="inbox-translate-label">
+                          {transError}
+                        </span>
+                        <button
+                          className="inbox-translate-retry-btn"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            handleTranslateTitle(e);
+                          }}
+                        >
+                          Retry
+                        </button>
+                        <button
+                          className="inbox-translate-dismiss-btn"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            handleDismissTranslateError(e.id);
+                          }}
+                        >
+                          &times;
+                        </button>
+                      </div>
+                    )}
+                    {e.translated_title && !isTranslating && (
+                      <div className="inbox-detail-translate-status">
+                        <span className="inbox-detail-translated-title">
+                          {e.translated_title}
+                        </span>
+                        <button
+                          className="inbox-detail-translate-btn"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            handleReTranslate(e);
+                          }}
+                        >
+                          Re-translate
+                        </button>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
             {e.authors && (
               <p className="inbox-detail-authors">
                 {e.authors.replace(/\n/g, "; ")}
@@ -549,19 +658,46 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             )}
             {e.abstract && (
               <div className="inbox-detail-abstract">
-                <div className="inbox-detail-tabs">
+                <div className="inbox-detail-abstract-header">
+                  <h3>Abstract</h3>
+                  {!e.translated_abstract &&
+                    abstractTranslatingId !== e.id &&
+                    !abstractTranslatingError && (
+                      <button
+                        className="inbox-detail-translate-btn"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          handleTranslateAbstract(e);
+                        }}
+                      >
+                        Translate
+                      </button>
+                    )}
+                  {e.translated_abstract && abstractTranslatingId !== e.id && (
+                    <button
+                      className="inbox-detail-translate-btn"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        handleReTranslateAbstract(e);
+                      }}
+                    >
+                      Re-translate
+                    </button>
+                  )}
+                </div>
+                <div className="inbox-detail-abstract-tabs">
                   <button
                     className={`inbox-detail-tab ${detailTab === "en" ? "inbox-detail-tab-active" : ""}`}
-                    onClick={() => {
-                      setDetailTab("en");
-                    }}
+                    onClick={() => setDetailTab("en")}
                   >
                     English
                   </button>
                   <button
                     className={`inbox-detail-tab ${detailTab === "zh" ? "inbox-detail-tab-active" : ""}`}
                     onClick={() => {
-                      handleTranslateAbstract(e);
+                      if (!e.translated_abstract) {
+                        handleTranslateAbstract(e);
+                      }
                       setDetailTab("zh");
                     }}
                   >
@@ -578,10 +714,33 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                     {e.translated_abstract ? (
                       <p>{e.translated_abstract}</p>
                     ) : abstractTranslatingId === e.id ? (
-                      <p className="inbox-detail-translating">Translating...</p>
+                      <div className="inbox-detail-translate-status">
+                        <span className="inbox-translate-spinner" />
+                        <span className="inbox-translate-label">
+                          Translating...
+                        </span>
+                      </div>
+                    ) : abstractTranslatingError ? (
+                      <div className="inbox-detail-translate-status inbox-translate-error">
+                        <span className="inbox-translate-label">
+                          {abstractTranslatingError}
+                        </span>
+                        <button
+                          className="inbox-translate-retry-btn"
+                          onClick={() => handleTranslateAbstract(e)}
+                        >
+                          Retry
+                        </button>
+                        <button
+                          className="inbox-translate-dismiss-btn"
+                          onClick={handleDismissAbstractError}
+                        >
+                          &times;
+                        </button>
+                      </div>
                     ) : (
                       <p className="inbox-detail-translating">
-                        Click the Chinese tab to translate
+                        Click "Translate" above to translate abstract
                       </p>
                     )}
                   </div>
