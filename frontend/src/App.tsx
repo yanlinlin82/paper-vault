@@ -1497,6 +1497,30 @@ export default function App() {
                       >
                         Delete ({checkedKeys.size})
                       </button>
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          // Determine if all checked papers are starred
+                          const checked = Array.from(checkedKeys);
+                          const allStarred = checked.every((k) => {
+                            const p = allPapers.find((pp) => pp.key === k);
+                            return p && p.star;
+                          });
+                          handleBatchStar(
+                            checked,
+                            allStarred ? null : "yellow",
+                          );
+                        }}
+                      >
+                        {(() => {
+                          const checked = Array.from(checkedKeys);
+                          const allStarred = checked.every((k) => {
+                            const p = allPapers.find((pp) => pp.key === k);
+                            return p && p.star;
+                          });
+                          return allStarred ? "Unstar" : "Star";
+                        })()}
+                      </button>
                     </>
                   )}
                   {view === "trash" && (
