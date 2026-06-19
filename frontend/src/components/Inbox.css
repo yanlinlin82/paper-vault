@@ -252,6 +252,19 @@
     background: var(--bg-checked, rgba(26, 115, 232, 0.08));
 }
 
+.inbox-table .inbox-row-focused td {
+    background: var(--bg-selected);
+}
+
+.inbox-table .library-table-row.checked.inbox-row-focused td {
+    background: var(--bg-selected);
+}
+
+/* Offset for sticky header when scrolling rows into view */
+.inbox-entries-list tr[data-entry-id] {
+    scroll-margin-top: 38px;
+}
+
 /* ── Title row with inline translate ───────────────────────── */
 
 .inbox-title-row {

@@ -42,6 +42,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   // Selected entries and hovered for mark-read
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [hoveredId, setHoveredId] = useState<number | null>(null);
+  const [focusedId, setFocusedId] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [addingToLibraryId, setAddingToLibraryId] = useState<number | null>(
     null,
@@ -61,6 +62,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [pageInput, setPageInput] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const entriesListRef = useRef<HTMLDivElement>(null);
 
   // Keyboard shortcut: / to focus search, Escape to blur
   useEffect(() => {
@@ -163,6 +165,88 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
     };
     doLoad();
   }, [statusFilter, searchQuery, currentPage, refreshTick]);
+
+  // ESC to close detail dialog
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && detailEntry) {
+        setDetailEntry(null);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [detailEntry]);
+
+  // Keyboard navigation: j/k/u2191/u2193 to move focus, Enter/o to open detail
+  const handleListKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (
+        (e.target as HTMLElement)?.closest?.(
+          "input, textarea, [contenteditable]",
+        )
+      )
+        return;
+
+      const isUp = e.key === "k" || e.key === "ArrowUp";
+      const isDown = e.key === "j" || e.key === "ArrowDown";
+      const isOpen = e.key === "Enter" || e.key === "o";
+
+      if (isUp || isDown) {
+        e.preventDefault();
+        const currentIdx = focusedId
+          ? entries.findIndex((en) => en.id === focusedId)
+          : -1;
+
+        if (isUp) {
+          if (currentIdx > 0) {
+            const target = entries[currentIdx - 1];
+            setFocusedId(target.id);
+            scrollToEntryId(target.id);
+          } else if (currentIdx === -1 && entries.length > 0) {
+            const target = entries[entries.length - 1];
+            setFocusedId(target.id);
+            scrollToEntryId(target.id);
+          }
+        } else if (isDown) {
+          if (currentIdx >= 0 && currentIdx < entries.length - 1) {
+            const target = entries[currentIdx + 1];
+            setFocusedId(target.id);
+            scrollToEntryId(target.id);
+          } else if (currentIdx === -1 && entries.length > 0) {
+            const target = entries[0];
+            setFocusedId(target.id);
+            scrollToEntryId(target.id);
+          }
+        }
+        return;
+      }
+
+      if (isOpen && focusedId) {
+        const entry = entries.find((en) => en.id === focusedId);
+        if (entry) {
+          e.preventDefault();
+          if (!entry.is_read) {
+            markInboxEntryRead(entry.id).catch(() => {});
+          }
+          setDetailEntry(entry);
+          setDetailTab("en");
+        }
+        return;
+      }
+
+      if (e.key === "/" && !detailEntry) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    },
+    [focusedId, entries, detailEntry],
+  );
+
+  useEffect(() => {
+    document.addEventListener("keydown", handleListKeyDown);
+    return () => document.removeEventListener("keydown", handleListKeyDown);
+  }, [handleListKeyDown]);
 
   // Load rules on mount
   useEffect(() => {
@@ -398,6 +482,16 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
     }
   };
 
+  const scrollToEntryId = useCallback((id: number) => {
+    if (!entriesListRef.current) return;
+    const row = entriesListRef.current.querySelector(
+      `tr[data-entry-id="${id}"]`,
+    ) as HTMLElement | null;
+    if (row) {
+      row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, []);
+
   const renderDetailView = () => {
     if (!detailEntry) return null;
     const e = detailEntry;
@@ -421,8 +515,16 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
 
     const navToEntry = (idx: number) => {
       if (idx >= 0 && idx < entries.length) {
-        setDetailEntry(entries[idx]);
+        const target = entries[idx];
+        setDetailEntry(target);
         setDetailTab("en");
+        // Highlight the row in the list (focus only, not checked)
+        setFocusedId(target.id);
+        // Paginate to the page containing this entry
+        const targetPage = Math.floor(idx / PAGE_SIZE);
+        setCurrentPage(targetPage);
+        // Scroll after the DOM has updated (wait for re-render + fetch)
+        setTimeout(() => scrollToEntryId(target.id), 100);
       }
     };
 
@@ -965,7 +1067,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
 
       {/* Entries list */}
       {!loading && (
-        <div className="inbox-entries-list">
+        <div className="inbox-entries-list" ref={entriesListRef}>
           {entries.length === 0 ? (
             <div
               className="empty-state"
@@ -1055,12 +1157,14 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                   return (
                     <tr
                       key={entry.id}
-                      className={`library-table-row ${isSelected ? "checked" : ""}`}
+                      data-entry-id={entry.id}
+                      className={`library-table-row ${isSelected ? "checked" : ""} ${focusedId === entry.id ? "inbox-row-focused" : ""}`}
                       onClick={() => {
                         if (!entry.is_read) {
                           handleMarkRead(entry.id);
                         }
                         setDetailEntry(entry);
+                        setFocusedId(entry.id);
                         setDetailTab("en");
                       }}
                     >
