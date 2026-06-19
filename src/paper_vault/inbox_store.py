@@ -1,16 +1,14 @@
-"""File-based storage for Inbox rules, entries, and scan records.
+"""SQLite-backed storage for Inbox rules, entries, and scan records.
 
-All data is stored as JSON files in <data_dir>/inbox/:
-  rules.json       — list of rule objects
-  entries.json     — list of entry objects
-  scan_records.json — list of scan record objects
-
-This avoids SQLite schema migration issues.
+Migrates existing JSON files into SQLite on first run, then uses SQLite
+for all subsequent operations. This avoids loading hundreds of MB into
+memory on every startup.
 """
 
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,141 +19,302 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()  # noqa: UP017
 
 
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS _meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rules (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    type       TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    label_name TEXT NOT NULL DEFAULT '',
+    memo       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS entries (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    pmid                TEXT NOT NULL DEFAULT '',
+    doi                 TEXT NOT NULL DEFAULT '',
+    title               TEXT NOT NULL DEFAULT '',
+    journal             TEXT NOT NULL DEFAULT '',
+    authors             TEXT NOT NULL DEFAULT '',
+    published_date      TEXT NOT NULL DEFAULT '',
+    pub_year            INTEGER NOT NULL DEFAULT 0,
+    abstract            TEXT NOT NULL DEFAULT '',
+    keywords            TEXT NOT NULL DEFAULT '',
+    urls                TEXT NOT NULL DEFAULT '',
+    source              TEXT NOT NULL DEFAULT '',
+    matched_rule_ids    TEXT NOT NULL DEFAULT '[]',
+    translated_title    TEXT NOT NULL DEFAULT '',
+    translated_abstract TEXT NOT NULL DEFAULT '',
+    is_read             INTEGER NOT NULL DEFAULT 0,
+    added_to_library    INTEGER NOT NULL DEFAULT 0,
+    library_key         TEXT NOT NULL DEFAULT '',
+    read_at             TEXT,
+    added_to_library_at TEXT,
+    created_at          TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_entries_is_read          ON entries(is_read);
+CREATE INDEX IF NOT EXISTS idx_entries_added_to_library ON entries(added_to_library);
+CREATE INDEX IF NOT EXISTS idx_entries_pmid             ON entries(pmid);
+CREATE INDEX IF NOT EXISTS idx_entries_created_at       ON entries(created_at);
+
+CREATE TABLE IF NOT EXISTS scan_records (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    source       TEXT NOT NULL,
+    scanned_at   TEXT NOT NULL,
+    num_articles INTEGER NOT NULL DEFAULT 0,
+    num_matched  INTEGER NOT NULL DEFAULT 0,
+    success      INTEGER NOT NULL DEFAULT 1,
+    rule_hash    TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_scan_records_source ON scan_records(source, rule_hash);
+"""
+
+
+def _db_path(root: Path) -> Path:
+    return root / "inbox.db"
+
+
+def _json_paths(root: Path) -> dict[str, Path]:
+    return {
+        "rules": root / "rules.json",
+        "entries": root / "entries.json",
+        "scan_records": root / "scan_records.json",
+    }
+
+
 class InboxStore:
-    """File-based store for inbox data."""
+    """SQLite-backed store for inbox data.
+
+    Auto-migrates existing JSON files into SQLite on first access.
+    Thread-safe via a per-instance lock.
+    """
 
     def __init__(self, data_dir: Path) -> None:
         self._root = data_dir / "inbox"
         self._root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._rules: list[dict[str, Any]] = []
-        self._entries: list[dict[str, Any]] = []
-        self._scan_records: list[dict[str, Any]] = []
-        self._next_rule_id = 1
-        self._next_entry_id = 1
+        self._db_path_str = str(_db_path(self._root))
         self._loaded = False
-        self._cached_counts: dict[str, int] | None = None
 
     @property
     def is_loaded(self) -> bool:
         return self._loaded
 
     def warmup(self) -> None:
-        """Ensures data is loaded from disk. No-op if already loaded."""
-        self._load()
+        """Ensure schema is set up and migration done. No-op after first call."""
+        self._ensure_ready()
 
-    # ── I/O ────────────────────────────────────────────────────
+    # ── Connection helpers ──────────────────────────────────────
 
-    def _rules_path(self) -> Path:
-        return self._root / "rules.json"
+    def _conn(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path_str, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        return conn
 
-    def _entries_path(self) -> Path:
-        return self._root / "entries.json"
-
-    def _scan_records_path(self) -> Path:
-        return self._root / "scan_records.json"
-
-    def _load(self) -> None:
-        """Load all data from JSON files. No-op if already loaded."""
+    def _ensure_ready(self) -> None:
         if self._loaded:
             return
-        rules_file = self._rules_path()
-        if rules_file.exists():
-            try:
-                data = json.loads(rules_file.read_text(encoding="utf-8"))
-                self._rules = data.get("rules", [])
-                self._next_rule_id = data.get("next_id", 1)
-            except (json.JSONDecodeError, OSError):
-                self._rules = []
+        with self._lock:
+            if self._loaded:
+                return
+            self._init_schema()
+            self._migrate_from_json_if_needed()
+            self._loaded = True
 
-        entries_file = self._entries_path()
-        if entries_file.exists():
-            try:
-                data = json.loads(entries_file.read_text(encoding="utf-8"))
-                self._entries = data.get("entries", [])
-                self._next_entry_id = data.get("next_id", 1)
-            except (json.JSONDecodeError, OSError):
-                self._entries = []
+    def _init_schema(self) -> None:
+        conn = self._conn()
+        try:
+            conn.executescript(_SCHEMA_SQL)
+            conn.commit()
+        finally:
+            conn.close()
 
-        scan_file = self._scan_records_path()
-        if scan_file.exists():
-            try:
-                self._scan_records = json.loads(scan_file.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                self._scan_records = []
+    def _get_meta(self, conn: sqlite3.Connection, key: str) -> str | None:
+        row = conn.execute("SELECT value FROM _meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
 
-        self._loaded = True
-        self._cached_counts = None  # invalidate cache after reload
+    def _set_meta(self, conn: sqlite3.Connection, key: str, value: str) -> None:
+        conn.execute("INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)", (key, value))
 
-    def _save_rules(self) -> None:
-        self._rules_path().write_text(
-            json.dumps(
-                {"next_id": self._next_rule_id, "rules": self._rules},
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+    def _migrate_from_json_if_needed(self) -> None:
+        conn = self._conn()
+        try:
+            done = self._get_meta(conn, "migrated")
+            if done:
+                return
 
-    def _save_entries(self) -> None:
-        self._entries_path().write_text(
-            json.dumps(
-                {"next_id": self._next_entry_id, "entries": self._entries},
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        self._cached_counts = None  # invalidate count cache
+            paths = _json_paths(self._root)
+            rules_json = paths["rules"]
+            entries_json = paths["entries"]
+            scan_json = paths["scan_records"]
 
-    def _save_scan_records(self) -> None:
-        self._scan_records_path().write_text(
-            json.dumps(self._scan_records, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+            any_json = rules_json.exists() or entries_json.exists() or scan_json.exists()
+            if not any_json:
+                # No JSON files to migrate; mark as done and exit
+                self._set_meta(conn, "migrated", "1")
+                conn.commit()
+                return
 
-    # ── Rules ──────────────────────────────────────────────────
+            # Migrate rules
+            if rules_json.exists():
+                try:
+                    data = json.loads(rules_json.read_text(encoding="utf-8"))
+                    for rule in data.get("rules", []):
+                        conn.execute(
+                            "INSERT INTO rules (id, type, value, label_name, memo, created_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?)",
+                            (
+                                rule["id"],
+                                rule["type"],
+                                rule["value"],
+                                rule.get("label_name", ""),
+                                rule.get("memo", ""),
+                                rule.get("created_at", _now()),
+                            ),
+                        )
+                except (json.JSONDecodeError, OSError):
+                    pass
+
+            # Migrate entries
+            if entries_json.exists():
+                try:
+                    data = json.loads(entries_json.read_text(encoding="utf-8"))
+                    for entry in data.get("entries", []):
+                        conn.execute(
+                            """INSERT INTO entries (
+                                id, pmid, doi, title, journal, authors,
+                                published_date, pub_year, abstract, keywords, urls,
+                                source, matched_rule_ids,
+                                translated_title, translated_abstract,
+                                is_read, added_to_library, library_key,
+                                read_at, added_to_library_at, created_at
+                            ) VALUES (
+                                ?, ?, ?, ?, ?, ?,
+                                ?, ?, ?, ?, ?,
+                                ?, ?,
+                                ?, ?,
+                                ?, ?, ?,
+                                ?, ?, ?
+                            )""",
+                            (
+                                entry["id"],
+                                entry.get("pmid", ""),
+                                entry.get("doi", ""),
+                                entry.get("title", ""),
+                                entry.get("journal", ""),
+                                entry.get("authors", ""),
+                                entry.get("published_date", ""),
+                                entry.get("pub_year", 0),
+                                entry.get("abstract", ""),
+                                entry.get("keywords", ""),
+                                entry.get("urls", ""),
+                                entry.get("source", ""),
+                                entry.get("matched_rule_ids", "[]"),
+                                entry.get("translated_title", ""),
+                                entry.get("translated_abstract", ""),
+                                entry.get("is_read", 0),
+                                entry.get("added_to_library", 0),
+                                entry.get("library_key", ""),
+                                entry.get("read_at", None),
+                                entry.get("added_to_library_at", None),
+                                entry.get("created_at", _now()),
+                            ),
+                        )
+                except (json.JSONDecodeError, OSError):
+                    pass
+
+            # Migrate scan records
+            if scan_json.exists():
+                try:
+                    records = json.loads(scan_json.read_text(encoding="utf-8"))
+                    if isinstance(records, dict):
+                        records = records.get("scan_records", [])
+                    for rec in records:
+                        conn.execute(
+                            "INSERT INTO scan_records (source, scanned_at, num_articles, num_matched, success, rule_hash) "
+                            "VALUES (?, ?, ?, ?, ?, ?)",
+                            (
+                                rec.get("source", ""),
+                                rec.get("scanned_at", _now()),
+                                rec.get("num_articles", 0),
+                                rec.get("num_matched", 0),
+                                rec.get("success", 1),
+                                rec.get("rule_hash", ""),
+                            ),
+                        )
+                except (json.JSONDecodeError, OSError):
+                    pass
+
+            self._set_meta(conn, "migrated", "1")
+            conn.commit()
+        finally:
+            conn.close()
+
+    # ── Entries ─────────────────────────────────────────────────
 
     def list_rules(self) -> list[dict[str, Any]]:
-        with self._lock:
-            return list(self._rules)
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            rows = conn.execute(
+                "SELECT id, type, value, label_name, memo, created_at FROM rules ORDER BY id"
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
 
     def create_rule(self, rule_type: str, value: str, label_name: str = "", memo: str = "") -> int:
-        with self._lock:
-            rule_id = self._next_rule_id
-            self._next_rule_id += 1
-            self._rules.append(
-                {
-                    "id": rule_id,
-                    "type": rule_type,
-                    "value": value,
-                    "label_name": label_name,
-                    "memo": memo,
-                    "created_at": _now(),
-                }
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "INSERT INTO rules (type, value, label_name, memo, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (rule_type, value, label_name, memo, _now()),
             )
-            self._save_rules()
-            return rule_id
+            conn.commit()
+            rid = cur.lastrowid
+            assert rid is not None
+            return rid
+        finally:
+            conn.close()
 
     def delete_rule(self, rule_id: int) -> bool:
-        with self._lock:
-            for i, r in enumerate(self._rules):
-                if r["id"] == rule_id:
-                    self._rules.pop(i)
-                    self._save_rules()
-                    return True
-            return False
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute("DELETE FROM rules WHERE id = ?", (rule_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
 
-    def update_rule(self, rule_id: int, **kwargs) -> bool:
-        with self._lock:
-            for r in self._rules:
-                if r["id"] == rule_id:
-                    r.update(kwargs)
-                    self._save_rules()
-                    return True
+    def update_rule(self, rule_id: int, **kwargs: Any) -> bool:
+        self._ensure_ready()
+        allowed = {"type", "value", "label_name", "memo"}
+        updates = {k: v for k, v in kwargs.items() if k in allowed}
+        if not updates:
             return False
+        sets = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [rule_id]
+        conn = self._conn()
+        try:
+            cur = conn.execute(f"UPDATE rules SET {sets} WHERE id = ?", values)
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
 
-    # ── Entries ────────────────────────────────────────────────
+    # ── Entries ─────────────────────────────────────────────────
 
     def list_entries(
         self,
@@ -165,253 +324,370 @@ class InboxStore:
         limit: int = 200,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
-        self._load()
-        with self._lock:
-            filtered = list(self._entries)
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            where_clauses: list[str] = []
+            params: list[Any] = []
+
             if is_read is not None:
-                filtered = [e for e in filtered if e.get("is_read") == (1 if is_read else 0)]
+                where_clauses.append("is_read = ?")
+                params.append(1 if is_read else 0)
             if added_to_library is not None:
-                filtered = [
-                    e
-                    for e in filtered
-                    if e.get("added_to_library") == (1 if added_to_library else 0)
-                ]
+                where_clauses.append("added_to_library = ?")
+                params.append(1 if added_to_library else 0)
+
             if query:
                 ql = query.lower()
-                filtered = [e for e in filtered if self._matches_query(e, ql)]
-            # Sort by created_at descending, then by id descending
-            filtered.sort(key=lambda e: (e.get("created_at", ""), e.get("id", 0)), reverse=True)
-            total = len(filtered)
-            if limit == 0:
-                return [], total
-            page = filtered[offset : offset + limit]
-            return page, total
+                like_pattern = f"%{ql}%"
+                field_clauses = [
+                    "title LIKE ?",
+                    "translated_title LIKE ?",
+                    "authors LIKE ?",
+                    "journal LIKE ?",
+                    "keywords LIKE ?",
+                    "abstract LIKE ?",
+                    "translated_abstract LIKE ?",
+                    "pmid LIKE ?",
+                    "doi LIKE ?",
+                ]
+                field_params = [like_pattern] * len(field_clauses)
 
-    def bulk_import_entries(self, entries: list[dict[str, Any]]) -> int:
-        """Bulk import entries. Saves once at the end."""
-        self._load()
-        with self._lock:
-            existing_pmids = {e.get("pmid"): e for e in self._entries if e.get("pmid")}
-            imported = 0
-            for entry in entries:
-                pmid = entry.get("pmid", "")
-                if pmid and pmid in existing_pmids:
-                    existing_pmids[pmid].update(entry)
-                    existing_pmids[pmid]["id"] = existing_pmids[pmid]["id"]
-                else:
-                    entry_id = self._next_entry_id
-                    self._next_entry_id += 1
-                    entry["id"] = entry_id
-                    if "created_at" not in entry or not entry["created_at"]:
-                        entry["created_at"] = _now()
-                    for field in [
-                        "pmid",
-                        "doi",
-                        "title",
-                        "journal",
-                        "authors",
-                        "published_date",
-                        "abstract",
-                        "keywords",
-                        "urls",
-                        "source",
-                        "matched_rule_ids",
-                        "translated_title",
-                        "translated_abstract",
-                    ]:
-                        entry.setdefault(field, "")
-                    for field in ["pub_year", "is_read", "added_to_library"]:
-                        entry.setdefault(field, 0)
-                    entry.setdefault("library_key", "")
-                    entry.setdefault("read_at", None)
-                    self._entries.append(entry)
-                    if pmid:
-                        existing_pmids[pmid] = entry
-                    imported += 1
-            self._save_entries()
-            return imported
+                # Also match against rule labels referenced in matched_rule_ids
+                matching_rules = conn.execute(
+                    "SELECT id FROM rules WHERE LOWER(label_name) LIKE ?",
+                    (like_pattern,),
+                ).fetchall()
+                if matching_rules:
+                    for r in matching_rules:
+                        rid = r["id"]
+                        field_clauses.append(
+                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
+                        )
+                        field_params.append(f"%,{rid},%")
+
+                where_clauses.append("(" + " OR ".join(field_clauses) + ")")
+                params.extend(field_params)
+
+            where_sql = " AND ".join(where_clauses) if where_clauses else "1=1"
+
+            # Count
+            count_row = conn.execute(
+                f"SELECT COUNT(*) as cnt FROM entries WHERE {where_sql}", params
+            ).fetchone()
+            total = count_row["cnt"] if count_row else 0
+
+            # Fetch page
+            page_params = params + [limit, offset]
+            rows = conn.execute(
+                f"SELECT * FROM entries WHERE {where_sql} "
+                "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                page_params,
+            ).fetchall()
+
+            return [dict(r) for r in rows], total
+        finally:
+            conn.close()
 
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
-        with self._lock:
-            for e in self._entries:
-                if e["id"] == entry_id:
-                    return dict(e)
-            return None
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            row = conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
 
     def get_entry_by_pmid(self, pmid: str) -> dict[str, Any] | None:
-        with self._lock:
-            for e in self._entries:
-                if e.get("pmid") == pmid:
-                    return dict(e)
-            return None
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            row = conn.execute("SELECT * FROM entries WHERE pmid = ?", (pmid,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
 
     def upsert_entry(self, entry: dict[str, Any]) -> int:
-        """Insert or update an entry. Matching is by pmid."""
-        self._load()
-        pmid = entry.get("pmid", "")
-        with self._lock:
-            # Try to find existing by pmid
-            for existing in self._entries:
-                if pmid and existing.get("pmid") == pmid:
-                    existing.update(entry)
-                    existing["id"] = existing["id"]
-                    self._save_entries()
-                    return existing["id"]
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            pmid = entry.get("pmid", "")
+            if pmid:
+                existing = conn.execute("SELECT id FROM entries WHERE pmid = ?", (pmid,)).fetchone()
+                if existing:
+                    entry_id = existing["id"]
+                    self._update_entry_row(conn, entry_id, entry)
+                    conn.commit()
+                    return entry_id
 
-            # New entry
-            entry_id = self._next_entry_id
-            self._next_entry_id += 1
-            entry["id"] = entry_id
-            if "created_at" not in entry or not entry["created_at"]:
-                entry["created_at"] = _now()
-            for field in [
-                "pmid",
-                "doi",
-                "title",
-                "journal",
-                "authors",
-                "published_date",
-                "abstract",
-                "keywords",
-                "urls",
-                "source",
-                "matched_rule_ids",
-                "translated_title",
-                "translated_abstract",
-            ]:
-                entry.setdefault(field, "")
-            for field in ["pub_year", "is_read", "added_to_library"]:
-                entry.setdefault(field, 0)
-            entry.setdefault("library_key", "")
-            entry.setdefault("read_at", None)
-            self._entries.append(entry)
-            self._save_entries()
+            entry_id = self._insert_entry_row(conn, entry)
+            conn.commit()
             return entry_id
+        finally:
+            conn.close()
+
+    def _insert_entry_row(self, conn: sqlite3.Connection, entry: dict[str, Any]) -> int:
+        now = _now()
+        cur = conn.execute(
+            """INSERT INTO entries (
+                pmid, doi, title, journal, authors,
+                published_date, pub_year, abstract, keywords, urls,
+                source, matched_rule_ids,
+                translated_title, translated_abstract,
+                is_read, added_to_library, library_key,
+                read_at, created_at
+            ) VALUES (
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?,
+                ?, ?,
+                ?, ?, ?,
+                ?, ?
+            )""",
+            (
+                entry.get("pmid", ""),
+                entry.get("doi", ""),
+                entry.get("title", ""),
+                entry.get("journal", ""),
+                entry.get("authors", ""),
+                entry.get("published_date", ""),
+                entry.get("pub_year", 0),
+                entry.get("abstract", ""),
+                entry.get("keywords", ""),
+                entry.get("urls", ""),
+                entry.get("source", ""),
+                entry.get("matched_rule_ids", "[]"),
+                entry.get("translated_title", ""),
+                entry.get("translated_abstract", ""),
+                entry.get("is_read", 0),
+                entry.get("added_to_library", 0),
+                entry.get("library_key", ""),
+                entry.get("read_at", None),
+                entry.get("created_at", now),
+            ),
+        )
+        eid = cur.lastrowid
+        assert eid is not None
+        return eid
+
+    def _update_entry_row(
+        self, conn: sqlite3.Connection, entry_id: int, entry: dict[str, Any]
+    ) -> None:
+        allowed = {
+            "pmid",
+            "doi",
+            "title",
+            "journal",
+            "authors",
+            "published_date",
+            "pub_year",
+            "abstract",
+            "keywords",
+            "urls",
+            "source",
+            "matched_rule_ids",
+            "translated_title",
+            "translated_abstract",
+            "is_read",
+            "added_to_library",
+            "library_key",
+            "read_at",
+            "created_at",
+        }
+        updates = {k: v for k, v in entry.items() if k in allowed and v is not None}
+        if not updates:
+            return
+        sets = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [entry_id]
+        conn.execute(f"UPDATE entries SET {sets} WHERE id = ?", values)
+
+    def bulk_import_entries(self, entries: list[dict[str, Any]]) -> int:
+        """Bulk import entries. Uses a transaction for speed."""
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            imported = 0
+            # Pre-fetch existing PMIDs
+            existing = {
+                row["pmid"]: row["id"]
+                for row in conn.execute("SELECT id, pmid FROM entries WHERE pmid != ''").fetchall()
+            }
+            for entry in entries:
+                pmid = entry.get("pmid", "")
+                if pmid and pmid in existing:
+                    self._update_entry_row(conn, existing[pmid], entry)
+                else:
+                    entry_id = self._insert_entry_row(conn, entry)
+                    if pmid:
+                        existing[pmid] = entry_id
+                    imported += 1
+            conn.commit()
+            return imported
+        finally:
+            conn.close()
 
     def mark_read(self, entry_id: int) -> bool:
-        with self._lock:
-            for e in self._entries:
-                if e["id"] == entry_id:
-                    e["is_read"] = 1
-                    e["read_at"] = _now()
-                    self._save_entries()
-                    return True
-            return False
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "UPDATE entries SET is_read = 1, read_at = ? WHERE id = ?",
+                (_now(), entry_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
 
     def restore_entry(self, entry_id: int) -> bool:
-        with self._lock:
-            for e in self._entries:
-                if e["id"] == entry_id:
-                    e["is_read"] = 0
-                    e["read_at"] = None
-                    self._save_entries()
-                    return True
-            return False
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "UPDATE entries SET is_read = 0, read_at = NULL WHERE id = ?",
+                (entry_id,),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
 
     def mark_added_to_library(self, entry_id: int, library_key: str) -> bool:
-        with self._lock:
-            for e in self._entries:
-                if e["id"] == entry_id:
-                    e["added_to_library"] = 1
-                    e["library_key"] = library_key
-                    e["added_to_library_at"] = _now()
-                    self._save_entries()
-                    return True
-            return False
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "UPDATE entries SET added_to_library = 1, library_key = ?, added_to_library_at = ? WHERE id = ?",
+                (library_key, _now(), entry_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
 
     def update_translation(
         self, entry_id: int, translated_title: str = "", translated_abstract: str = ""
     ) -> bool:
-        with self._lock:
-            for e in self._entries:
-                if e["id"] == entry_id:
-                    if translated_title:
-                        e["translated_title"] = translated_title
-                    if translated_abstract:
-                        e["translated_abstract"] = translated_abstract
-                    self._save_entries()
-                    return True
-            return False
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            sets: list[str] = []
+            params: list[Any] = []
+            if translated_title:
+                sets.append("translated_title = ?")
+                params.append(translated_title)
+            if translated_abstract:
+                sets.append("translated_abstract = ?")
+                params.append(translated_abstract)
+            if not sets:
+                return False
+            params.append(entry_id)
+            cur = conn.execute(f"UPDATE entries SET {', '.join(sets)} WHERE id = ?", params)
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
 
     def get_counts(self) -> dict[str, int]:
-        self._load()
-        with self._lock:
-            if self._cached_counts is not None:
-                return dict(self._cached_counts)
-            total = len(self._entries)
-            unread = sum(1 for e in self._entries if not e.get("is_read"))
-            self._cached_counts = {"total": total, "unread": unread}
-            return dict(self._cached_counts)
-
-    def _matches_query(self, entry: dict[str, Any], ql: str) -> bool:
-        """Check if an entry matches a search query."""
-        # Check core fields
-        if (
-            ql in (entry.get("title") or "").lower()
-            or ql in (entry.get("translated_title") or "").lower()
-            or ql in (entry.get("authors") or "").lower()
-            or ql in (entry.get("journal") or "").lower()
-            or ql in (entry.get("keywords") or "").lower()
-            or ql in (entry.get("abstract") or "").lower()
-            or ql in (entry.get("translated_abstract") or "").lower()
-            or ql in (entry.get("pmid") or "").lower()
-            or ql in (entry.get("doi") or "").lower()
-        ):
-            return True
-        # Check resolved rule labels
-        matched_rule_ids = entry.get("matched_rule_ids") or "[]"
+        self._ensure_ready()
+        conn = self._conn()
         try:
-            ids = set(json.loads(matched_rule_ids))
-        except (json.JSONDecodeError, TypeError):
-            return False
-        for rule in self._rules:
-            if rule["id"] in ids and ql in (rule.get("label_name") or "").lower():
-                return True
-        return False
+            row = conn.execute(
+                "SELECT COUNT(*) as total, "
+                "SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) as unread "
+                "FROM entries"
+            ).fetchone()
+            return {"total": row["total"], "unread": row["unread"]}
+        finally:
+            conn.close()
 
     def get_read_counts(
         self, added_to_library: bool | None = None, query: str | None = None
     ) -> dict[str, int]:
-        """Return all_total, unread_total, read_total in one pass, optionally filtered by query."""
-        ql = query.lower() if query else None
-        with self._lock:
-            all_cnt = 0
-            unread_cnt = 0
-            read_cnt = 0
-            for e in self._entries:
-                if added_to_library is not None and e.get("added_to_library") != (
-                    1 if added_to_library else 0
-                ):
-                    continue
-                if ql is not None and not self._matches_query(e, ql):
-                    continue
-                all_cnt += 1
-                if e.get("is_read"):
-                    read_cnt += 1
-                else:
-                    unread_cnt += 1
-            return {"all_total": all_cnt, "unread_total": unread_cnt, "read_total": read_cnt}
+        """Return all_total, unread_total, read_total in one query."""
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            where_clauses: list[str] = []
+            params: list[Any] = []
+
+            if added_to_library is not None:
+                where_clauses.append("added_to_library = ?")
+                params.append(1 if added_to_library else 0)
+            if query:
+                ql = query.lower()
+                like_pattern = f"%{ql}%"
+                field_clauses = [
+                    "title LIKE ?",
+                    "translated_title LIKE ?",
+                    "authors LIKE ?",
+                    "journal LIKE ?",
+                    "keywords LIKE ?",
+                    "abstract LIKE ?",
+                    "translated_abstract LIKE ?",
+                    "pmid LIKE ?",
+                    "doi LIKE ?",
+                ]
+                field_params = [like_pattern] * len(field_clauses)
+
+                matching_rules = conn.execute(
+                    "SELECT id FROM rules WHERE LOWER(label_name) LIKE ?",
+                    (like_pattern,),
+                ).fetchall()
+                if matching_rules:
+                    for r in matching_rules:
+                        rid = r["id"]
+                        field_clauses.append(
+                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
+                        )
+                        field_params.append(f"%,{rid},%")
+
+                where_clauses.append("(" + " OR ".join(field_clauses) + ")")
+                params.extend(field_params)
+
+            where_sql = " AND ".join(where_clauses) if where_clauses else "1=1"
+            row = conn.execute(
+                f"SELECT "
+                "COUNT(*) as all_total, "
+                "SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) as unread_total, "
+                "SUM(CASE WHEN is_read = 1 THEN 1 ELSE 0 END) as read_total "
+                f"FROM entries WHERE {where_sql}",
+                params,
+            ).fetchone()
+            return {
+                "all_total": row["all_total"],
+                "unread_total": row["unread_total"],
+                "read_total": row["read_total"],
+            }
+        finally:
+            conn.close()
 
     # ── Scan Records ───────────────────────────────────────────
 
     def get_scan_record(self, source: str) -> dict[str, Any] | None:
-        with self._lock:
-            for r in self._scan_records:
-                if r.get("source") == source:
-                    return dict(r)
-            return None
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            row = conn.execute(
+                "SELECT * FROM scan_records WHERE source = ? ORDER BY scanned_at DESC LIMIT 1",
+                (source,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
 
     def get_scan_record_for_rules(self, source: str, rule_hash: str) -> dict[str, Any] | None:
-        """Get a scan record matching both source and rule_hash.
-
-        This allows skipping re-scanning the same source with the same rules,
-        while re-scanning if the rules have changed.
-        """
-        with self._lock:
-            for r in self._scan_records:
-                if r.get("source") == source and r.get("rule_hash") == rule_hash:
-                    return dict(r)
-            return None
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            row = conn.execute(
+                "SELECT * FROM scan_records WHERE source = ? AND rule_hash = ? "
+                "ORDER BY scanned_at DESC LIMIT 1",
+                (source, rule_hash),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
 
     def upsert_scan_record(
         self,
@@ -421,37 +697,37 @@ class InboxStore:
         success: bool,
         rule_hash: str = "",
     ) -> None:
-        with self._lock:
-            for r in self._scan_records:
-                if r.get("source") == source and r.get("rule_hash") == rule_hash:
-                    r.update(
-                        {
-                            "scanned_at": _now(),
-                            "num_articles": num_articles,
-                            "num_matched": num_matched,
-                            "success": 1 if success else 0,
-                            "rule_hash": rule_hash,
-                        }
-                    )
-                    self._save_scan_records()
-                    return
-            self._scan_records.append(
-                {
-                    "source": source,
-                    "scanned_at": _now(),
-                    "num_articles": num_articles,
-                    "num_matched": num_matched,
-                    "success": 1 if success else 0,
-                    "rule_hash": rule_hash,
-                }
-            )
-            self._save_scan_records()
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            existing = conn.execute(
+                "SELECT id FROM scan_records WHERE source = ? AND rule_hash = ?",
+                (source, rule_hash),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    "UPDATE scan_records SET scanned_at = ?, num_articles = ?, "
+                    "num_matched = ?, success = ? WHERE id = ?",
+                    (_now(), num_articles, num_matched, 1 if success else 0, existing["id"]),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO scan_records (source, scanned_at, num_articles, num_matched, success, rule_hash) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (source, _now(), num_articles, num_matched, 1 if success else 0, rule_hash),
+                )
+            conn.commit()
+        finally:
+            conn.close()
 
     def list_scan_records(self, limit: int = 50) -> list[dict[str, Any]]:
-        with self._lock:
-            sorted_records = sorted(
-                self._scan_records,
-                key=lambda r: r.get("scanned_at", ""),
-                reverse=True,
-            )
-            return sorted_records[:limit]
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM scan_records ORDER BY scanned_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()

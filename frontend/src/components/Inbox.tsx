@@ -52,9 +52,8 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
 
-  // Data loading progress (backend is warming up the 820 MB JSON)
+  // Backend inbox store loaded flag (polled until true)
   const [storeLoaded, setStoreLoaded] = useState(false);
-  const [storeWarmingUp, setStoreWarmingUp] = useState(true);
 
   // Pagination
   const PAGE_SIZE = 25;
@@ -263,7 +262,6 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         const p = await inboxLoadProgress();
         if (!mounted) return;
         setStoreLoaded(p.loaded);
-        setStoreWarmingUp(p.warming_up);
         if (p.loaded && pollTimer) {
           clearInterval(pollTimer);
           pollTimer = null;
@@ -1036,31 +1034,14 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         </div>
       )}
 
-      {/* Loading state: show animated spinner while waiting */}
+      {/* Loading state: spinner while backend warms up or entries are fetched */}
       {(loading || !storeLoaded) && (
         <div className="inbox-loading-container">
           <div className="inbox-loading-animation">
             <div className="inbox-loading-spinner">
               <div className="inbox-spinner-ring" />
             </div>
-            <div className="inbox-loading-text">
-              {!storeLoaded && storeWarmingUp
-                ? "Loading inbox data..."
-                : "Loading entries..."}
-            </div>
-            <div className="inbox-loading-bar-track">
-              <div
-                className={`inbox-loading-bar-fill ${storeLoaded ? "inbox-loading-done" : "inbox-loading-pulse"}`}
-                style={{ width: storeLoaded ? "100%" : "60%" }}
-              />
-            </div>
-            <div className="inbox-loading-hint">
-              {!storeLoaded
-                ? "Loading " +
-                  (370000).toLocaleString() +
-                  " entries from disk..."
-                : "Loading entries..."}
-            </div>
+            <div className="inbox-loading-text">Loading inbox data...</div>
           </div>
         </div>
       )}
