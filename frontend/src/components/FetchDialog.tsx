@@ -3,6 +3,7 @@ import type { InboxRule } from "../types";
 import {
   inboxFetch,
   inboxFetchProgress,
+  inboxFetchCancel,
   inboxFetchCleanup,
   setPubmedDataDir,
 } from "../api";
@@ -15,6 +16,8 @@ interface Props {
   onDone: () => void;
 }
 
+type DateMode = "last" | "range";
+
 export default function FetchDialog({
   rules,
   pubmedDataDir,
@@ -25,8 +28,11 @@ export default function FetchDialog({
   const [dataDir, setDataDir] = useState(pubmedDataDir);
   const [dataDirError, setDataDirError] = useState<string | null>(null);
 
-  // Date range — default 1 day
+  // Date mode & range
+  const [dateMode, setDateMode] = useState<DateMode>("last");
   const [sinceDays, setSinceDays] = useState<number | null>(1);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
 
   // Rule selection
   const [selectedRuleIds, setSelectedRuleIds] = useState<Set<number> | null>(
@@ -35,9 +41,9 @@ export default function FetchDialog({
 
   // Progress
   const [taskId, setTaskId] = useState<string | null>(null);
-  const [status, setStatus] = useState<"idle" | "running" | "done" | "error">(
-    "idle",
-  );
+  const [status, setStatus] = useState<
+    "idle" | "running" | "cancelling" | "done" | "error"
+  >("idle");
   const [logs, setLogs] = useState<string[]>([]);
   const [totalArticles, setTotalArticles] = useState(0);
   const [matched, setMatched] = useState(0);
@@ -48,6 +54,7 @@ export default function FetchDialog({
   const logsContainerRef = useRef<HTMLDivElement>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const userScrolledUp = useRef(false);
+  const isCancellingRef = useRef(false);
 
   // Auto-scroll logs only if user hasn't manually scrolled up
   useEffect(() => {
@@ -92,6 +99,10 @@ export default function FetchDialog({
         if (progress.status === "done") {
           stopPolling();
           setStatus("done");
+        } else if (progress.status === "cancelled") {
+          stopPolling();
+          isCancellingRef.current = false;
+          setStatus("done");
         } else if (progress.status === "error") {
           stopPolling();
           setStatus("error");
@@ -111,6 +122,7 @@ export default function FetchDialog({
     }
     setDataDirError(null);
     setStatus("running");
+    isCancellingRef.current = false;
     setLogs([]);
     setTotalArticles(0);
     setMatched(0);
@@ -121,12 +133,14 @@ export default function FetchDialog({
     try {
       await setPubmedDataDir(dataDir.trim());
     } catch {
-      // non-fatal — the fetch may still work if the dir was previously saved
+      // non-fatal
     }
 
     try {
       const result = await inboxFetch({
-        since_days: sinceDays,
+        since_days: dateMode === "last" ? sinceDays : null,
+        date_from: dateMode === "range" ? dateFrom || null : null,
+        date_to: dateMode === "range" ? dateTo || null : null,
         rule_ids:
           selectedRuleIds !== null && selectedRuleIds.size > 0
             ? Array.from(selectedRuleIds)
@@ -145,6 +159,17 @@ export default function FetchDialog({
     } catch (err) {
       setStatus("error");
       setErrorMsg(err instanceof Error ? err.message : "Failed to start fetch");
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!taskId) return;
+    isCancellingRef.current = true;
+    setStatus("cancelling");
+    try {
+      await inboxFetchCancel(taskId);
+    } catch {
+      // ignore
     }
   };
 
@@ -189,7 +214,7 @@ export default function FetchDialog({
       <div
         className="fetch-dialog"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: status !== "idle" ? "700px" : "550px" }}
+        style={{ width: status !== "idle" ? "700px" : "620px" }}
       >
         <div className="fetch-dialog-header">
           <h2>Fetch PubMed Papers</h2>
@@ -222,24 +247,64 @@ export default function FetchDialog({
             {/* Date Range */}
             <div className="fetch-form-group">
               <label className="fetch-form-label">Date Range</label>
-              <div className="fetch-date-options">
-                {[
-                  { label: "Last 1 day", value: 1 },
-                  { label: "Last 3 days", value: 3 },
-                  { label: "Last 7 days", value: 7 },
-                  { label: "Last 14 days", value: 14 },
-                  { label: "Last 30 days", value: 30 },
-                  { label: "All time", value: null },
-                ].map((opt) => (
-                  <button
-                    key={String(opt.value)}
-                    className={`fetch-chip ${sinceDays === opt.value ? "fetch-chip-active" : ""}`}
-                    onClick={() => setSinceDays(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+
+              {/* Mode switcher */}
+              <div className="fetch-date-mode-switcher">
+                <button
+                  className={`fetch-chip ${dateMode === "last" ? "fetch-chip-active" : ""}`}
+                  onClick={() => setDateMode("last")}
+                >
+                  Last N days
+                </button>
+                <button
+                  className={`fetch-chip ${dateMode === "range" ? "fetch-chip-active" : ""}`}
+                  onClick={() => setDateMode("range")}
+                >
+                  Custom range
+                </button>
               </div>
+
+              {dateMode === "last" ? (
+                <div className="fetch-date-options">
+                  {[
+                    { label: "1 day", value: 1 },
+                    { label: "3 days", value: 3 },
+                    { label: "7 days", value: 7 },
+                    { label: "14 days", value: 14 },
+                    { label: "30 days", value: 30 },
+                    { label: "All", value: null },
+                  ].map((opt) => (
+                    <button
+                      key={String(opt.value)}
+                      className={`fetch-chip ${sinceDays === opt.value ? "fetch-chip-active" : ""}`}
+                      onClick={() => setSinceDays(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="fetch-date-range">
+                  <div className="fetch-date-field">
+                    <label className="fetch-date-field-label">From</label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      value={dateFrom}
+                      onChange={(e) => setDateFrom(e.target.value)}
+                    />
+                  </div>
+                  <div className="fetch-date-field">
+                    <label className="fetch-date-field-label">To</label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      value={dateTo}
+                      onChange={(e) => setDateTo(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Rules Selection */}
@@ -296,6 +361,7 @@ export default function FetchDialog({
             <div className="fetch-progress-summary">
               <div className="fetch-progress-status">
                 {status === "running" && <span className="fetch-spinner" />}
+                {status === "cancelling" && <span className="fetch-spinner" />}
                 {status === "done" && (
                   <span className="fetch-status-icon fetch-status-done">
                     &#10003;
@@ -308,6 +374,7 @@ export default function FetchDialog({
                 )}
                 <span>
                   {status === "running" && "Scanning..."}
+                  {status === "cancelling" && "Cancelling..."}
                   {status === "done" && "Scan complete"}
                   {status === "error" && "Scan failed"}
                 </span>
@@ -317,7 +384,9 @@ export default function FetchDialog({
                   <span>Articles scanned: {totalArticles}</span>
                 )}
                 {matched > 0 && <span>Matched: {matched}</span>}
-                {skippedFiles > 0 && <span>Skipped files: {skippedFiles}</span>}
+                {skippedFiles > 0 && (
+                  <span>Skipped (already scanned): {skippedFiles}</span>
+                )}
               </div>
             </div>
 
@@ -356,10 +425,14 @@ export default function FetchDialog({
               </button>
             </>
           )}
-          {status === "running" && (
-            <span className="fetch-running-hint">
-              Processing... Please wait until completed.
-            </span>
+          {(status === "running" || status === "cancelling") && (
+            <button
+              className="btn btn-danger"
+              onClick={handleCancel}
+              disabled={status === "cancelling"}
+            >
+              {status === "cancelling" ? "Cancelling..." : "Cancel Scan"}
+            </button>
           )}
           {canClose && (
             <button className="btn btn-primary" onClick={handleClose}>

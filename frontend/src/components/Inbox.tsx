@@ -5,6 +5,7 @@ import {
   fetchConfig,
   fetchInboxEntries,
   fetchInboxRules,
+  inboxLoadProgress,
   markInboxEntryRead,
   restoreInboxEntry,
   translateInboxTitle,
@@ -46,6 +47,10 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   // Search
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
+
+  // Data loading progress (backend is warming up the 820 MB JSON)
+  const [storeLoaded, setStoreLoaded] = useState(false);
+  const [storeWarmingUp, setStoreWarmingUp] = useState(true);
 
   // Pagination
   const PAGE_SIZE = 25;
@@ -146,6 +151,39 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   useEffect(() => {
     loadRules();
   }, [loadRules]);
+
+  // Poll for inbox store load progress (backend may be warming up large JSON)
+  useEffect(() => {
+    let mounted = true;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+    const poll = async () => {
+      try {
+        const p = await inboxLoadProgress();
+        if (!mounted) return;
+        setStoreLoaded(p.loaded);
+        setStoreWarmingUp(p.warming_up);
+        if (p.loaded && pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      } catch {
+        // server not ready yet
+      }
+    };
+
+    poll();
+    pollTimer = setInterval(poll, 500);
+
+    return () => {
+      mounted = false;
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, []);
+
+  if (page === "rules") {
+    return <RulesEditor onBack={() => setPage("inbox")} />;
+  }
 
   const handleStatusChange = (s: StatusFilter) => {
     setStatusFilter(s);
@@ -535,10 +573,6 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const someSelected =
     selectedIds.size > 0 && selectedIds.size < entries.length;
 
-  if (page === "rules") {
-    return <RulesEditor onBack={() => setPage("inbox")} />;
-  }
-
   return (
     <div className="inbox-page">
       {/* Toolbar */}
@@ -672,8 +706,34 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         </div>
       )}
 
-      {/* Loading */}
-      {loading && <div className="loading">Loading inbox...</div>}
+      {/* Loading state: show animated spinner while waiting */}
+      {(loading || !storeLoaded) && (
+        <div className="inbox-loading-container">
+          <div className="inbox-loading-animation">
+            <div className="inbox-loading-spinner">
+              <div className="inbox-spinner-ring" />
+            </div>
+            <div className="inbox-loading-text">
+              {!storeLoaded && storeWarmingUp
+                ? "Loading inbox data..."
+                : "Fetching entries..."}
+            </div>
+            <div className="inbox-loading-bar-track">
+              <div
+                className={`inbox-loading-bar-fill ${storeLoaded ? "inbox-loading-done" : "inbox-loading-pulse"}`}
+                style={{ width: storeLoaded ? "100%" : "60%" }}
+              />
+            </div>
+            <div className="inbox-loading-hint">
+              {!storeLoaded
+                ? "Loading " +
+                  (370000).toLocaleString() +
+                  " entries from disk..."
+                : "Reading entries..."}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Entries list */}
       {!loading && (

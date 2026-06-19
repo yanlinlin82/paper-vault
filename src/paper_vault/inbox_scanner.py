@@ -41,6 +41,8 @@ def collect_xml_sources(
     prefer: str = "updatefiles",
     latest_count: int = 0,
     since_days: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
 ) -> list[dict]:
     """Find XML source names under baseline/ and updatefiles/ directories.
 
@@ -49,6 +51,8 @@ def collect_xml_sources(
         prefer: 'updatefiles' or 'baseline'
         latest_count: Number of latest XML files to scan (0 = all)
         since_days: Only include files modified in recent N days (None = no filter)
+        date_from: Include files modified on or after this date (YYYY-MM-DD)
+        date_to: Include files modified on or before this date (YYYY-MM-DD)
 
     Returns list of dicts with keys: name (source name), path, mtime.
     """
@@ -75,10 +79,19 @@ def collect_xml_sources(
                         }
                     )
 
-    # Apply date filter
+    # Apply date filters
     if since_days is not None:
         threshold = now.timestamp() - since_days * 86400
         candidates = [c for c in candidates if c["mtime"].timestamp() >= threshold]
+
+    if date_from:
+        dt_from = datetime.strptime(date_from, "%Y-%m-%d")
+        candidates = [c for c in candidates if c["mtime"].date() >= dt_from.date()]
+
+    if date_to:
+        dt_to = datetime.strptime(date_to, "%Y-%m-%d")
+        # Include the entire end day
+        candidates = [c for c in candidates if c["mtime"].date() <= dt_to.date()]
 
     # Deduplicate by name, keep the one with preferred dir
     seen: dict[str, dict] = {}
@@ -322,6 +335,15 @@ class InboxScanner:
     def __init__(self, store) -> None:
         self.store = store
         self.pmids_to_remove: set[int] = set()
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """Request cancellation of the current scan."""
+        self._cancelled = True
+
+    @property
+    def is_cancelled(self) -> bool:
+        return self._cancelled
 
     def match_rule(self, paper_info: PaperInfo, rule_type: str, rule_value: str) -> bool:
         """Check if a paper matches a single rule."""
@@ -419,6 +441,7 @@ class InboxScanner:
         rules: list[dict],
         force_rescan: bool = False,
         log_callback: callable | None = None,
+        rule_hash: str = "",
     ) -> dict:
         """Load and scan a single PubMed XML file.
 
@@ -428,9 +451,11 @@ class InboxScanner:
             rules: List of rule dicts with keys: id, type, value, label_name
             force_rescan: If True, re-scan even if already recorded
             log_callback: Optional callable(msg: str) for progress logging
+            rule_hash: Hash of rule IDs for dedup tracking
 
         Returns:
-            dict with counts: total, matched, skipped (already scanned)
+            dict with counts: total, matched, skipped (already scanned),
+            cancelled (was cancelled mid-way)
         """
         pubmed_root = normalize_pubmed_root(pubmed_dir)
         candidates = [
@@ -439,12 +464,13 @@ class InboxScanner:
         ]
         xml_gz_path = next((p for p in candidates if os.path.exists(p)), None)
         if xml_gz_path is None:
-            return {"total": 0, "matched": 0, "skipped": True}
+            return {"total": 0, "matched": 0, "skipped": True, "cancelled": False}
 
+        # Rule-aware skip: only skip if same source AND same rule_hash
         if not force_rescan:
-            existing = self.store.get_scan_record(source)
+            existing = self.store.get_scan_record_for_rules(source, rule_hash)
             if existing and existing.get("success"):
-                return {"total": 0, "matched": 0, "skipped": True}
+                return {"total": 0, "matched": 0, "skipped": True, "cancelled": False}
 
         def log(msg: str) -> None:
             if log_callback:
@@ -466,9 +492,15 @@ class InboxScanner:
         log(f"  {total_articles} articles, {len(self.pmids_to_remove)} removed PMIDs")
 
         matched_count = 0
+        cancelled = False
         for index, article_node in enumerate(
             root.xpath("/PubmedArticleSet/PubmedArticle"), start=1
         ):
+            if self._cancelled:
+                cancelled = True
+                log(f"  Cancelled at article {index} / {total_articles}")
+                break
+
             if index % 500 == 0:
                 log(f"  Processing article {index} / {total_articles}")
 
@@ -510,11 +542,21 @@ class InboxScanner:
             }
             self.store.upsert_entry(entry)
 
-        # Record scan
-        self.store.upsert_scan_record(source, total_articles, matched_count, True)
-        log(f"  -> {matched_count} matched articles")
+        if not cancelled:
+            # Only record scan as complete if not cancelled
+            self.store.upsert_scan_record(source, total_articles, matched_count, True, rule_hash)
+            log(f"  -> {matched_count} matched articles")
+        else:
+            log(
+                f"  -> CANCELLED, scanned {index} / {total_articles} articles, {matched_count} matched"
+            )
 
-        return {"total": total_articles, "matched": matched_count, "skipped": False}
+        return {
+            "total": total_articles,
+            "matched": matched_count,
+            "skipped": False,
+            "cancelled": cancelled,
+        }
 
     def scan_all(
         self,
@@ -523,8 +565,11 @@ class InboxScanner:
         prefer: str = "updatefiles",
         latest_count: int = 0,
         since_days: int | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
         force_rescan: bool = False,
         log_callback: callable | None = None,
+        rule_hash: str = "",
     ) -> dict:
         """Scan all available PubMed XML files.
 
@@ -534,13 +579,18 @@ class InboxScanner:
             prefer: 'updatefiles' or 'baseline'
             latest_count: Number of latest XML files to scan (0 = all)
             since_days: Only scan files modified within recent N days (None = all)
+            date_from: Include files modified on or after this date (YYYY-MM-DD)
+            date_to: Include files modified on or before this date (YYYY-MM-DD)
             force_rescan: If True, re-scan even if already recorded
             log_callback: Optional callable(msg: str) for progress logging
+            rule_hash: Hash of rule IDs for dedup tracking
 
         Returns:
             dict with aggregate counts
         """
-        sources = collect_xml_sources(pubmed_dir, prefer, latest_count, since_days)
+        sources = collect_xml_sources(
+            pubmed_dir, prefer, latest_count, since_days, date_from, date_to
+        )
 
         def log(msg: str) -> None:
             if log_callback:
@@ -548,9 +598,14 @@ class InboxScanner:
 
         log(f"Found {len(sources)} source file(s)")
 
-        totals = {"total": 0, "matched": 0, "skipped_files": 0}
+        totals = {"total": 0, "matched": 0, "skipped_files": 0, "cancelled": False}
 
         for idx, src in enumerate(sources, 1):
+            if self._cancelled:
+                log(f"\nScan cancelled by user after {idx - 1} file(s).")
+                totals["cancelled"] = True
+                break
+
             log(f"\n[{idx}/{len(sources)}] Processing: {src['name']}")
             result = self.scan_file(
                 pubmed_dir,
@@ -558,11 +613,20 @@ class InboxScanner:
                 rules,
                 force_rescan=force_rescan,
                 log_callback=log_callback,
+                rule_hash=rule_hash,
             )
             totals["total"] += result["total"]
             totals["matched"] += result["matched"]
             if result["skipped"]:
                 totals["skipped_files"] += 1
+            if result["cancelled"]:
+                totals["cancelled"] = True
+                break
 
-        log(f"\n=== Done: {totals['total']} articles scanned, {totals['matched']} matched ===")
+        if totals["cancelled"]:
+            log(
+                f"\n=== Cancelled: {totals['total']} articles scanned, {totals['matched']} matched ==="
+            )
+        else:
+            log(f"\n=== Done: {totals['total']} articles scanned, {totals['matched']} matched ===")
         return totals

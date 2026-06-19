@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -1062,6 +1063,24 @@ def reindex_progress():
 # ── Inbox ─────────────────────────────────────────────────────
 
 
+@app.get("/api/inbox/load-progress")
+def inbox_load_progress():
+    """Get inbox data loading progress.
+
+    Since the JSON file can be large (hundreds of MB), loading happens
+    on first access. This endpoint lets the frontend poll for completion
+    and show a progress indicator.
+    """
+    store = get_inbox_store()
+    loaded = store.is_loaded
+    # If not loaded yet, someone is probably loading it right now
+    warming_up = not loaded
+    return {
+        "loaded": loaded,
+        "warming_up": warming_up,
+    }
+
+
 @app.get("/api/inbox/stats")
 def inbox_stats():
     """Get inbox entry counts."""
@@ -1277,6 +1296,8 @@ _inbox_scan_lock = threading.Lock()
 
 class FetchInboxRequest(BaseModel):
     since_days: int | None = 3
+    date_from: str | None = None
+    date_to: str | None = None
     rule_ids: list[int] | None = None
 
 
@@ -1314,6 +1335,10 @@ def inbox_fetch(data: FetchInboxRequest):
 
     task_id = uuid.uuid4().hex[:12]
 
+    # Compute a hash of the selected rule IDs so we can detect rule changes
+    rule_ids_sorted = sorted(r["id"] for r in rules)
+    rule_hash = hashlib.sha256(json.dumps(rule_ids_sorted).encode()).hexdigest()[:16]
+
     task_state = {
         "status": "running",
         "logs": [],
@@ -1321,6 +1346,7 @@ def inbox_fetch(data: FetchInboxRequest):
         "matched": 0,
         "skipped_files": 0,
         "started_at": time.time(),
+        "_scanner": None,  # reference to InboxScanner for cancellation
     }
     with _inbox_scan_lock:
         _inbox_scan_tasks[task_id] = task_state
@@ -1335,6 +1361,10 @@ def inbox_fetch(data: FetchInboxRequest):
             from paper_vault.inbox_scanner import InboxScanner
 
             scanner = InboxScanner(store)
+            with _inbox_scan_lock:
+                if task_id in _inbox_scan_tasks:
+                    _inbox_scan_tasks[task_id]["_scanner"] = scanner
+
             result = scanner.scan_all(
                 pubmed_dir=pubmed_dir,
                 rules=[
@@ -1349,12 +1379,18 @@ def inbox_fetch(data: FetchInboxRequest):
                 prefer="updatefiles",
                 latest_count=0,
                 since_days=data.since_days,
+                date_from=data.date_from,
+                date_to=data.date_to,
                 force_rescan=False,
                 log_callback=log_callback,
+                rule_hash=rule_hash,
             )
             with _inbox_scan_lock:
                 if task_id in _inbox_scan_tasks:
-                    _inbox_scan_tasks[task_id]["status"] = "done"
+                    if result.get("cancelled"):
+                        _inbox_scan_tasks[task_id]["status"] = "cancelled"
+                    else:
+                        _inbox_scan_tasks[task_id]["status"] = "done"
                     _inbox_scan_tasks[task_id]["total_articles"] = result["total"]
                     _inbox_scan_tasks[task_id]["matched"] = result["matched"]
                     _inbox_scan_tasks[task_id]["skipped_files"] = result["skipped_files"]
@@ -1364,11 +1400,32 @@ def inbox_fetch(data: FetchInboxRequest):
                 if task_id in _inbox_scan_tasks:
                     _inbox_scan_tasks[task_id]["status"] = "error"
                     _inbox_scan_tasks[task_id]["error"] = str(e)
+        finally:
+            with _inbox_scan_lock:
+                if task_id in _inbox_scan_tasks:
+                    _inbox_scan_tasks[task_id]["_scanner"] = None
 
     thread = threading.Thread(target=run_scan, daemon=True)
     thread.start()
 
     return {"success": True, "task_id": task_id}
+
+
+@app.post("/api/inbox/fetch-cancel/{task_id}")
+def inbox_fetch_cancel(task_id: str):
+    """Cancel a running fetch task."""
+    with _inbox_scan_lock:
+        task = _inbox_scan_tasks.get(task_id)
+        if task is None:
+            return JSONResponse({"error": "Task not found"}, status_code=404)
+        if task["status"] != "running":
+            return JSONResponse({"error": "Task is not running"}, status_code=400)
+        scanner = task.get("_scanner")
+        if scanner:
+            scanner.cancel()
+        task["status"] = "cancelling"
+        task["logs"].append("Cancelling scan... (will stop after current article)")
+    return {"success": True}
 
 
 @app.get("/api/inbox/fetch-progress/{task_id}")
