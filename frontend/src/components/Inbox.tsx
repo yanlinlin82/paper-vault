@@ -90,7 +90,18 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
 
   // Translation toggle
   const [showTranslation, setShowTranslation] = useState(true);
-  const [translatingId, setTranslatingId] = useState<number | null>(null);
+  const [translatingIds, setTranslatingIds] = useState<Set<number>>(new Set());
+  const [pendingTranslateIds, setPendingTranslateIds] = useState<Set<number>>(
+    new Set(),
+  );
+  const [translatingError, setTranslatingError] = useState<
+    Record<number, string>
+  >({});
+
+  // Abstract translation (detail view only, one at a time)
+  const [abstractTranslatingId, setAbstractTranslatingId] = useState<
+    number | null
+  >(null);
 
   // Fetch dialog
   const [showFetchDialog, setShowFetchDialog] = useState(false);
@@ -195,8 +206,12 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   };
 
   const handleTranslateTitle = async (entry: InboxEntry) => {
-    if (entry.translated_title) return;
-    setTranslatingId(entry.id);
+    setTranslatingIds((prev) => new Set(prev).add(entry.id));
+    setTranslatingError((prev) => {
+      const next = { ...prev };
+      delete next[entry.id];
+      return next;
+    });
     try {
       const result = await translateInboxTitle(entry.id, entry.title);
       setEntries((prev) =>
@@ -206,16 +221,38 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             : e,
         ),
       );
-    } catch {
-      // ignore
+    } catch (err) {
+      setTranslatingError((prev) => ({
+        ...prev,
+        [entry.id]: err instanceof Error ? err.message : "Translation failed",
+      }));
     } finally {
-      setTranslatingId(null);
+      setTranslatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(entry.id);
+        return next;
+      });
     }
+  };
+
+  const handleReTranslate = async (entry: InboxEntry) => {
+    setEntries((prev) =>
+      prev.map((e) => (e.id === entry.id ? { ...e, translated_title: "" } : e)),
+    );
+    await handleTranslateTitle(entry);
+  };
+
+  const handleDismissTranslateError = (id: number) => {
+    setTranslatingError((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   const handleTranslateAbstract = async (entry: InboxEntry) => {
     if (entry.translated_abstract) return;
-    setTranslatingId(entry.id);
+    setAbstractTranslatingId(entry.id);
     try {
       const result = await translateInboxAbstract(entry.id, entry.abstract);
       setEntries((prev) =>
@@ -228,7 +265,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
     } catch {
       // ignore
     } finally {
-      setTranslatingId(null);
+      setAbstractTranslatingId(null);
     }
   };
 
@@ -314,24 +351,16 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
 
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return "";
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-    if (diffDays === 0) {
-      return date.toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } else if (diffDays === 1) {
-      return "Yesterday";
-    } else if (diffDays < 7) {
-      return date.toLocaleDateString("en-US", { weekday: "short" });
-    } else {
-      return date.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      });
+    try {
+      const d = new Date(dateStr);
+      const y = d.getFullYear();
+      const mo = String(d.getMonth() + 1).padStart(2, "0");
+      const da = String(d.getDate()).padStart(2, "0");
+      const h = String(d.getHours()).padStart(2, "0");
+      const mi = String(d.getMinutes()).padStart(2, "0");
+      return `${y}-${mo}-${da} ${h}:${mi}`;
+    } catch {
+      return dateStr;
     }
   };
 
@@ -538,7 +567,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                   <div className="inbox-detail-abstract-content">
                     {e.translated_abstract ? (
                       <p>{e.translated_abstract}</p>
-                    ) : translatingId === e.id ? (
+                    ) : abstractTranslatingId === e.id ? (
                       <p className="inbox-detail-translating">Translating...</p>
                     ) : (
                       <p className="inbox-detail-translating">
@@ -628,6 +657,36 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
               {selectedIds.size} selected
             </span>
           )}
+          {selectedIds.size > 0 && (
+            <button
+              className="btn btn-outline"
+              onClick={async () => {
+                const toTranslate = entries.filter(
+                  (e) => selectedIds.has(e.id) && !e.translated_title,
+                );
+                if (toTranslate.length === 0) return;
+                // Mark all as pending immediately
+                setPendingTranslateIds(new Set(toTranslate.map((e) => e.id)));
+                // Process in chunks of 3 to limit concurrency
+                const CHUNK = 3;
+                for (let i = 0; i < toTranslate.length; i += CHUNK) {
+                  const chunk = toTranslate.slice(i, i + CHUNK);
+                  // Remove this chunk from pending (they become actively translating)
+                  setPendingTranslateIds((prev) => {
+                    const next = new Set(prev);
+                    for (const e of chunk) next.delete(e.id);
+                    return next;
+                  });
+                  await Promise.all(
+                    chunk.map((entry) => handleTranslateTitle(entry)),
+                  );
+                }
+              }}
+              title="Translate titles of selected entries (max 3 concurrent)"
+            >
+              Translate
+            </button>
+          )}
           <button className="btn btn-primary" onClick={handleOpenFetchDialog}>
             Fetch
           </button>
@@ -716,7 +775,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             <div className="inbox-loading-text">
               {!storeLoaded && storeWarmingUp
                 ? "Loading inbox data..."
-                : "Fetching entries..."}
+                : "Loading entries..."}
             </div>
             <div className="inbox-loading-bar-track">
               <div
@@ -729,7 +788,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                 ? "Loading " +
                   (370000).toLocaleString() +
                   " entries from disk..."
-                : "Reading entries..."}
+                : "Loading entries..."}
             </div>
           </div>
         </div>
@@ -776,181 +835,274 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
               )}
             </div>
           ) : (
-            entries.map((entry) => {
-              const isUnread = !entry.is_read;
-              const isSelected = selectedIds.has(entry.id);
-              const isActLoading = actionLoading === entry.id;
-
-              // Resolve matched rule labels
-              let matchedRules: InboxRule[] = [];
-              try {
-                const ids: number[] = JSON.parse(
-                  entry.matched_rule_ids || "[]",
-                );
-                matchedRules = rules.filter((r) => ids.includes(r.id));
-              } catch {
-                // ignore
-              }
-              const matchedLabels = [
-                ...new Set(
-                  matchedRules.map((r) => r.label_name).filter(Boolean),
-                ),
-              ];
-
-              return (
-                <div
-                  key={entry.id}
-                  className={`inbox-entry-row ${isUnread ? "entry-unread" : "entry-read"} ${isSelected ? "entry-selected" : ""}`}
-                  onMouseEnter={() => setHoveredId(entry.id)}
-                  onMouseLeave={() => setHoveredId(null)}
-                  onClick={() => {
-                    if (!entry.is_read) {
-                      handleMarkRead(entry.id);
-                    }
-                    setDetailEntry(entry);
-                    setDetailTab("en");
-                  }}
-                >
-                  <label
-                    className="entry-checkbox"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+            <table className="library-table inbox-table">
+              <thead>
+                <tr>
+                  <th className="library-table-th-check">
                     <input
                       type="checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleSelect(entry.id)}
+                      className="table-checkbox"
+                      checked={allSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someSelected;
+                      }}
+                      onChange={toggleSelectAll}
                     />
-                    <span className="checkbox-custom" />
-                  </label>
+                  </th>
+                  <th className="library-table-th-title">Title</th>
+                  <th className="library-table-th">Authors</th>
+                  <th className="library-table-th">Journal</th>
+                  <th className="library-table-th-numeric">Year</th>
+                  <th className="library-table-th-labels">Labels</th>
+                  <th className="library-table-th-numeric">Scanned</th>
+                  <th className="library-table-th-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((entry) => {
+                  const isUnread = !entry.is_read;
+                  const isSelected = selectedIds.has(entry.id);
+                  const isActLoading = actionLoading === entry.id;
+                  const isTranslating = translatingIds.has(entry.id);
+                  const isPending = pendingTranslateIds.has(entry.id);
+                  const transError = translatingError[entry.id];
 
-                  <span
-                    className={`entry-dot ${isUnread ? "dot-unread" : "dot-read"}`}
-                  >
-                    {isUnread ? "\u25CF" : ""}
-                  </span>
+                  // Resolve matched rule labels
+                  let matchedRules: InboxRule[] = [];
+                  try {
+                    const ids: number[] = JSON.parse(
+                      entry.matched_rule_ids || "[]",
+                    );
+                    matchedRules = rules.filter((r) => ids.includes(r.id));
+                  } catch {
+                    // ignore
+                  }
+                  const matchedLabels = [
+                    ...new Set(
+                      matchedRules.map((r) => r.label_name).filter(Boolean),
+                    ),
+                  ];
 
-                  <div className="entry-content">
-                    <span
-                      className={`entry-title ${isUnread ? "title-unread" : ""}`}
+                  return (
+                    <tr
+                      key={entry.id}
+                      className={`library-table-row ${isSelected ? "checked" : ""}`}
+                      onClick={() => {
+                        if (!entry.is_read) {
+                          handleMarkRead(entry.id);
+                        }
+                        setDetailEntry(entry);
+                        setDetailTab("en");
+                      }}
                     >
-                      {highlightMatch(entry.title || "Untitled", searchQuery)}
-                    </span>
-                    {showTranslation && entry.translated_title && (
-                      <span className="entry-translated-title">
-                        {highlightMatch(entry.translated_title, searchQuery)}
-                      </span>
-                    )}
-                    {showTranslation &&
-                      !entry.translated_title &&
-                      entry.title && (
-                        <button
-                          className="entry-translate-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleTranslateTitle(entry);
-                          }}
-                          disabled={translatingId === entry.id}
-                        >
-                          {translatingId === entry.id
-                            ? "Translating..."
-                            : "Translate"}
-                        </button>
-                      )}
-                    <span className="entry-preview">
-                      {entry.authors && (
-                        <span className="entry-authors">
-                          {highlightMatch(
-                            entry.authors.split("\n")[0],
-                            searchQuery,
+                      {/* Checkbox */}
+                      <td
+                        className="library-table-td-check"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          className="table-checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(entry.id)}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      </td>
+
+                      {/* Title */}
+                      <td className="library-table-td-title">
+                        <span className="inbox-title-row">
+                          {isUnread && (
+                            <span className="inbox-title-dot" title="Unread">
+                              ●
+                            </span>
                           )}
+                          <span
+                            className={`library-table-title-text ${isUnread ? "inbox-title-unread" : ""}`}
+                          >
+                            {highlightMatch(
+                              entry.title || "Untitled",
+                              searchQuery,
+                            )}
+                          </span>
+                          {!entry.translated_title &&
+                            !isTranslating &&
+                            !isPending &&
+                            !transError && (
+                              <button
+                                className="inbox-title-translate-btn"
+                                title="Translate title"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTranslateTitle(entry);
+                                }}
+                              >
+                                Translate
+                              </button>
+                            )}
                         </span>
-                      )}
-                      {entry.journal && (
-                        <span className="entry-journal">
-                          {" "}
-                          {highlightMatch(entry.journal, searchQuery)}
-                        </span>
-                      )}
-                      {entry.pub_year && (
-                        <span className="entry-year"> ({entry.pub_year})</span>
-                      )}
-                    </span>
-                    {matchedLabels.length > 0 && (
-                      <span className="entry-matched-labels">
-                        {matchedLabels.map((lb) => (
-                          <span key={lb} className="entry-matched-label">
+
+                        {/* Translation: waiting */}
+                        {isPending && !isTranslating && (
+                          <div className="inbox-translate-status">
+                            <span className="inbox-translate-label inbox-translate-waiting">
+                              Waiting...
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Translation: loading */}
+                        {isTranslating && (
+                          <div className="inbox-translate-status">
+                            <span className="inbox-translate-spinner" />
+                            <span className="inbox-translate-label">
+                              Translating...
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Translation: error */}
+                        {transError && !isTranslating && (
+                          <div className="inbox-translate-status inbox-translate-error">
+                            <span className="inbox-translate-label">
+                              {transError}
+                            </span>
+                            <button
+                              className="inbox-translate-retry-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleTranslateTitle(entry);
+                              }}
+                              title="Retry"
+                            >
+                              Retry
+                            </button>
+                            <button
+                              className="inbox-translate-dismiss-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDismissTranslateError(entry.id);
+                              }}
+                              title="Dismiss"
+                            >
+                              &times;
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Translation: result */}
+                        {entry.translated_title && !isTranslating && (
+                          <span className="inbox-translated-row">
+                            <span className="inbox-translated-text">
+                              <span className="library-table-title-translated">
+                                {highlightMatch(
+                                  entry.translated_title,
+                                  searchQuery,
+                                )}
+                              </span>
+                            </span>
+                            <button
+                              className="inbox-title-translate-btn"
+                              title="Re-translate title"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleReTranslate(entry);
+                              }}
+                            >
+                              Re-translate
+                            </button>
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Authors */}
+                      <td className="library-table-td">
+                        {entry.authors
+                          ? highlightMatch(
+                              entry.authors.split("\n")[0],
+                              searchQuery,
+                            )
+                          : ""}
+                      </td>
+
+                      {/* Journal */}
+                      <td className="library-table-td">
+                        {entry.journal
+                          ? highlightMatch(entry.journal, searchQuery)
+                          : ""}
+                      </td>
+
+                      {/* Year */}
+                      <td className="library-table-td library-table-td-numeric">
+                        {entry.pub_year || ""}
+                      </td>
+
+                      {/* Labels */}
+                      <td className="library-table-td-labels">
+                        {matchedLabels.slice(0, 3).map((lb) => (
+                          <span key={lb} className="item-label-badge">
                             {lb}
                           </span>
                         ))}
-                      </span>
-                    )}
-                  </div>
+                      </td>
 
-                  <div className="entry-right">
-                    <span
-                      className="entry-date"
-                      title={new Date(entry.created_at).toLocaleString()}
-                    >
-                      {formatDate(entry.created_at)}
-                    </span>
-                    <div className="entry-actions">
-                      {entry.is_read ? (
-                        <button
-                          className="btn btn-sm btn-outline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRestore(entry.id);
-                          }}
-                          disabled={isActLoading}
-                          title="Mark as unread"
-                        >
-                          Unread
-                        </button>
-                      ) : (
-                        <button
-                          className="btn btn-sm btn-outline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleMarkRead(entry.id);
-                          }}
-                          disabled={isActLoading}
-                          title="Mark as read"
-                        >
-                          Read
-                        </button>
-                      )}
-                      {!entry.added_to_library && (
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleAddToLibrary(entry.id);
-                          }}
-                          disabled={isActLoading}
-                          title="Add to library"
-                        >
-                          + Library
-                        </button>
-                      )}
-                      {entry.added_to_library && (
-                        <button
-                          className="btn btn-sm btn-outline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (onLocateInLibrary && entry.library_key) {
-                              onLocateInLibrary(entry.library_key);
-                            }
-                          }}
-                          title="Locate in library"
-                        >
-                          Locate
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })
+                      {/* Scanned time */}
+                      <td className="library-table-td library-table-td-numeric">
+                        {formatDate(entry.created_at)}
+                      </td>
+
+                      {/* Actions */}
+                      <td
+                        className="library-table-td-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {entry.is_read ? (
+                          <button
+                            className="btn btn-sm btn-outline"
+                            onClick={() => handleRestore(entry.id)}
+                            disabled={isActLoading}
+                            title="Mark as unread"
+                          >
+                            Unread
+                          </button>
+                        ) : (
+                          <button
+                            className="btn btn-sm btn-outline"
+                            onClick={() => handleMarkRead(entry.id)}
+                            disabled={isActLoading}
+                            title="Mark as read"
+                          >
+                            Read
+                          </button>
+                        )}
+                        {!entry.added_to_library ? (
+                          <button
+                            className="btn btn-sm btn-primary"
+                            onClick={() => handleAddToLibrary(entry.id)}
+                            disabled={isActLoading}
+                            title="Add to library"
+                          >
+                            + Library
+                          </button>
+                        ) : (
+                          <button
+                            className="btn btn-sm btn-outline"
+                            onClick={() => {
+                              if (onLocateInLibrary && entry.library_key) {
+                                onLocateInLibrary(entry.library_key);
+                              }
+                            }}
+                            title="Locate in library"
+                          >
+                            Locate
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </div>
       )}
