@@ -10,7 +10,7 @@ import {
   restorePaper,
   deletePaperPermanently,
   emptyTrash,
-  translatePapersBatch,
+  translatePaper,
   setStar,
   removeStar,
   startReindex,
@@ -170,6 +170,12 @@ export default function App() {
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [batchActiveKeys, setBatchActiveKeys] = useState<Set<string>>(
+    new Set(),
+  );
+  const [batchPendingKeys, setBatchPendingKeys] = useState<Set<string>>(
+    new Set(),
+  );
   const [showBatchDownload, setShowBatchDownload] = useState(false);
   const [calendarYear, setCalendarYear] = useState(() =>
     new Date().getFullYear(),
@@ -503,17 +509,83 @@ export default function App() {
     const keys = Array.from(checkedKeys);
     if (keys.length === 0) return;
     setTranslating(true);
-    try {
-      await translatePapersBatch({ keys });
-      setCheckedKeys(new Set());
-      await Promise.all([loadPapers(), loadAllPapers()]);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      alert(`Translation failed: ${msg}`);
-    } finally {
-      setTranslating(false);
+    // Pending = all keys initially; active will be moved per-chunk
+    setBatchPendingKeys(new Set(keys));
+    setBatchActiveKeys(new Set());
+    // Build a map of key -> paper title from current state
+    const titleMap: Record<string, string> = {};
+    for (const p of papers) {
+      titleMap[p.key] = p.title || "";
     }
-  }, [checkedKeys, loadPapers, loadAllPapers]);
+    for (const p of allPapers) {
+      if (!titleMap[p.key]) titleMap[p.key] = p.title || "";
+    }
+    const CHUNK = 3;
+    let errors = 0;
+    for (let i = 0; i < keys.length; i += CHUNK) {
+      const chunk = keys.slice(i, i + CHUNK);
+      // Move chunk from pending to active
+      setBatchActiveKeys(new Set(chunk));
+      setBatchPendingKeys((prev) => {
+        const next = new Set(prev);
+        for (const k of chunk) next.delete(k);
+        return next;
+      });
+      const results = await Promise.allSettled(
+        chunk.map((key) =>
+          translatePaper({
+            key,
+            title: titleMap[key] || "",
+            abstract: "",
+            target_lang: "zh",
+          }),
+        ),
+      );
+      // Update local state with translations
+      setPapers((prev) =>
+        prev.map((p) => {
+          const idx = chunk.indexOf(p.key);
+          if (idx === -1) return p;
+          const r = results[idx];
+          if (r.status === "fulfilled" && r.value.title) {
+            return { ...p, translated_title: r.value.title };
+          }
+          return p;
+        }),
+      );
+      setAllPapers((prev) =>
+        prev.map((p) => {
+          const idx = chunk.indexOf(p.key);
+          if (idx === -1) return p;
+          const r = results[idx];
+          if (r.status === "fulfilled" && r.value.title) {
+            return { ...p, translated_title: r.value.title };
+          }
+          return p;
+        }),
+      );
+      for (const r of results) {
+        if (r.status === "rejected") errors++;
+      }
+      // Remove completed chunk from active keys
+      setBatchActiveKeys((prev) => {
+        const next = new Set(prev);
+        for (const k of chunk) next.delete(k);
+        return next;
+      });
+    }
+    setCheckedKeys(new Set());
+    setBatchActiveKeys(new Set());
+    setBatchPendingKeys(new Set());
+    // Reload to sync with backend
+    await Promise.all([loadPapers(), loadAllPapers()]);
+    if (errors > 0) {
+      alert(
+        `Translation completed with ${errors} error(s). Inline buttons show details.`,
+      );
+    }
+    setTranslating(false);
+  }, [checkedKeys, papers, allPapers, loadPapers, loadAllPapers]);
 
   const handleBatchDownload = useCallback(async () => {
     const keys = Array.from(checkedKeys);
@@ -1603,6 +1675,8 @@ export default function App() {
                   setSortColumn(col);
                   setSortDirection(dir);
                 }}
+                batchActiveKeys={batchActiveKeys}
+                batchPendingKeys={batchPendingKeys}
               />
             </div>
           </>

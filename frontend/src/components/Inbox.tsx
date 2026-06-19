@@ -43,6 +43,9 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
+  const [addingToLibraryId, setAddingToLibraryId] = useState<number | null>(
+    null,
+  );
 
   // Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -306,14 +309,14 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   };
 
   const handleAddToLibrary = async (id: number) => {
-    setActionLoading(id);
+    setAddingToLibraryId(id);
     try {
       const result = await addInboxEntryToLibrary(id);
       setRefreshTick((t) => t + 1);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to add to library");
     } finally {
-      setActionLoading(null);
+      setAddingToLibraryId(null);
     }
   };
 
@@ -463,9 +466,16 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                       ev.stopPropagation();
                       handleAddToLibrary(e.id);
                     }}
-                    disabled={actionLoading === e.id}
+                    disabled={addingToLibraryId === e.id}
                   >
-                    {actionLoading === e.id ? "Adding..." : "+ Library"}
+                    {addingToLibraryId === e.id ? (
+                      <>
+                        <span className="inbox-add-spinner" />
+                        Adding...
+                      </>
+                    ) : (
+                      "+ Library"
+                    )}
                   </button>
                 )}
               </span>
@@ -1079,10 +1089,17 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                           <button
                             className="btn btn-sm btn-primary"
                             onClick={() => handleAddToLibrary(entry.id)}
-                            disabled={isActLoading}
+                            disabled={addingToLibraryId === entry.id}
                             title="Add to library"
                           >
-                            + Library
+                            {addingToLibraryId === entry.id ? (
+                              <>
+                                {" "}
+                                <span className="inbox-add-spinner" /> Adding
+                              </>
+                            ) : (
+                              "+ Library"
+                            )}
                           </button>
                         ) : (
                           <button

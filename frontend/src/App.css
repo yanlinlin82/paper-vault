@@ -733,22 +733,140 @@ body,
 
 .library-table-td-title {
     max-width: 300px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: visible;
+    white-space: normal;
+    line-height: 1.5;
 }
 
 .library-table-title-text {
     font-weight: 600;
     color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .library-table-title-translated {
-    display: block;
+    display: inline;
     font-size: 11px;
     color: var(--text-primary);
-    margin-top: 1px;
     line-height: 1.3;
+}
+
+/* ── Title translate UI (PaperList, matching Inbox) ───────── */
+
+.lib-title-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+}
+
+.lib-title-translate-btn {
+    flex-shrink: 0;
+    font-size: 10px;
+    padding: 1px 5px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    white-space: nowrap;
+    opacity: 0.6;
+    transition: opacity 0.15s;
+}
+
+.lib-title-row:hover .lib-title-translate-btn {
+    opacity: 1;
+}
+
+.lib-title-translate-btn:hover {
+    background: var(--bg-hover);
+}
+
+.lib-translated-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 1px;
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.lib-translated-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+/* Share inbox translate status styles in the library table context */
+.library-table-td-title .inbox-translate-status {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.library-table-td-title .inbox-translate-spinner {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--border);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: lib-translate-spin 0.6s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes lib-translate-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.library-table-td-title .inbox-translate-label {
+    color: var(--text-secondary);
+}
+
+.library-table-td-title .inbox-translate-waiting {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.library-table-td-title .inbox-translate-error .inbox-translate-label {
+    color: var(--danger, #ef4444);
+}
+
+.library-table-td-title .inbox-translate-retry-btn {
+    font-size: 10px;
+    padding: 0 4px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    line-height: 1.4;
+}
+
+.library-table-td-title .inbox-translate-retry-btn:hover {
+    background: var(--bg-hover);
+}
+
+.library-table-td-title .inbox-translate-dismiss-btn {
+    font-size: 12px;
+    padding: 0 3px;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    line-height: 1;
+}
+
+.library-table-td-title .inbox-translate-dismiss-btn:hover {
+    color: var(--text);
 }
 
 .library-table-td {
