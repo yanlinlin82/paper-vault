@@ -33,6 +33,15 @@ class InboxStore:
         self._scan_records: list[dict[str, Any]] = []
         self._next_rule_id = 1
         self._next_entry_id = 1
+        self._loaded = False
+        self._cached_counts: dict[str, int] | None = None
+
+    @property
+    def is_loaded(self) -> bool:
+        return self._loaded
+
+    def warmup(self) -> None:
+        """Ensures data is loaded from disk. No-op if already loaded."""
         self._load()
 
     # ── I/O ────────────────────────────────────────────────────
@@ -47,7 +56,9 @@ class InboxStore:
         return self._root / "scan_records.json"
 
     def _load(self) -> None:
-        """Load all data from JSON files."""
+        """Load all data from JSON files. No-op if already loaded."""
+        if self._loaded:
+            return
         rules_file = self._rules_path()
         if rules_file.exists():
             try:
@@ -73,6 +84,9 @@ class InboxStore:
             except (json.JSONDecodeError, OSError):
                 self._scan_records = []
 
+        self._loaded = True
+        self._cached_counts = None  # invalidate cache after reload
+
     def _save_rules(self) -> None:
         self._rules_path().write_text(
             json.dumps(
@@ -92,6 +106,7 @@ class InboxStore:
             ),
             encoding="utf-8",
         )
+        self._cached_counts = None  # invalidate count cache
 
     def _save_scan_records(self) -> None:
         self._scan_records_path().write_text(
@@ -150,6 +165,7 @@ class InboxStore:
         limit: int = 200,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
+        self._load()
         with self._lock:
             filtered = list(self._entries)
             if is_read is not None:
@@ -173,6 +189,7 @@ class InboxStore:
 
     def bulk_import_entries(self, entries: list[dict[str, Any]]) -> int:
         """Bulk import entries. Saves once at the end."""
+        self._load()
         with self._lock:
             existing_pmids = {e.get("pmid"): e for e in self._entries if e.get("pmid")}
             imported = 0
@@ -230,6 +247,7 @@ class InboxStore:
 
     def upsert_entry(self, entry: dict[str, Any]) -> int:
         """Insert or update an entry. Matching is by pmid."""
+        self._load()
         pmid = entry.get("pmid", "")
         with self._lock:
             # Try to find existing by pmid
@@ -316,10 +334,14 @@ class InboxStore:
             return False
 
     def get_counts(self) -> dict[str, int]:
+        self._load()
         with self._lock:
+            if self._cached_counts is not None:
+                return dict(self._cached_counts)
             total = len(self._entries)
             unread = sum(1 for e in self._entries if not e.get("is_read"))
-            return {"total": total, "unread": unread}
+            self._cached_counts = {"total": total, "unread": unread}
+            return dict(self._cached_counts)
 
     def _matches_query(self, entry: dict[str, Any], ql: str) -> bool:
         """Check if an entry matches a search query."""
@@ -379,18 +401,36 @@ class InboxStore:
                     return dict(r)
             return None
 
+    def get_scan_record_for_rules(self, source: str, rule_hash: str) -> dict[str, Any] | None:
+        """Get a scan record matching both source and rule_hash.
+
+        This allows skipping re-scanning the same source with the same rules,
+        while re-scanning if the rules have changed.
+        """
+        with self._lock:
+            for r in self._scan_records:
+                if r.get("source") == source and r.get("rule_hash") == rule_hash:
+                    return dict(r)
+            return None
+
     def upsert_scan_record(
-        self, source: str, num_articles: int, num_matched: int, success: bool
+        self,
+        source: str,
+        num_articles: int,
+        num_matched: int,
+        success: bool,
+        rule_hash: str = "",
     ) -> None:
         with self._lock:
             for r in self._scan_records:
-                if r.get("source") == source:
+                if r.get("source") == source and r.get("rule_hash") == rule_hash:
                     r.update(
                         {
                             "scanned_at": _now(),
                             "num_articles": num_articles,
                             "num_matched": num_matched,
                             "success": 1 if success else 0,
+                            "rule_hash": rule_hash,
                         }
                     )
                     self._save_scan_records()
@@ -402,6 +442,7 @@ class InboxStore:
                     "num_articles": num_articles,
                     "num_matched": num_matched,
                     "success": 1 if success else 0,
+                    "rule_hash": rule_hash,
                 }
             )
             self._save_scan_records()

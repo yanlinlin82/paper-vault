@@ -724,6 +724,8 @@ export async function addInboxEntryToLibrary(
 
 export async function inboxFetch(data?: {
   since_days?: number | null;
+  date_from?: string | null;
+  date_to?: string | null;
   rule_ids?: number[];
 }): Promise<{ success: boolean; task_id: string }> {
   const res = await fetch(`${BASE}/inbox/fetch`, {
@@ -731,6 +733,8 @@ export async function inboxFetch(data?: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       since_days: data?.since_days !== undefined ? data.since_days : 1,
+      date_from: data?.date_from ?? null,
+      date_to: data?.date_to ?? null,
       rule_ids: data?.rule_ids ?? null,
     }),
   });
@@ -742,7 +746,7 @@ export async function inboxFetch(data?: {
 }
 
 export interface InboxFetchProgress {
-  status: "running" | "done" | "error";
+  status: "running" | "cancelling" | "cancelled" | "done" | "error";
   logs: string[];
   total_articles: number;
   matched: number;
@@ -755,6 +759,18 @@ export async function inboxFetchProgress(
   taskId: string,
 ): Promise<InboxFetchProgress> {
   const res = await fetch(`${BASE}/inbox/fetch-progress/${taskId}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function inboxFetchCancel(
+  taskId: string,
+): Promise<{ success: boolean }> {
+  const res = await fetch(`${BASE}/inbox/fetch-cancel/${taskId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -788,6 +804,15 @@ export async function fetchInboxStats(): Promise<{
   unread: number;
 }> {
   const res = await fetch(`${BASE}/inbox/stats`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function inboxLoadProgress(): Promise<{
+  loaded: boolean;
+  warming_up: boolean;
+}> {
+  const res = await fetch(`${BASE}/inbox/load-progress`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
