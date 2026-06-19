@@ -185,6 +185,12 @@ async function startPythonBackend(): Promise<void> {
       String(apiPort),
     ];
 
+    // In development, enable uvicorn auto-reload so Python changes take
+    // effect without restarting Electron.
+    if (!isPackaged) {
+      args.push("--reload", "--reload-dir", path.join(PROJECT_ROOT, "src"));
+    }
+
     // Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
     const xdgDataHome =
       process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
