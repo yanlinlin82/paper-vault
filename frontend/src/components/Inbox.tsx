@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxEntry, InboxRule } from "../types";
 import {
   addInboxEntryToLibrary,
@@ -52,6 +52,30 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [currentPage, setCurrentPage] = useState(0);
   const [pageInput, setPageInput] = useState<string | null>(null);
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Keyboard shortcut: / to focus search, Escape to blur
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "/" && searchInputRef.current) {
+        const tag = (e.target as HTMLElement).tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+          e.preventDefault();
+          searchInputRef.current.focus();
+          searchInputRef.current.select();
+        }
+      }
+      if (e.key === "Escape") {
+        const el = searchInputRef.current;
+        if (el && el === document.activeElement) {
+          el.blur();
+        }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
   // Detail view
   const [detailEntry, setDetailEntry] = useState<InboxEntry | null>(null);
   const [detailTab, setDetailTab] = useState<"en" | "zh">("en");
@@ -82,6 +106,15 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
       // ignore
     }
   }, []);
+
+  // Debounce: sync searchInput to searchQuery as the user types
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchQuery(searchInput);
+      setCurrentPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   // Load entries on mount and when filters/search/page change.
   useEffect(() => {
@@ -226,6 +259,21 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
     }
   };
 
+  const highlightMatch = (text: string, query: string): React.ReactNode => {
+    if (!query || !text) return text;
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const parts = text.split(new RegExp(`(${escaped})`, "gi"));
+    return parts.map((part, i) =>
+      part.toLowerCase() === query.toLowerCase() ? (
+        <mark key={i} className="inbox-highlight">
+          {part}
+        </mark>
+      ) : (
+        part
+      ),
+    );
+  };
+
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return "";
     const date = new Date(dateStr);
@@ -252,94 +300,232 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const renderDetailView = () => {
     if (!detailEntry) return null;
     const e = detailEntry;
+
+    // Resolve matched rule labels for the detail view
+    let detailMatchedLabels: string[] = [];
+    try {
+      const ids: number[] = JSON.parse(e.matched_rule_ids || "[]");
+      const matched = rules.filter((r) => ids.includes(r.id));
+      detailMatchedLabels = [
+        ...new Set(matched.map((r) => r.label_name).filter(Boolean)),
+      ];
+    } catch {
+      // ignore
+    }
+
+    // Find index of current entry in the entries list for prev/next
+    const currentIdx = entries.findIndex((entry) => entry.id === e.id);
+    const hasPrev = currentIdx > 0;
+    const hasNext = currentIdx < entries.length - 1;
+
+    const navToEntry = (idx: number) => {
+      if (idx >= 0 && idx < entries.length) {
+        setDetailEntry(entries[idx]);
+        setDetailTab("en");
+      }
+    };
+
     return (
       <div
         className="inbox-detail-overlay"
         onClick={() => setDetailEntry(null)}
       >
         <div className="inbox-detail" onClick={(ev) => ev.stopPropagation()}>
-          <button
-            className="inbox-detail-close"
-            onClick={() => setDetailEntry(null)}
-          >
-            &times;
-          </button>
-          <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
-          {e.authors && (
-            <p className="inbox-detail-authors">
-              {e.authors.replace(/\n/g, "; ")}
-            </p>
-          )}
-          <div className="inbox-detail-meta">
-            {e.journal && <span>{e.journal}</span>}
-            {e.pub_year && <span>({e.pub_year})</span>}
-            {e.doi && <span>DOI: {e.doi}</span>}
-            {e.pmid && <span>PMID: {e.pmid}</span>}
+          {/* Navigation + actions toolbar */}
+          <div className="inbox-detail-toolbar">
+            <div className="inbox-detail-nav">
+              <button
+                className="btn btn-small"
+                disabled={!hasPrev}
+                onClick={() => navToEntry(currentIdx - 1)}
+                title="Previous paper"
+              >
+                &larr; Prev
+              </button>
+              <span className="inbox-detail-position">
+                {currentIdx + 1} / {entries.length}
+              </span>
+              <button
+                className="btn btn-small"
+                disabled={!hasNext}
+                onClick={() => navToEntry(currentIdx + 1)}
+                title="Next paper"
+              >
+                Next &rarr;
+              </button>
+            </div>
+            <div className="inbox-detail-actions">
+              <span
+                className="inbox-detail-lib-action"
+                style={{
+                  display: "inline-block",
+                  minWidth: "100px",
+                  textAlign: "center",
+                }}
+              >
+                {e.added_to_library ? (
+                  <span
+                    className="entry-library-badge"
+                    style={{
+                      fontSize: "11px",
+                      padding: "4px 8px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: "100%",
+                      boxSizing: "border-box",
+                      lineHeight: "1.4",
+                    }}
+                  >
+                    In Library
+                  </span>
+                ) : (
+                  <button
+                    className="btn btn-sm btn-primary"
+                    style={{
+                      width: "100%",
+                      boxSizing: "border-box",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "4px 8px",
+                      fontSize: "11px",
+                      lineHeight: "1.4",
+                    }}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      handleAddToLibrary(e.id);
+                    }}
+                    disabled={actionLoading === e.id}
+                  >
+                    {actionLoading === e.id ? "Adding..." : "+ Library"}
+                  </button>
+                )}
+              </span>
+              <button
+                className="inbox-detail-close-btn"
+                onClick={() => setDetailEntry(null)}
+                title="Close"
+              >
+                &times;
+              </button>
+            </div>
           </div>
-          {e.keywords && (
-            <div className="inbox-detail-keywords">
-              {e.keywords.split("\n").map((kw) => (
-                <span key={kw} className="inbox-detail-keyword">
-                  {kw}
-                </span>
-              ))}
-            </div>
-          )}
-          {e.abstract && (
-            <div className="inbox-detail-abstract">
-              <div className="inbox-detail-tabs">
-                <button
-                  className={`inbox-detail-tab ${detailTab === "en" ? "inbox-detail-tab-active" : ""}`}
-                  onClick={() => {
-                    setDetailTab("en");
-                  }}
-                >
-                  English
-                </button>
-                <button
-                  className={`inbox-detail-tab ${detailTab === "zh" ? "inbox-detail-tab-active" : ""}`}
-                  onClick={() => {
-                    handleTranslateAbstract(e);
-                    setDetailTab("zh");
-                  }}
-                >
-                  Chinese
-                </button>
-              </div>
-              {detailTab === "en" && (
-                <div className="inbox-detail-abstract-content">
-                  <p>{e.abstract}</p>
-                </div>
-              )}
-              {detailTab === "zh" && (
-                <div className="inbox-detail-abstract-content">
-                  {e.translated_abstract ? (
-                    <p>{e.translated_abstract}</p>
-                  ) : translatingId === e.id ? (
-                    <p className="inbox-detail-translating">Translating...</p>
-                  ) : (
-                    <p className="inbox-detail-translating">
-                      Click the Chinese tab to translate
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-          {e.urls && (
-            <div className="inbox-detail-urls">
-              {e.urls.split("\n").map((url) => (
+          <div className="inbox-detail-content">
+            <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
+            {e.authors && (
+              <p className="inbox-detail-authors">
+                {e.authors.replace(/\n/g, "; ")}
+              </p>
+            )}
+            <div className="inbox-detail-meta">
+              {e.journal && <span>{e.journal}</span>}
+              {e.pub_year && <span>({e.pub_year})</span>}
+              {e.doi && (
                 <a
-                  key={url}
-                  href={url}
+                  href={`https://doi.org/${e.doi}`}
                   target="_blank"
                   rel="noopener noreferrer"
+                  className="inbox-detail-link"
                 >
-                  {url}
+                  DOI: {e.doi}
                 </a>
-              ))}
+              )}
+              {e.pmid && (
+                <a
+                  href={`https://pubmed.ncbi.nlm.nih.gov/${e.pmid}/`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inbox-detail-link"
+                >
+                  PMID: {e.pmid}
+                </a>
+              )}
             </div>
-          )}
+            {detailMatchedLabels.length > 0 && (
+              <div
+                className="inbox-detail-keywords"
+                style={{ marginBottom: "0.75rem" }}
+              >
+                {detailMatchedLabels.map((lb) => (
+                  <span
+                    key={lb}
+                    className="inbox-detail-keyword"
+                    style={{
+                      background: "var(--bg-selected)",
+                      color: "var(--accent)",
+                    }}
+                  >
+                    {lb}
+                  </span>
+                ))}
+              </div>
+            )}
+            {e.keywords && (
+              <div className="inbox-detail-keywords">
+                {e.keywords.split("\n").map((kw) => (
+                  <span key={kw} className="inbox-detail-keyword">
+                    {kw}
+                  </span>
+                ))}
+              </div>
+            )}
+            {e.abstract && (
+              <div className="inbox-detail-abstract">
+                <div className="inbox-detail-tabs">
+                  <button
+                    className={`inbox-detail-tab ${detailTab === "en" ? "inbox-detail-tab-active" : ""}`}
+                    onClick={() => {
+                      setDetailTab("en");
+                    }}
+                  >
+                    English
+                  </button>
+                  <button
+                    className={`inbox-detail-tab ${detailTab === "zh" ? "inbox-detail-tab-active" : ""}`}
+                    onClick={() => {
+                      handleTranslateAbstract(e);
+                      setDetailTab("zh");
+                    }}
+                  >
+                    Chinese
+                  </button>
+                </div>
+                {detailTab === "en" && (
+                  <div className="inbox-detail-abstract-content">
+                    <p>{e.abstract}</p>
+                  </div>
+                )}
+                {detailTab === "zh" && (
+                  <div className="inbox-detail-abstract-content">
+                    {e.translated_abstract ? (
+                      <p>{e.translated_abstract}</p>
+                    ) : translatingId === e.id ? (
+                      <p className="inbox-detail-translating">Translating...</p>
+                    ) : (
+                      <p className="inbox-detail-translating">
+                        Click the Chinese tab to translate
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {e.urls && (
+              <div className="inbox-detail-urls">
+                {e.urls.split("\n").map((url) => (
+                  <a
+                    key={url}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {url}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -390,19 +576,17 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         </div>
         <form
           className="inbox-search-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSearchQuery(searchInput);
-            setCurrentPage(0);
-          }}
+          onSubmit={(e) => e.preventDefault()}
         >
-          <input
-            type="text"
-            className="inbox-search-input"
-            placeholder="Search inbox..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
+          <div className="inbox-search-bar">
+            <input
+              ref={searchInputRef}
+              type="search"
+              placeholder="Search inbox..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
         </form>
         <div className="inbox-toolbar-right">
           {selectedIds.size > 0 && (
@@ -495,17 +679,41 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
       {!loading && (
         <div className="inbox-entries-list">
           {entries.length === 0 ? (
-            <div className="empty-state">
-              <div
-                className="empty-icon"
-                style={{ fontSize: "2rem", opacity: 0.4 }}
-              >
-                [Inbox]
-              </div>
-              <p>No papers in inbox</p>
-              <p className="empty-hint">
-                Define rules and click "Fetch" to scan PubMed
-              </p>
+            <div
+              className="empty-state"
+              style={{ padding: "2rem", textAlign: "center" }}
+            >
+              {searchQuery ? (
+                <>
+                  <p
+                    style={{
+                      fontSize: "14px",
+                      color: "var(--text-secondary)",
+                      marginBottom: "0.5rem",
+                    }}
+                  >
+                    No results for "<strong>{searchQuery}</strong>"
+                  </p>
+                  <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                    Try a different search term
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p
+                    style={{
+                      fontSize: "14px",
+                      color: "var(--text-secondary)",
+                      marginBottom: "0.5rem",
+                    }}
+                  >
+                    No papers in inbox
+                  </p>
+                  <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                    Define rules and click "Fetch" to scan PubMed
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             entries.map((entry) => {
@@ -565,11 +773,11 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                     <span
                       className={`entry-title ${isUnread ? "title-unread" : ""}`}
                     >
-                      {entry.title || "Untitled"}
+                      {highlightMatch(entry.title || "Untitled", searchQuery)}
                     </span>
                     {showTranslation && entry.translated_title && (
                       <span className="entry-translated-title">
-                        {entry.translated_title}
+                        {highlightMatch(entry.translated_title, searchQuery)}
                       </span>
                     )}
                     {showTranslation &&
@@ -591,11 +799,17 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                     <span className="entry-preview">
                       {entry.authors && (
                         <span className="entry-authors">
-                          {entry.authors.split("\n")[0]}
+                          {highlightMatch(
+                            entry.authors.split("\n")[0],
+                            searchQuery,
+                          )}
                         </span>
                       )}
                       {entry.journal && (
-                        <span className="entry-journal"> {entry.journal}</span>
+                        <span className="entry-journal">
+                          {" "}
+                          {highlightMatch(entry.journal, searchQuery)}
+                        </span>
                       )}
                       {entry.pub_year && (
                         <span className="entry-year"> ({entry.pub_year})</span>

@@ -162,19 +162,7 @@ class InboxStore:
                 ]
             if query:
                 ql = query.lower()
-                filtered = [
-                    e
-                    for e in filtered
-                    if ql in (e.get("title") or "").lower()
-                    or ql in (e.get("translated_title") or "").lower()
-                    or ql in (e.get("authors") or "").lower()
-                    or ql in (e.get("journal") or "").lower()
-                    or ql in (e.get("keywords") or "").lower()
-                    or ql in (e.get("abstract") or "").lower()
-                    or ql in (e.get("translated_abstract") or "").lower()
-                    or ql in (e.get("pmid") or "").lower()
-                    or ql in (e.get("doi") or "").lower()
-                ]
+                filtered = [e for e in filtered if self._matches_query(e, ql)]
             # Sort by created_at descending, then by id descending
             filtered.sort(key=lambda e: (e.get("created_at", ""), e.get("id", 0)), reverse=True)
             total = len(filtered)
@@ -332,6 +320,55 @@ class InboxStore:
             total = len(self._entries)
             unread = sum(1 for e in self._entries if not e.get("is_read"))
             return {"total": total, "unread": unread}
+
+    def _matches_query(self, entry: dict[str, Any], ql: str) -> bool:
+        """Check if an entry matches a search query."""
+        # Check core fields
+        if (
+            ql in (entry.get("title") or "").lower()
+            or ql in (entry.get("translated_title") or "").lower()
+            or ql in (entry.get("authors") or "").lower()
+            or ql in (entry.get("journal") or "").lower()
+            or ql in (entry.get("keywords") or "").lower()
+            or ql in (entry.get("abstract") or "").lower()
+            or ql in (entry.get("translated_abstract") or "").lower()
+            or ql in (entry.get("pmid") or "").lower()
+            or ql in (entry.get("doi") or "").lower()
+        ):
+            return True
+        # Check resolved rule labels
+        matched_rule_ids = entry.get("matched_rule_ids") or "[]"
+        try:
+            ids = set(json.loads(matched_rule_ids))
+        except (json.JSONDecodeError, TypeError):
+            return False
+        for rule in self._rules:
+            if rule["id"] in ids and ql in (rule.get("label_name") or "").lower():
+                return True
+        return False
+
+    def get_read_counts(
+        self, added_to_library: bool | None = None, query: str | None = None
+    ) -> dict[str, int]:
+        """Return all_total, unread_total, read_total in one pass, optionally filtered by query."""
+        ql = query.lower() if query else None
+        with self._lock:
+            all_cnt = 0
+            unread_cnt = 0
+            read_cnt = 0
+            for e in self._entries:
+                if added_to_library is not None and e.get("added_to_library") != (
+                    1 if added_to_library else 0
+                ):
+                    continue
+                if ql is not None and not self._matches_query(e, ql):
+                    continue
+                all_cnt += 1
+                if e.get("is_read"):
+                    read_cnt += 1
+                else:
+                    unread_cnt += 1
+            return {"all_total": all_cnt, "unread_total": unread_cnt, "read_total": read_cnt}
 
     # ── Scan Records ───────────────────────────────────────────
 
