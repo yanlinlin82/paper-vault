@@ -2,7 +2,14 @@ import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
 import { labelColorClass } from "../labelColors";
-import { setStar, removeStar, fetchConfig, fileUrl, uploadFile } from "../api";
+import {
+  setStar,
+  removeStar,
+  fetchConfig,
+  fileUrl,
+  uploadFile,
+  translatePaper,
+} from "../api";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 
 type SortColumn =
@@ -48,6 +55,10 @@ interface Props {
   sortColumn?: string;
   sortDirection?: "asc" | "desc";
   onSortChange?: (column: string, direction: "asc" | "desc") => void;
+  /** Set of paper keys currently being translated (active chunk) */
+  batchActiveKeys?: Set<string>;
+  /** Set of paper keys waiting in the batch translate queue */
+  batchPendingKeys?: Set<string>;
 }
 
 /** Rapid-click window for cycling star colors (ms). */
@@ -136,6 +147,8 @@ export default function PaperList({
   sortColumn = "added_at",
   sortDirection = "desc",
   onSortChange,
+  batchActiveKeys,
+  batchPendingKeys,
 }: Props) {
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
@@ -145,6 +158,73 @@ export default function PaperList({
     y: number;
     paperKeys: string[];
   } | null>(null);
+
+  // ── Title translation state ────────────────────────────────
+  const [translatingIds, setTranslatingIds] = useState<Set<string>>(new Set());
+  const [pendingTranslateIds, setPendingTranslateIds] = useState<Set<string>>(
+    new Set(),
+  );
+  const [translatingError, setTranslatingError] = useState<
+    Record<string, string>
+  >({});
+  const [localTranslatedTitles, setLocalTranslatedTitles] = useState<
+    Record<string, string>
+  >({});
+
+  const handleTranslateTitle = useCallback(async (paper: Paper) => {
+    if (!paper.title) return;
+    setTranslatingIds((prev) => new Set(prev).add(paper.key));
+    setTranslatingError((prev) => {
+      const next = { ...prev };
+      delete next[paper.key];
+      return next;
+    });
+    try {
+      const result = await translatePaper({
+        key: paper.key,
+        title: paper.title,
+        abstract: "",
+        target_lang: "zh",
+      });
+      if (result.title) {
+        setLocalTranslatedTitles((prev) => ({
+          ...prev,
+          [paper.key]: result.title,
+        }));
+      }
+    } catch (err) {
+      setTranslatingError((prev) => ({
+        ...prev,
+        [paper.key]: err instanceof Error ? err.message : "Translation failed",
+      }));
+    } finally {
+      setTranslatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(paper.key);
+        return next;
+      });
+    }
+  }, []);
+
+  const handleReTranslate = useCallback(
+    async (paper: Paper) => {
+      setLocalTranslatedTitles((prev) => {
+        const next = { ...prev };
+        delete next[paper.key];
+        return next;
+      });
+      await handleTranslateTitle(paper);
+    },
+    [handleTranslateTitle],
+  );
+
+  const handleDismissTranslateError = useCallback((key: string) => {
+    setTranslatingError((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
 
   // Scroll selected row into view
   useEffect(() => {
@@ -763,17 +843,128 @@ export default function PaperList({
 
                   {/* Data columns */}
                   <td className="library-table-td-title">
-                    <span className="library-table-title-text">
-                      {paper.title || paper.key}
-                    </span>
-                    {showTranslation && paper.translated_title && (
-                      <span
-                        className="library-table-title-translated"
-                        title="Translated title"
-                      >
-                        {paper.translated_title}
+                    <span className="lib-title-row">
+                      <span className="library-table-title-text">
+                        {paper.title || paper.key}
                       </span>
-                    )}
+                      {(() => {
+                        const isTranslating = translatingIds.has(paper.key);
+                        const isPending = pendingTranslateIds.has(paper.key);
+                        const isBatchActive =
+                          batchActiveKeys?.has(paper.key) ?? false;
+                        const isBatchPending =
+                          batchPendingKeys?.has(paper.key) ?? false;
+                        const transError = translatingError[paper.key];
+                        const effectiveTranslated =
+                          localTranslatedTitles[paper.key] ||
+                          paper.translated_title ||
+                          "";
+                        if (
+                          !effectiveTranslated &&
+                          !isTranslating &&
+                          !isPending &&
+                          !isBatchActive &&
+                          !isBatchPending &&
+                          !transError
+                        ) {
+                          return (
+                            <button
+                              className="lib-title-translate-btn"
+                              title="Translate title"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleTranslateTitle(paper);
+                              }}
+                            >
+                              Translate
+                            </button>
+                          );
+                        }
+                        return null;
+                      })()}
+                    </span>
+                    {(() => {
+                      const isTranslating = translatingIds.has(paper.key);
+                      const isPending = pendingTranslateIds.has(paper.key);
+                      const isBatchActive =
+                        batchActiveKeys?.has(paper.key) ?? false;
+                      const isBatchPending =
+                        batchPendingKeys?.has(paper.key) ?? false;
+                      const transError = translatingError[paper.key];
+                      const effectiveTranslated =
+                        localTranslatedTitles[paper.key] ||
+                        paper.translated_title ||
+                        "";
+                      return (
+                        <>
+                          {/* Waiting */}
+                          {(isPending || isBatchPending) &&
+                            !isTranslating &&
+                            !isBatchActive && (
+                              <div className="inbox-translate-status">
+                                <span className="inbox-translate-label inbox-translate-waiting">
+                                  Waiting...
+                                </span>
+                              </div>
+                            )}
+                          {/* Translating (from inline or batch active) */}
+                          {(isTranslating || isBatchActive) && (
+                            <div className="inbox-translate-status">
+                              <span className="inbox-translate-spinner" />
+                              <span className="inbox-translate-label">
+                                Translating...
+                              </span>
+                            </div>
+                          )}
+                          {/* Error */}
+                          {transError && !isTranslating && (
+                            <div className="inbox-translate-status inbox-translate-error">
+                              <span className="inbox-translate-label">
+                                {transError}
+                              </span>
+                              <button
+                                className="inbox-translate-retry-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTranslateTitle(paper);
+                                }}
+                              >
+                                Retry
+                              </button>
+                              <button
+                                className="inbox-translate-dismiss-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDismissTranslateError(paper.key);
+                                }}
+                              >
+                                &times;
+                              </button>
+                            </div>
+                          )}
+                          {/* Result */}
+                          {effectiveTranslated && !isTranslating && (
+                            <span className="lib-translated-row">
+                              <span className="lib-translated-text">
+                                <span className="library-table-title-translated">
+                                  {effectiveTranslated}
+                                </span>
+                              </span>
+                              <button
+                                className="lib-title-translate-btn"
+                                title="Re-translate title"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleReTranslate(paper);
+                                }}
+                              >
+                                Re-translate
+                              </button>
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
                   </td>
                   <td className="library-table-td">
                     {paper.author ? truncateText(paper.author, 50) : ""}

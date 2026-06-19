@@ -412,6 +412,26 @@
     border-radius: 3px;
     line-height: 1.4;
     margin-left: 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.inbox-add-spinner {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--border);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: inbox-add-spin 0.6s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes inbox-add-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .inbox-table .btn-primary {
