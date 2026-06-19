@@ -237,9 +237,16 @@ export default function PaperList({
 
   const handleHeaderClick = (column: SortColumn) => {
     if (!onSortChange) return;
-    const dir =
-      sortColumn === column && sortDirection === "asc" ? "desc" : "asc";
-    onSortChange(column, dir);
+    const dateColumns = new Set(["added_at", "deleted_at", "year"]);
+    if (sortColumn === column) {
+      // Same column: toggle
+      const dir = sortDirection === "asc" ? "desc" : "asc";
+      onSortChange(column, dir);
+    } else {
+      // New column: date columns default to desc, strings default to asc
+      const dir = dateColumns.has(column) ? "desc" : "asc";
+      onSortChange(column, dir);
+    }
   };
 
   const handleCheck = (key: string, checked: boolean) => {
@@ -1277,7 +1284,7 @@ function ContextMenu({
         className={`context-menu-item ${allStarred ? "context-menu-item-active" : ""}`}
         onClick={() => onStar(allStarred ? null : "yellow")}
       >
-        {anyStarred ? (
+        {allStarred ? (
           <>
             <span className="context-menu-icon">&#9733;</span>
             Unstar
@@ -1285,7 +1292,7 @@ function ContextMenu({
         ) : (
           <>
             <span className="context-menu-icon">&#9734;</span>
-            Set star
+            Star
           </>
         )}
         <span className="context-menu-hint">
