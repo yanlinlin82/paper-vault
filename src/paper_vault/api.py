@@ -1124,19 +1124,14 @@ def list_inbox_entries(
         limit=min(limit, 500),
         offset=offset,
     )
-    # Count totals
-    all_items, _ = store.list_entries(limit=0)
-    all_total = len(all_items)
-    unread_items, _ = store.list_entries(is_read=False, limit=0)
-    unread_total = len(unread_items)
-    read_items, _ = store.list_entries(is_read=True, limit=0)
-    read_total = len(read_items)
+    # Count totals using dedicated one-pass method (respects search query)
+    counts = store.get_read_counts(query=q)
     return {
         "items": items,
         "total": total,
-        "all_total": all_total,
-        "unread_total": unread_total,
-        "read_total": read_total,
+        "all_total": counts["all_total"],
+        "unread_total": counts["unread_total"],
+        "read_total": counts["read_total"],
         "limit": limit,
         "offset": offset,
     }
