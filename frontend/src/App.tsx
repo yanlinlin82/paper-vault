@@ -1497,30 +1497,40 @@ export default function App() {
                       >
                         Delete ({checkedKeys.size})
                       </button>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => {
-                          // Determine if all checked papers are starred
-                          const checked = Array.from(checkedKeys);
-                          const allStarred = checked.every((k) => {
-                            const p = allPapers.find((pp) => pp.key === k);
-                            return p && p.star;
-                          });
-                          handleBatchStar(
-                            checked,
-                            allStarred ? null : "yellow",
-                          );
-                        }}
-                      >
-                        {(() => {
-                          const checked = Array.from(checkedKeys);
-                          const allStarred = checked.every((k) => {
-                            const p = allPapers.find((pp) => pp.key === k);
-                            return p && p.star;
-                          });
-                          return allStarred ? "Unstar" : "Star";
-                        })()}
-                      </button>
+                      {(() => {
+                        const checked = Array.from(checkedKeys);
+                        const starredCount = checked.filter((k) => {
+                          const p =
+                            papers.find((pp) => pp.key === k) ||
+                            allPapers.find((pp) => pp.key === k);
+                          return p && p.star;
+                        }).length;
+                        const allStarred =
+                          starredCount === checked.length && checked.length > 0;
+                        const noneStarred = starredCount === 0;
+                        return (
+                          <>
+                            {!allStarred && (
+                              <button
+                                className="btn btn-secondary"
+                                onClick={() =>
+                                  handleBatchStar(checked, "yellow")
+                                }
+                              >
+                                Star
+                              </button>
+                            )}
+                            {!noneStarred && (
+                              <button
+                                className="btn btn-secondary"
+                                onClick={() => handleBatchStar(checked, null)}
+                              >
+                                Unstar
+                              </button>
+                            )}
+                          </>
+                        );
+                      })()}
                     </>
                   )}
                   {view === "trash" && (

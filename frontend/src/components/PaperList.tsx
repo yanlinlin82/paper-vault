@@ -1279,26 +1279,39 @@ function ContextMenu({
       style={{ left: menuX, top: menuY }}
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Star / Unstar — always shown */}
-      <div
-        className={`context-menu-item ${allStarred ? "context-menu-item-active" : ""}`}
-        onClick={() => onStar(allStarred ? null : "yellow")}
-      >
-        {allStarred ? (
-          <>
+      {/* Star / Unstar */}
+      {allStarred ? (
+        <div
+          className="context-menu-item context-menu-item-active"
+          onClick={() => onStar(null)}
+        >
+          <span className="context-menu-icon">&#9733;</span>
+          Unstar
+          <span className="context-menu-hint">
+            {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+          </span>
+        </div>
+      ) : (
+        <div className="context-menu-item" onClick={() => onStar("yellow")}>
+          <span className="context-menu-icon">&#9734;</span>
+          Star
+          <span className="context-menu-hint">
+            {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+          </span>
+        </div>
+      )}
+      {/* If mixed, show the opposite action as a second option */}
+      {!allStarred &&
+        !targetPapers.every((p) => !p.star) &&
+        targetPapers.some((p) => p.star) && (
+          <div className="context-menu-item" onClick={() => onStar(null)}>
             <span className="context-menu-icon">&#9733;</span>
             Unstar
-          </>
-        ) : (
-          <>
-            <span className="context-menu-icon">&#9734;</span>
-            Star
-          </>
+            <span className="context-menu-hint">
+              {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+            </span>
+          </div>
         )}
-        <span className="context-menu-hint">
-          {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
-        </span>
-      </div>
 
       <div className="context-menu-divider" />
 
