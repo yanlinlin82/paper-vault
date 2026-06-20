@@ -81,8 +81,26 @@
     display: block;
     font-size: 0.85rem;
     font-weight: 600;
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.3rem;
     color: var(--text);
+}
+
+.fetch-form-label-hint {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+    margin-bottom: 0.4rem;
+    line-height: 1.4;
+}
+
+.fetch-form-label-hint a {
+    color: var(--primary);
+    text-decoration: none;
+}
+
+.fetch-form-label-hint a:hover {
+    text-decoration: underline;
 }
 
 .fetch-rule-count {
@@ -92,7 +110,88 @@
     margin-left: 0.4rem;
 }
 
-/* ── Date chips ─────────────────────────────────────────────── */
+/* ── Directory picker ───────────────────────────────────────── */
+
+.fetch-dir-row {
+    display: flex;
+    gap: 0.4rem;
+    align-items: stretch;
+}
+
+.fetch-dir-row .form-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.fetch-dir-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.8rem;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.fetch-dir-btn:hover {
+    background: var(--hover);
+}
+
+/* =================================================================
+   Unified form input base styling
+   ================================================================= */
+
+.fetch-dialog .form-input {
+    box-sizing: border-box;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--input-bg);
+    color: var(--text-primary);
+    font-family: var(--font-family);
+    font-size: 0.8rem;
+    outline: none;
+    transition: border-color 0.15s;
+}
+
+.fetch-dialog .form-input:focus {
+    border-color: var(--accent);
+}
+
+.fetch-dialog .form-input::placeholder {
+    color: var(--text-muted);
+}
+
+/* Hide number spinners on all number inputs */
+.fetch-dialog .form-input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.fetch-dialog .form-input[type="number"]::-webkit-inner-spin-button,
+.fetch-dialog .form-input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Styled date input */
+.fetch-dialog .form-input[type="date"] {
+    position: relative;
+    min-height: 28px;
+    line-height: normal;
+    color-scheme: var(--color-scheme, light);
+    padding-right: 0.4rem;
+}
+
+/* =================================================================
+   Date mode switcher chips
+   ================================================================= */
 
 .fetch-date-mode-switcher {
     display: flex;
@@ -106,28 +205,7 @@
     gap: 0.35rem;
 }
 
-.fetch-date-range {
-    display: flex;
-    gap: 0.75rem;
-    align-items: flex-end;
-}
-
-.fetch-date-field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    flex: 1;
-}
-
-.fetch-date-field-label {
-    font-size: 0.75rem;
-    color: var(--text-secondary);
-}
-
-.fetch-date-field .form-input {
-    padding: 0.3rem 0.5rem;
-    font-size: 0.8rem;
-}
+/* ── Chips ─────────────────────────────────────────────────── */
 
 .fetch-chip {
     padding: 0.3rem 0.7rem;
@@ -137,6 +215,10 @@
     color: var(--text);
     font-size: 0.8rem;
     cursor: pointer;
+    transition:
+        background 0.12s,
+        border-color 0.12s,
+        color 0.12s;
 }
 
 .fetch-chip:hover {
@@ -149,7 +231,136 @@
     border-color: var(--primary);
 }
 
-/* ── Rules list ─────────────────────────────────────────────── */
+.fetch-chip-active:hover {
+    background: var(--primary);
+    opacity: 0.9;
+}
+
+/* =================================================================
+   "Last N days" – Custom input row
+   ================================================================= */
+
+.fetch-last-custom-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--input-bg);
+    height: 28px;
+}
+
+.fetch-last-custom-row:focus-within {
+    border-color: var(--accent);
+}
+
+.fetch-last-custom-label {
+    padding: 0 0 0 0.7rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    user-select: none;
+    line-height: 1;
+}
+
+.fetch-last-custom-input {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 0.2rem 0 0.15rem !important;
+    width: 3.6rem;
+    text-align: right;
+    background: transparent !important;
+    line-height: 1;
+}
+
+.fetch-last-custom-input:focus {
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+.fetch-last-custom-input::placeholder {
+    color: var(--text-muted);
+}
+
+.fetch-last-custom-suffix {
+    padding: 0 0.6rem 0 0.1rem;
+    font-size: 0.8rem;
+    color: var(--text);
+    user-select: none;
+    line-height: 1;
+}
+
+/* =================================================================
+   "Custom Range" – layout & styling
+   ================================================================= */
+
+.fetch-date-range {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.fetch-date-range-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.fetch-range-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    width: 2.2rem;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+/* Days-ago group: number + suffix visually joined */
+.fetch-range-days-group {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--input-bg);
+    flex-shrink: 0;
+}
+
+.fetch-range-days-input {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0.3rem 0.15rem 0.3rem 0.5rem !important;
+    width: 3.2rem;
+    text-align: right;
+    background: transparent !important;
+}
+
+.fetch-range-days-input:focus {
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+.fetch-range-days-suffix {
+    padding: 0.3rem 0.5rem 0.3rem 0.15rem;
+    font-size: 0.78rem;
+    color: var(--text);
+    white-space: nowrap;
+    user-select: none;
+}
+
+/* Date field takes remaining space */
+.fetch-range-date-wrap {
+    flex: 1;
+    min-width: 0;
+}
+
+.fetch-range-date-input {
+    width: 100%;
+}
+
+/* =================================================================
+   Rules list
+   ================================================================= */
 
 .fetch-rules-list {
     overflow-y: auto;
