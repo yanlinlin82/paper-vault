@@ -35,6 +35,7 @@ import ResizableHandle from "./components/ResizableHandle";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
 import Inbox from "./components/Inbox";
+import LabelSearchDialog from "./components/LabelSearchDialog";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -193,6 +194,17 @@ export default function App() {
     () => (localStorage.getItem("preview-panel-pos") as any) || "right",
   );
   const [previewPaper, setPreviewPaper] = useState<Paper | null>(null);
+  const [showLabelSearch, setShowLabelSearch] = useState(false);
+  const pendingAppGKeyRef = useRef(false);
+  const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+  type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
+  const [pageSize, setPageSize] = useState<PageSize>(() => {
+    const saved = localStorage.getItem("page-size");
+    const n = Number(saved);
+    return (PAGE_SIZE_OPTIONS as readonly number[]).includes(n)
+      ? (n as PageSize)
+      : 10;
+  });
   const gearMenuRef = useRef<HTMLDivElement>(null);
   const stopReindexPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
@@ -252,8 +264,6 @@ export default function App() {
     dateTo,
   ]);
 
-  const PAGE_SIZE = 25;
-
   const goToPage = useCallback(
     async (
       page: number,
@@ -264,12 +274,12 @@ export default function App() {
       setCurrentPage(page);
       setLoading(true);
       try {
-        const offset = page * PAGE_SIZE;
+        const offset = page * pageSize;
         const filterParams = getFilterParams();
         if (skipSearch) {
           delete filterParams.query;
         }
-        const params = { ...filterParams, limit: PAGE_SIZE, offset };
+        const params = { ...filterParams, limit: pageSize, offset };
         console.log("[goToPage] fetching with params:", JSON.stringify(params));
         const result = await fetchPapers(params);
         console.log(
@@ -1040,6 +1050,39 @@ export default function App() {
       // Non-Ctrl shortcuts
       if (inInput) return;
 
+      // Handle g+n / g+p style leader key sequences
+      if (pendingAppGKeyRef.current) {
+        pendingAppGKeyRef.current = false;
+        if (e.key === "i") {
+          e.preventDefault();
+          setView("inbox");
+          setActiveTabId("library");
+          return;
+        }
+        if (e.key === "a") {
+          e.preventDefault();
+          handleViewChange("library");
+          return;
+        }
+        if (e.key === "s") {
+          e.preventDefault();
+          handleViewChange("library");
+          setFilterPreset("starred");
+          return;
+        }
+        if (e.key === "l") {
+          e.preventDefault();
+          setShowLabelSearch(true);
+          return;
+        }
+      }
+
+      if (e.key === "g" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        pendingAppGKeyRef.current = true;
+        return;
+      }
+
       if (e.key === "c" && view !== "trash") {
         e.preventDefault();
         setShowAddDialog(true);
@@ -1061,6 +1104,8 @@ export default function App() {
     setActiveTabId,
     view,
     setShowAddDialog,
+    handleViewChange,
+    setFilterPreset,
   ]);
 
   const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
@@ -1437,6 +1482,11 @@ export default function App() {
                   setActiveTabId("library");
                 }}
                 previewPanelPos={previewPanelPos}
+                pageSize={pageSize}
+                onPageSizeChange={(s: number) => {
+                  setPageSize(s as PageSize);
+                  localStorage.setItem("page-size", String(s));
+                }}
               />
             </div>
           </>
@@ -1669,11 +1719,30 @@ export default function App() {
                     </div>
                   )}
                   {/* ── Pagination bar (fixed, does NOT scroll) ── */}
-                  {!loading && view !== "trash" && paperTotal > PAGE_SIZE && (
+                  {!loading && view !== "trash" && paperTotal > pageSize && (
                     <div className="library-table-pagination-bar">
+                      <div className="inbox-page-size-selector">
+                        <span className="inbox-page-size-label">Show</span>
+                        <select
+                          className="form-input inbox-page-size-select"
+                          value={String(pageSize)}
+                          onChange={(e) => {
+                            const newSize = Number(e.target.value) as PageSize;
+                            setPageSize(newSize);
+                            localStorage.setItem("page-size", String(newSize));
+                            setCurrentPage(0);
+                          }}
+                        >
+                          {PAGE_SIZE_OPTIONS.map((n) => (
+                            <option key={n} value={n}>
+                              {n}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <span className="library-table-status-count">
-                        {currentPage * PAGE_SIZE + 1}–
-                        {Math.min((currentPage + 1) * PAGE_SIZE, paperTotal)} of{" "}
+                        {currentPage * pageSize + 1}–
+                        {Math.min((currentPage + 1) * pageSize, paperTotal)} of{" "}
                         {paperTotal}
                       </span>
                       <div className="library-table-pagination">
@@ -1694,7 +1763,7 @@ export default function App() {
                               // Navigate on blur if valid
                               const totalPages = Math.max(
                                 1,
-                                Math.ceil(paperTotal / PAGE_SIZE),
+                                Math.ceil(paperTotal / pageSize),
                               );
                               const p = Math.max(
                                 1,
@@ -1728,12 +1797,12 @@ export default function App() {
                           </span>
                         )}
                         <span className="library-table-page-info">
-                          / {Math.max(1, Math.ceil(paperTotal / PAGE_SIZE))}
+                          / {Math.max(1, Math.ceil(paperTotal / pageSize))}
                         </span>
                         <button
                           className="btn btn-small"
                           disabled={
-                            currentPage >= Math.ceil(paperTotal / PAGE_SIZE) - 1
+                            currentPage >= Math.ceil(paperTotal / pageSize) - 1
                           }
                           onClick={() => goToPage(currentPage + 1, "first")}
                         >
@@ -1772,7 +1841,7 @@ export default function App() {
                     onBatchStar={view !== "trash" ? handleBatchStar : undefined}
                     onFilesAttached={handleRefreshAll}
                     page={currentPage}
-                    pageSize={PAGE_SIZE}
+                    pageSize={pageSize}
                     onPageChange={view !== "trash" ? goToPage : undefined}
                     sortColumn={sortColumn}
                     sortDirection={sortDirection}
@@ -1964,6 +2033,17 @@ export default function App() {
           }
           onDone={handleBatchDownloadDone}
           onClose={() => setShowBatchDownload(false)}
+        />
+      )}
+
+      {showLabelSearch && (
+        <LabelSearchDialog
+          onSelect={(label: string) => {
+            setShowLabelSearch(false);
+            handleViewChange("library");
+            setFilterLabel(label);
+          }}
+          onClose={() => setShowLabelSearch(false)}
         />
       )}
     </div>
