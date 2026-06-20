@@ -554,6 +554,31 @@ export default function Sidebar({
         <div className="sidebar-section-title">
           <span>Labels</span>
           <div style={{ display: "flex", gap: "0.15rem" }}>
+            <button
+              className="btn-icon"
+              title="Expand all"
+              onClick={() => setCollapsed(new Set())}
+              style={{ fontSize: "0.65rem" }}
+            >
+              &#x25B6;&#x25BC;
+            </button>
+            <button
+              className="btn-icon"
+              title="Collapse all"
+              onClick={() => {
+                // Collect all label names that have children (i.e. are expandable)
+                const collectExpandable = (nodes: TreeNode[]): string[] =>
+                  nodes.flatMap((n) =>
+                    n.children.length > 0
+                      ? [n.name, ...collectExpandable(n.children)]
+                      : collectExpandable(n.children),
+                  );
+                setCollapsed(new Set(collectExpandable(tree)));
+              }}
+              style={{ fontSize: "0.65rem" }}
+            >
+              &#x25B2;&#x25BC;
+            </button>
             {onManageLabels && (
               <button
                 className="btn-icon"
