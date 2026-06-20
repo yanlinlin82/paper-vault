@@ -21,9 +21,13 @@ type InboxPage = "inbox" | "rules";
 
 interface InboxProps {
   onLocateInLibrary?: (libraryKey: string) => void;
+  previewPanelPos?: "right" | "bottom";
 }
 
-export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
+export default function Inbox({
+  onLocateInLibrary,
+  previewPanelPos = "right",
+}: InboxProps = {}) {
   // Sub-page: inbox list or rules editor
   const [page, setPage] = useState<InboxPage>("inbox");
 
@@ -56,7 +60,15 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [storeLoaded, setStoreLoaded] = useState(false);
 
   // Pagination
-  const PAGE_SIZE = 25;
+  const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+  type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
+  const [pageSize, setPageSize] = useState<PageSize>(() => {
+    const saved = localStorage.getItem("inbox-page-size");
+    const n = Number(saved);
+    return (PAGE_SIZE_OPTIONS as readonly number[]).includes(n)
+      ? (n as PageSize)
+      : 10;
+  });
   const [currentPage, setCurrentPage] = useState(0);
   const [pageInput, setPageInput] = useState<string | null>(null);
 
@@ -64,6 +76,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const entriesListRef = useRef<HTMLDivElement>(null);
   const pendingPageNavRef = useRef<number | null>(null);
   const pendingGKeyRef = useRef(false);
+  const detailEntryRef = useRef<InboxEntry | null>(null);
 
   // Keyboard shortcut: / to focus search, Escape to blur
   useEffect(() => {
@@ -91,9 +104,6 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const [detailEntry, setDetailEntry] = useState<InboxEntry | null>(null);
   const [detailNavEntries, setDetailNavEntries] = useState<InboxEntry[]>([]);
   const [detailTab, setDetailTab] = useState<"en" | "zh">("en");
-  const [detailPanelPosition, setDetailPanelPosition] = useState<
-    "right" | "bottom"
-  >(() => (localStorage.getItem("inbox-detail-panel-pos") as any) || "right");
 
   // Refresh trigger (increment to force reload)
   const [refreshTick, setRefreshTick] = useState(0);
@@ -157,8 +167,8 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         const data = await fetchInboxEntries({
           status: statusFilter,
           query: searchQuery || undefined,
-          limit: PAGE_SIZE,
-          offset: currentPage * PAGE_SIZE,
+          limit: pageSize,
+          offset: currentPage * pageSize,
         });
         setEntries(data.items);
         setTotal(data.total);
@@ -187,6 +197,13 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
           if (focusId !== null) {
             setFocusedId(focusId);
             setTimeout(() => scrollToEntryId(focusId), 100);
+            // If the detail panel is open, update it to the focused entry
+            if (detailEntryRef.current) {
+              const found = data.items.find((en) => en.id === focusId);
+              if (found) {
+                setDetailEntry(found);
+              }
+            }
           }
         }
       } catch {
@@ -225,8 +242,9 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
     return () => window.removeEventListener("keydown", handler);
   }, [detailEntry]);
 
-  // Clear nav entries when the detail dialog closes
+  // Keep ref in sync with detailEntry for use in async callbacks
   useEffect(() => {
+    detailEntryRef.current = detailEntry;
     if (!detailEntry) {
       setDetailNavEntries([]);
     }
@@ -247,7 +265,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         pendingGKeyRef.current = false;
         if (e.key === "n") {
           e.preventDefault();
-          const maxPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
+          const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
           if (currentPage < maxPage) {
             pendingPageNavRef.current = -2;
             setCurrentPage((p) => p + 1);
@@ -282,13 +300,16 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
           ? entries.findIndex((en) => en.id === focusedId)
           : -1;
 
-        const maxPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
+        const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
 
         if (isUp) {
           if (currentIdx > 0) {
             const target = entries[currentIdx - 1];
             setFocusedId(target.id);
             scrollToEntryId(target.id);
+            if (detailEntry) {
+              setDetailEntry(target);
+            }
           } else if (currentIdx === 0 && currentPage > 0) {
             // Previous page, focus first entry
             const prevPage = currentPage - 1;
@@ -298,24 +319,31 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             const target = entries[entries.length - 1];
             setFocusedId(target.id);
             scrollToEntryId(target.id);
+            setDetailEntry(target);
+            loadDetailNav();
           }
         } else if (isDown) {
           if (currentIdx >= 0 && currentIdx < entries.length - 1) {
             const target = entries[currentIdx + 1];
             setFocusedId(target.id);
             scrollToEntryId(target.id);
+            if (detailEntry) {
+              setDetailEntry(target);
+            }
           } else if (
             currentIdx === entries.length - 1 &&
             currentPage < maxPage
           ) {
             // Next page, focus first entry
             const nextPage = currentPage + 1;
-            pendingPageNavRef.current = -2; // sentinel: focus first entry of next page
+            pendingPageNavRef.current = -2;
             setCurrentPage(nextPage);
           } else if (currentIdx === -1 && entries.length > 0) {
             const target = entries[0];
             setFocusedId(target.id);
             scrollToEntryId(target.id);
+            setDetailEntry(target);
+            loadDetailNav();
           }
         }
         return;
@@ -632,19 +660,13 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         const pageIdx = entries.findIndex((en) => en.id === target.id);
         if (pageIdx === -1) {
           // Entry not on current page — jump to its page
-          const targetPage = Math.floor(idx / PAGE_SIZE);
+          const targetPage = Math.floor(idx / pageSize);
           setCurrentPage(targetPage);
         } else {
           setFocusedId(target.id);
           scrollToEntryId(target.id);
         }
       }
-    };
-
-    const togglePanelPosition = () => {
-      const next = detailPanelPosition === "right" ? "bottom" : "right";
-      setDetailPanelPosition(next);
-      localStorage.setItem("inbox-detail-panel-pos", next);
     };
 
     return (
@@ -733,13 +755,6 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
               title="Close"
             >
               &times;
-            </button>
-            <button
-              className="inbox-detail-pos-toggle"
-              onClick={togglePanelPosition}
-              title={`Switch to ${detailPanelPosition === "right" ? "bottom" : "right"} panel`}
-            >
-              {detailPanelPosition === "right" ? "↕" : "↔"}
             </button>
           </div>
         </div>
@@ -1097,9 +1112,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
 
       <div
         className={
-          detailEntry
-            ? `inbox-split-layout inbox-split-${detailPanelPosition}`
-            : ""
+          detailEntry ? `inbox-split-layout inbox-split-${previewPanelPos}` : ""
         }
         style={{
           flex: 1,
@@ -1122,9 +1135,28 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
           {/* Pagination (top) */}
           {!loading && total > 0 && (
             <div className="inbox-pagination-bar">
+              <div className="inbox-page-size-selector">
+                <span className="inbox-page-size-label">Show</span>
+                <select
+                  className="form-input inbox-page-size-select"
+                  value={String(pageSize)}
+                  onChange={(e) => {
+                    const newSize = Number(e.target.value) as PageSize;
+                    setPageSize(newSize);
+                    localStorage.setItem("inbox-page-size", String(newSize));
+                    setCurrentPage(0);
+                  }}
+                >
+                  {PAGE_SIZE_OPTIONS.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <span className="inbox-status-count">
-                {currentPage * PAGE_SIZE + 1}–
-                {Math.min((currentPage + 1) * PAGE_SIZE, total)} of {total}
+                {currentPage * pageSize + 1}–
+                {Math.min((currentPage + 1) * pageSize, total)} of {total}
               </span>
               <div className="inbox-pagination">
                 <button
@@ -1145,7 +1177,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                     onChange={(e) => setPageInput(e.target.value)}
                     onBlur={(e) => {
                       const p = parseInt(e.target.value, 10);
-                      const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+                      const maxPage = Math.max(1, Math.ceil(total / pageSize));
                       if (!isNaN(p) && p >= 1 && p <= maxPage) {
                         pendingPageNavRef.current = -2;
                         setCurrentPage(p - 1);
@@ -1172,11 +1204,11 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                   </span>
                 )}
                 <span className="library-table-page-info">
-                  / {Math.max(1, Math.ceil(total / PAGE_SIZE))}
+                  / {Math.max(1, Math.ceil(total / pageSize))}
                 </span>
                 <button
                   className="btn btn-small"
-                  disabled={currentPage >= Math.ceil(total / PAGE_SIZE) - 1}
+                  disabled={currentPage >= Math.ceil(total / pageSize) - 1}
                   onClick={() => {
                     pendingPageNavRef.current = -2;
                     setCurrentPage((p) => p + 1);

@@ -189,6 +189,10 @@ export default function App() {
   const [showReindexDialog, setShowReindexDialog] = useState(false);
   const [showAboutDialog, setShowAboutDialog] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme);
+  const [previewPanelPos, setPreviewPanelPos] = useState<"right" | "bottom">(
+    () => (localStorage.getItem("preview-panel-pos") as any) || "right",
+  );
+  const [previewPaper, setPreviewPaper] = useState<Paper | null>(null);
   const gearMenuRef = useRef<HTMLDivElement>(null);
   const stopReindexPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
@@ -674,6 +678,18 @@ export default function App() {
       setSelectedKey(null);
     }
   }, [view, papers, trashPapers, selectedKey]);
+
+  // Sync selectedKey to previewPaper for the library preview panel
+  useEffect(() => {
+    if (view !== "trash" && selectedKey) {
+      const paper = allPapers.find((p) => p.key === selectedKey);
+      if (paper) {
+        setPreviewPaper(paper);
+      }
+    } else if (!selectedKey) {
+      setPreviewPaper(null);
+    }
+  }, [view, selectedKey, allPapers]);
 
   // ── Persist panel widths ────────────────────────────────────────
 
@@ -1312,6 +1328,23 @@ export default function App() {
                   <span>Show sub-label papers recursively</span>
                 </label>
                 <div className="gear-menu-divider" />
+                <div className="gear-menu-section-title">Preview panel</div>
+                {(["right", "bottom"] as const).map((pos) => (
+                  <button
+                    key={pos}
+                    className={`gear-menu-item ${pos === previewPanelPos ? "gear-menu-item--active" : ""}`}
+                    onClick={() => {
+                      setPreviewPanelPos(pos);
+                      localStorage.setItem("preview-panel-pos", pos);
+                    }}
+                  >
+                    <span className="gear-menu-item-icon">
+                      {pos === "right" ? "↔" : "↕"}
+                    </span>
+                    {pos === "right" ? "Right side" : "Bottom"}
+                  </button>
+                ))}
+                <div className="gear-menu-divider" />
                 <div className="gear-menu-section-title">Theme</div>
                 {THEME_OPTIONS.map((opt) => (
                   <button
@@ -1403,6 +1436,7 @@ export default function App() {
                   setSelectedKey(key);
                   setActiveTabId("library");
                 }}
+                previewPanelPos={previewPanelPos}
               />
             </div>
           </>
@@ -1436,286 +1470,382 @@ export default function App() {
               }
             />
             <div className="library-main-area">
-              <div className="library-top-bar">
-                <div className="library-top-bar-left">
-                  {view !== "trash" && (
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => setShowAddDialog(true)}
-                    >
-                      + Add
-                    </button>
-                  )}
-                  {view !== "trash" && checkedKeys.size > 0 && (
-                    <>
-                      <button
-                        className="btn btn-secondary"
-                        disabled={translating}
-                        onClick={handleBatchTranslate}
-                      >
-                        {translating ? "Translating..." : "Translate"}
-                      </button>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={handleBatchDownload}
-                      >
-                        Fetch Full Text ({checkedKeys.size})
-                      </button>
-                      <div
-                        style={{
-                          position: "relative",
-                          display: "inline-block",
-                        }}
-                      >
+              <div
+                className={
+                  previewPaper
+                    ? `inbox-split-layout inbox-split-${previewPanelPos}`
+                    : ""
+                }
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  display: "flex",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  className={previewPaper ? "inbox-list-panel" : ""}
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                    minHeight: 0,
+                    overflow: "hidden",
+                  }}
+                >
+                  <div className="library-top-bar">
+                    <div className="library-top-bar-left">
+                      {view !== "trash" && (
                         <button
-                          className="btn btn-secondary"
-                          onClick={() => setShowBatchLabel((v) => !v)}
-                          onMouseDown={(e) => e.stopPropagation()}
+                          className="btn btn-primary"
+                          onClick={() => setShowAddDialog(true)}
                         >
-                          Labels
+                          + Add
                         </button>
-                        {showBatchLabel && (
-                          <BatchLabelDialog
-                            paperKeys={Array.from(checkedKeys)}
-                            currentLabels={
-                              new Map(
-                                Array.from(checkedKeys).map((k) => [
-                                  k,
-                                  allPapers.find((p) => p.key === k)?.labels ??
-                                    [],
-                                ]),
-                              )
-                            }
-                            onDone={() => {
-                              setShowBatchLabel(false);
-                              setCheckedKeys(new Set());
-                              handleRefreshAll();
-                            }}
-                            onClose={() => setShowBatchLabel(false)}
-                          />
-                        )}
-                      </div>
-                      <button
-                        className="btn btn-danger"
-                        onClick={handleBatchTrash}
-                      >
-                        Delete ({checkedKeys.size})
-                      </button>
-                      {(() => {
-                        const checked = Array.from(checkedKeys);
-                        const starredCount = checked.filter((k) => {
-                          const p =
-                            papers.find((pp) => pp.key === k) ||
-                            allPapers.find((pp) => pp.key === k);
-                          return p && p.star;
-                        }).length;
-                        const allStarred =
-                          starredCount === checked.length && checked.length > 0;
-                        const noneStarred = starredCount === 0;
-                        return (
-                          <>
-                            {!allStarred && (
-                              <button
-                                className="btn btn-secondary"
-                                onClick={() =>
-                                  handleBatchStar(checked, "yellow")
-                                }
-                              >
-                                Star
-                              </button>
-                            )}
-                            {!noneStarred && (
-                              <button
-                                className="btn btn-secondary"
-                                onClick={() => handleBatchStar(checked, null)}
-                              >
-                                Unstar
-                              </button>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </>
-                  )}
-                  {view === "trash" && (
-                    <>
-                      {checkedKeys.size > 0 && (
+                      )}
+                      {view !== "trash" && checkedKeys.size > 0 && (
                         <>
                           <button
                             className="btn btn-secondary"
-                            onClick={handleBatchRestore}
+                            disabled={translating}
+                            onClick={handleBatchTranslate}
                           >
-                            Restore ({checkedKeys.size})
+                            {translating ? "Translating..." : "Translate"}
                           </button>
                           <button
+                            className="btn btn-secondary"
+                            onClick={handleBatchDownload}
+                          >
+                            Fetch Full Text ({checkedKeys.size})
+                          </button>
+                          <div
+                            style={{
+                              position: "relative",
+                              display: "inline-block",
+                            }}
+                          >
+                            <button
+                              className="btn btn-secondary"
+                              onClick={() => setShowBatchLabel((v) => !v)}
+                              onMouseDown={(e) => e.stopPropagation()}
+                            >
+                              Labels
+                            </button>
+                            {showBatchLabel && (
+                              <BatchLabelDialog
+                                paperKeys={Array.from(checkedKeys)}
+                                currentLabels={
+                                  new Map(
+                                    Array.from(checkedKeys).map((k) => [
+                                      k,
+                                      allPapers.find((p) => p.key === k)
+                                        ?.labels ?? [],
+                                    ]),
+                                  )
+                                }
+                                onDone={() => {
+                                  setShowBatchLabel(false);
+                                  setCheckedKeys(new Set());
+                                  handleRefreshAll();
+                                }}
+                                onClose={() => setShowBatchLabel(false)}
+                              />
+                            )}
+                          </div>
+                          <button
                             className="btn btn-danger"
-                            onClick={handleBatchDeleteForever}
+                            onClick={handleBatchTrash}
                           >
                             Delete ({checkedKeys.size})
                           </button>
+                          {(() => {
+                            const checked = Array.from(checkedKeys);
+                            const starredCount = checked.filter((k) => {
+                              const p =
+                                papers.find((pp) => pp.key === k) ||
+                                allPapers.find((pp) => pp.key === k);
+                              return p && p.star;
+                            }).length;
+                            const allStarred =
+                              starredCount === checked.length &&
+                              checked.length > 0;
+                            const noneStarred = starredCount === 0;
+                            return (
+                              <>
+                                {!allStarred && (
+                                  <button
+                                    className="btn btn-secondary"
+                                    onClick={() =>
+                                      handleBatchStar(checked, "yellow")
+                                    }
+                                  >
+                                    Star
+                                  </button>
+                                )}
+                                {!noneStarred && (
+                                  <button
+                                    className="btn btn-secondary"
+                                    onClick={() =>
+                                      handleBatchStar(checked, null)
+                                    }
+                                  >
+                                    Unstar
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()}
                         </>
                       )}
+                      {view === "trash" && (
+                        <>
+                          {checkedKeys.size > 0 && (
+                            <>
+                              <button
+                                className="btn btn-secondary"
+                                onClick={handleBatchRestore}
+                              >
+                                Restore ({checkedKeys.size})
+                              </button>
+                              <button
+                                className="btn btn-danger"
+                                onClick={handleBatchDeleteForever}
+                              >
+                                Delete ({checkedKeys.size})
+                              </button>
+                            </>
+                          )}
+                          <button
+                            className="btn btn-small trash-empty-btn"
+                            onClick={handleEmptyTrash}
+                            disabled={!loading && currentPapers.length === 0}
+                          >
+                            Empty trash
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <div className="library-top-bar-center">
+                      <div className="library-top-bar-search">
+                        <SearchBar
+                          value={searchQuery}
+                          onChange={setSearchQuery}
+                        />
+                      </div>
+                    </div>
+                    <div className="library-top-bar-right">
                       <button
-                        className="btn btn-small trash-empty-btn"
-                        onClick={handleEmptyTrash}
-                        disabled={!loading && currentPapers.length === 0}
+                        className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
+                        onClick={() => setShowTranslation((v) => !v)}
+                        title={
+                          showTranslation
+                            ? "Hide translations"
+                            : "Show translations"
+                        }
                       >
-                        Empty trash
+                        {"中"}
                       </button>
-                    </>
-                  )}
-                </div>
-                <div className="library-top-bar-center">
-                  <div className="library-top-bar-search">
-                    <SearchBar value={searchQuery} onChange={setSearchQuery} />
+                    </div>
                   </div>
-                </div>
-                <div className="library-top-bar-right">
-                  <button
-                    className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
-                    onClick={() => setShowTranslation((v) => !v)}
-                    title={
-                      showTranslation
-                        ? "Hide translations"
-                        : "Show translations"
-                    }
-                  >
-                    {"中"}
-                  </button>
-                </div>
-              </div>
-              {(dateFrom || dateTo || filterYear) && view !== "trash" && (
-                <div className="date-range-bar">
-                  <span className="date-range-label">
-                    {filterYear
-                      ? `Year: ${filterYear}`
-                      : `Date: ${dateFrom} ~ ${dateTo}`}
-                  </span>
-                  <button
-                    className="btn btn-small"
-                    onClick={() => {
-                      setFilterYear(null);
-                      setDateFrom(null);
-                      setDateTo(null);
-                      handleViewChange("calendar");
-                    }}
-                    title="Back to Calendar"
-                  >
-                    Back to Calendar
-                  </button>
-                </div>
-              )}
-              {/* ── Pagination bar (fixed, does NOT scroll) ── */}
-              {!loading && view !== "trash" && paperTotal > PAGE_SIZE && (
-                <div className="library-table-pagination-bar">
-                  <span className="library-table-status-count">
-                    {currentPage * PAGE_SIZE + 1}–
-                    {Math.min((currentPage + 1) * PAGE_SIZE, paperTotal)} of{" "}
-                    {paperTotal}
-                  </span>
-                  <div className="library-table-pagination">
-                    <button
-                      className="btn btn-small"
-                      disabled={currentPage <= 0}
-                      onClick={() => goToPage(currentPage - 1, "first")}
-                    >
-                      &larr; Prev
-                    </button>
-                    {pageInput !== null ? (
-                      <input
-                        className="library-table-page-input"
-                        type="text"
-                        value={pageInput}
-                        onChange={(e) => setPageInput(e.target.value)}
-                        onBlur={(e) => {
-                          // Navigate on blur if valid
-                          const totalPages = Math.max(
-                            1,
-                            Math.ceil(paperTotal / PAGE_SIZE),
-                          );
-                          const p = Math.max(
-                            1,
-                            Math.min(
-                              totalPages,
-                              parseInt(e.target.value, 10) || 1,
-                            ),
-                          );
-                          goToPage(p - 1, "first");
-                          setPageInput(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            (e.target as HTMLInputElement).blur();
-                          }
-                          if (e.key === "Escape") {
-                            setPageInput(null);
-                          }
-                        }}
-                        autoFocus
-                      />
-                    ) : (
-                      <span
-                        className="library-table-page-text"
-                        onClick={() => setPageInput(String(currentPage + 1))}
-                        title="Click to jump to page"
-                      >
-                        {currentPage + 1}
+                  {(dateFrom || dateTo || filterYear) && view !== "trash" && (
+                    <div className="date-range-bar">
+                      <span className="date-range-label">
+                        {filterYear
+                          ? `Year: ${filterYear}`
+                          : `Date: ${dateFrom} ~ ${dateTo}`}
                       </span>
-                    )}
-                    <span className="library-table-page-info">
-                      / {Math.max(1, Math.ceil(paperTotal / PAGE_SIZE))}
-                    </span>
-                    <button
-                      className="btn btn-small"
-                      disabled={
-                        currentPage >= Math.ceil(paperTotal / PAGE_SIZE) - 1
-                      }
-                      onClick={() => goToPage(currentPage + 1, "first")}
-                    >
-                      Next &rarr;
-                    </button>
-                  </div>
+                      <button
+                        className="btn btn-small"
+                        onClick={() => {
+                          setFilterYear(null);
+                          setDateFrom(null);
+                          setDateTo(null);
+                          handleViewChange("calendar");
+                        }}
+                        title="Back to Calendar"
+                      >
+                        Back to Calendar
+                      </button>
+                    </div>
+                  )}
+                  {/* ── Pagination bar (fixed, does NOT scroll) ── */}
+                  {!loading && view !== "trash" && paperTotal > PAGE_SIZE && (
+                    <div className="library-table-pagination-bar">
+                      <span className="library-table-status-count">
+                        {currentPage * PAGE_SIZE + 1}–
+                        {Math.min((currentPage + 1) * PAGE_SIZE, paperTotal)} of{" "}
+                        {paperTotal}
+                      </span>
+                      <div className="library-table-pagination">
+                        <button
+                          className="btn btn-small"
+                          disabled={currentPage <= 0}
+                          onClick={() => goToPage(currentPage - 1, "first")}
+                        >
+                          &larr; Prev
+                        </button>
+                        {pageInput !== null ? (
+                          <input
+                            className="library-table-page-input"
+                            type="text"
+                            value={pageInput}
+                            onChange={(e) => setPageInput(e.target.value)}
+                            onBlur={(e) => {
+                              // Navigate on blur if valid
+                              const totalPages = Math.max(
+                                1,
+                                Math.ceil(paperTotal / PAGE_SIZE),
+                              );
+                              const p = Math.max(
+                                1,
+                                Math.min(
+                                  totalPages,
+                                  parseInt(e.target.value, 10) || 1,
+                                ),
+                              );
+                              goToPage(p - 1, "first");
+                              setPageInput(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                (e.target as HTMLInputElement).blur();
+                              }
+                              if (e.key === "Escape") {
+                                setPageInput(null);
+                              }
+                            }}
+                            autoFocus
+                          />
+                        ) : (
+                          <span
+                            className="library-table-page-text"
+                            onClick={() =>
+                              setPageInput(String(currentPage + 1))
+                            }
+                            title="Click to jump to page"
+                          >
+                            {currentPage + 1}
+                          </span>
+                        )}
+                        <span className="library-table-page-info">
+                          / {Math.max(1, Math.ceil(paperTotal / PAGE_SIZE))}
+                        </span>
+                        <button
+                          className="btn btn-small"
+                          disabled={
+                            currentPage >= Math.ceil(paperTotal / PAGE_SIZE) - 1
+                          }
+                          onClick={() => goToPage(currentPage + 1, "first")}
+                        >
+                          Next &rarr;
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <PaperList
+                    papers={currentPapers}
+                    total={view === "trash" ? currentPapers.length : paperTotal}
+                    selectedKey={selectedKey}
+                    onSelect={setSelectedKey}
+                    onOpenPaper={handleOpenPaper}
+                    onRestore={view === "trash" ? handleRestore : undefined}
+                    onDeleteForever={
+                      view === "trash" ? handleDeleteForever : undefined
+                    }
+                    onEmptyTrash={
+                      view === "trash" ? handleEmptyTrash : undefined
+                    }
+                    onStarToggle={handleStarChange}
+                    loading={loading}
+                    showTranslation={showTranslation}
+                    showTrashActions={view === "trash"}
+                    checkedKeys={checkedKeys}
+                    onCheckChange={setCheckedKeys}
+                    onBatchLabel={
+                      view !== "trash"
+                        ? () => setShowBatchLabel((v) => !v)
+                        : undefined
+                    }
+                    onBatchDownload={
+                      view !== "trash" ? handleBatchDownload : undefined
+                    }
+                    onBatchStar={view !== "trash" ? handleBatchStar : undefined}
+                    onFilesAttached={handleRefreshAll}
+                    page={currentPage}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={view !== "trash" ? goToPage : undefined}
+                    sortColumn={sortColumn}
+                    sortDirection={sortDirection}
+                    onSortChange={(col, dir) => {
+                      setSortColumn(col);
+                      setSortDirection(dir);
+                    }}
+                    batchActiveKeys={batchActiveKeys}
+                    batchPendingKeys={batchPendingKeys}
+                  />
                 </div>
-              )}
-              <PaperList
-                papers={currentPapers}
-                total={view === "trash" ? currentPapers.length : paperTotal}
-                selectedKey={selectedKey}
-                onSelect={setSelectedKey}
-                onOpenPaper={handleOpenPaper}
-                onRestore={view === "trash" ? handleRestore : undefined}
-                onDeleteForever={
-                  view === "trash" ? handleDeleteForever : undefined
-                }
-                onEmptyTrash={view === "trash" ? handleEmptyTrash : undefined}
-                onStarToggle={handleStarChange}
-                loading={loading}
-                showTranslation={showTranslation}
-                showTrashActions={view === "trash"}
-                checkedKeys={checkedKeys}
-                onCheckChange={setCheckedKeys}
-                onBatchLabel={
-                  view !== "trash"
-                    ? () => setShowBatchLabel((v) => !v)
-                    : undefined
-                }
-                onBatchDownload={
-                  view !== "trash" ? handleBatchDownload : undefined
-                }
-                onBatchStar={view !== "trash" ? handleBatchStar : undefined}
-                onFilesAttached={handleRefreshAll}
-                page={currentPage}
-                pageSize={PAGE_SIZE}
-                onPageChange={view !== "trash" ? goToPage : undefined}
-                sortColumn={sortColumn}
-                sortDirection={sortDirection}
-                onSortChange={(col, dir) => {
-                  setSortColumn(col);
-                  setSortDirection(dir);
-                }}
-                batchActiveKeys={batchActiveKeys}
-                batchPendingKeys={batchPendingKeys}
-              />
+                {previewPaper && (
+                  <div className="inbox-detail-panel">
+                    <div className="inbox-detail-toolbar">
+                      <div className="inbox-detail-actions">
+                        <span className="inbox-detail-position">
+                          {previewPaper.title || "Untitled"}
+                        </span>
+                        <button
+                          className="inbox-detail-close-btn"
+                          onClick={() => {
+                            setPreviewPaper(null);
+                            setSelectedKey(null);
+                          }}
+                          title="Close"
+                        >
+                          &times;
+                        </button>
+                      </div>
+                    </div>
+                    <div className="inbox-detail-content">
+                      <div className="inbox-detail-title-section">
+                        <h2 className="inbox-detail-title">
+                          {previewPaper.title || "Untitled"}
+                        </h2>
+                      </div>
+                      {previewPaper.author && (
+                        <p className="inbox-detail-authors">
+                          {previewPaper.author}
+                        </p>
+                      )}
+                      <div className="inbox-detail-meta">
+                        {previewPaper.journal && (
+                          <span>{previewPaper.journal}</span>
+                        )}
+                        {previewPaper.year && (
+                          <span>({previewPaper.year})</span>
+                        )}
+                        {previewPaper.doi && (
+                          <a
+                            href={`https://doi.org/${previewPaper.doi}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inbox-detail-link"
+                          >
+                            DOI: {previewPaper.doi}
+                          </a>
+                        )}
+                      </div>
+                      {previewPaper.abstract && (
+                        <div className="inbox-detail-abstract">
+                          <div className="inbox-detail-abstract-header">
+                            <h3>Abstract</h3>
+                          </div>
+                          <div className="inbox-detail-abstract-content">
+                            <p>{previewPaper.abstract}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </>
         ) : (
