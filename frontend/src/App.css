@@ -1030,15 +1030,28 @@ body,
     flex-shrink: 0;
     width: 6px;
     cursor: col-resize;
-    background: transparent;
+    background: var(--border-color);
+    opacity: 0.3;
     position: relative;
     z-index: 1;
-    transition: background 0.15s;
+    transition:
+        opacity 0.15s,
+        background 0.15s;
     margin: 0 -1px;
 }
 
+.resize-handle--h {
+    width: auto;
+    height: 6px;
+    cursor: row-resize;
+    background: var(--border-color);
+    opacity: 0.3;
+    margin: -1px 0;
+}
+
 .resize-handle:hover,
-.resize-handle:active {
+.resize-handle--h:hover {
+    opacity: 1;
     background: var(--accent);
 }
 

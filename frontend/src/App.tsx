@@ -213,6 +213,7 @@ export default function App() {
   >(null);
   const [previewPanelSize, setPreviewPanelSize] = useState(50); // percentage
   const pendingAppGKeyRef = useRef(false);
+  const previewDismissedRef = useRef(false);
   const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
   type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
   const [pageSize, setPageSize] = useState<PageSize>(() => {
@@ -709,6 +710,8 @@ export default function App() {
   // Sync selectedKey to previewPaper for the library preview panel
   useEffect(() => {
     if (view !== "trash" && selectedKey) {
+      // Clicking a paper always restores the preview panel
+      previewDismissedRef.current = false;
       const paper = allPapers.find((p) => p.key === selectedKey);
       if (paper) {
         setPreviewPaper(paper);
@@ -1551,11 +1554,7 @@ export default function App() {
             />
             <div className="library-main-area">
               <div
-                className={
-                  previewPaper
-                    ? `inbox-split-layout inbox-split-${previewPanelPos}`
-                    : ""
-                }
+                className={`inbox-split-layout inbox-split-${previewPanelPos}`}
                 style={{
                   flex: 1,
                   minHeight: 0,
@@ -1893,20 +1892,23 @@ export default function App() {
                       previewPanelPos === "right"
                         ? window.innerWidth
                         : window.innerHeight;
-                    const pctDelta = (delta / container) * 100;
+                    // Drag RIGHT / DOWN → panel shrinks, list grows
+                    const pctDelta = (-delta / container) * 100;
                     setPreviewPanelSize((s) =>
                       Math.max(20, Math.min(80, s + pctDelta)),
                     );
                   }}
                   onDblClick={() => {
                     if (previewPaper) {
+                      previewDismissedRef.current = true;
                       setPreviewPaper(null);
-                      setSelectedKey(null);
-                    } else if (selectedKey) {
-                      const paper = allPapers.find(
-                        (p) => p.key === selectedKey,
-                      );
-                      if (paper) setPreviewPaper(paper);
+                    } else {
+                      previewDismissedRef.current = false;
+                      const key = selectedKey;
+                      if (key) {
+                        const paper = allPapers.find((p) => p.key === key);
+                        if (paper) setPreviewPaper(paper);
+                      }
                     }
                   }}
                 />
@@ -1938,9 +1940,10 @@ export default function App() {
                       <div
                         className="inbox-detail-panel"
                         style={{
-                          [previewPanelPos === "right"
-                            ? "flexBasis"
-                            : "flexBasis"]: `${previewPanelSize}%`,
+                          flex: `0 0 ${previewPanelSize}%`,
+                          [previewPanelPos === "bottom"
+                            ? "minHeight"
+                            : "minWidth"]: 200,
                         }}
                       >
                         <div
@@ -1950,6 +1953,7 @@ export default function App() {
                           <button
                             className="inbox-detail-close-btn"
                             onClick={() => {
+                              previewDismissedRef.current = true;
                               setPreviewPaper(null);
                               setSelectedKey(null);
                             }}
