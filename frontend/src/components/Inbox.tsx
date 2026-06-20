@@ -428,7 +428,11 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const handleAddToLibrary = async (id: number) => {
     setAddingToLibraryId(id);
     try {
-      const result = await addInboxEntryToLibrary(id);
+      await addInboxEntryToLibrary(id);
+      // Update detail entry immediately so the button reflects the new state
+      setDetailEntry((prev) =>
+        prev && prev.id === id ? { ...prev, added_to_library: 1 } : prev,
+      );
       setRefreshTick((t) => t + 1);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to add to library");
