@@ -369,14 +369,18 @@ export default function App() {
     loadStats();
   }, [loadPapers, loadAllPapers, loadStats]);
 
-  // Refresh inbox stats when switching to inbox view
+  // Refresh data when switching views
   useEffect(() => {
     if (view === "inbox") {
       fetchInboxStats()
         .then((s) => setInboxUnreadCount(s.unread))
         .catch(() => {});
+    } else if (view === "library") {
+      loadPapers();
+      loadAllPapers();
+      loadStats();
     }
-  }, [view]);
+  }, [view, loadPapers, loadAllPapers, loadStats]);
 
   useEffect(() => {
     fetchConfig()

@@ -1239,10 +1239,17 @@ def add_inbox_entry_to_library(entry_id: int):
     repo.save_fields(key, "article", fields, overwrite=True)
     repo.db_index.upsert(key, repo)
 
-    # Carry over translated title to library AI data so it doesn't need re-translation
+    # Carry over translations to library AI data so they don't need re-translation
     translated_title = (entry.get("translated_title") or "").strip()
-    if translated_title:
-        repo.save_ai_data(key, {"translated_title": translated_title})
+    translated_abstract = (entry.get("translated_abstract") or "").strip()
+    if translated_title or translated_abstract:
+        translate_data: dict[str, str] = {}
+        if translated_title:
+            translate_data["title"] = translated_title
+        if translated_abstract:
+            translate_data["abstract"] = translated_abstract
+        repo.save_ai_data(key, {"translate": {"result": translate_data}})
+        repo.db_index.sync_ai_data(key, repo)
 
     store.mark_added_to_library(entry_id, key)
 
