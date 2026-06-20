@@ -1024,7 +1024,7 @@ export default function App() {
       // Non-Ctrl shortcuts
       if (inInput) return;
 
-      if (e.key === "n" && view !== "trash") {
+      if (e.key === "c" && view !== "trash") {
         e.preventDefault();
         setShowAddDialog(true);
         return;
