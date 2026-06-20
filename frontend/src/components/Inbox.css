@@ -525,14 +525,60 @@
     border-bottom: 1px solid var(--border);
 }
 
-.inbox-detail-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
+.inbox-detail-panel {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
     display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1000;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* Right panel: occupy ~half the width */
+.inbox-split-right .inbox-detail-panel {
+    flex: 0 0 50%;
+    min-width: 300px;
+}
+
+/* Bottom panel: occupy ~half the height */
+.inbox-split-bottom .inbox-detail-panel {
+    flex: 0 0 50%;
+    min-height: 200px;
+    border-left: none;
+    border-top: 1px solid var(--border);
+}
+
+/* Split layout container */
+.inbox-split-right {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.inbox-split-right .inbox-list-panel {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.inbox-split-bottom {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.inbox-split-bottom .inbox-list-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 .inbox-detail-authors {
@@ -541,19 +587,6 @@
 
 .inbox-detail-abstract p {
     color: var(--text);
-}
-
-.inbox-detail {
-    background: var(--surface);
-    border: 2px solid var(--border);
-    border-radius: 10px;
-    display: flex;
-    flex-direction: column;
-    max-width: 900px;
-    width: 95%;
-    height: 85vh;
-    position: relative;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
 }
 
 .inbox-detail-content {
@@ -605,6 +638,21 @@
 }
 
 .inbox-detail-close-btn:hover {
+    background: var(--bg-hover);
+}
+
+.inbox-detail-pos-toggle {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 1px 5px;
+    line-height: 1.2;
+}
+
+.inbox-detail-pos-toggle:hover {
     background: var(--bg-hover);
 }
 
