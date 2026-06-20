@@ -746,7 +746,11 @@ export default function PaperList({
                         selectedKey === paper.key &&
                         checkedKeys?.has(paper.key)
                       ) {
-                        // Already focused and checked — no-op
+                        // Already focused and checked — deselect
+                        onSelect("");
+                        if (onCheckChange) {
+                          onCheckChange(new Set());
+                        }
                         return;
                       }
                       onSelect(paper.key);
