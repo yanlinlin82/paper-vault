@@ -22,12 +22,16 @@ type InboxPage = "inbox" | "rules";
 interface InboxProps {
   onLocateInLibrary?: (libraryKey: string) => void;
   previewPanelPos?: "right" | "bottom";
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
 }
 
 export default function Inbox({
   onLocateInLibrary,
   previewPanelPos = "right",
-}: InboxProps = {}) {
+  pageSize,
+  onPageSizeChange,
+}: InboxProps) {
   // Sub-page: inbox list or rules editor
   const [page, setPage] = useState<InboxPage>("inbox");
 
@@ -61,14 +65,6 @@ export default function Inbox({
 
   // Pagination
   const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
-  type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
-  const [pageSize, setPageSize] = useState<PageSize>(() => {
-    const saved = localStorage.getItem("inbox-page-size");
-    const n = Number(saved);
-    return (PAGE_SIZE_OPTIONS as readonly number[]).includes(n)
-      ? (n as PageSize)
-      : 10;
-  });
   const [currentPage, setCurrentPage] = useState(0);
   const [pageInput, setPageInput] = useState<string | null>(null);
 
@@ -369,7 +365,7 @@ export default function Inbox({
         searchInputRef.current?.select();
       }
     },
-    [focusedId, entries, total, currentPage, detailEntry],
+    [focusedId, entries, total, currentPage, pageSize, detailEntry],
   );
 
   useEffect(() => {
@@ -1141,9 +1137,8 @@ export default function Inbox({
                   className="form-input inbox-page-size-select"
                   value={String(pageSize)}
                   onChange={(e) => {
-                    const newSize = Number(e.target.value) as PageSize;
-                    setPageSize(newSize);
-                    localStorage.setItem("inbox-page-size", String(newSize));
+                    const newSize = Number(e.target.value);
+                    onPageSizeChange(newSize);
                     setCurrentPage(0);
                   }}
                 >
