@@ -194,7 +194,24 @@ export default function App() {
     () => (localStorage.getItem("preview-panel-pos") as any) || "right",
   );
   const [previewPaper, setPreviewPaper] = useState<Paper | null>(null);
+  const [previewShowAllAuthors, setPreviewShowAllAuthors] = useState(false);
   const [showLabelSearch, setShowLabelSearch] = useState(false);
+  const [expandLabelPath, setExpandLabelPath] = useState<string | null>(null);
+  const [previewAbstractZh, setPreviewAbstractZh] = useState<string | null>(
+    null,
+  );
+  const [previewAbstractTab, setPreviewAbstractTab] = useState<"en" | "zh">(
+    "en",
+  );
+  const [previewTitleLoading, setPreviewTitleLoading] = useState(false);
+  const [previewTitleError, setPreviewTitleError] = useState<string | null>(
+    null,
+  );
+  const [previewAbstractLoading, setPreviewAbstractLoading] = useState(false);
+  const [previewAbstractError, setPreviewAbstractError] = useState<
+    string | null
+  >(null);
+  const [previewPanelSize, setPreviewPanelSize] = useState(50); // percentage
   const pendingAppGKeyRef = useRef(false);
   const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
   type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
@@ -695,6 +712,13 @@ export default function App() {
       const paper = allPapers.find((p) => p.key === selectedKey);
       if (paper) {
         setPreviewPaper(paper);
+        setPreviewShowAllAuthors(false);
+        setPreviewAbstractZh(paper.translated_abstract || null);
+        setPreviewAbstractTab(paper.translated_abstract ? "zh" : "en");
+        setPreviewTitleLoading(false);
+        setPreviewTitleError(null);
+        setPreviewAbstractLoading(false);
+        setPreviewAbstractError(null);
       }
     } else if (!selectedKey) {
       setPreviewPaper(null);
@@ -1433,6 +1457,8 @@ export default function App() {
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
+              expandLabelPath={expandLabelPath}
+              onExpandLabelPath={() => setExpandLabelPath(null)}
             />
             <CalendarView
               onDateSelect={handleDateSelect}
@@ -1466,6 +1492,8 @@ export default function App() {
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
+              expandLabelPath={expandLabelPath}
+              onExpandLabelPath={() => setExpandLabelPath(null)}
             />
             <ResizableHandle
               onResize={(delta) =>
@@ -1511,6 +1539,8 @@ export default function App() {
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
+              expandLabelPath={expandLabelPath}
+              onExpandLabelPath={() => setExpandLabelPath(null)}
             />
             <ResizableHandle
               onResize={(delta) =>
@@ -1853,67 +1883,474 @@ export default function App() {
                     batchPendingKeys={batchPendingKeys}
                   />
                 </div>
-                {previewPaper && (
-                  <div className="inbox-detail-panel">
-                    <div className="inbox-detail-toolbar">
-                      <div className="inbox-detail-actions">
-                        <span className="inbox-detail-position">
-                          {previewPaper.title || "Untitled"}
-                        </span>
-                        <button
-                          className="inbox-detail-close-btn"
-                          onClick={() => {
-                            setPreviewPaper(null);
-                            setSelectedKey(null);
-                          }}
-                          title="Close"
+                <ResizableHandle
+                  orientation={
+                    previewPanelPos === "right" ? "vertical" : "horizontal"
+                  }
+                  onResize={(delta) => {
+                    if (!previewPaper) return;
+                    const container =
+                      previewPanelPos === "right"
+                        ? window.innerWidth
+                        : window.innerHeight;
+                    const pctDelta = (delta / container) * 100;
+                    setPreviewPanelSize((s) =>
+                      Math.max(20, Math.min(80, s + pctDelta)),
+                    );
+                  }}
+                  onDblClick={() => {
+                    if (previewPaper) {
+                      setPreviewPaper(null);
+                      setSelectedKey(null);
+                    } else if (selectedKey) {
+                      const paper = allPapers.find(
+                        (p) => p.key === selectedKey,
+                      );
+                      if (paper) setPreviewPaper(paper);
+                    }
+                  }}
+                />
+                {previewPaper &&
+                  (() => {
+                    const p = previewPaper;
+                    const formatAuthorName = (name: string): string => {
+                      const idx = name.indexOf(",");
+                      if (idx !== -1) {
+                        const last = name.slice(0, idx).trim();
+                        const first = name.slice(idx + 1).trim();
+                        return first ? `${first} ${last}` : last;
+                      }
+                      return name;
+                    };
+                    const authorList = (p.author || "")
+                      .split(" and ")
+                      .map((a) => formatAuthorName(a.trim()))
+                      .filter(Boolean);
+
+                    const metaParts: string[] = [];
+                    if (p.journal) metaParts.push(p.journal);
+                    if (p.year) metaParts.push(`(${p.year})`);
+                    if (p.volume) metaParts.push(`Vol. ${p.volume}`);
+                    if (p.number) metaParts.push(`No. ${p.number}`);
+                    if (p.pages) metaParts.push(`pp. ${p.pages}`);
+
+                    return (
+                      <div
+                        className="inbox-detail-panel"
+                        style={{
+                          [previewPanelPos === "right"
+                            ? "flexBasis"
+                            : "flexBasis"]: `${previewPanelSize}%`,
+                        }}
+                      >
+                        <div
+                          className="inbox-detail-content"
+                          style={{ position: "relative" }}
                         >
-                          &times;
-                        </button>
-                      </div>
-                    </div>
-                    <div className="inbox-detail-content">
-                      <div className="inbox-detail-title-section">
-                        <h2 className="inbox-detail-title">
-                          {previewPaper.title || "Untitled"}
-                        </h2>
-                      </div>
-                      {previewPaper.author && (
-                        <p className="inbox-detail-authors">
-                          {previewPaper.author}
-                        </p>
-                      )}
-                      <div className="inbox-detail-meta">
-                        {previewPaper.journal && (
-                          <span>{previewPaper.journal}</span>
-                        )}
-                        {previewPaper.year && (
-                          <span>({previewPaper.year})</span>
-                        )}
-                        {previewPaper.doi && (
-                          <a
-                            href={`https://doi.org/${previewPaper.doi}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inbox-detail-link"
+                          <button
+                            className="inbox-detail-close-btn"
+                            onClick={() => {
+                              setPreviewPaper(null);
+                              setSelectedKey(null);
+                            }}
+                            title="Close"
+                            style={{
+                              position: "absolute",
+                              top: "0.25rem",
+                              right: "0.25rem",
+                              zIndex: 1,
+                            }}
                           >
-                            DOI: {previewPaper.doi}
-                          </a>
-                        )}
-                      </div>
-                      {previewPaper.abstract && (
-                        <div className="inbox-detail-abstract">
-                          <div className="inbox-detail-abstract-header">
-                            <h3>Abstract</h3>
+                            &times;
+                          </button>
+                          {/* Meta info at top */}
+                          <div
+                            className="inbox-detail-meta"
+                            style={{ marginBottom: "0.75rem" }}
+                          >
+                            {metaParts.join(", ")}
+                            {p.doi && (
+                              <>
+                                ,{" "}
+                                <a
+                                  href={`https://doi.org/${p.doi}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inbox-detail-link"
+                                >
+                                  DOI: {p.doi}
+                                </a>
+                              </>
+                            )}
                           </div>
-                          <div className="inbox-detail-abstract-content">
-                            <p>{previewPaper.abstract}</p>
+
+                          {/* Title with inline translate */}
+                          <div className="inbox-detail-title-section">
+                            <h2 className="inbox-detail-title">
+                              {p.title || "Untitled"}
+                            </h2>
+                            {!p.translated_title &&
+                              !previewTitleLoading &&
+                              !previewTitleError && (
+                                <button
+                                  className="inbox-detail-translate-btn"
+                                  onClick={async () => {
+                                    setPreviewTitleLoading(true);
+                                    setPreviewTitleError(null);
+                                    try {
+                                      const result = await translatePaper({
+                                        key: p.key,
+                                        title: p.title || "",
+                                        abstract: "",
+                                        target_lang: "zh",
+                                      });
+                                      setPreviewPaper({
+                                        ...p,
+                                        translated_title: result.title,
+                                      });
+                                      setAllPapers((prev) =>
+                                        prev.map((pp) =>
+                                          pp.key === p.key
+                                            ? {
+                                                ...pp,
+                                                translated_title: result.title,
+                                              }
+                                            : pp,
+                                        ),
+                                      );
+                                    } catch (err) {
+                                      setPreviewTitleError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : "Translation failed",
+                                      );
+                                    }
+                                    setPreviewTitleLoading(false);
+                                  }}
+                                >
+                                  Translate
+                                </button>
+                              )}
+                            {previewTitleLoading && (
+                              <div className="inbox-detail-translate-status">
+                                <span className="inbox-translate-spinner" />
+                                <span className="inbox-translate-label">
+                                  Translating...
+                                </span>
+                              </div>
+                            )}
+                            {previewTitleError && !previewTitleLoading && (
+                              <div className="inbox-detail-translate-status inbox-translate-error">
+                                <span className="inbox-translate-label">
+                                  {previewTitleError}
+                                </span>
+                                <button
+                                  className="inbox-translate-retry-btn"
+                                  onClick={() => {
+                                    setPreviewTitleError(null);
+                                    setPreviewTitleLoading(true);
+                                    (async () => {
+                                      try {
+                                        const result = await translatePaper({
+                                          key: p.key,
+                                          title: p.title || "",
+                                          abstract: "",
+                                          target_lang: "zh",
+                                        });
+                                        setPreviewPaper({
+                                          ...p,
+                                          translated_title: result.title,
+                                        });
+                                        setAllPapers((prev) =>
+                                          prev.map((pp) =>
+                                            pp.key === p.key
+                                              ? {
+                                                  ...pp,
+                                                  translated_title:
+                                                    result.title,
+                                                }
+                                              : pp,
+                                          ),
+                                        );
+                                      } catch (err) {
+                                        setPreviewTitleError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : "Translation failed",
+                                        );
+                                      }
+                                      setPreviewTitleLoading(false);
+                                    })();
+                                  }}
+                                >
+                                  Retry
+                                </button>
+                              </div>
+                            )}
+                            {p.translated_title && !previewTitleLoading && (
+                              <div className="inbox-detail-translate-status">
+                                <span className="inbox-detail-translated-title">
+                                  {p.translated_title}
+                                </span>
+                                <button
+                                  className="inbox-detail-translate-btn"
+                                  onClick={async () => {
+                                    setPreviewTitleLoading(true);
+                                    setPreviewTitleError(null);
+                                    try {
+                                      const result = await translatePaper({
+                                        key: p.key,
+                                        title: p.title || "",
+                                        abstract: "",
+                                        target_lang: "zh",
+                                      });
+                                      setPreviewPaper({
+                                        ...p,
+                                        translated_title: result.title,
+                                      });
+                                      setAllPapers((prev) =>
+                                        prev.map((pp) =>
+                                          pp.key === p.key
+                                            ? {
+                                                ...pp,
+                                                translated_title: result.title,
+                                              }
+                                            : pp,
+                                        ),
+                                      );
+                                    } catch (err) {
+                                      setPreviewTitleError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : "Translation failed",
+                                      );
+                                    }
+                                    setPreviewTitleLoading(false);
+                                  }}
+                                >
+                                  Re-translate
+                                </button>
+                              </div>
+                            )}
                           </div>
+
+                          {/* Authors */}
+                          {authorList.length > 0 && (
+                            <p
+                              className="inbox-detail-authors"
+                              style={{
+                                marginBottom: "0.5rem",
+                                marginTop: "0.5rem",
+                              }}
+                            >
+                              {(previewShowAllAuthors
+                                ? authorList
+                                : authorList.slice(0, 10)
+                              ).join(", ")}
+                              {authorList.length > 10 &&
+                                !previewShowAllAuthors && (
+                                  <button
+                                    className="inbox-detail-translate-btn"
+                                    onClick={() =>
+                                      setPreviewShowAllAuthors(true)
+                                    }
+                                    style={{ marginLeft: "0.3rem" }}
+                                  >
+                                    +{authorList.length - 10} more
+                                  </button>
+                                )}
+                              {authorList.length > 10 &&
+                                previewShowAllAuthors && (
+                                  <button
+                                    className="inbox-detail-translate-btn"
+                                    onClick={() =>
+                                      setPreviewShowAllAuthors(false)
+                                    }
+                                    style={{ marginLeft: "0.3rem" }}
+                                  >
+                                    Show less
+                                  </button>
+                                )}
+                            </p>
+                          )}
+
+                          {/* Abstract with tabs */}
+                          {p.abstract && (
+                            <div
+                              className="inbox-detail-abstract"
+                              style={{ marginTop: "0.75rem" }}
+                            >
+                              <div className="inbox-detail-abstract-header">
+                                <h3>Abstract</h3>
+                                {!previewAbstractZh &&
+                                  !previewAbstractLoading && (
+                                    <button
+                                      className="inbox-detail-translate-btn"
+                                      onClick={async () => {
+                                        setPreviewAbstractLoading(true);
+                                        try {
+                                          const result = await translatePaper({
+                                            key: p.key,
+                                            title: p.title || "",
+                                            abstract: p.abstract || "",
+                                            target_lang: "zh",
+                                          });
+                                          setPreviewAbstractZh(result.abstract);
+                                          setPreviewAbstractTab("zh");
+                                        } catch (err) {
+                                          console.error(
+                                            "Abstract translation failed",
+                                            err,
+                                          );
+                                        }
+                                        setPreviewAbstractLoading(false);
+                                      }}
+                                    >
+                                      Translate
+                                    </button>
+                                  )}
+                                {previewAbstractZh && (
+                                  <button
+                                    className="inbox-detail-translate-btn"
+                                    onClick={async () => {
+                                      setPreviewAbstractLoading(true);
+                                      try {
+                                        const result = await translatePaper({
+                                          key: p.key,
+                                          title: p.title || "",
+                                          abstract: p.abstract || "",
+                                          target_lang: "zh",
+                                        });
+                                        setPreviewAbstractZh(result.abstract);
+                                      } catch (err) {
+                                        console.error(
+                                          "Abstract translation failed",
+                                          err,
+                                        );
+                                      }
+                                      setPreviewAbstractLoading(false);
+                                    }}
+                                  >
+                                    Re-translate
+                                  </button>
+                                )}
+                              </div>
+                              <div className="inbox-detail-abstract-tabs">
+                                <button
+                                  className={`inbox-detail-tab ${previewAbstractTab === "en" ? "inbox-detail-tab-active" : ""}`}
+                                  onClick={() => setPreviewAbstractTab("en")}
+                                >
+                                  English
+                                </button>
+                                <button
+                                  className={`inbox-detail-tab ${previewAbstractTab === "zh" ? "inbox-detail-tab-active" : ""}`}
+                                  onClick={() => {
+                                    setPreviewAbstractTab("zh");
+                                    if (
+                                      !previewAbstractZh &&
+                                      !previewAbstractLoading
+                                    ) {
+                                      setPreviewAbstractLoading(true);
+                                      setPreviewAbstractError(null);
+                                      (async () => {
+                                        try {
+                                          const result = await translatePaper({
+                                            key: p.key,
+                                            title: p.title || "",
+                                            abstract: p.abstract || "",
+                                            target_lang: "zh",
+                                          });
+                                          setPreviewAbstractZh(result.abstract);
+                                          setAllPapers((prev) =>
+                                            prev.map((pp) =>
+                                              pp.key === p.key
+                                                ? {
+                                                    ...pp,
+                                                    translated_abstract:
+                                                      result.abstract,
+                                                  }
+                                                : pp,
+                                            ),
+                                          );
+                                        } catch (err) {
+                                          setPreviewAbstractError(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Translation failed",
+                                          );
+                                        }
+                                        setPreviewAbstractLoading(false);
+                                      })();
+                                    }
+                                  }}
+                                >
+                                  Chinese
+                                </button>
+                              </div>
+                              <div className="inbox-detail-abstract-content">
+                                {previewAbstractTab === "zh" &&
+                                  previewAbstractLoading && (
+                                    <div className="inbox-detail-translate-status">
+                                      <span className="inbox-translate-spinner" />
+                                      <span className="inbox-translate-label">
+                                        Translating...
+                                      </span>
+                                    </div>
+                                  )}
+                                {previewAbstractTab === "zh" &&
+                                  previewAbstractError &&
+                                  !previewAbstractLoading && (
+                                    <div className="inbox-detail-translate-status inbox-translate-error">
+                                      <span className="inbox-translate-label">
+                                        {previewAbstractError}
+                                      </span>
+                                      <button
+                                        className="inbox-translate-retry-btn"
+                                        onClick={() => {
+                                          setPreviewAbstractError(null);
+                                          setPreviewAbstractLoading(true);
+                                          (async () => {
+                                            try {
+                                              const result =
+                                                await translatePaper({
+                                                  key: p.key,
+                                                  title: p.title || "",
+                                                  abstract: p.abstract || "",
+                                                  target_lang: "zh",
+                                                });
+                                              setPreviewAbstractZh(
+                                                result.abstract,
+                                              );
+                                            } catch (err) {
+                                              setPreviewAbstractError(
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : "Translation failed",
+                                              );
+                                            }
+                                            setPreviewAbstractLoading(false);
+                                          })();
+                                        }}
+                                      >
+                                        Retry
+                                      </button>
+                                    </div>
+                                  )}
+                                {previewAbstractTab === "zh" &&
+                                  previewAbstractZh &&
+                                  !previewAbstractLoading && (
+                                    <p>{previewAbstractZh}</p>
+                                  )}
+                                {previewAbstractTab === "en" && (
+                                  <p>{p.abstract}</p>
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  </div>
-                )}
+                      </div>
+                    );
+                  })()}
               </div>
             </div>
           </>
@@ -2042,6 +2479,7 @@ export default function App() {
             setShowLabelSearch(false);
             handleViewChange("library");
             setFilterLabel(label);
+            setExpandLabelPath(label);
           }}
           onClose={() => setShowLabelSearch(false)}
         />

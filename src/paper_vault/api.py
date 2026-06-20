@@ -142,11 +142,15 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
         _extract_year_from_fields(fields)
         has_notes = repo.notes_file(source.key).exists()
         translated_title = None
+        translated_abstract = None
         try:
             ai_data = repo.load_ai_data(source.key)
             translate_result = ai_data.get("translate", {}).get("result", {})
-            if isinstance(translate_result, dict) and translate_result.get("title"):
-                translated_title = translate_result["title"]
+            if isinstance(translate_result, dict):
+                if translate_result.get("title"):
+                    translated_title = translate_result["title"]
+                if translate_result.get("abstract"):
+                    translated_abstract = translate_result["abstract"]
         except Exception:
             pass
         return {
@@ -159,6 +163,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
             "star": source.star,
             "has_notes": has_notes,
             "translated_title": translated_title,
+            "translated_abstract": translated_abstract,
             "added_at": source.added_at,
             "last_read_at": source.last_read_at,
         }

@@ -12,6 +12,7 @@ import {
   translateInboxAbstract,
 } from "../api";
 import FetchDialog from "./FetchDialog";
+import ResizableHandle from "./ResizableHandle";
 import RulesEditor from "./RulesEditor";
 import "./Inbox.css";
 

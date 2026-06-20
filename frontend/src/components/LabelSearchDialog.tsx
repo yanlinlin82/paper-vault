@@ -82,10 +82,19 @@ export default function LabelSearchDialog({ onSelect, onClose }: Props) {
             {filtered.map((label, i) => (
               <div
                 key={label.name}
-                className={`fetch-rule-checkbox ${i === highlightIdx ? "inbox-row-focused" : ""}`}
+                style={{
+                  background:
+                    i === highlightIdx ? "var(--bg-selected)" : "transparent",
+                  cursor: "pointer",
+                  borderRadius: "4px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.4rem",
+                  padding: "0.25rem 0.5rem",
+                  fontSize: "0.8rem",
+                }}
                 onClick={() => onSelect(label.name)}
                 onMouseEnter={() => setHighlightIdx(i)}
-                style={{ cursor: "pointer", borderRadius: "4px" }}
               >
                 <span>{label.name}</span>
                 {label.count != null && (

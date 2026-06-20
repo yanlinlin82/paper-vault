@@ -2,11 +2,17 @@ import { useRef, useEffect, useCallback } from "react";
 
 interface Props {
   onResize: (delta: number) => void;
+  onDblClick?: () => void;
+  orientation?: "vertical" | "horizontal";
 }
 
-export default function ResizableHandle({ onResize }: Props) {
+export default function ResizableHandle({
+  onResize,
+  onDblClick,
+  orientation = "vertical",
+}: Props) {
   const dragging = useRef(false);
-  const startX = useRef(0);
+  const startPos = useRef(0);
   const accumulated = useRef(0);
   const rafId = useRef<number | null>(null);
   const onResizeRef = useRef(onResize);
@@ -20,20 +26,29 @@ export default function ResizableHandle({ onResize }: Props) {
     rafId.current = null;
   }, []);
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    dragging.current = true;
-    startX.current = e.clientX;
-    accumulated.current = 0;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-  }, []);
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      dragging.current = true;
+      startPos.current = orientation === "vertical" ? e.clientX : e.clientY;
+      accumulated.current = 0;
+      document.body.style.cursor =
+        orientation === "vertical" ? "col-resize" : "row-resize";
+      document.body.style.userSelect = "none";
+    },
+    [orientation],
+  );
+
+  const handleDblClick = useCallback(() => {
+    onDblClick?.();
+  }, [onDblClick]);
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!dragging.current) return;
-      const delta = e.clientX - startX.current;
-      startX.current = e.clientX;
+      const currentPos = orientation === "vertical" ? e.clientX : e.clientY;
+      const delta = currentPos - startPos.current;
+      startPos.current = currentPos;
       accumulated.current += delta;
 
       if (rafId.current === null) {
@@ -44,7 +59,6 @@ export default function ResizableHandle({ onResize }: Props) {
     const handleMouseUp = () => {
       if (dragging.current) {
         dragging.current = false;
-        // Flush any remaining delta
         if (rafId.current !== null) {
           cancelAnimationFrame(rafId.current);
           rafId.current = null;
@@ -67,7 +81,13 @@ export default function ResizableHandle({ onResize }: Props) {
         cancelAnimationFrame(rafId.current);
       }
     };
-  }, [flushAccumulated]);
+  }, [flushAccumulated, orientation]);
 
-  return <div className="resize-handle" onMouseDown={handleMouseDown} />;
+  return (
+    <div
+      className={`resize-handle resize-handle--${orientation === "vertical" ? "v" : "h"}`}
+      onMouseDown={handleMouseDown}
+      onDoubleClick={handleDblClick}
+    />
+  );
 }

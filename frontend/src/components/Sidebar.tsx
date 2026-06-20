@@ -28,6 +28,8 @@ interface Props {
   onManageLabels?: () => void;
   labelIncludeSub?: boolean;
   onLabelIncludeSubChange?: (v: boolean) => void;
+  expandLabelPath?: string | null;
+  onExpandLabelPath?: () => void;
   style?: CSSProperties;
 }
 
@@ -148,6 +150,8 @@ export default function Sidebar({
   onManageLabels,
   labelIncludeSub = true,
   onLabelIncludeSubChange,
+  expandLabelPath,
+  onExpandLabelPath,
   style,
 }: Props) {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
@@ -336,6 +340,24 @@ export default function Sidebar({
   );
 
   /* ── End context menu handlers ───────────────────────────── */
+
+  // Auto-expand label path when jumping to a label
+  useEffect(() => {
+    if (!expandLabelPath) return;
+    const parts = expandLabelPath.split("/");
+    const ancestors: string[] = [];
+    for (let i = 1; i <= parts.length; i++) {
+      ancestors.push(parts.slice(0, i).join("/"));
+    }
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      for (const a of ancestors) {
+        next.delete(a);
+      }
+      return next;
+    });
+    onExpandLabelPath?.();
+  }, [expandLabelPath, onExpandLabelPath]);
 
   const toggleCollapse = (name: string) => {
     console.log("toggleCollapse called with:", name);
