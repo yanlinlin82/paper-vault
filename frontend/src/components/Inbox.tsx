@@ -63,6 +63,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const entriesListRef = useRef<HTMLDivElement>(null);
   const pendingPageNavRef = useRef<number | null>(null);
+  const pendingGKeyRef = useRef(false);
 
   // Keyboard shortcut: / to focus search, Escape to blur
   useEffect(() => {
@@ -241,6 +242,36 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
       )
         return;
 
+      // Handle g+n / g+p for page navigation (vim-style leader key)
+      if (pendingGKeyRef.current) {
+        pendingGKeyRef.current = false;
+        if (e.key === "n") {
+          e.preventDefault();
+          const maxPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
+          if (currentPage < maxPage) {
+            pendingPageNavRef.current = -2;
+            setCurrentPage((p) => p + 1);
+          }
+          return;
+        }
+        if (e.key === "p") {
+          e.preventDefault();
+          if (currentPage > 0) {
+            pendingPageNavRef.current = -2;
+            setCurrentPage((p) => p - 1);
+          }
+          return;
+        }
+
+        // Any other key after g cancels the leader sequence
+      }
+
+      if (e.key === "g" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        pendingGKeyRef.current = true;
+        return;
+      }
+
       const isUp = e.key === "k" || e.key === "ArrowUp";
       const isDown = e.key === "j" || e.key === "ArrowDown";
       const isOpen = e.key === "Enter" || e.key === "o";
@@ -259,9 +290,9 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
             setFocusedId(target.id);
             scrollToEntryId(target.id);
           } else if (currentIdx === 0 && currentPage > 0) {
-            // Previous page, focus last entry
+            // Previous page, focus first entry
             const prevPage = currentPage - 1;
-            pendingPageNavRef.current = -1; // sentinel: focus last entry of prev page
+            pendingPageNavRef.current = -2;
             setCurrentPage(prevPage);
           } else if (currentIdx === -1 && entries.length > 0) {
             const target = entries[entries.length - 1];
@@ -1099,7 +1130,10 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                 <button
                   className="btn btn-small"
                   disabled={currentPage <= 0}
-                  onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
+                  onClick={() => {
+                    pendingPageNavRef.current = -2;
+                    setCurrentPage((p) => Math.max(0, p - 1));
+                  }}
                 >
                   &larr; Prev
                 </button>
@@ -1113,6 +1147,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                       const p = parseInt(e.target.value, 10);
                       const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
                       if (!isNaN(p) && p >= 1 && p <= maxPage) {
+                        pendingPageNavRef.current = -2;
                         setCurrentPage(p - 1);
                       }
                       setPageInput(null);
@@ -1142,7 +1177,10 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
                 <button
                   className="btn btn-small"
                   disabled={currentPage >= Math.ceil(total / PAGE_SIZE) - 1}
-                  onClick={() => setCurrentPage((p) => p + 1)}
+                  onClick={() => {
+                    pendingPageNavRef.current = -2;
+                    setCurrentPage((p) => p + 1);
+                  }}
                 >
                   Next &rarr;
                 </button>
