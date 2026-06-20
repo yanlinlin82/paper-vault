@@ -495,6 +495,15 @@ ipcMain.handle("open-file", async (_event, filePath: string) => {
   shell.openPath(filePath);
 });
 
+ipcMain.handle("open-folder-dialog", async (_event, defaultPath?: string) => {
+  const result = await dialog.showOpenDialog({
+    properties: ["openDirectory"],
+    defaultPath,
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  return result.filePaths[0];
+});
+
 ipcMain.handle("open-file-dialog", async (_event, defaultPath?: string) => {
   const result = await dialog.showOpenDialog({
     properties: ["openFile", "multiSelections"],

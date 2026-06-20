@@ -12,15 +12,39 @@ import "./FetchDialog.css";
 interface Props {
   rules: InboxRule[];
   pubmedDataDir: string;
+  canOpenFolder: boolean;
   onClose: () => void;
   onDone: () => void;
 }
 
 type DateMode = "last" | "range";
 
+function formatDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function daysAgoDate(days: number): Date {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d;
+}
+
+const QUICK_OPTIONS = [
+  { label: "1 day", value: 1 },
+  { label: "3 days", value: 3 },
+  { label: "7 days", value: 7 },
+  { label: "14 days", value: 14 },
+  { label: "30 days", value: 30 },
+  { label: "All", value: null },
+] as const;
+
 export default function FetchDialog({
   rules,
   pubmedDataDir,
+  canOpenFolder,
   onClose,
   onDone,
 }: Props) {
@@ -31,8 +55,18 @@ export default function FetchDialog({
   // Date mode & range
   const [dateMode, setDateMode] = useState<DateMode>("last");
   const [sinceDays, setSinceDays] = useState<number | null>(1);
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [customDays, setCustomDays] = useState("");
+  const [showCustomInput, setShowCustomInput] = useState(false);
+
+  // Custom range: days-ago inputs synced with date inputs
+  const [rangeFromDays, setRangeFromDays] = useState(30);
+  const [rangeToDays, setRangeToDays] = useState(0);
+  const [rangeFromDate, setRangeFromDate] = useState(() =>
+    formatDate(daysAgoDate(30)),
+  );
+  const [rangeToDate, setRangeToDate] = useState(() => formatDate(new Date()));
+
+  const customInputRef = useRef<HTMLInputElement>(null);
 
   // Rule selection
   const [selectedRuleIds, setSelectedRuleIds] = useState<Set<number> | null>(
@@ -115,6 +149,32 @@ export default function FetchDialog({
     [stopPolling],
   );
 
+  const handleOpenDir = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.openFolderDialog) {
+      const dir = await electronAPI.openFolderDialog(dataDir || undefined);
+      if (dir) {
+        setDataDir(dir);
+        setDataDirError(null);
+      }
+    }
+  };
+
+  const handleHiddenDirPicker = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      // webkitRelativePath gives us the full relative path; extract the root
+      const path = files[0].webkitRelativePath;
+      const root = path.split("/")[0];
+      // Use the full path via the first file's path
+      // For webkitdirectory, we need a different approach - use the path property
+      setDataDir(root);
+      setDataDirError(null);
+    }
+    // Reset so re-selecting the same dir triggers onChange
+    e.target.value = "";
+  };
+
   const handleStart = async () => {
     if (!dataDir.trim()) {
       setDataDirError("PubMed data directory is required");
@@ -138,9 +198,16 @@ export default function FetchDialog({
 
     try {
       const result = await inboxFetch({
-        since_days: dateMode === "last" ? sinceDays : null,
-        date_from: dateMode === "range" ? dateFrom || null : null,
-        date_to: dateMode === "range" ? dateTo || null : null,
+        since_days:
+          dateMode === "last"
+            ? showCustomInput
+              ? customDays
+                ? Number(customDays)
+                : null
+              : sinceDays
+            : null,
+        date_from: dateMode === "range" ? rangeFromDate || null : null,
+        date_to: dateMode === "range" ? rangeToDate || null : null,
         rule_ids:
           selectedRuleIds !== null && selectedRuleIds.size > 0
             ? Array.from(selectedRuleIds)
@@ -206,6 +273,79 @@ export default function FetchDialog({
 
   const canClose = status === "done" || status === "error";
 
+  // Sync days -> dates for custom range
+  const handleRangeFromDaysChange = (val: string) => {
+    const n = parseInt(val, 10);
+    if (!isNaN(n) && n >= 0) {
+      setRangeFromDays(n);
+      setRangeFromDate(formatDate(daysAgoDate(n)));
+    } else if (val === "") {
+      setRangeFromDays(0);
+      setRangeFromDate(formatDate(new Date()));
+    }
+  };
+
+  const handleRangeToDaysChange = (val: string) => {
+    const n = parseInt(val, 10);
+    if (!isNaN(n) && n >= 0) {
+      setRangeToDays(n);
+      setRangeToDate(formatDate(daysAgoDate(n)));
+    } else if (val === "") {
+      setRangeToDays(0);
+      setRangeToDate(formatDate(new Date()));
+    }
+  };
+
+  // Sync dates -> days for custom range
+  const handleRangeFromDateChange = (val: string) => {
+    setRangeFromDate(val);
+    if (val) {
+      const diff = Math.round(
+        (Date.now() - new Date(val).getTime()) / (1000 * 60 * 60 * 24),
+      );
+      setRangeFromDays(Math.max(0, diff));
+    }
+  };
+
+  const handleRangeToDateChange = (val: string) => {
+    setRangeToDate(val);
+    if (val) {
+      const diff = Math.round(
+        (Date.now() - new Date(val).getTime()) / (1000 * 60 * 60 * 24),
+      );
+      setRangeToDays(Math.max(0, diff));
+    }
+  };
+
+  const handleChipClick = (value: number | null) => {
+    setSinceDays(value);
+    setShowCustomInput(false);
+    // Fill the custom input with the quick value, so the user can see/adjust it
+    setCustomDays(value !== null ? String(value) : "");
+  };
+
+  const handleCustomDaysChange = (val: string) => {
+    setCustomDays(val);
+    // Auto-switch to Custom mode when the user types
+    if (!showCustomInput) {
+      setShowCustomInput(true);
+      setSinceDays(null);
+    }
+  };
+
+  const handleCustomInputFocus = () => {
+    if (!showCustomInput) {
+      setShowCustomInput(true);
+      setSinceDays(null);
+    }
+  };
+
+  const handleCustomClick = () => {
+    setShowCustomInput(true);
+    setSinceDays(null);
+    customInputRef.current?.focus();
+  };
+
   return (
     <div
       className="fetch-dialog-overlay"
@@ -230,13 +370,59 @@ export default function FetchDialog({
             {/* PubMed Data Directory */}
             <div className="fetch-form-group">
               <label className="fetch-form-label">PubMed Data Directory</label>
-              <input
-                type="text"
-                className="form-input"
-                value={dataDir}
-                onChange={(e) => setDataDir(e.target.value)}
-                placeholder="/path/to/pubmed"
-              />
+              <span className="fetch-form-label-hint">
+                Select the directory containing PubMed XML files downloaded from{" "}
+                <a
+                  href="https://pubmed.ncbi.nlm.nih.gov/download/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  PubMed Data
+                </a>
+                . This should contain <code>baseline/</code> and{" "}
+                <code>updatefiles/</code> subdirectories.
+              </span>
+              <div className="fetch-dir-row">
+                <input
+                  type="text"
+                  className="form-input"
+                  value={dataDir}
+                  onChange={(e) => {
+                    setDataDir(e.target.value);
+                    setDataDirError(null);
+                  }}
+                  placeholder="/path/to/pubmed"
+                />
+                {canOpenFolder ? (
+                  <button
+                    type="button"
+                    className="fetch-dir-btn"
+                    onClick={handleOpenDir}
+                  >
+                    Open...
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="fetch-dir-btn"
+                      onClick={() =>
+                        document.getElementById("pubmed-dir-picker")?.click()
+                      }
+                    >
+                      Browse...
+                    </button>
+                    <input
+                      id="pubmed-dir-picker"
+                      type="file"
+                      style={{ display: "none" }}
+                      // @ts-ignore - webkitdirectory is a non-standard attribute
+                      webkitdirectory=""
+                      onChange={handleHiddenDirPicker}
+                    />
+                  </>
+                )}
+              </div>
               {dataDirError && (
                 <div className="error-message" style={{ marginTop: "0.25rem" }}>
                   {dataDirError}
@@ -266,42 +452,87 @@ export default function FetchDialog({
 
               {dateMode === "last" ? (
                 <div className="fetch-date-options">
-                  {[
-                    { label: "1 day", value: 1 },
-                    { label: "3 days", value: 3 },
-                    { label: "7 days", value: 7 },
-                    { label: "14 days", value: 14 },
-                    { label: "30 days", value: 30 },
-                    { label: "All", value: null },
-                  ].map((opt) => (
+                  {QUICK_OPTIONS.map((opt) => (
                     <button
                       key={String(opt.value)}
-                      className={`fetch-chip ${sinceDays === opt.value ? "fetch-chip-active" : ""}`}
-                      onClick={() => setSinceDays(opt.value)}
+                      className={`fetch-chip ${!showCustomInput && sinceDays === opt.value ? "fetch-chip-active" : ""}`}
+                      onClick={() => handleChipClick(opt.value)}
                     >
                       {opt.label}
                     </button>
                   ))}
+                  <button
+                    className={`fetch-chip ${showCustomInput ? "fetch-chip-active" : ""}`}
+                    onClick={handleCustomClick}
+                  >
+                    Custom
+                  </button>
+                  <div className="fetch-last-custom-row">
+                    <span className="fetch-last-custom-label">Past</span>
+                    <input
+                      ref={customInputRef}
+                      type="number"
+                      className="form-input fetch-last-custom-input"
+                      min={1}
+                      placeholder="30"
+                      value={customDays}
+                      onChange={(e) => handleCustomDaysChange(e.target.value)}
+                      onFocus={handleCustomInputFocus}
+                    />
+                    <span className="fetch-last-custom-suffix">days</span>
+                  </div>
                 </div>
               ) : (
                 <div className="fetch-date-range">
-                  <div className="fetch-date-field">
-                    <label className="fetch-date-field-label">From</label>
-                    <input
-                      type="date"
-                      className="form-input"
-                      value={dateFrom}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                    />
+                  <div className="fetch-date-range-row">
+                    <span className="fetch-range-label">From</span>
+                    <div className="fetch-range-days-group">
+                      <input
+                        type="number"
+                        className="form-input fetch-range-days-input"
+                        min={0}
+                        value={rangeFromDays}
+                        onChange={(e) =>
+                          handleRangeFromDaysChange(e.target.value)
+                        }
+                      />
+                      <span className="fetch-range-days-suffix">days ago</span>
+                    </div>
+                    <div className="fetch-range-date-wrap">
+                      <input
+                        type="date"
+                        className="form-input fetch-range-date-input"
+                        value={rangeFromDate}
+                        onChange={(e) =>
+                          handleRangeFromDateChange(e.target.value)
+                        }
+                      />
+                    </div>
                   </div>
-                  <div className="fetch-date-field">
-                    <label className="fetch-date-field-label">To</label>
-                    <input
-                      type="date"
-                      className="form-input"
-                      value={dateTo}
-                      onChange={(e) => setDateTo(e.target.value)}
-                    />
+                  <div className="fetch-date-range-row">
+                    <span className="fetch-range-label">To</span>
+                    <div className="fetch-range-days-group">
+                      <input
+                        type="number"
+                        className="form-input fetch-range-days-input"
+                        min={0}
+                        value={rangeToDays}
+                        onChange={(e) =>
+                          handleRangeToDaysChange(e.target.value)
+                        }
+                      />
+                      <span className="fetch-range-days-suffix">days ago</span>
+                    </div>
+                    <div className="fetch-range-date-wrap">
+                      <input
+                        type="date"
+                        className="form-input fetch-range-date-input"
+                        value={rangeToDate}
+                        onChange={(e) =>
+                          handleRangeToDateChange(e.target.value)
+                        }
+                      />
+                    </div>
                   </div>
                 </div>
               )}

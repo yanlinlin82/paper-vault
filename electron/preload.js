@@ -29,6 +29,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return ipcRenderer.invoke("open-file-dialog", defaultPath);
   },
 
+  /** Open a native folder selection dialog. Returns the selected folder path or null. */
+  openFolderDialog(defaultPath) {
+    return ipcRenderer.invoke("open-folder-dialog", defaultPath);
+  },
+
   /** Quit the application. */
   quitApp() {
     ipcRenderer.invoke("quit-app");

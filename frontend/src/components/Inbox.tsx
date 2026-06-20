@@ -113,11 +113,15 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
   // Fetch dialog
   const [showFetchDialog, setShowFetchDialog] = useState(false);
   const [pubmedDataDir, setPubmedDataDirState] = useState("");
+  const [canOpenFolder, setCanOpenFolder] = useState(false);
 
-  // Load pubmed data dir from config
+  // Load config
   useEffect(() => {
     fetchConfig()
-      .then((cfg) => setPubmedDataDirState(cfg.pubmedDataDir || ""))
+      .then((cfg) => {
+        setPubmedDataDirState(cfg.pubmedDataDir || "");
+        setCanOpenFolder(cfg.canOpenFolder);
+      })
       .catch(() => {});
   }, []);
 
@@ -1374,6 +1378,7 @@ export default function Inbox({ onLocateInLibrary }: InboxProps = {}) {
         <FetchDialog
           rules={rules}
           pubmedDataDir={pubmedDataDir}
+          canOpenFolder={canOpenFolder}
           onClose={() => setShowFetchDialog(false)}
           onDone={() => handleFetchDialogDone()}
         />
