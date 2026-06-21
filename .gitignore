@@ -4,11 +4,13 @@ __pycache__/
 config.json
 node_modules/
 frontend/dist/
+frontend/tsconfig.tsbuildinfo
 frontend/public/pdf.worker.min.mjs
 
 # Electron
 out/
 release/
 electron/out/
+electron/dist/
 config.json
 backup/
