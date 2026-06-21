@@ -40,6 +40,12 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const [idInput, setIdInput] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [preview, setPreview] = useState<Paper | null>(null);
+  const [candidates, setCandidates] = useState<
+    { source: string; label: string; paper: Paper }[] | null
+  >(null);
+  const [selectedCandidates, setSelectedCandidates] = useState<Set<number>>(
+    new Set(),
+  );
   const [error, setError] = useState("");
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
@@ -104,6 +110,15 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
     try {
       const result = await lookupPaper(raw);
 
+      // Multiple candidates (e.g. URL page + DOI paper mismatch)
+      if ((result as any).candidates) {
+        setCandidates((result as any).candidates);
+        setSelectedCandidates(new Set([0]));
+        setStatus("preview");
+        addButtonRef.current?.focus();
+        return;
+      }
+
       // URL fallback: couldn't look up via CrossRef, but offer to add as web page
       if (result.url_fallback) {
         setIsFallback(true);
@@ -136,6 +151,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
       }
 
       setPreview(result);
+      setCandidates(null);
       setStatus("preview");
 
       if (!result.requires_browser) {
@@ -233,32 +249,65 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
     }
   };
 
+  const addSingle = async (paper: Paper) => {
+    setStatus("saving");
+    setError("");
+    try {
+      const result = await createPaper({
+        key: paper.key,
+        entry_type: paper.entry_type,
+        fields: {
+          title: paper.title || "",
+          author: paper.author || "",
+          year: paper.year || "",
+          journal: paper.journal || "",
+          doi: paper.doi || "",
+          url: paper.url || "",
+          volume: paper.volume || "",
+          number: paper.number || "",
+          pages: paper.pages || "",
+          publisher: paper.publisher || "",
+          abstract: paper.abstract || "",
+        },
+        raw_bib: paper.raw_bib,
+        download_pdf: false,
+      });
+      return result.key;
+    } catch (e: unknown) {
+      throw e;
+    }
+  };
+
   const handleAdd = async () => {
-    if (!preview) return;
+    if (!preview && !candidates) return;
     setStatus("saving");
     setError("");
 
     try {
-      const result = await createPaper({
-        key: preview.key,
-        entry_type: preview.entry_type,
-        fields: {
-          title: preview.title || "",
-          author: preview.author || "",
-          year: preview.year || "",
-          journal: preview.journal || "",
-          doi: preview.doi || "",
-          url: preview.url || "",
-          volume: preview.volume || "",
-          number: preview.number || "",
-          pages: preview.pages || "",
-          publisher: preview.publisher || "",
-          abstract: preview.abstract || "",
-        },
-        raw_bib: preview.raw_bib,
-        download_pdf: true,
-      });
-      onAdded(result.key);
+      if (candidates) {
+        const idx = Array.from(selectedCandidates);
+        const papers = idx.map((i) => candidates[i].paper);
+        if (papers.length === 0) {
+          setError("No items selected");
+          setStatus("preview");
+          return;
+        }
+        const keys: string[] = [];
+        for (const paper of papers) {
+          try {
+            const key = await addSingle(paper);
+            keys.push(key);
+          } catch {
+            // skip individual failures
+          }
+        }
+        if (keys.length > 0) {
+          onAdded(keys[0]);
+        }
+      } else if (preview) {
+        const key = await addSingle(preview);
+        onAdded(key);
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to save paper");
       setStatus("preview");
@@ -303,7 +352,8 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const canLookup =
     idInput.trim().length > 0 && status !== "loading" && status !== "saving";
   const showPreview =
-    (status === "preview" || status === "saving") && preview !== null;
+    (status === "preview" || status === "saving") &&
+    (preview !== null || candidates !== null);
 
   return (
     <div className="dialog-overlay">
@@ -408,121 +458,220 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           {/* Preview panel */}
           {showPreview && (
             <>
-              <Tabs
-                tabs={[
-                  {
-                    id: "preview",
-                    label: "Preview",
-                    content: (
-                      <div className="dialog-preview">
-                        <div className="detail-section">
-                          <div className="detail-field">
-                            <span className="field-label">Key</span>
-                            <span className="field-value">{preview.key}</span>
-                          </div>
-                          <div className="detail-field">
-                            <span className="field-label">Title</span>
-                            <span className="field-value">
-                              {preview.title || "(no title)"}
-                            </span>
-                          </div>
-                          {preview.url && (
-                            <div className="detail-field">
-                              <span className="field-label">URL</span>
-                              <span className="field-value">
-                                <a
-                                  href={preview.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  {preview.url}
-                                </a>
-                              </span>
-                            </div>
-                          )}
-                          {preview.doi && (
-                            <div className="detail-field">
-                              <span className="field-label">DOI</span>
-                              <span className="field-value">{preview.doi}</span>
-                            </div>
-                          )}
-                          {isFallback && (
-                            <div className="detail-field">
-                              <span className="field-label">Type</span>
-                              <span className="field-value">Web page</span>
-                            </div>
-                          )}
-                          {preview.author && (
-                            <div className="detail-field">
-                              <span className="field-label">Author</span>
-                              <span className="field-value">
-                                {truncateAuthors(preview.author)}
-                              </span>
-                            </div>
-                          )}
-                          {preview.year && (
-                            <div className="detail-field">
-                              <span className="field-label">Year</span>
-                              <span className="field-value">
-                                {preview.year}
-                              </span>
-                            </div>
-                          )}
-                          {preview.journal && (
-                            <div className="detail-field">
-                              <span className="field-label">Journal</span>
-                              <span className="field-value">
-                                {preview.journal}
-                              </span>
-                            </div>
-                          )}
-                          {preview.publisher && (
-                            <div className="detail-field">
-                              <span className="field-label">Publisher</span>
-                              <span className="field-value">
-                                {preview.publisher}
-                              </span>
-                            </div>
-                          )}
-                          {preview.abstract && (
-                            <div className="detail-field detail-abstract">
-                              <span className="field-label">Abstract</span>
-                              <span className="field-value">
-                                {preview.abstract}
-                              </span>
-                            </div>
-                          )}
+              {candidates ? (
+                <div className="dialog-candidates">
+                  <p
+                    style={{
+                      fontSize: "0.85rem",
+                      color: "var(--text-secondary)",
+                      marginBottom: "0.5rem",
+                    }}
+                  >
+                    Multiple sources found. Select one or more to add:
+                  </p>
+                  {candidates.map((c, i) => (
+                    <label
+                      key={c.source}
+                      className="fetch-rule-checkbox"
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "0.4rem",
+                        padding: "0.4rem 0.5rem",
+                        borderRadius: "4px",
+                        cursor: "pointer",
+                        marginBottom: "0.25rem",
+                        background: selectedCandidates.has(i)
+                          ? "var(--bg-selected)"
+                          : "transparent",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedCandidates.has(i)}
+                        onChange={() => {
+                          setSelectedCandidates((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(i)) next.delete(i);
+                            else next.add(i);
+                            return next;
+                          });
+                        }}
+                        style={{ marginTop: "0.15rem" }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontWeight: 600,
+                            fontSize: "0.85rem",
+                            marginBottom: "0.15rem",
+                          }}
+                        >
+                          {c.label}
                         </div>
+                        <div
+                          style={{
+                            fontSize: "0.8rem",
+                            color: "var(--text)",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {c.paper.title}
+                        </div>
+                        {c.paper.author && (
+                          <div
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--text-secondary)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {c.paper.author}
+                          </div>
+                        )}
                       </div>
-                    ),
-                  },
-                  {
-                    id: "bibtex",
-                    label: "BibTeX",
-                    content: (
-                      <pre className="detail-bibtex">{preview.raw_bib}</pre>
-                    ),
-                  },
-                ]}
-              />
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                (() => {
+                  const p = preview!;
+                  return (
+                    <Tabs
+                      tabs={[
+                        {
+                          id: "preview",
+                          label: "Preview",
+                          content: (
+                            <div className="dialog-preview">
+                              <div className="detail-section">
+                                <div className="detail-field">
+                                  <span className="field-label">Key</span>
+                                  <span className="field-value">{p.key}</span>
+                                </div>
+                                <div className="detail-field">
+                                  <span className="field-label">Title</span>
+                                  <span className="field-value">
+                                    {p.title || "(no title)"}
+                                  </span>
+                                </div>
+                                {p.url && (
+                                  <div className="detail-field">
+                                    <span className="field-label">URL</span>
+                                    <span className="field-value">
+                                      <a
+                                        href={p.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                      >
+                                        {p.url}
+                                      </a>
+                                    </span>
+                                  </div>
+                                )}
+                                {p.doi && (
+                                  <div className="detail-field">
+                                    <span className="field-label">DOI</span>
+                                    <span className="field-value">{p.doi}</span>
+                                  </div>
+                                )}
+                                {isFallback && (
+                                  <div className="detail-field">
+                                    <span className="field-label">Type</span>
+                                    <span className="field-value">
+                                      Web page
+                                    </span>
+                                  </div>
+                                )}
+                                {p.author && (
+                                  <div className="detail-field">
+                                    <span className="field-label">Author</span>
+                                    <span className="field-value">
+                                      {truncateAuthors(p.author)}
+                                    </span>
+                                  </div>
+                                )}
+                                {p.year && (
+                                  <div className="detail-field">
+                                    <span className="field-label">Year</span>
+                                    <span className="field-value">
+                                      {p.year}
+                                    </span>
+                                  </div>
+                                )}
+                                {p.journal && (
+                                  <div className="detail-field">
+                                    <span className="field-label">Journal</span>
+                                    <span className="field-value">
+                                      {p.journal}
+                                    </span>
+                                  </div>
+                                )}
+                                {p.publisher && (
+                                  <div className="detail-field">
+                                    <span className="field-label">
+                                      Publisher
+                                    </span>
+                                    <span className="field-value">
+                                      {p.publisher}
+                                    </span>
+                                  </div>
+                                )}
+                                {p.abstract && (
+                                  <div className="detail-field detail-abstract">
+                                    <span className="field-label">
+                                      Abstract
+                                    </span>
+                                    <span className="field-value">
+                                      {p.abstract}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ),
+                        },
+                        {
+                          id: "bibtex",
+                          label: "BibTeX",
+                          content: (
+                            <pre className="detail-bibtex">{p.raw_bib}</pre>
+                          ),
+                        },
+                      ]}
+                    />
+                  );
+                })()
+              )}
             </>
           )}
 
           {/* Add to library button */}
-          {preview !== null && !browserUrl && (
+          {(preview !== null || candidates !== null) && !browserUrl && (
             <div className="dialog-actions">
+              <button className="btn btn-outline" onClick={onClose}>
+                Cancel
+              </button>
               <button
-                ref={addButtonRef}
                 className="btn btn-primary"
                 onClick={handleAdd}
-                disabled={status === "saving"}
+                disabled={
+                  status === "saving" ||
+                  (candidates !== null && selectedCandidates.size === 0)
+                }
+                ref={addButtonRef}
               >
-                {status === "saving" && <span className="spinner" />}
                 {status === "saving"
                   ? "Adding..."
-                  : isFallback
-                    ? "Add as web page"
-                    : "Add to library"}
+                  : candidates
+                    ? `Add selected (${selectedCandidates.size})`
+                    : isFallback
+                      ? "Add as web page"
+                      : "Add to library"}
               </button>
             </div>
           )}
