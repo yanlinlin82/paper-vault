@@ -210,7 +210,7 @@ export default function Inbox({
       }
     };
     doLoad();
-  }, [statusFilter, searchQuery, currentPage, refreshTick]);
+  }, [statusFilter, searchQuery, currentPage, pageSize, refreshTick]);
 
   // Load all entries for the current filter to support prev/next
   // navigation across the full result set, not just the current page.

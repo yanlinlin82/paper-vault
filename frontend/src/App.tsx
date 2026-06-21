@@ -287,17 +287,19 @@ export default function App() {
       page: number,
       autoSelect?: "first" | "last",
       skipSearch?: boolean,
+      overridePageSize?: number,
     ) => {
       if (page < 0) return;
+      const effectivePageSize = overridePageSize ?? pageSize;
       setCurrentPage(page);
       setLoading(true);
       try {
-        const offset = page * pageSize;
+        const offset = page * effectivePageSize;
         const filterParams = getFilterParams();
         if (skipSearch) {
           delete filterParams.query;
         }
-        const params = { ...filterParams, limit: pageSize, offset };
+        const params = { ...filterParams, limit: effectivePageSize, offset };
         console.log("[goToPage] fetching with params:", JSON.stringify(params));
         const result = await fetchPapers(params);
         console.log(
@@ -321,7 +323,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [getFilterParams],
+    [getFilterParams, pageSize],
   );
 
   const loadPapers = useCallback(async () => {
@@ -1748,7 +1750,7 @@ export default function App() {
                     </div>
                   )}
                   {/* ── Pagination bar (fixed, does NOT scroll) ── */}
-                  {!loading && view !== "trash" && paperTotal > pageSize && (
+                  {!loading && view !== "trash" && paperTotal > 0 && (
                     <div className="library-table-pagination-bar">
                       <div className="inbox-page-size-selector">
                         <span className="inbox-page-size-label">Show</span>
@@ -1759,7 +1761,7 @@ export default function App() {
                             const newSize = Number(e.target.value) as PageSize;
                             setPageSize(newSize);
                             localStorage.setItem("page-size", String(newSize));
-                            setCurrentPage(0);
+                            goToPage(0, "first", false, newSize);
                           }}
                         >
                           {PAGE_SIZE_OPTIONS.map((n) => (
