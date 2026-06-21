@@ -10,6 +10,7 @@ Logic:
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -61,7 +62,22 @@ def _total_commits() -> int:
 
 
 def compute_version() -> str:
-    """Return a version string like ``v0.0.61`` or ``v1.2.3-dev``."""
+    """Return a version string like ``v0.0.61`` or ``v1.2.3-dev``.
+
+    When packaged (e.g., in an AppImage), git is unavailable so the version
+    is read from the ``PAPER_VAULT_VERSION`` environment variable instead.
+    This env var is set by the Electron main process from
+    ``app.getVersion()``, which receives the correct value from
+    electron-builder via ``extraMetadata.version``.
+    """
+
+    # In packaged builds, Electron passes the correct version via env var
+    env_version = os.environ.get("PAPER_VAULT_VERSION")
+    if env_version:
+        # Prepend "v" if missing for consistency with git-derived versions
+        if not env_version.startswith("v"):
+            env_version = f"v{env_version}"
+        return env_version
 
     tag = _latest_semver_tag()
 

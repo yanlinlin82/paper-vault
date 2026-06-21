@@ -200,6 +200,9 @@ async function startPythonBackend(): Promise<void> {
       ...process.env,
       PAPER_VAULT_DATA_DIR: dataDir,
       PAPER_VAULT_LOCAL_DATA_DIR: dataDir,
+      // In packaged builds, pass the correct version from electron-builder
+      // so the Python backend doesn't need git to compute it.
+      ...(isPackaged ? { PAPER_VAULT_VERSION: app.getVersion() } : {}),
       UV_PROJECT_ENVIRONMENT:
         process.env.UV_PROJECT_ENVIRONMENT ||
         (isPackaged ? path.join(app.getPath("userData"), ".venv") : undefined),
