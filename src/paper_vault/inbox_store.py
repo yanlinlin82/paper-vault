@@ -240,7 +240,8 @@ class InboxStore:
                         records = records.get("scan_records", [])
                     for rec in records:
                         conn.execute(
-                            "INSERT INTO scan_records (source, scanned_at, num_articles, num_matched, success, rule_hash) "
+                            "INSERT INTO scan_records "
+                            "(source, scanned_at, num_articles, num_matched, success, rule_hash) "
                             "VALUES (?, ?, ?, ?, ?, ?)",
                             (
                                 rec.get("source", ""),
@@ -362,7 +363,8 @@ class InboxStore:
                     for r in matching_rules:
                         rid = r["id"]
                         field_clauses.append(
-                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
+                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, "
+                            "LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
                         )
                         field_params.append(f"%,{rid},%")
 
@@ -557,7 +559,8 @@ class InboxStore:
         conn = self._conn()
         try:
             cur = conn.execute(
-                "UPDATE entries SET added_to_library = 1, library_key = ?, added_to_library_at = ? WHERE id = ?",
+                "UPDATE entries SET added_to_library = 1, library_key = ?, "
+                "added_to_library_at = ? WHERE id = ?",
                 (library_key, _now(), entry_id),
             )
             conn.commit()
@@ -638,7 +641,8 @@ class InboxStore:
                     for r in matching_rules:
                         rid = r["id"]
                         field_clauses.append(
-                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
+                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, "
+                            "LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
                         )
                         field_params.append(f"%,{rid},%")
 
@@ -712,7 +716,8 @@ class InboxStore:
                 )
             else:
                 conn.execute(
-                    "INSERT INTO scan_records (source, scanned_at, num_articles, num_matched, success, rule_hash) "
+                    "INSERT INTO scan_records "
+                    "(source, scanned_at, num_articles, num_matched, success, rule_hash) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (source, _now(), num_articles, num_matched, 1 if success else 0, rule_hash),
                 )

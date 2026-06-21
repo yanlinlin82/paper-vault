@@ -548,7 +548,8 @@ class InboxScanner:
             log(f"  -> {matched_count} matched articles")
         else:
             log(
-                f"  -> CANCELLED, scanned {index} / {total_articles} articles, {matched_count} matched"
+                f"  -> CANCELLED, scanned {index} / {total_articles} articles, "
+                f"{matched_count} matched"
             )
 
         return {
@@ -625,7 +626,8 @@ class InboxScanner:
 
         if totals["cancelled"]:
             log(
-                f"\n=== Cancelled: {totals['total']} articles scanned, {totals['matched']} matched ==="
+                f"\n=== Cancelled: {totals['total']} articles scanned, "
+                f"{totals['matched']} matched ==="
             )
         else:
             log(f"\n=== Done: {totals['total']} articles scanned, {totals['matched']} matched ===")
