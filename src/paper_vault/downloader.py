@@ -64,7 +64,7 @@ def detect_sources(entry: BibEntry) -> list[dict[str, str]]:
             )
 
     # 3. bioRxiv / medRxiv -------------------------------------------------
-    if doi.startswith("10.1101/"):
+    if doi.startswith("10.1101/") or doi.startswith("10.64898/"):
         sources.append(
             {
                 "url": f"https://www.biorxiv.org/content/{doi}.pdf",

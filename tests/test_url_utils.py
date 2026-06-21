@@ -25,6 +25,7 @@ from paper_vault.url_utils import (
     _jsonld_get_keywords,
     _jsonld_get_text,
     _parse_jsonld,
+    doi_to_article_url,
     extract_id_from_url,
     extract_ids_from_html,
     extract_metadata_from_html,
@@ -198,6 +199,48 @@ class TestMatchUrl:
         result = match_url(url, default_patterns)
         assert result == ("doi", "10.1101/2024.01.01.24301234v1")
 
+    def test_biorxiv_cgi_abstract(self, default_patterns) -> None:
+        """bioRxiv CGI abstract URL with 10.64898/ DOI prefix."""
+        url = "http://www.biorxiv.org/cgi/content/abstract/2026.06.11.731636v1"
+        result = match_url(url, default_patterns)
+        assert result == ("doi", "10.64898/2026.06.11.731636v1")
+
+    def test_biorxiv_cgi_abstract_with_query(self, default_patterns) -> None:
+        """bioRxiv CGI abstract URL with query string."""
+        url = "http://www.biorxiv.org/cgi/content/abstract/2026.06.11.731636v1??collection"
+        result = match_url(url, default_patterns)
+        assert result == ("doi", "10.64898/2026.06.11.731636v1")
+
+    def test_medrxiv_cgi_abstract(self, default_patterns) -> None:
+        """medRxiv CGI abstract URL with 10.64898/ DOI prefix."""
+        url = "https://www.medrxiv.org/cgi/content/abstract/2026.06.09.26355260v1"
+        result = match_url(url, default_patterns)
+        assert result == ("doi", "10.64898/2026.06.09.26355260v1")
+
+    def test_medrxiv_content_64898(self, default_patterns) -> None:
+        """medRxiv content URL with 10.64898/ DOI (full DOI in path)."""
+        url = "https://www.medrxiv.org/content/10.64898/2026.06.09.26355260v1"
+        result = match_url(url, default_patterns)
+        assert result == ("doi", "10.64898/2026.06.09.26355260v1")
+
+    def test_biorxiv_cgi_reprint(self, default_patterns) -> None:
+        """bioRxiv CGI reprint URL with 10.64898/ DOI prefix."""
+        url = "http://www.biorxiv.org/cgi/reprint/2026.06.11.731636v1"
+        result = match_url(url, default_patterns)
+        assert result == ("doi", "10.64898/2026.06.11.731636v1")
+
+    def test_biorxiv_cgi_reprint_with_query(self, default_patterns) -> None:
+        """bioRxiv CGI reprint URL with query string."""
+        url = "http://www.biorxiv.org/cgi/reprint/2026.06.11.731636v1??collection"
+        result = match_url(url, default_patterns)
+        assert result == ("doi", "10.64898/2026.06.11.731636v1")
+
+    def test_medrxiv_cgi_reprint(self, default_patterns) -> None:
+        """medRxiv CGI reprint URL with 10.64898/ DOI prefix."""
+        url = "http://medrxiv.org/cgi/reprint/2026.06.09.26355260v1??collection"
+        result = match_url(url, default_patterns)
+        assert result == ("doi", "10.64898/2026.06.09.26355260v1")
+
     def test_no_match_returns_none(self, default_patterns) -> None:
         assert match_url("https://example.com/not-a-paper", default_patterns) is None
         assert match_url("", default_patterns) is None
@@ -222,6 +265,30 @@ class TestMatchUrl:
 
     def test_extract_id_from_url_no_match(self, default_patterns) -> None:
         assert extract_id_from_url("https://example.com", default_patterns) is None
+
+
+# ── doi_to_article_url ───────────────────────────────────────────
+
+
+class TestDoiToArticleUrl:
+    """DOI → article page URL resolution."""
+
+    def test_biorxiv_1101(self) -> None:
+        """10.1101/ DOIs map to biorxiv.org."""
+        url = doi_to_article_url("10.1101/2023.01.01.522456v1")
+        assert url == "https://www.biorxiv.org/content/10.1101/2023.01.01.522456v1"
+
+    def test_medrxiv_64898(self) -> None:
+        """10.64898/ DOIs map to medrxiv.org."""
+        url = doi_to_article_url("10.64898/2026.06.09.26355260v1")
+        assert url == "https://www.medrxiv.org/content/10.64898/2026.06.09.26355260v1"
+
+    def test_unknown_doi(self) -> None:
+        url = doi_to_article_url("10.1234/unknown.12345")
+        assert url is None
+
+    def test_empty_string(self) -> None:
+        assert doi_to_article_url("") is None
 
 
 # ── lookup_from_url ──────────────────────────────────────────────

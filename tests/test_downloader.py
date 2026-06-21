@@ -53,6 +53,16 @@ class TestDetectSources:
         medrxiv_sources = [s for s in sources if s["source"] == "medrxiv"]
         assert len(medrxiv_sources) == 1
 
+    def test_biorxiv_64898_prefix(self) -> None:
+        """detect_sources also handles 10.64898/ DOI prefix."""
+        entry = _entry(doi="10.64898/2026.06.11.731636")
+        sources = detect_sources(entry)
+        biorxiv_sources = [s for s in sources if s["source"] == "biorxiv"]
+        medrxiv_sources = [s for s in sources if s["source"] == "medrxiv"]
+        assert len(biorxiv_sources) == 1
+        assert len(medrxiv_sources) == 1
+        assert "10.64898/2026.06.11.731636" in biorxiv_sources[0]["url"]
+
     def test_crossref_doi(self) -> None:
         entry = _entry(doi="10.1000/test")
         sources = detect_sources(entry)

@@ -99,5 +99,37 @@
     "id_group": 0,
     "extract_func": "fetch_page_meta",
     "description": "ScienceDirect article page, DOI found via HTML meta tags"
+  },
+  {
+    "name": "biorxiv-cgi-abstract",
+    "url_pattern": "^https?://(?:www\\.)?biorxiv\\.org/cgi/content/abstract/(\\d{4}\\.\\d{2}\\.\\d{2}\\.\\d+(?:v\\d+)?)(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "doi_prefix": "10.64898/",
+    "description": "bioRxiv CGI abstract page, e.g. https://www.biorxiv.org/cgi/content/abstract/2026.06.11.731636v1"
+  },
+  {
+    "name": "medrxiv-cgi-abstract",
+    "url_pattern": "^https?://(?:www\\.)?medrxiv\\.org/cgi/content/abstract/(\\d{4}\\.\\d{2}\\.\\d{2}\\.\\d+(?:v\\d+)?)(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "doi_prefix": "10.64898/",
+    "description": "medRxiv CGI abstract page, e.g. https://www.medrxiv.org/cgi/content/abstract/2026.06.09.26355260v1"
+  },
+  {
+    "name": "biorxiv-cgi-reprint",
+    "url_pattern": "^https?://(?:www\\.)?biorxiv\\.org/cgi/reprint/(\\d{4}\\.\\d{2}\\.\\d{2}\\.\\d+(?:v\\d+)?)(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "doi_prefix": "10.64898/",
+    "description": "bioRxiv CGI reprint page, e.g. https://www.biorxiv.org/cgi/reprint/2026.06.11.731636v1"
+  },
+  {
+    "name": "medrxiv-cgi-reprint",
+    "url_pattern": "^https?://(?:www\\.)?medrxiv\\.org/cgi/reprint/(\\d{4}\\.\\d{2}\\.\\d{2}\\.\\d+(?:v\\d+)?)(?:\\?.*)?$",
+    "id_type": "doi",
+    "id_group": 1,
+    "doi_prefix": "10.64898/",
+    "description": "medRxiv CGI reprint page, e.g. https://www.medrxiv.org/cgi/reprint/2026.06.09.26355260v1"
   }
 ]

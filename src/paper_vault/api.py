@@ -487,6 +487,65 @@ def _slugify(text: str) -> str:
     return text[:80]
 
 
+def _article_metadata_to_paper_dict(
+    meta: ArticleMetadata,
+    doi: str,
+    article_url: str,
+) -> dict:
+    """Build a paper dict from article page metadata.
+
+    Used as a fallback when CrossRef lookup fails but the article
+    page HTML can still be fetched and parsed successfully.
+    """
+    fields: dict[str, Any] = {
+        "title": meta.title,
+        "doi": meta.doi or doi,
+        "url": article_url,
+    }
+
+    if meta.authors:
+        fields["author"] = " and ".join(meta.authors)
+
+    if meta.date_published:
+        fields["date_published"] = meta.date_published
+        year_match = re.search(r"\b(\d{4})\b", meta.date_published)
+        if year_match:
+            fields["year"] = year_match.group(1)
+
+    if meta.journal:
+        fields["journal"] = meta.journal
+
+    if meta.description:
+        fields["abstract"] = meta.description
+
+    if meta.keywords:
+        fields["keywords"] = ", ".join(meta.keywords)
+
+    if meta.is_open_access is not None:
+        fields["is_open_access"] = meta.is_open_access
+
+    # Generate a bib key from first author surname + year
+    key_parts: list[str] = []
+    if meta.authors:
+        first = meta.authors[0].split()[-1].lower()
+        first = re.sub(r"[^a-z]", "", first)
+        if first:
+            key_parts.append(first)
+    if fields.get("year"):
+        key_parts.append(fields["year"])
+
+    key = "".join(key_parts) if key_parts else _slugify(meta.title)[:30]
+
+    return {
+        "key": key,
+        "entry_type": "article",
+        **fields,
+        "raw_bib": "",
+        "files": [],
+        "has_notes": False,
+    }
+
+
 @app.post("/api/papers/lookup")
 def lookup_paper(data: dict):
     """Look up metadata for a DOI/PMID/PMCID/arXiv ID or URL.
@@ -527,10 +586,12 @@ def lookup_paper(data: dict):
             article_url = doi_to_article_url(clean_id)
             if article_url:
                 meta = fetch_page_metadata(article_url)
+                if meta.title:
+                    return _article_metadata_to_paper_dict(meta, clean_id, article_url)
                 return {
                     "url_fallback": True,
                     "url": article_url,
-                    "title": meta.title or "",
+                    "title": "",
                     "doi": clean_id,
                     "url_suggestion": "Could not find metadata for this DOI.",
                 }
@@ -548,10 +609,12 @@ def lookup_paper(data: dict):
             article_url = doi_to_article_url(clean_id)
             if article_url:
                 meta = fetch_page_metadata(article_url)
+                if meta.title:
+                    return _article_metadata_to_paper_dict(meta, clean_id, article_url)
                 return {
                     "url_fallback": True,
                     "url": article_url,
-                    "title": meta.title or "",
+                    "title": "",
                     "doi": clean_id,
                     "url_suggestion": f"Metadata lookup failed (HTTP {exc.code}).",
                 }
