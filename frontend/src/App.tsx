@@ -226,6 +226,10 @@ export default function App() {
   const gearMenuRef = useRef<HTMLDivElement>(null);
   const stopReindexPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
+  const allPapersRef = useRef(allPapers);
+  useEffect(() => {
+    allPapersRef.current = allPapers;
+  }, [allPapers]);
 
   /* ── Tab management ───────────────────────────────────────────── */
   const [openTabs, setOpenTabs] = useState<OpenTabInfo[]>(() => {
@@ -792,13 +796,17 @@ export default function App() {
 
   const handleStarChange = useCallback(
     (key: string, newStar: string | null) => {
-      let delta = 0;
-      setPapers((prev) => {
-        const oldPaper = prev.find((p) => p.key === key);
-        if (!oldPaper) return prev;
-        delta = (newStar ? 1 : 0) - (oldPaper.star ? 1 : 0);
-        return prev.map((p) => (p.key === key ? { ...p, star: newStar } : p));
-      });
+      // Compute delta from allPapers BEFORE queuing state updaters.
+      // React's setState(fn) does NOT call fn synchronously, so computing
+      // delta inside a setPapers updater would leave it at 0 when the
+      // setStats guard below runs.
+      const oldAllPaper = allPapersRef.current.find((p) => p.key === key);
+      const delta = oldAllPaper
+        ? (newStar ? 1 : 0) - (oldAllPaper.star ? 1 : 0)
+        : 0;
+      setPapers((prev) =>
+        prev.map((p) => (p.key === key ? { ...p, star: newStar } : p)),
+      );
       setAllPapers((prev) =>
         prev.map((p) => (p.key === key ? { ...p, star: newStar } : p)),
       );
