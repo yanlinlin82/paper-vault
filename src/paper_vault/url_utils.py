@@ -203,9 +203,18 @@ _PUBLISHER_URL_PATTERNS: dict[str, str] = {
     "nature.com": "https://www.nature.com/articles/{suffix}",
 }
 
+# DOI prefixes for preprint servers → article page URL template
+_DOI_PREFIX_URLS: dict[str, str] = {
+    "10.1101/": "https://www.biorxiv.org/content/{doi}",
+    "10.64898/": "https://www.medrxiv.org/content/{doi}",
+}
+
 
 def doi_to_article_url(doi: str) -> str | None:
     """Resolve a DOI to a publisher article page URL.
+
+    Checks known publisher domain patterns first, then falls back to
+    well-known DOI prefixes (bioRxiv, medRxiv, etc.).
 
     Returns ``None`` if no known pattern matches the DOI.
     """
@@ -214,6 +223,9 @@ def doi_to_article_url(doi: str) -> str | None:
         if domain in doi:
             suffix = doi.split("/", 1)[-1]
             return template.format(suffix=urllib.request.quote(suffix, safe=""))
+    for prefix, template in _DOI_PREFIX_URLS.items():
+        if doi.startswith(prefix):
+            return template.format(doi=doi)
     return None
 
 

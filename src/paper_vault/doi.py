@@ -193,7 +193,7 @@ def try_download_pdf(doi: str, target_dir: Path) -> Path | None:
         pass
 
     # Strategy 2: bioRxiv / medRxiv direct PDF URL
-    if doi.startswith("10.1101/"):
+    if doi.startswith("10.1101/") or doi.startswith("10.64898/"):
         attempt_urls.append(f"https://www.biorxiv.org/content/{doi}.pdf")
 
     # Strategy 3: generic DOI content negotiation
