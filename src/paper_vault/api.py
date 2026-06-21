@@ -30,6 +30,7 @@ from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository
 from paper_vault.url_utils import (
+    ArticleMetadata,
     doi_to_article_url,
     extract_id_from_url_or_fetch,
     fetch_page_metadata,
@@ -478,17 +479,33 @@ def delete_file(key: str, filename: str):
 # ── Paper CRUD ─────────────────────────────────────────────────
 
 
+def _slugify(text: str) -> str:
+    """Turn any text into a lowercase ASCII slug."""
+    text = text.lower().strip()
+    text = re.sub(r"[^a-z0-9\s-]", "", text)
+    text = re.sub(r"[\s-]+", "-", text)
+    return text[:80]
+
+
 @app.post("/api/papers/lookup")
 def lookup_paper(data: dict):
-    """Look up metadata for a DOI/PMID/PMCID/arXiv ID or URL."""
+    """Look up metadata for a DOI/PMID/PMCID/arXiv ID or URL.
+
+    Returns a single paper dict (backward-compatible), or a ``candidates``
+    list when multiple sources are available (e.g. URL + extracted DOI).
+    """
     raw = (data.get("id") or "").strip()
     if not raw:
         return JSONResponse({"error": "No ID provided"}, status_code=400)
 
-    url_result = extract_id_from_url_or_fetch(raw)
+    is_url = raw.startswith(("http://", "https://"))
+
+    # Try to extract a paper ID from the URL
+    url_result = extract_id_from_url_or_fetch(raw) if is_url else None
     if url_result:
         _, clean_id = url_result
-    elif raw.startswith(("http://", "https://")):
+    elif is_url:
+        # URL with no extractable ID → offer as web page
         meta = fetch_page_metadata(raw)
         return {
             "url_fallback": True,
@@ -502,6 +519,7 @@ def lookup_paper(data: dict):
     else:
         clean_id = raw
 
+    # Look up the paper via the extracted or direct ID
     try:
         entry = lookup_id(clean_id)
     except ValueError:
@@ -553,6 +571,13 @@ def lookup_paper(data: dict):
         "has_notes": False,
     }
 
+    # Also fetch URL metadata when input was a URL, for mismatch detection
+    url_meta: ArticleMetadata | None = None
+    if is_url:
+        fetched, _ = fetch_page_metadata_detailed(raw)
+        if fetched.title:
+            url_meta = fetched
+
     if clean_id.startswith("10."):
         article_url = doi_to_article_url(clean_id)
         if article_url:
@@ -573,6 +598,26 @@ def lookup_paper(data: dict):
                     result["is_open_access"] = meta.is_open_access
                 if meta.date_published and "year" in result:
                     result["date_published"] = meta.date_published
+
+    # If the URL page metadata differs from the resolved paper, offer both
+    if url_meta and is_url and result.get("title", "").lower() != url_meta.title.lower():
+        url_key = _slugify(url_meta.title or raw)[:60] + "-web"
+        url_candidate = {
+            "key": url_key,
+            "entry_type": "misc",
+            "title": url_meta.title or raw,
+            "url": raw,
+            "author": url_meta.authors[0] if url_meta.authors else None,
+            "raw_bib": "",
+            "files": [],
+            "labels": [],
+        }
+        return {
+            "candidates": [
+                {"source": "paper", "label": "Paper from DOI", "paper": result},
+                {"source": "webpage", "label": "Web page", "paper": url_candidate},
+            ]
+        }
 
     return result
 
