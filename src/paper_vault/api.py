@@ -1078,6 +1078,13 @@ class TranslateRequest(BaseModel):
 @app.post("/api/ai/translate")
 def ai_translate(req: TranslateRequest):
     repo = get_repo()
+
+    # Check if translation already exists; if so, skip
+    ai_data = repo.load_ai_data(req.key)
+    existing = ai_data.get("translate", {}).get("result", {})
+    if isinstance(existing, dict) and existing.get("title") and existing.get("abstract"):
+        return existing
+
     result = translate_title_abstract(
         title=req.title,
         abstract=req.abstract,

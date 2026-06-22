@@ -173,7 +173,7 @@ class PaperDbIndex:
     def __init__(self, root: Path) -> None:
         self._db_path = root / "index.db"
         self._conn: sqlite3.Connection | None = None
-        self._conn_lock = threading.Lock()
+        self._conn_lock = threading.RLock()
         self.progress = RebuildProgress()
         self._ready = False
         self._needs_reconnect = threading.Event()
@@ -181,21 +181,22 @@ class PaperDbIndex:
     # ── Connection management ──────────────────────────────────
 
     def _get_conn(self) -> sqlite3.Connection:
-        if self._needs_reconnect.is_set() and self._conn is not None:
-            self._conn.close()
-            self._conn = None
-            self._needs_reconnect.clear()
-        if self._conn is None:
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
-            self._conn = sqlite3.connect(
-                str(self._db_path),
-                check_same_thread=False,  # Allow access from rebuild thread
-            )
-            self._conn.row_factory = sqlite3.Row
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-            self._conn.execute("PRAGMA busy_timeout=5000")
-        return self._conn
+        with self._conn_lock:
+            if self._needs_reconnect.is_set() and self._conn is not None:
+                self._conn.close()
+                self._conn = None
+                self._needs_reconnect.clear()
+            if self._conn is None:
+                self._db_path.parent.mkdir(parents=True, exist_ok=True)
+                self._conn = sqlite3.connect(
+                    str(self._db_path),
+                    check_same_thread=False,  # Allow access from rebuild thread
+                )
+                self._conn.row_factory = sqlite3.Row
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                self._conn.execute("PRAGMA synchronous=NORMAL")
+                self._conn.execute("PRAGMA busy_timeout=5000")
+            return self._conn
 
     def _exec(self, sql: str, params=None):
         """Thread-safe execution helper."""
