@@ -13,16 +13,17 @@
   "scripts": {
     "setup": "npm install && uv sync",
     "postinstall": "npm --prefix frontend install",
-    "check": "uv run ruff check src tests && cd frontend && npx tsc --noEmit",
+    "check": "bash scripts/check.sh",
     "test": "uv run pytest",
     "dev:electron": "electron .",
-    "dev:web": "mkdir -p \"$HOME/.local/share/paper-vault\" && mkdir -p \"$HOME/.config/paper-vault\" && [ -f \"$HOME/.config/paper-vault/config.json\" ] || echo '{}' > \"$HOME/.config/paper-vault/config.json\" && DATA_DIR=\"$HOME/.local/share/paper-vault\" CONFIG_FILE=\"$HOME/.config/paper-vault/config.json\" MY_UID=$(id -u) MY_GID=$(id -g) docker compose up --build",
+    "dev:web": "bash scripts/dev-web.sh",
+    "dev:web:down": "docker compose down",
     "start:electron": "node scripts/start-electron.js",
     "start:web": "npm --prefix frontend run preview",
-    "build:electron": "tsc -p electron/tsconfig.json && npm --prefix frontend run build && npx electron-builder --config.extraMetadata.version=$(node scripts/sync-version.js)",
+    "build:electron": "bash scripts/build-electron.sh",
     "build:web": "npm --prefix frontend run build",
     "install:icon": "bash scripts/install-icon.sh",
-    "clean": "rm -rf frontend/dist electron/out release out"
+    "clean": "bash scripts/clean.sh"
   },
   "devDependencies": {
     "electron": "^33.0.0",
