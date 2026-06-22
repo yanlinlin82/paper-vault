@@ -145,11 +145,30 @@ class LabelManager:
                 seen.add(name)
                 deduped.append(name)
 
+        # Build label -> set of paper keys for efficient sub-label counting
+        label_to_papers: dict[str, set[str]] = {}
+        for key, lbls in paper_labels.items():
+            for lbl in lbls:
+                if lbl != "starred":
+                    label_to_papers.setdefault(lbl, set()).add(key)
+
+        # Compute count_with_sub: unique papers matching label or any sub-label
+        count_with_sub: dict[str, int] = {}
+        for name in deduped:
+            direct = label_to_papers.get(name, set())
+            prefix = name + "/"
+            sub_papers: set[str] = set()
+            for lbl, pkeys in label_to_papers.items():
+                if lbl.startswith(prefix):
+                    sub_papers.update(pkeys)
+            count_with_sub[name] = len(direct | sub_papers)
+
         return [
             LabelInfo(
                 name=name,
                 count=counts.get(name, 0),
                 color=label_colors.get(name),
+                count_with_sub=count_with_sub.get(name, 0),
             )
             for name in sorted(deduped)
         ]

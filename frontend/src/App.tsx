@@ -41,19 +41,36 @@ import "./App.css";
 
 /* ── label:XXX query helpers ────────────────────────────────────── */
 
+/** Encode a label name for use in a `label:XXX` search token.
+ *  If the name contains spaces, it is wrapped in double quotes
+ *  so the token is not broken by whitespace splitting. */
+function encodeLabelForQuery(label: string): string {
+  if (label.includes(" ")) {
+    return `"${label}"`;
+  }
+  return label;
+}
+
 /** Extract a `label:XXX` token from the search query, returning the
- *  label value and the remaining query without that token. */
+ *  label value and the remaining query without that token.
+ *  Handles both quoted labels (``label:"has spaces"``) and unquoted
+ *  labels (``label:simple``). */
 function extractLabelFromQuery(query: string): {
   label: string | null;
   cleanQuery: string;
 } {
   if (!query) return { label: null, cleanQuery: "" };
-  const parts = query.split(/\s+/).filter(Boolean);
-  const idx = parts.findIndex((p) => p.startsWith("label:"));
-  if (idx !== -1) {
-    const label = parts[idx].slice("label:".length);
-    const cleanQuery = parts.filter((_, i) => i !== idx).join(" ");
-    return { label: label || null, cleanQuery };
+  // Try quoted label first: label:"..."
+  const quoted = query.match(/label:"([^"]*)"/);
+  if (quoted) {
+    const clean = query.replace(quoted[0], "").trim();
+    return { label: quoted[1] || null, cleanQuery: clean };
+  }
+  // Fall back to unquoted: label:non-space-token
+  const unquoted = query.match(/(?:^|\s)label:(\S+)/);
+  if (unquoted) {
+    const clean = query.replace(unquoted[0], "").trim();
+    return { label: unquoted[1] || null, cleanQuery: clean };
   }
   return { label: null, cleanQuery: query };
 }
@@ -63,8 +80,9 @@ function extractLabelFromQuery(query: string): {
 function setLabelInQuery(query: string, label: string | null): string {
   const { cleanQuery } = extractLabelFromQuery(query);
   if (!label) return cleanQuery;
+  const encoded = encodeLabelForQuery(label);
   const rest = cleanQuery.trim();
-  return rest ? `label:${label} ${rest}` : `label:${label}`;
+  return rest ? `label:${encoded} ${rest}` : `label:${encoded}`;
 }
 
 const MIN_SIDEBAR = 140;
@@ -167,7 +185,9 @@ export default function App() {
     initialURL.selectedKey,
   );
   const [searchQuery, setSearchQuery] = useState(
-    initialURL.filterLabel ? `label:${initialURL.filterLabel}` : "",
+    initialURL.filterLabel
+      ? `label:${encodeLabelForQuery(initialURL.filterLabel)}`
+      : "",
   );
   const [filterYear, setFilterYear] = useState<string | null>(
     initialURL.filterYear,
@@ -851,7 +871,7 @@ export default function App() {
       // not when the app itself changes the hash (e.g. selectedKey during pagination).
       if (!appChangedHash.current) {
         if (u.filterLabel) {
-          setSearchQuery(`label:${u.filterLabel}`);
+          setSearchQuery(`label:${encodeLabelForQuery(u.filterLabel)}`);
         } else {
           setSearchQuery("");
         }
@@ -2756,7 +2776,7 @@ export default function App() {
           onSelect={(label: string) => {
             setShowLabelSearch(false);
             handleViewChange("library");
-            setSearchQuery(`label:${label}`);
+            setSearchQuery(`label:${encodeLabelForQuery(label)}`);
             setExpandLabelPath(label);
           }}
           onClose={() => setShowLabelSearch(false)}
