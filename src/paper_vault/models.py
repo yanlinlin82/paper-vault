@@ -30,3 +30,4 @@ class LabelInfo:
     name: str
     count: int
     color: str | None = None  # persisted color, None = auto-assign by frontend
+    count_with_sub: int = 0  # unique papers for label + all sub-labels

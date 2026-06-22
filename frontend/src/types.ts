@@ -90,6 +90,7 @@ export interface LabelInfo {
   name: string;
   count: number;
   color?: string | null;
+  count_with_sub?: number;
 }
 
 /* ===== Inbox types ===== */

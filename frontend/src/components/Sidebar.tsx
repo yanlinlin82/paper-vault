@@ -90,25 +90,20 @@ function buildTree(labels: LabelInfo[]): TreeNode[] {
     }
   }
 
-  // Second pass: accumulate counts
-  for (const li of cleanLabels) {
-    const parts = li.name.split("/");
-    for (let i = 0; i < parts.length; i++) {
-      const fullName = parts.slice(0, i + 1).join("/");
-      const node = nodeMap.get(fullName)!;
-      node.count += li.count;
-    }
-  }
-
-  // Third pass: set directCount from exact LabelInfo
+  // Second pass: set count for nodes that have a direct label entry.
+  // Use count_with_sub from the backend (unique papers for label + all
+  // sub-labels) to correctly account for papers that have both a parent
+  // and a child label without double-counting.
+  const directLabelNames = new Set(cleanLabels.map((li) => li.name));
   for (const li of cleanLabels) {
     const node = nodeMap.get(li.name);
     if (node) {
-      node.directCount = li.count;
+      node.count = li.count_with_sub ?? li.count;
     }
   }
 
-  // Build parent→child relationships
+  // Build parent→child relationships (must happen BEFORE the
+  // intermediate-node summation pass below).
   for (const li of cleanLabels) {
     const parts = li.name.split("/");
     for (let i = 0; i < parts.length; i++) {
@@ -127,6 +122,31 @@ function buildTree(labels: LabelInfo[]): TreeNode[] {
           parent.children.push(node);
         }
       }
+    }
+  }
+
+  // Third pass: for intermediate nodes (created for hierarchy but without
+  // a direct label entry), sum their children's counts upward.
+  // Process deepest nodes first so parents accumulate correctly.
+  const allNodes = [...nodeMap.values()].sort(
+    (a, b) => b.name.split("/").length - a.name.split("/").length,
+  );
+  for (const node of allNodes) {
+    if (node.children.length > 0) {
+      const childSum = node.children.reduce((s, c) => s + c.count, 0);
+      // Only update if this node doesn't have its own direct label entry
+      // (which already includes children via count_with_sub).
+      if (!directLabelNames.has(node.name)) {
+        node.count = childSum;
+      }
+    }
+  }
+
+  // Fourth pass: set directCount from exact LabelInfo
+  for (const li of cleanLabels) {
+    const node = nodeMap.get(li.name);
+    if (node) {
+      node.directCount = li.count;
     }
   }
 

@@ -767,7 +767,14 @@ def update_paper(key: str, data: dict) -> dict:
 @app.get("/api/labels")
 def list_labels():
     repo = get_repo()
-    return [{"name": lb.name, "count": lb.count} for lb in repo.list_labels()]
+    return [
+        {
+            "name": lb.name,
+            "count": lb.count,
+            "count_with_sub": lb.count_with_sub,
+        }
+        for lb in repo.list_labels()
+    ]
 
 
 @app.post("/api/labels")
