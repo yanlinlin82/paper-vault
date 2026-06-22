@@ -562,20 +562,38 @@ export default function App() {
   }, [checkedKeys, loadPapers, loadAllPapers, loadStats]);
 
   const handleBatchTranslate = useCallback(async () => {
-    const keys = Array.from(checkedKeys);
-    if (keys.length === 0) return;
+    const allKeys = Array.from(checkedKeys);
+    if (allKeys.length === 0) return;
+
+    // Build maps from current paper state: key -> title, key -> existing translation
+    const titleMap: Record<string, string> = {};
+    const existingTranslations: Record<string, string> = {};
+    const addPaperToMaps = (p: {
+      key: string;
+      title?: string;
+      translated_title?: string | null;
+    }) => {
+      titleMap[p.key] = p.title || "";
+      if (p.translated_title) {
+        existingTranslations[p.key] = p.translated_title;
+      }
+    };
+    for (const p of papers) addPaperToMaps(p);
+    for (const p of allPapers) {
+      if (!titleMap[p.key]) addPaperToMaps(p);
+    }
+
+    // Skip papers that already have a translated title
+    const keys = allKeys.filter((k) => !existingTranslations[k]);
+    if (keys.length === 0) {
+      alert("All selected papers already have translations.");
+      return;
+    }
+
     setTranslating(true);
-    // Pending = all keys initially; active will be moved per-chunk
+    // Pending = keys that need translation; active will be moved per-chunk
     setBatchPendingKeys(new Set(keys));
     setBatchActiveKeys(new Set());
-    // Build a map of key -> paper title from current state
-    const titleMap: Record<string, string> = {};
-    for (const p of papers) {
-      titleMap[p.key] = p.title || "";
-    }
-    for (const p of allPapers) {
-      if (!titleMap[p.key]) titleMap[p.key] = p.title || "";
-    }
     const CHUNK = 3;
     let errors = 0;
     for (let i = 0; i < keys.length; i += CHUNK) {
@@ -630,7 +648,6 @@ export default function App() {
         return next;
       });
     }
-    setCheckedKeys(new Set());
     setBatchActiveKeys(new Set());
     setBatchPendingKeys(new Set());
     // Translations are already applied locally; do a lightweight refresh

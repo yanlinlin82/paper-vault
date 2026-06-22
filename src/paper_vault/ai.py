@@ -183,3 +183,63 @@ def chat_about_paper(
     messages.append({"role": "user", "content": question})
 
     return _call_deepseek(messages, temperature=0.5, max_tokens=4096)
+
+
+def batch_translate(
+    repo: object,
+    keys: list[str],
+    target_lang: str = "zh",
+) -> tuple[list[dict], list[dict]]:
+    """Translate multiple papers, skipping those that already have translations.
+
+    Returns (results, errors) where each result dict has at minimum a "key" field.
+    Skipped entries include a "skipped": True field.
+    """
+    results: list[dict] = []
+    errors: list[dict] = []
+
+    for key in keys:
+        # Check if translation already exists
+        ai_data = repo.load_ai_data(key)
+        existing = ai_data.get("translate", {}).get("result", {})
+        if isinstance(existing, dict) and existing.get("title") and existing.get("abstract"):
+            results.append(
+                {
+                    "key": key,
+                    "skipped": True,
+                }
+            )
+            continue
+
+        # Load paper data
+        record = repo.load(key)
+        if record is None:
+            errors.append({"key": key, "error": "Paper not found"})
+            continue
+
+        title = record.fields.get("title", "")
+        abstract = record.fields.get("abstract", "")
+        if not title and not abstract:
+            errors.append({"key": key, "error": "Paper has no title or abstract"})
+            continue
+
+        try:
+            result = translate_title_abstract(
+                title=title,
+                abstract=abstract,
+                target_lang=target_lang,
+            )
+        except RuntimeError as e:
+            errors.append({"key": key, "error": str(e)})
+            continue
+
+        repo.save_ai_data(key, {"translate": {"result": result}})
+        results.append(
+            {
+                "key": key,
+                "translated_title": result.get("title", ""),
+                "translated_abstract": result.get("abstract", ""),
+            }
+        )
+
+    return results, errors
