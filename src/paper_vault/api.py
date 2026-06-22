@@ -31,7 +31,6 @@ from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository
 from paper_vault.url_utils import (
     ArticleMetadata,
-    doi_to_article_url,
     doi_to_article_urls,
     extract_id_from_url_or_fetch,
     fetch_page_metadata,
