@@ -191,7 +191,11 @@ export default function App() {
   const [showAboutDialog, setShowAboutDialog] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [previewPanelPos, setPreviewPanelPos] = useState<"right" | "bottom">(
-    () => (localStorage.getItem("preview-panel-pos") as any) || "right",
+    () => {
+      const saved = localStorage.getItem("preview-panel-pos");
+      if (saved === "right" || saved === "bottom") return saved;
+      return "right";
+    },
   );
   const [previewPaper, setPreviewPaper] = useState<Paper | null>(null);
   const [previewShowAllAuthors, setPreviewShowAllAuthors] = useState(false);
@@ -230,6 +234,17 @@ export default function App() {
   useEffect(() => {
     allPapersRef.current = allPapers;
   }, [allPapers]);
+
+  // Restore preview panel position from Electron persistent storage
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    window.electronAPI.loadUiState("preview-panel-pos").then((saved) => {
+      if (saved === "right" || saved === "bottom") {
+        setPreviewPanelPos(saved);
+        localStorage.setItem("preview-panel-pos", saved);
+      }
+    });
+  }, []);
 
   /* ── Tab management ───────────────────────────────────────────── */
   const [openTabs, setOpenTabs] = useState<OpenTabInfo[]>(() => {
@@ -1418,12 +1433,13 @@ export default function App() {
                     onClick={() => {
                       setPreviewPanelPos(pos);
                       localStorage.setItem("preview-panel-pos", pos);
+                      window.electronAPI?.saveUiState("preview-panel-pos", pos);
                     }}
                   >
                     <span className="gear-menu-item-icon">
                       {pos === "right" ? "↔" : "↕"}
                     </span>
-                    {pos === "right" ? "Right side" : "Bottom"}
+                    {pos === "right" ? "Right side" : "Bottom side"}
                   </button>
                 ))}
                 <div className="gear-menu-divider" />
