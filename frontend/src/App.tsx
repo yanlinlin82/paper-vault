@@ -1172,6 +1172,21 @@ export default function App() {
           setShowLabelSearch(true);
           return;
         }
+        if (e.key === "n") {
+          e.preventDefault();
+          const totalPages = Math.max(1, Math.ceil(paperTotal / pageSize));
+          if (currentPage < totalPages - 1) {
+            goToPage(currentPage + 1, "first");
+          }
+          return;
+        }
+        if (e.key === "p") {
+          e.preventDefault();
+          if (currentPage > 0) {
+            goToPage(currentPage - 1, "first");
+          }
+          return;
+        }
       }
 
       if (e.key === "g" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1203,6 +1218,10 @@ export default function App() {
     setShowAddDialog,
     handleViewChange,
     setFilterPreset,
+    goToPage,
+    currentPage,
+    pageSize,
+    paperTotal,
   ]);
 
   const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
