@@ -11,6 +11,7 @@ import {
   translatePaper,
 } from "../api";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
+import { computeListNavAction } from "../listNav";
 
 type SortColumn =
   | "title"
@@ -488,10 +489,6 @@ export default function PaperList({
       )
         return;
 
-      const isUp = e.key === "k" || e.key === "ArrowUp";
-      const isDown = e.key === "j" || e.key === "ArrowDown";
-      const isOpen = e.key === "Enter" || e.key === "o";
-
       if (e.key === "Escape" && showHelp) {
         setShowHelp(false);
         return;
@@ -547,40 +544,35 @@ export default function PaperList({
         return;
       }
 
-      if (isOpen && selectedKey) {
-        const paper = papers.find((p) => p.key === selectedKey);
-        if (paper) {
-          e.preventDefault();
-          onOpenPaper(paper);
-          return;
-        }
-      }
+      const navAction = computeListNavAction(e, {
+        items: sortedPapers,
+        getKey: (p) => p.key,
+        focusedKey: selectedKey,
+        currentPage: page,
+        pageSize,
+        total: total ?? 0,
+      });
 
-      if (isUp) {
-        e.preventDefault();
-        const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
-        if (idx > 0) {
-          onSelect(sortedPapers[idx - 1].key);
-        } else if (idx === 0 && onPageChange && page > 0) {
-          // Auto page-up: go to previous page, select last item
-          onPageChange(page - 1, "last");
-        }
-      } else if (isDown) {
-        e.preventDefault();
-        const idx = sortedPapers.findIndex((p) => p.key === selectedKey);
-        if (idx < sortedPapers.length - 1) {
-          onSelect(sortedPapers[idx + 1].key);
-        } else if (
-          idx === sortedPapers.length - 1 &&
-          onPageChange &&
-          total != null
-        ) {
-          const lastPage = Math.ceil(total / pageSize) - 1;
-          if (page < lastPage) {
-            // Auto page-down: go to next page, select first item
-            onPageChange(page + 1, "first");
+      switch (navAction.type) {
+        case "same-page":
+          e.preventDefault();
+          onSelect(navAction.newKey as string);
+          break;
+        case "page-up":
+          e.preventDefault();
+          if (onPageChange) onPageChange(page - 1, "last");
+          break;
+        case "page-down":
+          e.preventDefault();
+          if (onPageChange) onPageChange(page + 1, "first");
+          break;
+        case "open":
+          e.preventDefault();
+          if (navAction.key) {
+            const paper = papers.find((p) => p.key === navAction.key);
+            if (paper) onOpenPaper(paper);
           }
-        }
+          break;
       }
     },
     [

@@ -136,6 +136,11 @@
 .inbox-entries-list {
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.inbox-split-right .inbox-entries-list {
+    overflow-x: auto;
 }
 
 .inbox-table {
@@ -166,7 +171,7 @@
     border-bottom: 1px solid var(--border-color);
     font-size: 12px;
     line-height: 1.4;
-    cursor: pointer;
+    cursor: default;
 }
 
 .inbox-table .library-table-th-check {
@@ -187,36 +192,37 @@
 }
 
 .inbox-table .library-table-th {
-    width: 140px;
-    min-width: 80px;
+    width: 100px;
+    min-width: 70px;
 }
 
 .inbox-table .library-table-th-numeric {
-    width: 70px;
-    min-width: 60px;
+    width: 55px;
+    min-width: 48px;
     text-align: center;
 }
 
 .inbox-table .library-table-th-labels {
-    width: 120px;
-    min-width: 80px;
+    width: 90px;
+    min-width: 60px;
 }
 
 .inbox-table .library-table-th-actions {
-    width: 150px;
-    min-width: 120px;
+    width: 120px;
+    min-width: 100px;
     text-align: right;
 }
 
 .inbox-table .library-table-td-title {
-    max-width: 350px;
-    overflow: visible;
-    white-space: normal;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     line-height: 1.5;
 }
 
 .inbox-table .library-table-td {
-    max-width: 200px;
+    max-width: 100px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -226,12 +232,12 @@
 .inbox-table .library-table-td-numeric {
     text-align: center;
     white-space: nowrap;
-    width: 70px;
-    min-width: 60px;
+    width: 55px;
+    min-width: 48px;
 }
 
 .inbox-table .library-table-td-labels {
-    max-width: 120px;
+    max-width: 90px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -239,8 +245,8 @@
 
 .inbox-table .library-table-td-actions {
     white-space: nowrap;
-    width: 150px;
-    min-width: 120px;
+    width: 120px;
+    min-width: 100px;
     text-align: right;
 }
 
@@ -527,22 +533,19 @@
 
 .inbox-detail-panel {
     background: var(--surface);
-    border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
+    flex: 1;
 }
 
-/* Right panel: occupy ~half the width */
 .inbox-split-right .inbox-detail-panel {
-    flex: 0 0 50%;
+    border-left: 1px solid var(--border);
     min-width: 300px;
 }
 
-/* Bottom panel: occupy ~half the height */
 .inbox-split-bottom .inbox-detail-panel {
-    flex: 0 0 50%;
     min-height: 200px;
     border-left: none;
     border-top: 1px solid var(--border);
@@ -596,50 +599,6 @@
 }
 
 /* ── Detail toolbar ─────────────────────────────────────────── */
-
-.inbox-detail-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-    background: var(--bg-secondary);
-}
-
-.inbox-detail-nav {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.inbox-detail-position {
-    font-size: 12px;
-    color: var(--text-secondary);
-    min-width: 4rem;
-    text-align: center;
-}
-
-.inbox-detail-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.inbox-detail-close-btn {
-    background: none;
-    border: none;
-    font-size: 1.3rem;
-    color: var(--danger);
-    cursor: pointer;
-    padding: 2px 6px;
-    line-height: 1;
-    border-radius: 4px;
-}
-
-.inbox-detail-close-btn:hover {
-    background: var(--bg-hover);
-}
 
 .inbox-detail-pos-toggle {
     background: none;
@@ -732,15 +691,6 @@
 
 .inbox-detail-link:hover {
     text-decoration: underline;
-}
-
-.entry-library-badge {
-    font-size: 11px;
-    padding: 2px 8px;
-    border-radius: 4px;
-    background: var(--bg-tertiary);
-    color: var(--text-secondary);
-    white-space: nowrap;
 }
 
 /* ── Detail tabs ────────────────────────────────────────────── */

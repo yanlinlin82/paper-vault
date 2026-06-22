@@ -32,6 +32,7 @@ import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import ResizableHandle from "./components/ResizableHandle";
+import SplitDetailLayout from "./components/SplitDetailLayout";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
 import Inbox from "./components/Inbox";
@@ -1028,6 +1029,20 @@ export default function App() {
     setCheckedKeys(new Set());
   }, [checkedKeys, handleDeleteForever]);
 
+  const handleLibToggleDetail = useCallback(() => {
+    if (previewPaper) {
+      previewDismissedRef.current = true;
+      setPreviewPaper(null);
+    } else {
+      previewDismissedRef.current = false;
+      const key = selectedKey;
+      if (key) {
+        const paper = allPapers.find((p) => p.key === key);
+        if (paper) setPreviewPaper(paper);
+      }
+    }
+  }, [previewPaper, selectedKey, allPapers]);
+
   const handleViewChange = useCallback((v: View) => {
     setView(v);
     setSelectedKey(null);
@@ -1603,6 +1618,8 @@ export default function App() {
                   setActiveTabId("library");
                 }}
                 previewPanelPos={previewPanelPos}
+                previewPanelSize={previewPanelSize}
+                onPreviewPanelSizeChange={setPreviewPanelSize}
                 pageSize={pageSize}
                 onPageSizeChange={(s: number) => {
                   setPageSize(s as PageSize);
@@ -1643,807 +1660,787 @@ export default function App() {
               }
             />
             <div className="library-main-area">
-              <div
-                className={`inbox-split-layout inbox-split-${previewPanelPos}`}
-                style={{
-                  flex: 1,
-                  minHeight: 0,
-                  display: "flex",
-                  overflow: "hidden",
-                }}
-              >
-                <div
-                  className={previewPaper ? "inbox-list-panel" : ""}
-                  style={{
-                    flex: 1,
-                    display: "flex",
-                    flexDirection: "column",
-                    minHeight: 0,
-                    overflow: "hidden",
-                  }}
-                >
-                  <div className="library-top-bar">
-                    <div className="library-top-bar-left">
-                      {view !== "trash" && (
-                        <button
-                          className="btn btn-primary"
-                          onClick={() => setShowAddDialog(true)}
-                        >
-                          + Add
-                        </button>
-                      )}
-                      {view !== "trash" && checkedKeys.size > 0 && (
-                        <>
+              <SplitDetailLayout
+                panelPos={previewPanelPos}
+                panelSize={previewPanelSize}
+                onPanelSizeChange={setPreviewPanelSize}
+                detailVisible={!!previewPaper || checkedKeys.size > 1}
+                onToggleDetail={handleLibToggleDetail}
+                list={
+                  <>
+                    <div className="library-top-bar">
+                      <div className="library-top-bar-left">
+                        {view !== "trash" && (
                           <button
-                            className="btn btn-secondary"
-                            disabled={translating}
-                            onClick={handleBatchTranslate}
+                            className="btn btn-primary"
+                            onClick={() => setShowAddDialog(true)}
                           >
-                            {translating ? "Translating..." : "Translate"}
+                            + Add
                           </button>
-                          <button
-                            className="btn btn-secondary"
-                            onClick={handleBatchDownload}
-                          >
-                            Fetch Full Text ({checkedKeys.size})
-                          </button>
-                          <div
-                            style={{
-                              position: "relative",
-                              display: "inline-block",
-                            }}
-                          >
+                        )}
+                        {view !== "trash" && checkedKeys.size > 0 && (
+                          <>
                             <button
                               className="btn btn-secondary"
-                              onClick={() => setShowBatchLabel((v) => !v)}
-                              onMouseDown={(e) => e.stopPropagation()}
+                              disabled={translating}
+                              onClick={handleBatchTranslate}
                             >
-                              Labels
+                              {translating ? "Translating..." : "Translate"}
                             </button>
-                            {showBatchLabel && (
-                              <BatchLabelDialog
-                                paperKeys={Array.from(checkedKeys)}
-                                currentLabels={
-                                  new Map(
-                                    Array.from(checkedKeys).map((k) => [
-                                      k,
-                                      allPapers.find((p) => p.key === k)
-                                        ?.labels ?? [],
-                                    ]),
-                                  )
-                                }
-                                onDone={() => {
-                                  setShowBatchLabel(false);
-                                  setCheckedKeys(new Set());
-                                  handleRefreshAll();
-                                }}
-                                onClose={() => setShowBatchLabel(false)}
-                              />
-                            )}
-                          </div>
-                          <button
-                            className="btn btn-danger"
-                            onClick={handleBatchTrash}
-                          >
-                            Delete ({checkedKeys.size})
-                          </button>
-                          {(() => {
-                            const checked = Array.from(checkedKeys);
-                            const starredCount = checked.filter((k) => {
-                              const p =
-                                papers.find((pp) => pp.key === k) ||
-                                allPapers.find((pp) => pp.key === k);
-                              return p && p.star;
-                            }).length;
-                            const allStarred =
-                              starredCount === checked.length &&
-                              checked.length > 0;
-                            const noneStarred = starredCount === 0;
-                            return (
-                              <>
-                                {!allStarred && (
-                                  <button
-                                    className="btn btn-secondary"
-                                    onClick={() =>
-                                      handleBatchStar(checked, "yellow")
-                                    }
-                                  >
-                                    Star
-                                  </button>
-                                )}
-                                {!noneStarred && (
-                                  <button
-                                    className="btn btn-secondary"
-                                    onClick={() =>
-                                      handleBatchStar(checked, null)
-                                    }
-                                  >
-                                    Unstar
-                                  </button>
-                                )}
-                              </>
-                            );
-                          })()}
-                        </>
-                      )}
-                      {view === "trash" && (
-                        <>
-                          {checkedKeys.size > 0 && (
-                            <>
+                            <button
+                              className="btn btn-secondary"
+                              onClick={handleBatchDownload}
+                            >
+                              Fetch Full Text ({checkedKeys.size})
+                            </button>
+                            <div
+                              style={{
+                                position: "relative",
+                                display: "inline-block",
+                              }}
+                            >
                               <button
                                 className="btn btn-secondary"
-                                onClick={handleBatchRestore}
+                                onClick={() => setShowBatchLabel((v) => !v)}
+                                onMouseDown={(e) => e.stopPropagation()}
                               >
-                                Restore ({checkedKeys.size})
+                                Labels
                               </button>
-                              <button
-                                className="btn btn-danger"
-                                onClick={handleBatchDeleteForever}
-                              >
-                                Delete ({checkedKeys.size})
-                              </button>
-                            </>
-                          )}
-                          <button
-                            className="btn btn-small trash-empty-btn"
-                            onClick={handleEmptyTrash}
-                            disabled={!loading && currentPapers.length === 0}
-                          >
-                            Empty trash
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    <div className="library-top-bar-center">
-                      <div className="library-top-bar-search">
-                        <SearchBar
-                          value={searchQuery}
-                          onChange={setSearchQuery}
-                        />
-                      </div>
-                    </div>
-                    <div className="library-top-bar-right">
-                      <button
-                        className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
-                        onClick={() => setShowTranslation((v) => !v)}
-                        title={
-                          showTranslation
-                            ? "Hide translations"
-                            : "Show translations"
-                        }
-                      >
-                        {"中"}
-                      </button>
-                    </div>
-                  </div>
-                  {(dateFrom || dateTo || filterYear) && view !== "trash" && (
-                    <div className="date-range-bar">
-                      <span className="date-range-label">
-                        {filterYear
-                          ? `Year: ${filterYear}`
-                          : `Date: ${dateFrom} ~ ${dateTo}`}
-                      </span>
-                      <button
-                        className="btn btn-small"
-                        onClick={() => {
-                          setFilterYear(null);
-                          setDateFrom(null);
-                          setDateTo(null);
-                          handleViewChange("calendar");
-                        }}
-                        title="Back to Calendar"
-                      >
-                        Back to Calendar
-                      </button>
-                    </div>
-                  )}
-                  {/* ── Pagination bar (fixed, does NOT scroll) ── */}
-                  {!loading && view !== "trash" && paperTotal > 0 && (
-                    <div className="library-table-pagination-bar">
-                      <div className="inbox-page-size-selector">
-                        <span className="inbox-page-size-label">Show</span>
-                        <select
-                          className="form-input inbox-page-size-select"
-                          value={String(pageSize)}
-                          onChange={(e) => {
-                            const newSize = Number(e.target.value) as PageSize;
-                            setPageSize(newSize);
-                            localStorage.setItem("page-size", String(newSize));
-                            goToPage(0, "first", false, newSize);
-                          }}
-                        >
-                          {PAGE_SIZE_OPTIONS.map((n) => (
-                            <option key={n} value={n}>
-                              {n}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <span className="library-table-status-count">
-                        {currentPage * pageSize + 1}–
-                        {Math.min((currentPage + 1) * pageSize, paperTotal)} of{" "}
-                        {paperTotal}
-                      </span>
-                      <div className="library-table-pagination">
-                        <button
-                          className="btn btn-small"
-                          disabled={currentPage <= 0}
-                          onClick={() => goToPage(currentPage - 1, "first")}
-                        >
-                          &larr; Prev
-                        </button>
-                        {pageInput !== null ? (
-                          <input
-                            className="library-table-page-input"
-                            type="text"
-                            value={pageInput}
-                            onChange={(e) => setPageInput(e.target.value)}
-                            onBlur={(e) => {
-                              // Navigate on blur if valid
-                              const totalPages = Math.max(
-                                1,
-                                Math.ceil(paperTotal / pageSize),
+                              {showBatchLabel && (
+                                <BatchLabelDialog
+                                  paperKeys={Array.from(checkedKeys)}
+                                  currentLabels={
+                                    new Map(
+                                      Array.from(checkedKeys).map((k) => [
+                                        k,
+                                        allPapers.find((p) => p.key === k)
+                                          ?.labels ?? [],
+                                      ]),
+                                    )
+                                  }
+                                  onDone={() => {
+                                    setShowBatchLabel(false);
+                                    setCheckedKeys(new Set());
+                                    handleRefreshAll();
+                                  }}
+                                  onClose={() => setShowBatchLabel(false)}
+                                />
+                              )}
+                            </div>
+                            <button
+                              className="btn btn-danger"
+                              onClick={handleBatchTrash}
+                            >
+                              Delete ({checkedKeys.size})
+                            </button>
+                            {(() => {
+                              const checked = Array.from(checkedKeys);
+                              const starredCount = checked.filter((k) => {
+                                const p =
+                                  papers.find((pp) => pp.key === k) ||
+                                  allPapers.find((pp) => pp.key === k);
+                                return p && p.star;
+                              }).length;
+                              const allStarred =
+                                starredCount === checked.length &&
+                                checked.length > 0;
+                              const noneStarred = starredCount === 0;
+                              return (
+                                <>
+                                  {!allStarred && (
+                                    <button
+                                      className="btn btn-secondary"
+                                      onClick={() =>
+                                        handleBatchStar(checked, "yellow")
+                                      }
+                                    >
+                                      Star
+                                    </button>
+                                  )}
+                                  {!noneStarred && (
+                                    <button
+                                      className="btn btn-secondary"
+                                      onClick={() =>
+                                        handleBatchStar(checked, null)
+                                      }
+                                    >
+                                      Unstar
+                                    </button>
+                                  )}
+                                </>
                               );
-                              const p = Math.max(
-                                1,
-                                Math.min(
-                                  totalPages,
-                                  parseInt(e.target.value, 10) || 1,
-                                ),
-                              );
-                              goToPage(p - 1, "first");
-                              setPageInput(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                (e.target as HTMLInputElement).blur();
-                              }
-                              if (e.key === "Escape") {
-                                setPageInput(null);
-                              }
-                            }}
-                            autoFocus
-                          />
-                        ) : (
-                          <span
-                            className="library-table-page-text"
-                            onClick={() =>
-                              setPageInput(String(currentPage + 1))
-                            }
-                            title="Click to jump to page"
-                          >
-                            {currentPage + 1}
-                          </span>
+                            })()}
+                          </>
                         )}
-                        <span className="library-table-page-info">
-                          / {Math.max(1, Math.ceil(paperTotal / pageSize))}
+                        {view === "trash" && (
+                          <>
+                            {checkedKeys.size > 0 && (
+                              <>
+                                <button
+                                  className="btn btn-secondary"
+                                  onClick={handleBatchRestore}
+                                >
+                                  Restore ({checkedKeys.size})
+                                </button>
+                                <button
+                                  className="btn btn-danger"
+                                  onClick={handleBatchDeleteForever}
+                                >
+                                  Delete ({checkedKeys.size})
+                                </button>
+                              </>
+                            )}
+                            <button
+                              className="btn btn-small trash-empty-btn"
+                              onClick={handleEmptyTrash}
+                              disabled={!loading && currentPapers.length === 0}
+                            >
+                              Empty trash
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <div className="library-top-bar-center">
+                        <div className="library-top-bar-search">
+                          <SearchBar
+                            value={searchQuery}
+                            onChange={setSearchQuery}
+                          />
+                        </div>
+                      </div>
+                      <div className="library-top-bar-right">
+                        <button
+                          className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
+                          onClick={() => setShowTranslation((v) => !v)}
+                          title={
+                            showTranslation
+                              ? "Hide translations"
+                              : "Show translations"
+                          }
+                        >
+                          {"中"}
+                        </button>
+                      </div>
+                    </div>
+                    {(dateFrom || dateTo || filterYear) && view !== "trash" && (
+                      <div className="date-range-bar">
+                        <span className="date-range-label">
+                          {filterYear
+                            ? `Year: ${filterYear}`
+                            : `Date: ${dateFrom} ~ ${dateTo}`}
                         </span>
                         <button
                           className="btn btn-small"
-                          disabled={
-                            currentPage >= Math.ceil(paperTotal / pageSize) - 1
-                          }
-                          onClick={() => goToPage(currentPage + 1, "first")}
+                          onClick={() => {
+                            setFilterYear(null);
+                            setDateFrom(null);
+                            setDateTo(null);
+                            handleViewChange("calendar");
+                          }}
+                          title="Back to Calendar"
                         >
-                          Next &rarr;
+                          Back to Calendar
                         </button>
                       </div>
-                    </div>
-                  )}
-                  <PaperList
-                    papers={currentPapers}
-                    total={view === "trash" ? currentPapers.length : paperTotal}
-                    selectedKey={selectedKey}
-                    onSelect={setSelectedKey}
-                    onOpenPaper={handleOpenPaper}
-                    onRestore={view === "trash" ? handleRestore : undefined}
-                    onDeleteForever={
-                      view === "trash" ? handleDeleteForever : undefined
-                    }
-                    onEmptyTrash={
-                      view === "trash" ? handleEmptyTrash : undefined
-                    }
-                    onStarToggle={handleStarChange}
-                    loading={loading}
-                    showTranslation={showTranslation}
-                    showTrashActions={view === "trash"}
-                    checkedKeys={checkedKeys}
-                    onCheckChange={setCheckedKeys}
-                    onBatchLabel={
-                      view !== "trash"
-                        ? () => setShowBatchLabel((v) => !v)
-                        : undefined
-                    }
-                    onBatchDownload={
-                      view !== "trash" ? handleBatchDownload : undefined
-                    }
-                    onBatchStar={view !== "trash" ? handleBatchStar : undefined}
-                    onFilesAttached={handleRefreshAll}
-                    page={currentPage}
-                    pageSize={pageSize}
-                    onPageChange={view !== "trash" ? goToPage : undefined}
-                    sortColumn={sortColumn}
-                    sortDirection={sortDirection}
-                    onSortChange={(col, dir) => {
-                      setSortColumn(col);
-                      setSortDirection(dir);
-                    }}
-                    batchActiveKeys={batchActiveKeys}
-                    batchPendingKeys={batchPendingKeys}
-                  />
-                </div>
-                <ResizableHandle
-                  orientation={
-                    previewPanelPos === "right" ? "vertical" : "horizontal"
-                  }
-                  onResize={(delta) => {
-                    if (!previewPaper) return;
-                    const container =
-                      previewPanelPos === "right"
-                        ? window.innerWidth
-                        : window.innerHeight;
-                    // Drag RIGHT / DOWN → panel shrinks, list grows
-                    const pctDelta = (-delta / container) * 100;
-                    setPreviewPanelSize((s) =>
-                      Math.max(20, Math.min(80, s + pctDelta)),
-                    );
-                  }}
-                  onDblClick={() => {
-                    if (previewPaper) {
-                      previewDismissedRef.current = true;
-                      setPreviewPaper(null);
-                    } else {
-                      previewDismissedRef.current = false;
-                      const key = selectedKey;
-                      if (key) {
-                        const paper = allPapers.find((p) => p.key === key);
-                        if (paper) setPreviewPaper(paper);
-                      }
-                    }
-                  }}
-                />
-                {(previewPaper || checkedKeys.size > 1) &&
-                  (() => {
-                    const isMulti = view !== "trash" && checkedKeys.size > 1;
-
-                    // Compute multi-select stats
-                    let checkedPapers: Paper[] = [];
-                    let pdfCount = 0;
-                    let notesCount = 0;
-                    let starCount = 0;
-                    let years: number[] = [];
-                    const typeCount: Record<string, number> = {};
-                    if (isMulti) {
-                      checkedPapers = allPapers.filter((cp) =>
-                        checkedKeys.has(cp.key),
-                      );
-                      pdfCount = checkedPapers.filter((cp) =>
-                        cp.files.some((f) =>
-                          f.name.toLowerCase().endsWith(".pdf"),
-                        ),
-                      ).length;
-                      notesCount = checkedPapers.filter(
-                        (cp) => cp.has_notes,
-                      ).length;
-                      starCount = checkedPapers.filter((cp) => cp.star).length;
-                      years = checkedPapers
-                        .map((cp) => (cp.year ? parseInt(cp.year) : NaN))
-                        .filter((y) => !isNaN(y));
-                      for (const cp of checkedPapers) {
-                        typeCount[cp.entry_type] =
-                          (typeCount[cp.entry_type] || 0) + 1;
-                      }
-                    }
-
-                    const closePreview = () => {
-                      if (isMulti) {
-                        setCheckedKeys(new Set());
-                      } else {
-                        previewDismissedRef.current = true;
-                        setPreviewPaper(null);
-                        setSelectedKey(null);
-                      }
-                    };
-
-                    const p = isMulti ? null : previewPaper!;
-                    const formatAuthorName = (name: string): string => {
-                      const idx = name.indexOf(",");
-                      if (idx !== -1) {
-                        const last = name.slice(0, idx).trim();
-                        const first = name.slice(idx + 1).trim();
-                        return first ? `${first} ${last}` : last;
-                      }
-                      return name;
-                    };
-                    const authorList = (p?.author || "")
-                      .split(" and ")
-                      .map((a) => formatAuthorName(a.trim()))
-                      .filter(Boolean);
-
-                    const metaParts: string[] = [];
-                    if (p?.journal) metaParts.push(p.journal);
-                    if (p?.year) metaParts.push(`(${p.year})`);
-                    if (p?.volume) metaParts.push(`Vol. ${p.volume}`);
-                    if (p?.number) metaParts.push(`No. ${p.number}`);
-                    if (p?.pages) metaParts.push(`pp. ${p.pages}`);
-
-                    return (
-                      <div
-                        className="inbox-detail-panel"
-                        style={{
-                          flex: `0 0 ${previewPanelSize}%`,
-                          [previewPanelPos === "bottom"
-                            ? "minHeight"
-                            : "minWidth"]: 200,
-                        }}
-                      >
-                        <div
-                          className="inbox-detail-content"
-                          style={{ position: "relative" }}
-                        >
-                          <button
-                            className="inbox-detail-close-btn"
-                            onClick={closePreview}
-                            title="Close"
-                            style={{
-                              position: "absolute",
-                              top: "0.25rem",
-                              right: "0.25rem",
-                              zIndex: 1,
+                    )}
+                    {/* ── Pagination bar (fixed, does NOT scroll) ── */}
+                    {!loading && view !== "trash" && paperTotal > 0 && (
+                      <div className="library-table-pagination-bar">
+                        <div className="inbox-page-size-selector">
+                          <span className="inbox-page-size-label">Show</span>
+                          <select
+                            className="form-input inbox-page-size-select"
+                            value={String(pageSize)}
+                            onChange={(e) => {
+                              const newSize = Number(
+                                e.target.value,
+                              ) as PageSize;
+                              setPageSize(newSize);
+                              localStorage.setItem(
+                                "page-size",
+                                String(newSize),
+                              );
+                              goToPage(0, "first", false, newSize);
                             }}
                           >
-                            &times;
+                            {PAGE_SIZE_OPTIONS.map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <span className="library-table-status-count">
+                          {currentPage * pageSize + 1}–
+                          {Math.min((currentPage + 1) * pageSize, paperTotal)}{" "}
+                          of {paperTotal}
+                        </span>
+                        <div className="library-table-pagination">
+                          <button
+                            className="btn btn-small"
+                            disabled={currentPage <= 0}
+                            onClick={() => goToPage(currentPage - 1, "first")}
+                          >
+                            &larr; Prev
                           </button>
+                          {pageInput !== null ? (
+                            <input
+                              className="library-table-page-input"
+                              type="text"
+                              value={pageInput}
+                              onChange={(e) => setPageInput(e.target.value)}
+                              onBlur={(e) => {
+                                // Navigate on blur if valid
+                                const totalPages = Math.max(
+                                  1,
+                                  Math.ceil(paperTotal / pageSize),
+                                );
+                                const p = Math.max(
+                                  1,
+                                  Math.min(
+                                    totalPages,
+                                    parseInt(e.target.value, 10) || 1,
+                                  ),
+                                );
+                                goToPage(p - 1, "first");
+                                setPageInput(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  (e.target as HTMLInputElement).blur();
+                                }
+                                if (e.key === "Escape") {
+                                  setPageInput(null);
+                                }
+                              }}
+                              autoFocus
+                            />
+                          ) : (
+                            <span
+                              className="library-table-page-text"
+                              onClick={() =>
+                                setPageInput(String(currentPage + 1))
+                              }
+                              title="Click to jump to page"
+                            >
+                              {currentPage + 1}
+                            </span>
+                          )}
+                          <span className="library-table-page-info">
+                            / {Math.max(1, Math.ceil(paperTotal / pageSize))}
+                          </span>
+                          <button
+                            className="btn btn-small"
+                            disabled={
+                              currentPage >=
+                              Math.ceil(paperTotal / pageSize) - 1
+                            }
+                            onClick={() => goToPage(currentPage + 1, "first")}
+                          >
+                            Next &rarr;
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <PaperList
+                      papers={currentPapers}
+                      total={
+                        view === "trash" ? currentPapers.length : paperTotal
+                      }
+                      selectedKey={selectedKey}
+                      onSelect={setSelectedKey}
+                      onOpenPaper={handleOpenPaper}
+                      onRestore={view === "trash" ? handleRestore : undefined}
+                      onDeleteForever={
+                        view === "trash" ? handleDeleteForever : undefined
+                      }
+                      onEmptyTrash={
+                        view === "trash" ? handleEmptyTrash : undefined
+                      }
+                      onStarToggle={handleStarChange}
+                      loading={loading}
+                      showTranslation={showTranslation}
+                      showTrashActions={view === "trash"}
+                      checkedKeys={checkedKeys}
+                      onCheckChange={setCheckedKeys}
+                      onBatchLabel={
+                        view !== "trash"
+                          ? () => setShowBatchLabel((v) => !v)
+                          : undefined
+                      }
+                      onBatchDownload={
+                        view !== "trash" ? handleBatchDownload : undefined
+                      }
+                      onBatchStar={
+                        view !== "trash" ? handleBatchStar : undefined
+                      }
+                      onFilesAttached={handleRefreshAll}
+                      page={currentPage}
+                      pageSize={pageSize}
+                      onPageChange={view !== "trash" ? goToPage : undefined}
+                      sortColumn={sortColumn}
+                      sortDirection={sortDirection}
+                      onSortChange={(col, dir) => {
+                        setSortColumn(col);
+                        setSortDirection(dir);
+                      }}
+                      batchActiveKeys={batchActiveKeys}
+                      batchPendingKeys={batchPendingKeys}
+                    />
+                  </>
+                }
+                detail={(() => {
+                  const isMulti = view !== "trash" && checkedKeys.size > 1;
 
-                          {isMulti ? (
-                            <div className="multi-select-summary">
-                              <h3 className="multi-select-title">
-                                {checkedPapers.length} papers selected
-                              </h3>
-                              <div className="multi-select-stats-row">
-                                <span className="multi-select-stat">
-                                  PDF: {pdfCount}/{checkedPapers.length}
-                                </span>
-                                <span className="multi-select-stat-sep">|</span>
-                                <span className="multi-select-stat">
-                                  Notes: {notesCount}/{checkedPapers.length}
-                                </span>
-                                <span className="multi-select-stat-sep">|</span>
-                                <span className="multi-select-stat">
-                                  Starred: {starCount}/{checkedPapers.length}
-                                </span>
-                              </div>
-                              {years.length > 0 && (
-                                <div className="multi-select-year-range">
-                                  Year range: {Math.min(...years)}–
-                                  {Math.max(...years)}
-                                </div>
-                              )}
-                              {Object.keys(typeCount).length > 0 && (
-                                <div className="multi-select-types">
-                                  {Object.entries(typeCount)
-                                    .sort((a, b) => b[1] - a[1])
-                                    .map(([type, count]) => (
-                                      <span
-                                        key={type}
-                                        className="multi-select-type-badge"
-                                      >
-                                        {type}: {count}
-                                      </span>
-                                    ))}
-                                </div>
-                              )}
-                              <p className="multi-select-hint">
-                                Batch actions available in the toolbar above
-                                (label, download, star, translate)
-                              </p>
+                  // Compute multi-select stats
+                  let checkedPapers: Paper[] = [];
+                  let pdfCount = 0;
+                  let notesCount = 0;
+                  let starCount = 0;
+                  let years: number[] = [];
+                  const typeCount: Record<string, number> = {};
+                  if (isMulti) {
+                    checkedPapers = allPapers.filter((cp) =>
+                      checkedKeys.has(cp.key),
+                    );
+                    pdfCount = checkedPapers.filter((cp) =>
+                      cp.files.some((f) =>
+                        f.name.toLowerCase().endsWith(".pdf"),
+                      ),
+                    ).length;
+                    notesCount = checkedPapers.filter(
+                      (cp) => cp.has_notes,
+                    ).length;
+                    starCount = checkedPapers.filter((cp) => cp.star).length;
+                    years = checkedPapers
+                      .map((cp) => (cp.year ? parseInt(cp.year) : NaN))
+                      .filter((y) => !isNaN(y));
+                    for (const cp of checkedPapers) {
+                      typeCount[cp.entry_type] =
+                        (typeCount[cp.entry_type] || 0) + 1;
+                    }
+                  }
+
+                  const p = isMulti ? null : previewPaper!;
+                  const formatAuthorName = (name: string): string => {
+                    const idx = name.indexOf(",");
+                    if (idx !== -1) {
+                      const last = name.slice(0, idx).trim();
+                      const first = name.slice(idx + 1).trim();
+                      return first ? `${first} ${last}` : last;
+                    }
+                    return name;
+                  };
+                  const authorList = (p?.author || "")
+                    .split(" and ")
+                    .map((a) => formatAuthorName(a.trim()))
+                    .filter(Boolean);
+
+                  const metaParts: string[] = [];
+                  if (p?.journal) metaParts.push(p.journal);
+                  if (p?.year) metaParts.push(`(${p.year})`);
+                  if (p?.volume) metaParts.push(`Vol. ${p.volume}`);
+                  if (p?.number) metaParts.push(`No. ${p.number}`);
+                  if (p?.pages) metaParts.push(`pp. ${p.pages}`);
+
+                  return (
+                    <div
+                      className="inbox-detail-content"
+                      style={{ position: "relative" }}
+                    >
+                      {isMulti ? (
+                        <div className="multi-select-summary">
+                          <h3 className="multi-select-title">
+                            {checkedPapers.length} papers selected
+                          </h3>
+                          <div className="multi-select-stats-row">
+                            <span className="multi-select-stat">
+                              PDF: {pdfCount}/{checkedPapers.length}
+                            </span>
+                            <span className="multi-select-stat-sep">|</span>
+                            <span className="multi-select-stat">
+                              Notes: {notesCount}/{checkedPapers.length}
+                            </span>
+                            <span className="multi-select-stat-sep">|</span>
+                            <span className="multi-select-stat">
+                              Starred: {starCount}/{checkedPapers.length}
+                            </span>
+                          </div>
+                          {years.length > 0 && (
+                            <div className="multi-select-year-range">
+                              Year range: {Math.min(...years)}–
+                              {Math.max(...years)}
                             </div>
-                          ) : null}
+                          )}
+                          {Object.keys(typeCount).length > 0 && (
+                            <div className="multi-select-types">
+                              {Object.entries(typeCount)
+                                .sort((a, b) => b[1] - a[1])
+                                .map(([type, count]) => (
+                                  <span
+                                    key={type}
+                                    className="multi-select-type-badge"
+                                  >
+                                    {type}: {count}
+                                  </span>
+                                ))}
+                            </div>
+                          )}
+                          <p className="multi-select-hint">
+                            Batch actions available in the toolbar above (label,
+                            download, star, translate)
+                          </p>
+                        </div>
+                      ) : null}
 
-                          {!isMulti && p && (
-                            <>
-                              {/* Meta info at top */}
-                              <div
-                                className="inbox-detail-meta"
-                                style={{ marginBottom: "0.75rem" }}
-                              >
-                                {metaParts.join(", ")}
-                                {p.doi && (
-                                  <>
-                                    ,{" "}
-                                    <a
-                                      href={`https://doi.org/${p.doi}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inbox-detail-link"
-                                    >
-                                      DOI: {p.doi}
-                                    </a>
-                                  </>
-                                )}
+                      {!isMulti && p && (
+                        <>
+                          {/* Meta info at top */}
+                          <div
+                            className="inbox-detail-meta"
+                            style={{ marginBottom: "0.75rem" }}
+                          >
+                            {metaParts.join(", ")}
+                            {p.doi && (
+                              <>
+                                ,{" "}
+                                <a
+                                  href={`https://doi.org/${p.doi}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inbox-detail-link"
+                                >
+                                  DOI: {p.doi}
+                                </a>
+                              </>
+                            )}
+                          </div>
+
+                          {/* Title with inline translate */}
+                          <div className="inbox-detail-title-section">
+                            <h2 className="inbox-detail-title">
+                              {p.title || "Untitled"}
+                            </h2>
+                            {!p.translated_title &&
+                              !previewTitleLoading &&
+                              !previewTitleError && (
+                                <button
+                                  className="inbox-detail-translate-btn"
+                                  onClick={async () => {
+                                    setPreviewTitleLoading(true);
+                                    setPreviewTitleError(null);
+                                    try {
+                                      const result = await translatePaper({
+                                        key: p.key,
+                                        title: p.title || "",
+                                        abstract: "",
+                                        target_lang: "zh",
+                                      });
+                                      setPreviewPaper({
+                                        ...p,
+                                        translated_title: result.title,
+                                      });
+                                      setAllPapers((prev) =>
+                                        prev.map((pp) =>
+                                          pp.key === p.key
+                                            ? {
+                                                ...pp,
+                                                translated_title: result.title,
+                                              }
+                                            : pp,
+                                        ),
+                                      );
+                                    } catch (err) {
+                                      setPreviewTitleError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : "Translation failed",
+                                      );
+                                    }
+                                    setPreviewTitleLoading(false);
+                                  }}
+                                >
+                                  Translate
+                                </button>
+                              )}
+                            {previewTitleLoading && (
+                              <div className="inbox-detail-translate-status">
+                                <span className="inbox-translate-spinner" />
+                                <span className="inbox-translate-label">
+                                  Translating...
+                                </span>
                               </div>
+                            )}
+                            {previewTitleError && !previewTitleLoading && (
+                              <div className="inbox-detail-translate-status inbox-translate-error">
+                                <span className="inbox-translate-label">
+                                  {previewTitleError}
+                                </span>
+                                <button
+                                  className="inbox-translate-retry-btn"
+                                  onClick={() => {
+                                    setPreviewTitleError(null);
+                                    setPreviewTitleLoading(true);
+                                    (async () => {
+                                      try {
+                                        const result = await translatePaper({
+                                          key: p.key,
+                                          title: p.title || "",
+                                          abstract: "",
+                                          target_lang: "zh",
+                                        });
+                                        setPreviewPaper({
+                                          ...p,
+                                          translated_title: result.title,
+                                        });
+                                        setAllPapers((prev) =>
+                                          prev.map((pp) =>
+                                            pp.key === p.key
+                                              ? {
+                                                  ...pp,
+                                                  translated_title:
+                                                    result.title,
+                                                }
+                                              : pp,
+                                          ),
+                                        );
+                                      } catch (err) {
+                                        setPreviewTitleError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : "Translation failed",
+                                        );
+                                      }
+                                      setPreviewTitleLoading(false);
+                                    })();
+                                  }}
+                                >
+                                  Retry
+                                </button>
+                              </div>
+                            )}
+                            {p.translated_title && !previewTitleLoading && (
+                              <div className="inbox-detail-translate-status">
+                                <span className="inbox-detail-translated-title">
+                                  {p.translated_title}
+                                </span>
+                                <button
+                                  className="inbox-detail-translate-btn"
+                                  onClick={async () => {
+                                    setPreviewTitleLoading(true);
+                                    setPreviewTitleError(null);
+                                    try {
+                                      const result = await translatePaper({
+                                        key: p.key,
+                                        title: p.title || "",
+                                        abstract: "",
+                                        target_lang: "zh",
+                                      });
+                                      setPreviewPaper({
+                                        ...p,
+                                        translated_title: result.title,
+                                      });
+                                      setAllPapers((prev) =>
+                                        prev.map((pp) =>
+                                          pp.key === p.key
+                                            ? {
+                                                ...pp,
+                                                translated_title: result.title,
+                                              }
+                                            : pp,
+                                        ),
+                                      );
+                                    } catch (err) {
+                                      setPreviewTitleError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : "Translation failed",
+                                      );
+                                    }
+                                    setPreviewTitleLoading(false);
+                                  }}
+                                >
+                                  Re-translate
+                                </button>
+                              </div>
+                            )}
+                          </div>
 
-                              {/* Title with inline translate */}
-                              <div className="inbox-detail-title-section">
-                                <h2 className="inbox-detail-title">
-                                  {p.title || "Untitled"}
-                                </h2>
-                                {!p.translated_title &&
-                                  !previewTitleLoading &&
-                                  !previewTitleError && (
+                          {/* Authors */}
+                          {authorList.length > 0 && (
+                            <p
+                              className="inbox-detail-authors"
+                              style={{
+                                marginBottom: "0.5rem",
+                                marginTop: "0.5rem",
+                              }}
+                            >
+                              {(previewShowAllAuthors
+                                ? authorList
+                                : authorList.slice(0, 10)
+                              ).join(", ")}
+                              {authorList.length > 10 &&
+                                !previewShowAllAuthors && (
+                                  <button
+                                    className="inbox-detail-translate-btn"
+                                    onClick={() =>
+                                      setPreviewShowAllAuthors(true)
+                                    }
+                                    style={{ marginLeft: "0.3rem" }}
+                                  >
+                                    +{authorList.length - 10} more
+                                  </button>
+                                )}
+                              {authorList.length > 10 &&
+                                previewShowAllAuthors && (
+                                  <button
+                                    className="inbox-detail-translate-btn"
+                                    onClick={() =>
+                                      setPreviewShowAllAuthors(false)
+                                    }
+                                    style={{ marginLeft: "0.3rem" }}
+                                  >
+                                    Show less
+                                  </button>
+                                )}
+                            </p>
+                          )}
+
+                          {/* Abstract with tabs */}
+                          {p.abstract && (
+                            <div
+                              className="inbox-detail-abstract"
+                              style={{ marginTop: "0.75rem" }}
+                            >
+                              <div className="inbox-detail-abstract-header">
+                                <h3>Abstract</h3>
+                                {!previewAbstractZh &&
+                                  !previewAbstractLoading && (
                                     <button
                                       className="inbox-detail-translate-btn"
                                       onClick={async () => {
-                                        setPreviewTitleLoading(true);
-                                        setPreviewTitleError(null);
+                                        setPreviewAbstractLoading(true);
                                         try {
                                           const result = await translatePaper({
                                             key: p.key,
                                             title: p.title || "",
-                                            abstract: "",
+                                            abstract: p.abstract || "",
                                             target_lang: "zh",
                                           });
-                                          setPreviewPaper({
-                                            ...p,
-                                            translated_title: result.title,
-                                          });
-                                          setAllPapers((prev) =>
-                                            prev.map((pp) =>
-                                              pp.key === p.key
-                                                ? {
-                                                    ...pp,
-                                                    translated_title:
-                                                      result.title,
-                                                  }
-                                                : pp,
-                                            ),
-                                          );
+                                          setPreviewAbstractZh(result.abstract);
+                                          setPreviewAbstractTab("zh");
                                         } catch (err) {
-                                          setPreviewTitleError(
-                                            err instanceof Error
-                                              ? err.message
-                                              : "Translation failed",
+                                          console.error(
+                                            "Abstract translation failed",
+                                            err,
                                           );
                                         }
-                                        setPreviewTitleLoading(false);
+                                        setPreviewAbstractLoading(false);
                                       }}
                                     >
                                       Translate
                                     </button>
                                   )}
-                                {previewTitleLoading && (
-                                  <div className="inbox-detail-translate-status">
-                                    <span className="inbox-translate-spinner" />
-                                    <span className="inbox-translate-label">
-                                      Translating...
-                                    </span>
-                                  </div>
+                                {previewAbstractZh && (
+                                  <button
+                                    className="inbox-detail-translate-btn"
+                                    onClick={async () => {
+                                      setPreviewAbstractLoading(true);
+                                      try {
+                                        const result = await translatePaper({
+                                          key: p.key,
+                                          title: p.title || "",
+                                          abstract: p.abstract || "",
+                                          target_lang: "zh",
+                                        });
+                                        setPreviewAbstractZh(result.abstract);
+                                      } catch (err) {
+                                        console.error(
+                                          "Abstract translation failed",
+                                          err,
+                                        );
+                                      }
+                                      setPreviewAbstractLoading(false);
+                                    }}
+                                  >
+                                    Re-translate
+                                  </button>
                                 )}
-                                {previewTitleError && !previewTitleLoading && (
-                                  <div className="inbox-detail-translate-status inbox-translate-error">
-                                    <span className="inbox-translate-label">
-                                      {previewTitleError}
-                                    </span>
-                                    <button
-                                      className="inbox-translate-retry-btn"
-                                      onClick={() => {
-                                        setPreviewTitleError(null);
-                                        setPreviewTitleLoading(true);
-                                        (async () => {
-                                          try {
-                                            const result = await translatePaper(
-                                              {
-                                                key: p.key,
-                                                title: p.title || "",
-                                                abstract: "",
-                                                target_lang: "zh",
-                                              },
-                                            );
-                                            setPreviewPaper({
-                                              ...p,
-                                              translated_title: result.title,
-                                            });
-                                            setAllPapers((prev) =>
-                                              prev.map((pp) =>
-                                                pp.key === p.key
-                                                  ? {
-                                                      ...pp,
-                                                      translated_title:
-                                                        result.title,
-                                                    }
-                                                  : pp,
-                                              ),
-                                            );
-                                          } catch (err) {
-                                            setPreviewTitleError(
-                                              err instanceof Error
-                                                ? err.message
-                                                : "Translation failed",
-                                            );
-                                          }
-                                          setPreviewTitleLoading(false);
-                                        })();
-                                      }}
-                                    >
-                                      Retry
-                                    </button>
-                                  </div>
-                                )}
-                                {p.translated_title && !previewTitleLoading && (
-                                  <div className="inbox-detail-translate-status">
-                                    <span className="inbox-detail-translated-title">
-                                      {p.translated_title}
-                                    </span>
-                                    <button
-                                      className="inbox-detail-translate-btn"
-                                      onClick={async () => {
-                                        setPreviewTitleLoading(true);
-                                        setPreviewTitleError(null);
+                              </div>
+                              <div className="inbox-detail-abstract-tabs">
+                                <button
+                                  className={`inbox-detail-tab ${previewAbstractTab === "en" ? "inbox-detail-tab-active" : ""}`}
+                                  onClick={() => setPreviewAbstractTab("en")}
+                                >
+                                  English
+                                </button>
+                                <button
+                                  className={`inbox-detail-tab ${previewAbstractTab === "zh" ? "inbox-detail-tab-active" : ""}`}
+                                  onClick={() => {
+                                    setPreviewAbstractTab("zh");
+                                    if (
+                                      !previewAbstractZh &&
+                                      !previewAbstractLoading
+                                    ) {
+                                      setPreviewAbstractLoading(true);
+                                      setPreviewAbstractError(null);
+                                      (async () => {
                                         try {
                                           const result = await translatePaper({
                                             key: p.key,
                                             title: p.title || "",
-                                            abstract: "",
+                                            abstract: p.abstract || "",
                                             target_lang: "zh",
                                           });
-                                          setPreviewPaper({
-                                            ...p,
-                                            translated_title: result.title,
-                                          });
+                                          setPreviewAbstractZh(result.abstract);
                                           setAllPapers((prev) =>
                                             prev.map((pp) =>
                                               pp.key === p.key
                                                 ? {
                                                     ...pp,
-                                                    translated_title:
-                                                      result.title,
+                                                    translated_abstract:
+                                                      result.abstract,
                                                   }
                                                 : pp,
                                             ),
                                           );
                                         } catch (err) {
-                                          setPreviewTitleError(
+                                          setPreviewAbstractError(
                                             err instanceof Error
                                               ? err.message
                                               : "Translation failed",
                                           );
                                         }
-                                        setPreviewTitleLoading(false);
-                                      }}
-                                    >
-                                      Re-translate
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Authors */}
-                              {authorList.length > 0 && (
-                                <p
-                                  className="inbox-detail-authors"
-                                  style={{
-                                    marginBottom: "0.5rem",
-                                    marginTop: "0.5rem",
+                                        setPreviewAbstractLoading(false);
+                                      })();
+                                    }
                                   }}
                                 >
-                                  {(previewShowAllAuthors
-                                    ? authorList
-                                    : authorList.slice(0, 10)
-                                  ).join(", ")}
-                                  {authorList.length > 10 &&
-                                    !previewShowAllAuthors && (
+                                  Chinese
+                                </button>
+                              </div>
+                              <div className="inbox-detail-abstract-content">
+                                {previewAbstractTab === "zh" &&
+                                  previewAbstractLoading && (
+                                    <div className="inbox-detail-translate-status">
+                                      <span className="inbox-translate-spinner" />
+                                      <span className="inbox-translate-label">
+                                        Translating...
+                                      </span>
+                                    </div>
+                                  )}
+                                {previewAbstractTab === "zh" &&
+                                  previewAbstractError &&
+                                  !previewAbstractLoading && (
+                                    <div className="inbox-detail-translate-status inbox-translate-error">
+                                      <span className="inbox-translate-label">
+                                        {previewAbstractError}
+                                      </span>
                                       <button
-                                        className="inbox-detail-translate-btn"
-                                        onClick={() =>
-                                          setPreviewShowAllAuthors(true)
-                                        }
-                                        style={{ marginLeft: "0.3rem" }}
-                                      >
-                                        +{authorList.length - 10} more
-                                      </button>
-                                    )}
-                                  {authorList.length > 10 &&
-                                    previewShowAllAuthors && (
-                                      <button
-                                        className="inbox-detail-translate-btn"
-                                        onClick={() =>
-                                          setPreviewShowAllAuthors(false)
-                                        }
-                                        style={{ marginLeft: "0.3rem" }}
-                                      >
-                                        Show less
-                                      </button>
-                                    )}
-                                </p>
-                              )}
-
-                              {/* Abstract with tabs */}
-                              {p.abstract && (
-                                <div
-                                  className="inbox-detail-abstract"
-                                  style={{ marginTop: "0.75rem" }}
-                                >
-                                  <div className="inbox-detail-abstract-header">
-                                    <h3>Abstract</h3>
-                                    {!previewAbstractZh &&
-                                      !previewAbstractLoading && (
-                                        <button
-                                          className="inbox-detail-translate-btn"
-                                          onClick={async () => {
-                                            setPreviewAbstractLoading(true);
-                                            try {
-                                              const result =
-                                                await translatePaper({
-                                                  key: p.key,
-                                                  title: p.title || "",
-                                                  abstract: p.abstract || "",
-                                                  target_lang: "zh",
-                                                });
-                                              setPreviewAbstractZh(
-                                                result.abstract,
-                                              );
-                                              setPreviewAbstractTab("zh");
-                                            } catch (err) {
-                                              console.error(
-                                                "Abstract translation failed",
-                                                err,
-                                              );
-                                            }
-                                            setPreviewAbstractLoading(false);
-                                          }}
-                                        >
-                                          Translate
-                                        </button>
-                                      )}
-                                    {previewAbstractZh && (
-                                      <button
-                                        className="inbox-detail-translate-btn"
-                                        onClick={async () => {
-                                          setPreviewAbstractLoading(true);
-                                          try {
-                                            const result = await translatePaper(
-                                              {
-                                                key: p.key,
-                                                title: p.title || "",
-                                                abstract: p.abstract || "",
-                                                target_lang: "zh",
-                                              },
-                                            );
-                                            setPreviewAbstractZh(
-                                              result.abstract,
-                                            );
-                                          } catch (err) {
-                                            console.error(
-                                              "Abstract translation failed",
-                                              err,
-                                            );
-                                          }
-                                          setPreviewAbstractLoading(false);
-                                        }}
-                                      >
-                                        Re-translate
-                                      </button>
-                                    )}
-                                  </div>
-                                  <div className="inbox-detail-abstract-tabs">
-                                    <button
-                                      className={`inbox-detail-tab ${previewAbstractTab === "en" ? "inbox-detail-tab-active" : ""}`}
-                                      onClick={() =>
-                                        setPreviewAbstractTab("en")
-                                      }
-                                    >
-                                      English
-                                    </button>
-                                    <button
-                                      className={`inbox-detail-tab ${previewAbstractTab === "zh" ? "inbox-detail-tab-active" : ""}`}
-                                      onClick={() => {
-                                        setPreviewAbstractTab("zh");
-                                        if (
-                                          !previewAbstractZh &&
-                                          !previewAbstractLoading
-                                        ) {
-                                          setPreviewAbstractLoading(true);
+                                        className="inbox-translate-retry-btn"
+                                        onClick={() => {
                                           setPreviewAbstractError(null);
+                                          setPreviewAbstractLoading(true);
                                           (async () => {
                                             try {
                                               const result =
@@ -2456,17 +2453,6 @@ export default function App() {
                                               setPreviewAbstractZh(
                                                 result.abstract,
                                               );
-                                              setAllPapers((prev) =>
-                                                prev.map((pp) =>
-                                                  pp.key === p.key
-                                                    ? {
-                                                        ...pp,
-                                                        translated_abstract:
-                                                          result.abstract,
-                                                      }
-                                                    : pp,
-                                                ),
-                                              );
                                             } catch (err) {
                                               setPreviewAbstractError(
                                                 err instanceof Error
@@ -2476,86 +2462,33 @@ export default function App() {
                                             }
                                             setPreviewAbstractLoading(false);
                                           })();
-                                        }
-                                      }}
-                                    >
-                                      Chinese
-                                    </button>
-                                  </div>
-                                  <div className="inbox-detail-abstract-content">
-                                    {previewAbstractTab === "zh" &&
-                                      previewAbstractLoading && (
-                                        <div className="inbox-detail-translate-status">
-                                          <span className="inbox-translate-spinner" />
-                                          <span className="inbox-translate-label">
-                                            Translating...
-                                          </span>
-                                        </div>
-                                      )}
-                                    {previewAbstractTab === "zh" &&
-                                      previewAbstractError &&
-                                      !previewAbstractLoading && (
-                                        <div className="inbox-detail-translate-status inbox-translate-error">
-                                          <span className="inbox-translate-label">
-                                            {previewAbstractError}
-                                          </span>
-                                          <button
-                                            className="inbox-translate-retry-btn"
-                                            onClick={() => {
-                                              setPreviewAbstractError(null);
-                                              setPreviewAbstractLoading(true);
-                                              (async () => {
-                                                try {
-                                                  const result =
-                                                    await translatePaper({
-                                                      key: p.key,
-                                                      title: p.title || "",
-                                                      abstract:
-                                                        p.abstract || "",
-                                                      target_lang: "zh",
-                                                    });
-                                                  setPreviewAbstractZh(
-                                                    result.abstract,
-                                                  );
-                                                } catch (err) {
-                                                  setPreviewAbstractError(
-                                                    err instanceof Error
-                                                      ? err.message
-                                                      : "Translation failed",
-                                                  );
-                                                }
-                                                setPreviewAbstractLoading(
-                                                  false,
-                                                );
-                                              })();
-                                            }}
-                                          >
-                                            Retry
-                                          </button>
-                                        </div>
-                                      )}
-                                    {previewAbstractTab === "zh" &&
-                                      previewAbstractZh &&
-                                      !previewAbstractLoading && (
-                                        <p>{previewAbstractZh}</p>
-                                      )}
-                                    {previewAbstractTab === "en" && (
-                                      <p>{p.abstract}</p>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                            </>
+                                        }}
+                                      >
+                                        Retry
+                                      </button>
+                                    </div>
+                                  )}
+                                {previewAbstractTab === "zh" &&
+                                  previewAbstractZh &&
+                                  !previewAbstractLoading && (
+                                    <p>{previewAbstractZh}</p>
+                                  )}
+                                {previewAbstractTab === "en" && (
+                                  <p>{p.abstract}</p>
+                                )}
+                              </div>
+                            </div>
                           )}
-                        </div>
-                      </div>
-                    );
-                  })()}
-              </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+              />
             </div>
           </>
         ) : (
-          /* ══════ Paper tab content: full-width detail ════════ */
+          /* ⭐⭐⭐⭐⭐ Paper tab content: full-width detail ⭐⭐⭐⭐⭐ */
           <>
             {/* Keep all paper tabs mounted, hide inactive ones */}
             {paperTabData.map((tab) => (

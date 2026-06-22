@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxEntry, InboxRule } from "../types";
+import { computeListNavAction } from "../listNav";
 import {
   addInboxEntryToLibrary,
   fetchConfig,
@@ -12,7 +13,7 @@ import {
   translateInboxAbstract,
 } from "../api";
 import FetchDialog from "./FetchDialog";
-import ResizableHandle from "./ResizableHandle";
+import SplitDetailLayout from "./SplitDetailLayout";
 import RulesEditor from "./RulesEditor";
 import "./Inbox.css";
 
@@ -23,6 +24,8 @@ type InboxPage = "inbox" | "rules";
 interface InboxProps {
   onLocateInLibrary?: (libraryKey: string) => void;
   previewPanelPos?: "right" | "bottom";
+  previewPanelSize?: number;
+  onPreviewPanelSizeChange?: (size: number) => void;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
 }
@@ -30,6 +33,8 @@ interface InboxProps {
 export default function Inbox({
   onLocateInLibrary,
   previewPanelPos = "right",
+  previewPanelSize = 50,
+  onPreviewPanelSizeChange,
   pageSize,
   onPageSizeChange,
 }: InboxProps) {
@@ -193,7 +198,7 @@ export default function Inbox({
           }
           if (focusId !== null) {
             setFocusedId(focusId);
-            setTimeout(() => scrollToEntryId(focusId), 100);
+            requestAnimationFrame(() => scrollToEntryId(focusId));
             // If the detail panel is open, update it to the focused entry
             if (detailEntryRef.current) {
               const found = data.items.find((en) => en.id === focusId);
@@ -287,109 +292,65 @@ export default function Inbox({
         return;
       }
 
-      const isUp = e.key === "k" || e.key === "ArrowUp";
-      const isDown = e.key === "j" || e.key === "ArrowDown";
-      const isOpen = e.key === "Enter" || e.key === "o";
+      const navAction = computeListNavAction(e, {
+        items: entries,
+        getKey: (en) => en.id,
+        focusedKey: focusedId,
+        currentPage,
+        pageSize,
+        total,
+      });
 
-      if (isUp || isDown) {
-        e.preventDefault();
-        const currentIdx = focusedId
-          ? entries.findIndex((en) => en.id === focusedId)
-          : -1;
-
-        const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
-
-        if (isUp) {
-          if (currentIdx > 0) {
-            const target = entries[currentIdx - 1];
-            setFocusedId(target.id);
-            scrollToEntryId(target.id);
-            if (detailEntry) {
-              setDetailEntry(target);
-              if (!target.is_read) {
-                markInboxEntryRead(target.id).catch(() => {});
-                setEntries((prev) =>
-                  prev.map((e) =>
-                    e.id === target.id ? { ...e, is_read: 1 } : e,
-                  ),
-                );
-              }
-            }
-          } else if (currentIdx === 0 && currentPage > 0) {
-            // Previous page, focus first entry
-            const prevPage = currentPage - 1;
-            pendingPageNavRef.current = -2;
-            setCurrentPage(prevPage);
-          } else if (currentIdx === -1 && entries.length > 0) {
-            const target = entries[entries.length - 1];
-            setFocusedId(target.id);
-            scrollToEntryId(target.id);
-            setDetailEntry(target);
-            loadDetailNav();
-            if (!target.is_read) {
-              markInboxEntryRead(target.id).catch(() => {});
-              setEntries((prev) =>
-                prev.map((e) =>
-                  e.id === target.id ? { ...e, is_read: 1 } : e,
-                ),
-              );
-            }
-          }
-        } else if (isDown) {
-          if (currentIdx >= 0 && currentIdx < entries.length - 1) {
-            const target = entries[currentIdx + 1];
-            setFocusedId(target.id);
-            scrollToEntryId(target.id);
-            if (detailEntry) {
-              setDetailEntry(target);
-              if (!target.is_read) {
-                markInboxEntryRead(target.id).catch(() => {});
-                setEntries((prev) =>
-                  prev.map((e) =>
-                    e.id === target.id ? { ...e, is_read: 1 } : e,
-                  ),
-                );
-              }
-            }
-          } else if (
-            currentIdx === entries.length - 1 &&
-            currentPage < maxPage
-          ) {
-            // Next page, focus first entry
-            const nextPage = currentPage + 1;
-            pendingPageNavRef.current = -2;
-            setCurrentPage(nextPage);
-          } else if (currentIdx === -1 && entries.length > 0) {
-            const target = entries[0];
-            setFocusedId(target.id);
-            scrollToEntryId(target.id);
-            setDetailEntry(target);
-            loadDetailNav();
-            if (!target.is_read) {
-              markInboxEntryRead(target.id).catch(() => {});
-              setEntries((prev) =>
-                prev.map((e) =>
-                  e.id === target.id ? { ...e, is_read: 1 } : e,
-                ),
-              );
-            }
-          }
-        }
-        return;
-      }
-
-      if (isOpen && focusedId) {
-        const entry = entries.find((en) => en.id === focusedId);
-        if (entry) {
+      switch (navAction.type) {
+        case "same-page": {
           e.preventDefault();
-          if (!entry.is_read) {
-            markInboxEntryRead(entry.id).catch(() => {});
+          const target = entries.find((en) => en.id === navAction.newKey);
+          if (!target) break;
+          setFocusedId(target.id);
+          scrollToEntryId(target.id);
+          if (!detailEntry) {
+            loadDetailNav();
           }
-          setDetailEntry(entry);
+          setDetailEntry(target);
           setDetailTab("en");
-          loadDetailNav();
+          if (!target.is_read) {
+            markInboxEntryRead(target.id).catch(() => {});
+            setEntries((prev) =>
+              prev.map((e) => (e.id === target.id ? { ...e, is_read: 1 } : e)),
+            );
+          }
+          return;
         }
-        return;
+        case "page-up": {
+          e.preventDefault();
+          if (currentPage > 0) {
+            pendingPageNavRef.current = -1;
+            setCurrentPage((p) => p - 1);
+          }
+          return;
+        }
+        case "page-down": {
+          e.preventDefault();
+          const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+          if (currentPage < maxPage) {
+            pendingPageNavRef.current = -2;
+            setCurrentPage((p) => p + 1);
+          }
+          return;
+        }
+        case "open": {
+          e.preventDefault();
+          const entry = entries.find((en) => en.id === navAction.key);
+          if (entry) {
+            if (!entry.is_read) {
+              markInboxEntryRead(entry.id).catch(() => {});
+            }
+            setDetailEntry(entry);
+            setDetailTab("en");
+            loadDetailNav();
+          }
+          return;
+        }
       }
 
       if (e.key === "x" && focusedId) {
@@ -594,6 +555,35 @@ export default function Inbox({
     }
   };
 
+  const handleToggleDetail = useCallback(() => {
+    if (detailEntry || selectedIds.size > 1) {
+      // Panel open → close
+      setDetailEntry(null);
+      setSelectedIds(new Set());
+    } else {
+      // Panel closed → open with focused entry or first entry
+      const target = focusedId
+        ? entries.find((en) => en.id === focusedId)
+        : entries[0];
+      if (target) {
+        if (!target.is_read) {
+          handleMarkRead(target.id);
+        }
+        setDetailEntry(target);
+        setFocusedId(target.id);
+        setDetailTab("en");
+        loadDetailNav();
+      }
+    }
+  }, [
+    detailEntry,
+    selectedIds,
+    focusedId,
+    entries,
+    handleMarkRead,
+    loadDetailNav,
+  ]);
+
   const handleAddToLibrary = async (id: number) => {
     setAddingToLibraryId(id);
     try {
@@ -691,54 +681,39 @@ export default function Inbox({
       }
 
       return (
-        <div className="inbox-detail-panel">
-          <div className="inbox-detail-content">
-            <button
-              className="inbox-detail-close-btn"
-              onClick={() => setSelectedIds(new Set())}
-              title="Close"
-              style={{
-                position: "absolute",
-                top: "0.25rem",
-                right: "0.25rem",
-                zIndex: 1,
-              }}
-            >
-              &times;
-            </button>
-            <div className="multi-select-summary">
-              <h3 className="multi-select-title">
-                {checkedEntries.length} entries selected
-              </h3>
-              <div className="multi-select-stats-row">
-                <span className="multi-select-stat">
-                  Read: {readCount}/{checkedEntries.length}
-                </span>
-                <span className="multi-select-stat-sep">|</span>
-                <span className="multi-select-stat">
-                  In Library: {addedCount}/{checkedEntries.length}
-                </span>
-              </div>
-              {years.length > 0 && (
-                <div className="multi-select-year-range">
-                  Year range: {Math.min(...years)}&ndash;{Math.max(...years)}
-                </div>
-              )}
-              {Object.keys(sourceCount).length > 0 && (
-                <div className="multi-select-types">
-                  {Object.entries(sourceCount)
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([source, count]) => (
-                      <span key={source} className="multi-select-type-badge">
-                        {source}: {count}
-                      </span>
-                    ))}
-                </div>
-              )}
-              <p className="multi-select-hint">
-                Batch actions available via checkboxes
-              </p>
+        <div className="inbox-detail-content">
+          <div className="multi-select-summary">
+            <h3 className="multi-select-title">
+              {checkedEntries.length} entries selected
+            </h3>
+            <div className="multi-select-stats-row">
+              <span className="multi-select-stat">
+                Read: {readCount}/{checkedEntries.length}
+              </span>
+              <span className="multi-select-stat-sep">|</span>
+              <span className="multi-select-stat">
+                In Library: {addedCount}/{checkedEntries.length}
+              </span>
             </div>
+            {years.length > 0 && (
+              <div className="multi-select-year-range">
+                Year range: {Math.min(...years)}&ndash;{Math.max(...years)}
+              </div>
+            )}
+            {Object.keys(sourceCount).length > 0 && (
+              <div className="multi-select-types">
+                {Object.entries(sourceCount)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([source, count]) => (
+                    <span key={source} className="multi-select-type-badge">
+                      {source}: {count}
+                    </span>
+                  ))}
+              </div>
+            )}
+            <p className="multi-select-hint">
+              Batch actions available via checkboxes
+            </p>
           </div>
         </div>
       );
@@ -759,364 +734,242 @@ export default function Inbox({
       // ignore
     }
 
-    // Find index of current entry in the full result set for prev/next
-    const currentIdx = detailNavEntries.findIndex((entry) => entry.id === e.id);
-    const totalNav = detailNavEntries.length;
-    const hasPrev = currentIdx > 0;
-    const hasNext = currentIdx >= 0 && currentIdx < totalNav - 1;
-
-    const navToEntry = (idx: number) => {
-      if (idx >= 0 && idx < totalNav) {
-        const target = detailNavEntries[idx];
-        setDetailEntry(target);
-        setDetailTab("en");
-        // Highlight the row in the list (focus only, not checked)
-        setFocusedId(target.id);
-        // Update the page to include this entry
-        const pageIdx = entries.findIndex((en) => en.id === target.id);
-        if (pageIdx === -1) {
-          // Entry not on current page — jump to its page
-          const targetPage = Math.floor(idx / pageSize);
-          setCurrentPage(targetPage);
-        } else {
-          setFocusedId(target.id);
-          scrollToEntryId(target.id);
-        }
-      }
-    };
-
     return (
-      <div className="inbox-detail-panel">
-        {/* Navigation + actions toolbar */}
-        <div className="inbox-detail-toolbar">
-          <div className="inbox-detail-nav">
-            <button
-              className="btn btn-small"
-              disabled={!hasPrev}
-              onClick={() => navToEntry(currentIdx - 1)}
-              title="Previous paper"
-            >
-              &larr; Prev
-            </button>
-            <span className="inbox-detail-position">
-              {currentIdx >= 0 ? currentIdx + 1 : "?"} / {totalNav}
-            </span>
-            <button
-              className="btn btn-small"
-              disabled={!hasNext}
-              onClick={() => navToEntry(currentIdx + 1)}
-              title="Next paper"
-            >
-              Next &rarr;
-            </button>
-          </div>
-          <div className="inbox-detail-actions">
-            <span
-              className="inbox-detail-lib-action"
-              style={{
-                display: "inline-block",
-                minWidth: "100px",
-                textAlign: "center",
-              }}
-            >
-              {e.added_to_library ? (
-                <span
-                  className="entry-library-badge"
-                  style={{
-                    fontSize: "11px",
-                    padding: "4px 8px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: "100%",
-                    boxSizing: "border-box",
-                    lineHeight: "1.4",
-                  }}
-                >
-                  In Library
-                </span>
-              ) : (
+      <div className="inbox-detail-content">
+        {/* Title with inline translate */}
+        <div className="inbox-detail-title-section">
+          <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
+          {(() => {
+            const isTranslating = translatingIds.has(e.id);
+            const transError = translatingError[e.id];
+            if (!e.translated_title && !isTranslating && !transError) {
+              return (
                 <button
-                  className="btn btn-sm btn-primary"
-                  style={{
-                    width: "100%",
-                    boxSizing: "border-box",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "4px 8px",
-                    fontSize: "11px",
-                    lineHeight: "1.4",
-                  }}
+                  className="inbox-detail-translate-btn"
                   onClick={(ev) => {
                     ev.stopPropagation();
-                    handleAddToLibrary(e.id);
+                    handleTranslateTitle(e);
                   }}
-                  disabled={addingToLibraryId === e.id}
                 >
-                  {addingToLibraryId === e.id ? (
-                    <>
-                      <span className="inbox-add-spinner" />
-                      Adding...
-                    </>
-                  ) : (
-                    "+ Library"
-                  )}
+                  Translate
                 </button>
-              )}
-            </span>
-            <button
-              className="inbox-detail-close-btn"
-              onClick={() => setDetailEntry(null)}
-              title="Close"
-            >
-              &times;
-            </button>
-          </div>
-        </div>
-        <div className="inbox-detail-content">
-          {/* Title with inline translate */}
-          <div className="inbox-detail-title-section">
-            <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
-            {(() => {
-              const isTranslating = translatingIds.has(e.id);
-              const transError = translatingError[e.id];
-              if (!e.translated_title && !isTranslating && !transError) {
-                return (
-                  <button
-                    className="inbox-detail-translate-btn"
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      handleTranslateTitle(e);
-                    }}
-                  >
-                    Translate
-                  </button>
-                );
-              }
-              return null;
-            })()}
-            {(() => {
-              const isTranslating = translatingIds.has(e.id);
-              const transError = translatingError[e.id];
-              return (
-                <>
-                  {isTranslating && (
-                    <div className="inbox-detail-translate-status">
-                      <span className="inbox-translate-spinner" />
-                      <span className="inbox-translate-label">
-                        Translating...
-                      </span>
-                    </div>
-                  )}
-                  {transError && !isTranslating && (
-                    <div className="inbox-detail-translate-status inbox-translate-error">
-                      <span className="inbox-translate-label">
-                        {transError}
-                      </span>
-                      <button
-                        className="inbox-translate-retry-btn"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          handleTranslateTitle(e);
-                        }}
-                      >
-                        Retry
-                      </button>
-                      <button
-                        className="inbox-translate-dismiss-btn"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          handleDismissTranslateError(e.id);
-                        }}
-                      >
-                        &times;
-                      </button>
-                    </div>
-                  )}
-                  {e.translated_title && !isTranslating && (
-                    <div className="inbox-detail-translate-status">
-                      <span className="inbox-detail-translated-title">
-                        {e.translated_title}
-                      </span>
-                      <button
-                        className="inbox-detail-translate-btn"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          handleReTranslate(e);
-                        }}
-                      >
-                        Re-translate
-                      </button>
-                    </div>
-                  )}
-                </>
               );
-            })()}
-          </div>
-          {e.authors && (
-            <p className="inbox-detail-authors">
-              {e.authors.replace(/\n/g, "; ")}
-            </p>
-          )}
-          <div className="inbox-detail-meta">
-            {e.journal && <span>{e.journal}</span>}
-            {e.pub_year && <span>({e.pub_year})</span>}
-            {e.doi && (
-              <a
-                href={`https://doi.org/${e.doi}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inbox-detail-link"
-              >
-                DOI: {e.doi}
-              </a>
-            )}
-            {e.pmid && (
-              <a
-                href={`https://pubmed.ncbi.nlm.nih.gov/${e.pmid}/`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inbox-detail-link"
-              >
-                PMID: {e.pmid}
-              </a>
-            )}
-          </div>
-          {detailMatchedLabels.length > 0 && (
-            <div
-              className="inbox-detail-keywords"
-              style={{ marginBottom: "0.75rem" }}
-            >
-              {detailMatchedLabels.map((lb) => (
-                <span
-                  key={lb}
-                  className="inbox-detail-keyword"
-                  style={{
-                    background: "var(--bg-selected)",
-                    color: "var(--accent)",
-                  }}
-                >
-                  {lb}
-                </span>
-              ))}
-            </div>
-          )}
-          {e.keywords && (
-            <div className="inbox-detail-keywords">
-              {e.keywords.split("\n").map((kw) => (
-                <span key={kw} className="inbox-detail-keyword">
-                  {kw}
-                </span>
-              ))}
-            </div>
-          )}
-          {e.abstract && (
-            <div className="inbox-detail-abstract">
-              <div className="inbox-detail-abstract-header">
-                <h3>Abstract</h3>
-                {!e.translated_abstract &&
-                  abstractTranslatingId !== e.id &&
-                  !abstractTranslatingError && (
+            }
+            return null;
+          })()}
+          {(() => {
+            const isTranslating = translatingIds.has(e.id);
+            const transError = translatingError[e.id];
+            return (
+              <>
+                {isTranslating && (
+                  <div className="inbox-detail-translate-status">
+                    <span className="inbox-translate-spinner" />
+                    <span className="inbox-translate-label">
+                      Translating...
+                    </span>
+                  </div>
+                )}
+                {transError && !isTranslating && (
+                  <div className="inbox-detail-translate-status inbox-translate-error">
+                    <span className="inbox-translate-label">{transError}</span>
+                    <button
+                      className="inbox-translate-retry-btn"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        handleTranslateTitle(e);
+                      }}
+                    >
+                      Retry
+                    </button>
+                    <button
+                      className="inbox-translate-dismiss-btn"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        handleDismissTranslateError(e.id);
+                      }}
+                    >
+                      &times;
+                    </button>
+                  </div>
+                )}
+                {e.translated_title && !isTranslating && (
+                  <div className="inbox-detail-translate-status">
+                    <span className="inbox-detail-translated-title">
+                      {e.translated_title}
+                    </span>
                     <button
                       className="inbox-detail-translate-btn"
                       onClick={(ev) => {
                         ev.stopPropagation();
-                        handleTranslateAbstract(e);
+                        handleReTranslate(e);
                       }}
                     >
-                      Translate
+                      Re-translate
                     </button>
-                  )}
-                {e.translated_abstract && abstractTranslatingId !== e.id && (
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
+        {e.authors && (
+          <p className="inbox-detail-authors">
+            {e.authors.replace(/\n/g, "; ")}
+          </p>
+        )}
+        <div className="inbox-detail-meta">
+          {e.journal && <span>{e.journal}</span>}
+          {e.pub_year && <span>({e.pub_year})</span>}
+          {e.doi && (
+            <a
+              href={`https://doi.org/${e.doi}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inbox-detail-link"
+            >
+              DOI: {e.doi}
+            </a>
+          )}
+          {e.pmid && (
+            <a
+              href={`https://pubmed.ncbi.nlm.nih.gov/${e.pmid}/`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inbox-detail-link"
+            >
+              PMID: {e.pmid}
+            </a>
+          )}
+        </div>
+        {detailMatchedLabels.length > 0 && (
+          <div
+            className="inbox-detail-keywords"
+            style={{ marginBottom: "0.75rem" }}
+          >
+            {detailMatchedLabels.map((lb) => (
+              <span
+                key={lb}
+                className="inbox-detail-keyword"
+                style={{
+                  background: "var(--bg-selected)",
+                  color: "var(--accent)",
+                }}
+              >
+                {lb}
+              </span>
+            ))}
+          </div>
+        )}
+        {e.keywords && (
+          <div className="inbox-detail-keywords">
+            {e.keywords.split("\n").map((kw) => (
+              <span key={kw} className="inbox-detail-keyword">
+                {kw}
+              </span>
+            ))}
+          </div>
+        )}
+        {e.abstract && (
+          <div className="inbox-detail-abstract">
+            <div className="inbox-detail-abstract-header">
+              <h3>Abstract</h3>
+              {!e.translated_abstract &&
+                abstractTranslatingId !== e.id &&
+                !abstractTranslatingError && (
                   <button
                     className="inbox-detail-translate-btn"
                     onClick={(ev) => {
                       ev.stopPropagation();
-                      handleReTranslateAbstract(e);
+                      handleTranslateAbstract(e);
                     }}
                   >
-                    Re-translate
+                    Translate
                   </button>
                 )}
-              </div>
-              <div className="inbox-detail-abstract-tabs">
+              {e.translated_abstract && abstractTranslatingId !== e.id && (
                 <button
-                  className={`inbox-detail-tab ${detailTab === "en" ? "inbox-detail-tab-active" : ""}`}
-                  onClick={() => setDetailTab("en")}
-                >
-                  English
-                </button>
-                <button
-                  className={`inbox-detail-tab ${detailTab === "zh" ? "inbox-detail-tab-active" : ""}`}
-                  onClick={() => {
-                    if (!e.translated_abstract) {
-                      handleTranslateAbstract(e);
-                    }
-                    setDetailTab("zh");
+                  className="inbox-detail-translate-btn"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    handleReTranslateAbstract(e);
                   }}
                 >
-                  Chinese
+                  Re-translate
                 </button>
+              )}
+            </div>
+            <div className="inbox-detail-abstract-tabs">
+              <button
+                className={`inbox-detail-tab ${detailTab === "en" ? "inbox-detail-tab-active" : ""}`}
+                onClick={() => setDetailTab("en")}
+              >
+                English
+              </button>
+              <button
+                className={`inbox-detail-tab ${detailTab === "zh" ? "inbox-detail-tab-active" : ""}`}
+                onClick={() => {
+                  if (!e.translated_abstract) {
+                    handleTranslateAbstract(e);
+                  }
+                  setDetailTab("zh");
+                }}
+              >
+                Chinese
+              </button>
+            </div>
+            {detailTab === "en" && (
+              <div className="inbox-detail-abstract-content">
+                <p>{e.abstract}</p>
               </div>
-              {detailTab === "en" && (
-                <div className="inbox-detail-abstract-content">
-                  <p>{e.abstract}</p>
-                </div>
-              )}
-              {detailTab === "zh" && (
-                <div className="inbox-detail-abstract-content">
-                  {e.translated_abstract ? (
-                    <p>{e.translated_abstract}</p>
-                  ) : abstractTranslatingId === e.id ? (
-                    <div className="inbox-detail-translate-status">
-                      <span className="inbox-translate-spinner" />
-                      <span className="inbox-translate-label">
-                        Translating...
-                      </span>
-                    </div>
-                  ) : abstractTranslatingError ? (
-                    <div className="inbox-detail-translate-status inbox-translate-error">
-                      <span className="inbox-translate-label">
-                        {abstractTranslatingError}
-                      </span>
-                      <button
-                        className="inbox-translate-retry-btn"
-                        onClick={() => handleTranslateAbstract(e)}
-                      >
-                        Retry
-                      </button>
-                      <button
-                        className="inbox-translate-dismiss-btn"
-                        onClick={handleDismissAbstractError}
-                      >
-                        &times;
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="inbox-detail-translating">
-                      Click "Translate" above to translate abstract
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-          {e.urls && (
-            <div className="inbox-detail-urls">
-              {e.urls.split("\n").map((url) => (
-                <a
-                  key={url}
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {url}
-                </a>
-              ))}
-            </div>
-          )}
-        </div>
+            )}
+            {detailTab === "zh" && (
+              <div className="inbox-detail-abstract-content">
+                {e.translated_abstract ? (
+                  <p>{e.translated_abstract}</p>
+                ) : abstractTranslatingId === e.id ? (
+                  <div className="inbox-detail-translate-status">
+                    <span className="inbox-translate-spinner" />
+                    <span className="inbox-translate-label">
+                      Translating...
+                    </span>
+                  </div>
+                ) : abstractTranslatingError ? (
+                  <div className="inbox-detail-translate-status inbox-translate-error">
+                    <span className="inbox-translate-label">
+                      {abstractTranslatingError}
+                    </span>
+                    <button
+                      className="inbox-translate-retry-btn"
+                      onClick={() => handleTranslateAbstract(e)}
+                    >
+                      Retry
+                    </button>
+                    <button
+                      className="inbox-translate-dismiss-btn"
+                      onClick={handleDismissAbstractError}
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ) : (
+                  <p className="inbox-detail-translating">
+                    Click "Translate" above to translate abstract
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {e.urls && (
+          <div className="inbox-detail-urls">
+            {e.urls.split("\n").map((url) => (
+              <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+                {url}
+              </a>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -1226,476 +1079,477 @@ export default function Inbox({
         </div>
       </div>
 
-      <div
-        className={
-          detailEntry || selectedIds.size > 1
-            ? `inbox-split-layout inbox-split-${previewPanelPos}`
-            : ""
-        }
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          className={
-            detailEntry || selectedIds.size > 1 ? "inbox-list-panel" : ""
-          }
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            minHeight: 0,
-            overflow: "hidden",
-          }}
-        >
-          {/* Pagination (top) */}
-          {!loading && total > 0 && (
-            <div className="inbox-pagination-bar">
-              <div className="inbox-page-size-selector">
-                <span className="inbox-page-size-label">Show</span>
-                <select
-                  className="form-input inbox-page-size-select"
-                  value={String(pageSize)}
-                  onChange={(e) => {
-                    const newSize = Number(e.target.value);
-                    onPageSizeChange(newSize);
-                    setCurrentPage(0);
-                  }}
-                >
-                  {PAGE_SIZE_OPTIONS.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <span className="inbox-status-count">
-                {currentPage * pageSize + 1}–
-                {Math.min((currentPage + 1) * pageSize, total)} of {total}
-              </span>
-              <div className="inbox-pagination">
-                <button
-                  className="btn btn-small"
-                  disabled={currentPage <= 0}
-                  onClick={() => {
-                    pendingPageNavRef.current = -2;
-                    setCurrentPage((p) => Math.max(0, p - 1));
-                  }}
-                >
-                  &larr; Prev
-                </button>
-                {pageInput !== null ? (
-                  <input
-                    className="library-table-page-input"
-                    type="text"
-                    value={pageInput}
-                    onChange={(e) => setPageInput(e.target.value)}
-                    onBlur={(e) => {
-                      const p = parseInt(e.target.value, 10);
-                      const maxPage = Math.max(1, Math.ceil(total / pageSize));
-                      if (!isNaN(p) && p >= 1 && p <= maxPage) {
-                        pendingPageNavRef.current = -2;
-                        setCurrentPage(p - 1);
-                      }
-                      setPageInput(null);
+      <SplitDetailLayout
+        panelPos={previewPanelPos}
+        panelSize={previewPanelSize}
+        onPanelSizeChange={onPreviewPanelSizeChange!}
+        detailVisible={!!detailEntry || selectedIds.size > 1}
+        onToggleDetail={handleToggleDetail}
+        list={
+          <>
+            {/* Pagination (top) */}
+            {!loading && total > 0 && (
+              <div className="inbox-pagination-bar">
+                <div className="inbox-page-size-selector">
+                  <span className="inbox-page-size-label">Show</span>
+                  <select
+                    className="form-input inbox-page-size-select"
+                    value={String(pageSize)}
+                    onChange={(e) => {
+                      const newSize = Number(e.target.value);
+                      onPageSizeChange(newSize);
+                      setCurrentPage(0);
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        (e.target as HTMLInputElement).blur();
-                      }
-                      if (e.key === "Escape") {
-                        setPageInput(null);
-                      }
-                    }}
-                    autoFocus
-                  />
-                ) : (
-                  <span
-                    className="library-table-page-text"
-                    onClick={() => setPageInput(String(currentPage + 1))}
-                    title="Click to jump to page"
                   >
-                    {currentPage + 1}
-                  </span>
-                )}
-                <span className="library-table-page-info">
-                  / {Math.max(1, Math.ceil(total / pageSize))}
+                    {PAGE_SIZE_OPTIONS.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <span className="inbox-status-count">
+                  {currentPage * pageSize + 1}–
+                  {Math.min((currentPage + 1) * pageSize, total)} of {total}
                 </span>
-                <button
-                  className="btn btn-small"
-                  disabled={currentPage >= Math.ceil(total / pageSize) - 1}
-                  onClick={() => {
-                    pendingPageNavRef.current = -2;
-                    setCurrentPage((p) => p + 1);
-                  }}
-                >
-                  Next &rarr;
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Loading state: spinner while backend warms up or entries are fetched */}
-          {(loading || !storeLoaded) && (
-            <div className="inbox-loading-container">
-              <div className="inbox-loading-animation">
-                <div className="inbox-loading-spinner">
-                  <div className="inbox-spinner-ring" />
-                </div>
-                <div className="inbox-loading-text">Loading inbox data...</div>
-              </div>
-            </div>
-          )}
-
-          {/* Entries list */}
-          {!loading && (
-            <div className="inbox-entries-list" ref={entriesListRef}>
-              {entries.length === 0 ? (
-                <div
-                  className="empty-state"
-                  style={{ padding: "2rem", textAlign: "center" }}
-                >
-                  {searchQuery ? (
-                    <>
-                      <p
-                        style={{
-                          fontSize: "14px",
-                          color: "var(--text-secondary)",
-                          marginBottom: "0.5rem",
-                        }}
-                      >
-                        No results for "<strong>{searchQuery}</strong>"
-                      </p>
-                      <p
-                        style={{ fontSize: "12px", color: "var(--text-muted)" }}
-                      >
-                        Try a different search term
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <p
-                        style={{
-                          fontSize: "14px",
-                          color: "var(--text-secondary)",
-                          marginBottom: "0.5rem",
-                        }}
-                      >
-                        No papers in inbox
-                      </p>
-                      <p
-                        style={{ fontSize: "12px", color: "var(--text-muted)" }}
-                      >
-                        Define rules and click "Fetch" to scan PubMed
-                      </p>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <table className="library-table inbox-table">
-                  <thead>
-                    <tr>
-                      <th className="library-table-th-check">
-                        <input
-                          type="checkbox"
-                          className="table-checkbox"
-                          checked={allSelected}
-                          ref={(el) => {
-                            if (el) el.indeterminate = someSelected;
-                          }}
-                          onChange={toggleSelectAll}
-                        />
-                      </th>
-                      <th className="library-table-th-title">Title</th>
-                      <th className="library-table-th">Authors</th>
-                      <th className="library-table-th">Journal</th>
-                      <th className="library-table-th-numeric">Year</th>
-                      <th className="library-table-th-labels">Labels</th>
-                      <th className="library-table-th-numeric">Added</th>
-                      <th className="library-table-th">Source</th>
-                      <th className="library-table-th-numeric">#</th>
-                      <th className="library-table-th-actions">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {entries.map((entry) => {
-                      const isUnread = !entry.is_read;
-                      const isSelected = selectedIds.has(entry.id);
-                      const isActLoading = actionLoading === entry.id;
-                      const isTranslating = translatingIds.has(entry.id);
-                      const isPending = pendingTranslateIds.has(entry.id);
-                      const transError = translatingError[entry.id];
-
-                      // Resolve matched rule labels
-                      let matchedRules: InboxRule[] = [];
-                      try {
-                        const ids: number[] = JSON.parse(
-                          entry.matched_rule_ids || "[]",
+                <div className="inbox-pagination">
+                  <button
+                    className="btn btn-small"
+                    disabled={currentPage <= 0}
+                    onClick={() => {
+                      pendingPageNavRef.current = -2;
+                      setCurrentPage((p) => Math.max(0, p - 1));
+                    }}
+                  >
+                    &larr; Prev
+                  </button>
+                  {pageInput !== null ? (
+                    <input
+                      className="library-table-page-input"
+                      type="text"
+                      value={pageInput}
+                      onChange={(e) => setPageInput(e.target.value)}
+                      onBlur={(e) => {
+                        const p = parseInt(e.target.value, 10);
+                        const maxPage = Math.max(
+                          1,
+                          Math.ceil(total / pageSize),
                         );
-                        matchedRules = rules.filter((r) => ids.includes(r.id));
-                      } catch {
-                        // ignore
-                      }
-                      const matchedLabels = [
-                        ...new Set(
-                          matchedRules.map((r) => r.label_name).filter(Boolean),
-                        ),
-                      ];
+                        if (!isNaN(p) && p >= 1 && p <= maxPage) {
+                          pendingPageNavRef.current = -2;
+                          setCurrentPage(p - 1);
+                        }
+                        setPageInput(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          (e.target as HTMLInputElement).blur();
+                        }
+                        if (e.key === "Escape") {
+                          setPageInput(null);
+                        }
+                      }}
+                      autoFocus
+                    />
+                  ) : (
+                    <span
+                      className="library-table-page-text"
+                      onClick={() => setPageInput(String(currentPage + 1))}
+                      title="Click to jump to page"
+                    >
+                      {currentPage + 1}
+                    </span>
+                  )}
+                  <span className="library-table-page-info">
+                    / {Math.max(1, Math.ceil(total / pageSize))}
+                  </span>
+                  <button
+                    className="btn btn-small"
+                    disabled={currentPage >= Math.ceil(total / pageSize) - 1}
+                    onClick={() => {
+                      pendingPageNavRef.current = -2;
+                      setCurrentPage((p) => p + 1);
+                    }}
+                  >
+                    Next &rarr;
+                  </button>
+                </div>
+              </div>
+            )}
 
-                      return (
-                        <tr
-                          key={entry.id}
-                          data-entry-id={entry.id}
-                          className={`library-table-row ${isSelected ? "checked" : ""} ${focusedId === entry.id ? "inbox-row-focused" : ""}`}
-                          onClick={() => {
-                            if (!entry.is_read) {
-                              handleMarkRead(entry.id);
-                            }
-                            setDetailEntry(entry);
-                            setFocusedId(entry.id);
-                            setDetailTab("en");
-                            loadDetailNav();
+            {/* Loading state: spinner while backend warms up or entries are fetched */}
+            {(loading || !storeLoaded) && (
+              <div className="inbox-loading-container">
+                <div className="inbox-loading-animation">
+                  <div className="inbox-loading-spinner">
+                    <div className="inbox-spinner-ring" />
+                  </div>
+                  <div className="inbox-loading-text">
+                    Loading inbox data...
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Entries list */}
+            {!loading && (
+              <div className="inbox-entries-list" ref={entriesListRef}>
+                {entries.length === 0 ? (
+                  <div
+                    className="empty-state"
+                    style={{ padding: "2rem", textAlign: "center" }}
+                  >
+                    {searchQuery ? (
+                      <>
+                        <p
+                          style={{
+                            fontSize: "14px",
+                            color: "var(--text-secondary)",
+                            marginBottom: "0.5rem",
                           }}
                         >
-                          {/* Checkbox */}
-                          <td
-                            className="library-table-td-check"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <input
-                              type="checkbox"
-                              className="table-checkbox"
-                              checked={isSelected}
-                              onChange={() => toggleSelect(entry.id)}
-                              onClick={(e) => e.stopPropagation()}
-                            />
-                          </td>
+                          No results for "<strong>{searchQuery}</strong>"
+                        </p>
+                        <p
+                          style={{
+                            fontSize: "12px",
+                            color: "var(--text-muted)",
+                          }}
+                        >
+                          Try a different search term
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p
+                          style={{
+                            fontSize: "14px",
+                            color: "var(--text-secondary)",
+                            marginBottom: "0.5rem",
+                          }}
+                        >
+                          No papers in inbox
+                        </p>
+                        <p
+                          style={{
+                            fontSize: "12px",
+                            color: "var(--text-muted)",
+                          }}
+                        >
+                          Define rules and click "Fetch" to scan PubMed
+                        </p>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <table className="library-table inbox-table">
+                    <thead>
+                      <tr>
+                        <th className="library-table-th-check">
+                          <input
+                            type="checkbox"
+                            className="table-checkbox"
+                            checked={allSelected}
+                            ref={(el) => {
+                              if (el) el.indeterminate = someSelected;
+                            }}
+                            onChange={toggleSelectAll}
+                          />
+                        </th>
+                        <th className="library-table-th-title">Title</th>
+                        <th className="library-table-th">Authors</th>
+                        <th className="library-table-th">Journal</th>
+                        <th className="library-table-th-numeric">Year</th>
+                        <th className="library-table-th-labels">Labels</th>
+                        <th className="library-table-th-numeric">Added</th>
+                        <th className="library-table-th">Source</th>
+                        <th className="library-table-th-numeric">#</th>
+                        <th className="library-table-th-actions">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {entries.map((entry) => {
+                        const isUnread = !entry.is_read;
+                        const isSelected = selectedIds.has(entry.id);
+                        const isActLoading = actionLoading === entry.id;
+                        const isTranslating = translatingIds.has(entry.id);
+                        const isPending = pendingTranslateIds.has(entry.id);
+                        const transError = translatingError[entry.id];
 
-                          {/* Title */}
-                          <td className="library-table-td-title">
-                            <span className="inbox-title-row">
-                              {isUnread && (
-                                <span
-                                  className="inbox-title-dot"
-                                  title="Unread"
-                                >
-                                  ●
-                                </span>
-                              )}
-                              <span
-                                className={`library-table-title-text ${isUnread ? "inbox-title-unread" : ""}`}
-                              >
-                                {highlightMatch(
-                                  entry.title || "Untitled",
-                                  searchQuery,
+                        // Resolve matched rule labels
+                        let matchedRules: InboxRule[] = [];
+                        try {
+                          const ids: number[] = JSON.parse(
+                            entry.matched_rule_ids || "[]",
+                          );
+                          matchedRules = rules.filter((r) =>
+                            ids.includes(r.id),
+                          );
+                        } catch {
+                          // ignore
+                        }
+                        const matchedLabels = [
+                          ...new Set(
+                            matchedRules
+                              .map((r) => r.label_name)
+                              .filter(Boolean),
+                          ),
+                        ];
+
+                        return (
+                          <tr
+                            key={entry.id}
+                            data-entry-id={entry.id}
+                            className={`library-table-row ${isSelected ? "checked" : ""} ${focusedId === entry.id ? "inbox-row-focused" : ""}`}
+                            onClick={() => {
+                              if (!entry.is_read) {
+                                handleMarkRead(entry.id);
+                              }
+                              setDetailEntry(entry);
+                              setFocusedId(entry.id);
+                              setDetailTab("en");
+                              loadDetailNav();
+                            }}
+                          >
+                            {/* Checkbox */}
+                            <td
+                              className="library-table-td-check"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="checkbox"
+                                className="table-checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelect(entry.id)}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            </td>
+
+                            {/* Title */}
+                            <td className="library-table-td-title">
+                              <span className="inbox-title-row">
+                                {isUnread && (
+                                  <span
+                                    className="inbox-title-dot"
+                                    title="Unread"
+                                  >
+                                    ●
+                                  </span>
                                 )}
+                                <span
+                                  className={`library-table-title-text ${isUnread ? "inbox-title-unread" : ""}`}
+                                >
+                                  {highlightMatch(
+                                    entry.title || "Untitled",
+                                    searchQuery,
+                                  )}
+                                </span>
+                                {!entry.translated_title &&
+                                  !isTranslating &&
+                                  !isPending &&
+                                  !transError && (
+                                    <button
+                                      className="inbox-title-translate-btn"
+                                      title="Translate title"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleTranslateTitle(entry);
+                                      }}
+                                    >
+                                      Translate
+                                    </button>
+                                  )}
                               </span>
-                              {!entry.translated_title &&
-                                !isTranslating &&
-                                !isPending &&
-                                !transError && (
+
+                              {/* Translation: waiting */}
+                              {isPending && !isTranslating && (
+                                <div className="inbox-translate-status">
+                                  <span className="inbox-translate-label inbox-translate-waiting">
+                                    Waiting...
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Translation: loading */}
+                              {isTranslating && (
+                                <div className="inbox-translate-status">
+                                  <span className="inbox-translate-spinner" />
+                                  <span className="inbox-translate-label">
+                                    Translating...
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Translation: error */}
+                              {transError && !isTranslating && (
+                                <div className="inbox-translate-status inbox-translate-error">
+                                  <span className="inbox-translate-label">
+                                    {transError}
+                                  </span>
                                   <button
-                                    className="inbox-title-translate-btn"
-                                    title="Translate title"
+                                    className="inbox-translate-retry-btn"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       handleTranslateTitle(entry);
                                     }}
+                                    title="Retry"
                                   >
-                                    Translate
+                                    Retry
                                   </button>
-                                )}
-                            </span>
+                                  <button
+                                    className="inbox-translate-dismiss-btn"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDismissTranslateError(entry.id);
+                                    }}
+                                    title="Dismiss"
+                                  >
+                                    &times;
+                                  </button>
+                                </div>
+                              )}
 
-                            {/* Translation: waiting */}
-                            {isPending && !isTranslating && (
-                              <div className="inbox-translate-status">
-                                <span className="inbox-translate-label inbox-translate-waiting">
-                                  Waiting...
-                                </span>
-                              </div>
-                            )}
-
-                            {/* Translation: loading */}
-                            {isTranslating && (
-                              <div className="inbox-translate-status">
-                                <span className="inbox-translate-spinner" />
-                                <span className="inbox-translate-label">
-                                  Translating...
-                                </span>
-                              </div>
-                            )}
-
-                            {/* Translation: error */}
-                            {transError && !isTranslating && (
-                              <div className="inbox-translate-status inbox-translate-error">
-                                <span className="inbox-translate-label">
-                                  {transError}
-                                </span>
-                                <button
-                                  className="inbox-translate-retry-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleTranslateTitle(entry);
-                                  }}
-                                  title="Retry"
-                                >
-                                  Retry
-                                </button>
-                                <button
-                                  className="inbox-translate-dismiss-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDismissTranslateError(entry.id);
-                                  }}
-                                  title="Dismiss"
-                                >
-                                  &times;
-                                </button>
-                              </div>
-                            )}
-
-                            {/* Translation: result */}
-                            {entry.translated_title && !isTranslating && (
-                              <span className="inbox-translated-row">
-                                <span className="inbox-translated-text">
-                                  <span className="library-table-title-translated">
-                                    {highlightMatch(
-                                      entry.translated_title,
-                                      searchQuery,
-                                    )}
+                              {/* Translation: result */}
+                              {entry.translated_title && !isTranslating && (
+                                <span className="inbox-translated-row">
+                                  <span className="inbox-translated-text">
+                                    <span className="library-table-title-translated">
+                                      {highlightMatch(
+                                        entry.translated_title,
+                                        searchQuery,
+                                      )}
+                                    </span>
                                   </span>
+                                  <button
+                                    className="inbox-title-translate-btn"
+                                    title="Re-translate title"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleReTranslate(entry);
+                                    }}
+                                  >
+                                    Re-translate
+                                  </button>
                                 </span>
+                              )}
+                            </td>
+
+                            {/* Authors */}
+                            <td className="library-table-td">
+                              {entry.authors
+                                ? highlightMatch(
+                                    entry.authors.split("\n")[0],
+                                    searchQuery,
+                                  )
+                                : ""}
+                            </td>
+
+                            {/* Journal */}
+                            <td className="library-table-td">
+                              {entry.journal
+                                ? highlightMatch(entry.journal, searchQuery)
+                                : ""}
+                            </td>
+
+                            {/* Year */}
+                            <td className="library-table-td library-table-td-numeric">
+                              {entry.pub_year || ""}
+                            </td>
+
+                            {/* Labels */}
+                            <td className="library-table-td-labels">
+                              {matchedLabels.slice(0, 3).map((lb) => (
+                                <span key={lb} className="item-label-badge">
+                                  {lb}
+                                </span>
+                              ))}
+                            </td>
+
+                            {/* Added time */}
+                            <td className="library-table-td library-table-td-numeric">
+                              {formatDate(entry.created_at)}
+                            </td>
+
+                            {/* Source file */}
+                            <td className="library-table-td">
+                              {entry.source || ""}
+                            </td>
+
+                            {/* Article index within source */}
+                            <td className="library-table-td library-table-td-numeric">
+                              {entry.source_seq || ""}
+                            </td>
+
+                            {/* Actions */}
+                            <td
+                              className="library-table-td-actions"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {entry.is_read ? (
                                 <button
-                                  className="inbox-title-translate-btn"
-                                  title="Re-translate title"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleReTranslate(entry);
-                                  }}
+                                  className="btn btn-sm btn-outline"
+                                  onClick={() => handleRestore(entry.id)}
+                                  disabled={isActLoading}
+                                  title="Mark as unread"
                                 >
-                                  Re-translate
+                                  Unread
                                 </button>
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Authors */}
-                          <td className="library-table-td">
-                            {entry.authors
-                              ? highlightMatch(
-                                  entry.authors.split("\n")[0],
-                                  searchQuery,
-                                )
-                              : ""}
-                          </td>
-
-                          {/* Journal */}
-                          <td className="library-table-td">
-                            {entry.journal
-                              ? highlightMatch(entry.journal, searchQuery)
-                              : ""}
-                          </td>
-
-                          {/* Year */}
-                          <td className="library-table-td library-table-td-numeric">
-                            {entry.pub_year || ""}
-                          </td>
-
-                          {/* Labels */}
-                          <td className="library-table-td-labels">
-                            {matchedLabels.slice(0, 3).map((lb) => (
-                              <span key={lb} className="item-label-badge">
-                                {lb}
-                              </span>
-                            ))}
-                          </td>
-
-                          {/* Added time */}
-                          <td className="library-table-td library-table-td-numeric">
-                            {formatDate(entry.created_at)}
-                          </td>
-
-                          {/* Source file */}
-                          <td className="library-table-td">
-                            {entry.source || ""}
-                          </td>
-
-                          {/* Article index within source */}
-                          <td className="library-table-td library-table-td-numeric">
-                            {entry.source_seq || ""}
-                          </td>
-
-                          {/* Actions */}
-                          <td
-                            className="library-table-td-actions"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {entry.is_read ? (
-                              <button
-                                className="btn btn-sm btn-outline"
-                                onClick={() => handleRestore(entry.id)}
-                                disabled={isActLoading}
-                                title="Mark as unread"
-                              >
-                                Unread
-                              </button>
-                            ) : (
-                              <button
-                                className="btn btn-sm btn-outline"
-                                onClick={() => handleMarkRead(entry.id)}
-                                disabled={isActLoading}
-                                title="Mark as read"
-                              >
-                                Read
-                              </button>
-                            )}
-                            {!entry.added_to_library ? (
-                              <button
-                                className="btn btn-sm btn-primary"
-                                onClick={() => handleAddToLibrary(entry.id)}
-                                disabled={addingToLibraryId === entry.id}
-                                title="Add to library"
-                              >
-                                {addingToLibraryId === entry.id ? (
-                                  <>
-                                    {" "}
-                                    <span className="inbox-add-spinner" />{" "}
-                                    Adding
-                                  </>
-                                ) : (
-                                  "+ Library"
-                                )}
-                              </button>
-                            ) : (
-                              <button
-                                className="btn btn-sm btn-outline"
-                                onClick={() => {
-                                  if (onLocateInLibrary && entry.library_key) {
-                                    onLocateInLibrary(entry.library_key);
-                                  }
-                                }}
-                                title="Locate in library"
-                              >
-                                Locate
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
-        </div>
-
-        {(detailEntry || selectedIds.size > 1) && renderDetailView()}
-      </div>
+                              ) : (
+                                <button
+                                  className="btn btn-sm btn-outline"
+                                  onClick={() => handleMarkRead(entry.id)}
+                                  disabled={isActLoading}
+                                  title="Mark as read"
+                                >
+                                  Read
+                                </button>
+                              )}
+                              {!entry.added_to_library ? (
+                                <button
+                                  className="btn btn-sm btn-primary"
+                                  onClick={() => handleAddToLibrary(entry.id)}
+                                  disabled={addingToLibraryId === entry.id}
+                                  title="Add to library"
+                                >
+                                  {addingToLibraryId === entry.id ? (
+                                    <>
+                                      {" "}
+                                      <span className="inbox-add-spinner" />{" "}
+                                      Adding
+                                    </>
+                                  ) : (
+                                    "+ Library"
+                                  )}
+                                </button>
+                              ) : (
+                                <button
+                                  className="btn btn-sm btn-outline"
+                                  onClick={() => {
+                                    if (
+                                      onLocateInLibrary &&
+                                      entry.library_key
+                                    ) {
+                                      onLocateInLibrary(entry.library_key);
+                                    }
+                                  }}
+                                  title="Locate in library"
+                                >
+                                  Locate
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+          </>
+        }
+        detail={renderDetailView()}
+      />
 
       {showFetchDialog && (
         <FetchDialog
