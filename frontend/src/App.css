@@ -96,6 +96,61 @@ body,
     height: 100%;
 }
 
+/* ===== Top Header (logo + search, above tabs) ===== */
+.app-top-header {
+    display: flex;
+    align-items: center;
+    height: 44px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    flex-shrink: 0;
+    gap: 8px;
+}
+
+.app-top-header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.app-logo-icon {
+    display: block;
+    flex-shrink: 0;
+    border-radius: 4px;
+}
+
+.app-top-header-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.app-top-header-center {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+}
+
+.app-top-header-right {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.app-top-header-search {
+    width: 33.33vw;
+    min-width: 200px;
+    max-width: 500px;
+}
+
+.app-top-header-search .search-bar {
+    width: 100%;
+}
+
 /* ===== Tab Bar (top of window) ===== */
 .app-tab-bar {
     display: flex;
@@ -357,21 +412,6 @@ body,
     flex: 0 0 auto;
 }
 
-.library-top-bar-center {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 1 1 auto;
-    padding: 0 16px;
-}
-
-.library-top-bar-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 0 0 auto;
-}
-
 .label-include-sub-toggle {
     display: inline-flex;
     align-items: center;
@@ -398,11 +438,6 @@ body,
 
 .dialog > .dialog-actions {
     padding: 12px 16px;
-}
-
-.library-top-bar-search {
-    max-width: 400px;
-    width: 100%;
 }
 
 .library-title {

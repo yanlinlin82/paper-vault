@@ -46,7 +46,6 @@ interface Props {
   onFilesAttached?: () => void;
   loading: boolean;
   style?: CSSProperties;
-  showTranslation?: boolean;
   showTrashActions?: boolean;
   checkedKeys?: Set<string>;
   onCheckChange?: (keys: Set<string>) => void;
@@ -138,7 +137,6 @@ export default function PaperList({
   onFilesAttached,
   loading,
   style,
-  showTranslation,
   showTrashActions,
   checkedKeys,
   onCheckChange,
