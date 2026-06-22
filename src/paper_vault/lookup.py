@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import urllib.error
 import urllib.request
 from typing import Any
 from xml.etree import ElementTree
@@ -167,11 +168,36 @@ def _clean_text(text: str) -> str:
 
 
 def lookup_doi(doi: str) -> BibEntry:
-    """Look up a DOI via CrossRef and return a BibEntry."""
-    url = CROSSREF_API.format(doi=urllib.request.quote(doi, safe=""))
-    data = fetch_json(url)
-    message = data.get("message", {})
-    return _crossref_message_to_entry(message)
+    """Look up a DOI via CrossRef and return a BibEntry.
+
+    If the DOI has a version suffix (e.g. ``v1``, ``v2``) and the
+    lookup fails, automatically retry without the version suffix.
+    This handles cases where CrossRef indexes the base DOI but not
+    the versioned one.
+    """
+    last_error: Exception | None = None
+    for attempt_doi in _doi_without_version(doi):
+        try:
+            url = CROSSREF_API.format(doi=urllib.request.quote(attempt_doi, safe=""))
+            data = fetch_json(url)
+            message = data.get("message", {})
+            return _crossref_message_to_entry(message)
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            continue
+    raise last_error  # type: ignore[misc]
+
+
+def _doi_without_version(doi: str) -> list[str]:
+    """Return a list of DOI variants without version suffix.
+
+    ``10.64898/2026.05.30.728980v2`` → ``["10.64898/2026.05.30.728980v2",
+    "10.64898/2026.05.30.728980"]``
+    """
+    m = re.match(r"^(10\.\d{4,}/.+?)(v\d+)$", doi)
+    if m:
+        return [doi, m.group(1)]
+    return [doi]
 
 
 # ── arXiv ─────────────────────────────────────────────────────────
