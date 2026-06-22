@@ -1424,6 +1424,7 @@ class FetchInboxRequest(BaseModel):
     date_from: str | None = None
     date_to: str | None = None
     rule_ids: list[int] | None = None
+    force_rescan: bool = False
 
 
 @app.post("/api/inbox/fetch")
@@ -1506,7 +1507,7 @@ def inbox_fetch(data: FetchInboxRequest):
                 since_days=data.since_days,
                 date_from=data.date_from,
                 date_to=data.date_to,
-                force_rescan=False,
+                force_rescan=data.force_rescan,
                 log_callback=log_callback,
                 rule_hash=rule_hash,
             )

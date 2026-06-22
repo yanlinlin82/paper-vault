@@ -727,6 +727,7 @@ export async function inboxFetch(data?: {
   date_from?: string | null;
   date_to?: string | null;
   rule_ids?: number[];
+  force_rescan?: boolean;
 }): Promise<{ success: boolean; task_id: string }> {
   const res = await fetch(`${BASE}/inbox/fetch`, {
     method: "POST",
@@ -736,6 +737,7 @@ export async function inboxFetch(data?: {
       date_from: data?.date_from ?? null,
       date_to: data?.date_to ?? null,
       rule_ids: data?.rule_ids ?? null,
+      force_rescan: data?.force_rescan ?? false,
     }),
   });
   if (!res.ok) {

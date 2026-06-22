@@ -608,7 +608,8 @@ export default function Inbox({
       const da = String(d.getDate()).padStart(2, "0");
       const h = String(d.getHours()).padStart(2, "0");
       const mi = String(d.getMinutes()).padStart(2, "0");
-      return `${y}-${mo}-${da} ${h}:${mi}`;
+      const s = String(d.getSeconds()).padStart(2, "0");
+      return `${y}-${mo}-${da} ${h}:${mi}:${s}`;
     } catch {
       return dateStr;
     }
@@ -1291,7 +1292,9 @@ export default function Inbox({
                       <th className="library-table-th">Journal</th>
                       <th className="library-table-th-numeric">Year</th>
                       <th className="library-table-th-labels">Labels</th>
-                      <th className="library-table-th-numeric">Scanned</th>
+                      <th className="library-table-th-numeric">Added</th>
+                      <th className="library-table-th">Source</th>
+                      <th className="library-table-th-numeric">#</th>
                       <th className="library-table-th-actions">Actions</th>
                     </tr>
                   </thead>
@@ -1489,9 +1492,19 @@ export default function Inbox({
                             ))}
                           </td>
 
-                          {/* Scanned time */}
+                          {/* Added time */}
                           <td className="library-table-td library-table-td-numeric">
                             {formatDate(entry.created_at)}
+                          </td>
+
+                          {/* Source file */}
+                          <td className="library-table-td">
+                            {entry.source || ""}
+                          </td>
+
+                          {/* Article index within source */}
+                          <td className="library-table-td library-table-td-numeric">
+                            {entry.source_seq || ""}
                           </td>
 
                           {/* Actions */}
