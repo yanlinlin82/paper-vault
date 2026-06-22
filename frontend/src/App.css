@@ -1031,7 +1031,7 @@ body,
     width: 6px;
     cursor: col-resize;
     background: var(--border-color);
-    opacity: 0.3;
+    opacity: 0.55;
     position: relative;
     z-index: 1;
     transition:
@@ -1045,7 +1045,7 @@ body,
     height: 6px;
     cursor: row-resize;
     background: var(--border-color);
-    opacity: 0.3;
+    opacity: 0.55;
     margin: -1px 0;
 }
 

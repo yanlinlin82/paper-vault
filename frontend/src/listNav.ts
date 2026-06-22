@@ -1,0 +1,74 @@
+/**
+ * Shared keyboard navigation logic for list views (PaperList, Inbox).
+ *
+ * Both views trigger a page change when crossing a page boundary. The caller
+ * is responsible for handling post-page-load focus via the returned action.
+ */
+
+export type PageNavAction =
+  | { type: "same-page"; newKey: string | number }
+  | { type: "page-up" }
+  | { type: "page-down" }
+  | { type: "open"; key: string | number }
+  | { type: "none" };
+
+export interface ListNavContext<T> {
+  items: T[];
+  getKey: (item: T) => string | number;
+  focusedKey: string | number | null;
+  currentPage: number;
+  pageSize: number;
+  total: number;
+}
+
+export function computeListNavAction<T>(
+  e: KeyboardEvent,
+  ctx: ListNavContext<T>,
+): PageNavAction {
+  const isUp = e.key === "k" || e.key === "ArrowUp";
+  const isDown = e.key === "j" || e.key === "ArrowDown";
+  const isOpen = e.key === "Enter" || e.key === "o";
+
+  if (!isUp && !isDown && !isOpen) return { type: "none" };
+
+  const { items, getKey, focusedKey, currentPage, pageSize, total } = ctx;
+  const idx = focusedKey
+    ? items.findIndex((item) => getKey(item) === focusedKey)
+    : -1;
+  const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+
+  if (isUp) {
+    if (idx > 0) {
+      return { type: "same-page", newKey: getKey(items[idx - 1]) };
+    }
+    if (idx === 0 && currentPage > 0) {
+      return { type: "page-up" };
+    }
+    if (idx === -1 && items.length > 0) {
+      return { type: "same-page", newKey: getKey(items[items.length - 1]) };
+    }
+    return { type: "none" };
+  }
+
+  if (isDown) {
+    if (idx >= 0 && idx < items.length - 1) {
+      return { type: "same-page", newKey: getKey(items[idx + 1]) };
+    }
+    if (idx === items.length - 1 && currentPage < maxPage) {
+      return { type: "page-down" };
+    }
+    if (idx === -1 && items.length > 0) {
+      return { type: "same-page", newKey: getKey(items[0]) };
+    }
+    return { type: "none" };
+  }
+
+  // isOpen
+  if (focusedKey) {
+    const item = items.find((item) => getKey(item) === focusedKey);
+    if (item) {
+      return { type: "open", key: focusedKey };
+    }
+  }
+  return { type: "none" };
+}
