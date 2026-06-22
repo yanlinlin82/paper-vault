@@ -39,6 +39,34 @@ import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
 import "./App.css";
 
+/* ── label:XXX query helpers ────────────────────────────────────── */
+
+/** Extract a `label:XXX` token from the search query, returning the
+ *  label value and the remaining query without that token. */
+function extractLabelFromQuery(query: string): {
+  label: string | null;
+  cleanQuery: string;
+} {
+  if (!query) return { label: null, cleanQuery: "" };
+  const parts = query.split(/\s+/).filter(Boolean);
+  const idx = parts.findIndex((p) => p.startsWith("label:"));
+  if (idx !== -1) {
+    const label = parts[idx].slice("label:".length);
+    const cleanQuery = parts.filter((_, i) => i !== idx).join(" ");
+    return { label: label || null, cleanQuery };
+  }
+  return { label: null, cleanQuery: query };
+}
+
+/** Add or replace the `label:XXX` token in a query.  Returns the
+ *  new query string with the label token placed first. */
+function setLabelInQuery(query: string, label: string | null): string {
+  const { cleanQuery } = extractLabelFromQuery(query);
+  if (!label) return cleanQuery;
+  const rest = cleanQuery.trim();
+  return rest ? `label:${label} ${rest}` : `label:${label}`;
+}
+
 const MIN_SIDEBAR = 140;
 const MAX_SIDEBAR = 400;
 
@@ -138,16 +166,17 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
   );
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(
+    initialURL.filterLabel ? `label:${initialURL.filterLabel}` : "",
+  );
   const [filterYear, setFilterYear] = useState<string | null>(
     initialURL.filterYear,
   );
   const [filterType, setFilterType] = useState<string | null>(
     initialURL.filterType,
   );
-  const [filterLabel, setFilterLabel] = useState<string | null>(
-    initialURL.filterLabel,
-  );
+  // filterLabel is now derived from searchQuery via label:XXX syntax.
+  const { label: effectiveFilterLabel } = extractLabelFromQuery(searchQuery);
   const [labelIncludeSub, setLabelIncludeSub] = useState(true);
   const [filterPreset, setFilterPreset] = useState<string | null>(
     initialURL.filterPreset ?? null,
@@ -291,13 +320,14 @@ export default function App() {
     string | number | boolean
   > => {
     const params: Record<string, string | number | boolean> = {};
-    if (searchQuery) params.query = searchQuery;
-    if (filterYear) params.year = filterYear;
-    if (filterType) params.type = filterType;
-    if (filterLabel) {
-      params.label = filterLabel;
+    const { label: qLabel, cleanQuery } = extractLabelFromQuery(searchQuery);
+    if (cleanQuery) params.query = cleanQuery;
+    if (qLabel) {
+      params.label = qLabel;
       if (labelIncludeSub) params.label_include_sub = true;
     }
+    if (filterYear) params.year = filterYear;
+    if (filterType) params.type = filterType;
     params.sort_by = sortColumn;
     params.sort_dir = sortDirection;
     if (filterPreset) params.preset = filterPreset;
@@ -308,7 +338,6 @@ export default function App() {
     searchQuery,
     filterYear,
     filterType,
-    filterLabel,
     labelIncludeSub,
     sortColumn,
     sortDirection,
@@ -379,7 +408,7 @@ export default function App() {
   // Reset labelIncludeSub to default (true) when switching to a different label
   useEffect(() => {
     setLabelIncludeSub(true);
-  }, [filterLabel]);
+  }, [effectiveFilterLabel]);
 
   // Reset to page 0 when filters change
   useEffect(() => {
@@ -388,7 +417,7 @@ export default function App() {
     searchQuery,
     filterYear,
     filterType,
-    filterLabel,
+    effectiveFilterLabel,
     labelIncludeSub,
     sortColumn,
     sortDirection,
@@ -816,13 +845,16 @@ export default function App() {
       setView(u.view);
       setFilterYear(u.filterYear);
       setFilterType(u.filterType);
-      setFilterLabel(u.filterLabel);
       setFilterPreset(u.filterPreset);
       setSelectedKey(u.selectedKey);
       // Only clear non-hash state on real browser navigation (back/forward),
       // not when the app itself changes the hash (e.g. selectedKey during pagination).
       if (!appChangedHash.current) {
-        setSearchQuery("");
+        if (u.filterLabel) {
+          setSearchQuery(`label:${u.filterLabel}`);
+        } else {
+          setSearchQuery("");
+        }
         setDateFrom(null);
         setDateTo(null);
       }
@@ -842,7 +874,7 @@ export default function App() {
       view,
       filterYear,
       filterType,
-      filterLabel,
+      filterLabel: effectiveFilterLabel,
       filterPreset,
       selectedKey,
     });
@@ -850,7 +882,14 @@ export default function App() {
       appChangedHash.current = true;
       window.location.hash = hash;
     }
-  }, [view, filterYear, filterType, filterLabel, filterPreset, selectedKey]);
+  }, [
+    view,
+    filterYear,
+    filterType,
+    effectiveFilterLabel,
+    filterPreset,
+    selectedKey,
+  ]);
 
   // ── Actions ─────────────────────────────────────────────────────
 
@@ -1042,6 +1081,13 @@ export default function App() {
     }
   }, [previewPaper, selectedKey, allPapers]);
 
+  // Label filter is now embedded in searchQuery as label:XXX.
+  // This callback updates the search query when a label is clicked in the sidebar.
+  const handleFilterLabelChange = useCallback((label: string | null) => {
+    setSearchQuery((prev) => setLabelInQuery(prev, label));
+    setLabelIncludeSub(true);
+  }, []);
+
   const handleViewChange = useCallback((v: View) => {
     setView(v);
     setSelectedKey(null);
@@ -1049,7 +1095,6 @@ export default function App() {
     setSearchQuery("");
     setFilterYear(null);
     setFilterType(null);
-    setFilterLabel(null);
     setFilterPreset(null);
     setDateFrom(null);
     setDateTo(null);
@@ -1064,7 +1109,6 @@ export default function App() {
     setSearchQuery("");
     setFilterYear(null);
     setFilterType(null);
-    setFilterLabel(null);
     setFilterPreset(null);
   }, []);
 
@@ -1675,11 +1719,11 @@ export default function App() {
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
-              filterLabel={filterLabel}
+              filterLabel={effectiveFilterLabel}
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
-              onFilterLabel={setFilterLabel}
+              onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
@@ -1710,11 +1754,11 @@ export default function App() {
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
-              filterLabel={filterLabel}
+              filterLabel={effectiveFilterLabel}
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
-              onFilterLabel={setFilterLabel}
+              onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
@@ -1759,11 +1803,11 @@ export default function App() {
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
-              filterLabel={filterLabel}
+              filterLabel={effectiveFilterLabel}
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
-              onFilterLabel={setFilterLabel}
+              onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
@@ -2648,9 +2692,9 @@ export default function App() {
             setShowAddDialog(false);
             setSearchQuery("");
             // If currently filtering by a label, assign it so the paper appears here
-            if (filterLabel) {
+            if (effectiveFilterLabel) {
               try {
-                await addPaperLabel(key, filterLabel);
+                await addPaperLabel(key, effectiveFilterLabel);
               } catch {}
             }
             // Reload without search filter, then select the new paper
@@ -2712,7 +2756,7 @@ export default function App() {
           onSelect={(label: string) => {
             setShowLabelSearch(false);
             handleViewChange("library");
-            setFilterLabel(label);
+            setSearchQuery(`label:${label}`);
             setExpandLabelPath(label);
           }}
           onClose={() => setShowLabelSearch(false)}
