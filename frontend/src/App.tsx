@@ -157,7 +157,6 @@ export default function App() {
   const [dateFrom, setDateFrom] = useState<string | null>(null);
   const [dateTo, setDateTo] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showTranslation, setShowTranslation] = useState(true);
   const [paperTabHint, setPaperTabHint] = useState<{
     leftTab?: string;
     sidebarTab?: string;
@@ -1302,6 +1301,305 @@ export default function App() {
 
   return (
     <div className="app">
+      {/* ── Top header: logo + search + settings ───────────── */}
+      <header className="app-top-header">
+        <div className="app-top-header-left">
+          <svg
+            className="app-logo-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            width="22"
+            height="22"
+            viewBox="0 0 512 512"
+          >
+            <defs>
+              <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#475569" />
+                <stop offset="100%" stopColor="#334155" />
+              </linearGradient>
+              <linearGradient id="vault" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#64748b" />
+                <stop offset="100%" stopColor="#475569" />
+              </linearGradient>
+              <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#f8fafc" />
+                <stop offset="100%" stopColor="#e2e8f0" />
+              </linearGradient>
+              <linearGradient id="text" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#94a3b8" />
+                <stop offset="100%" stopColor="#64748b" />
+              </linearGradient>
+            </defs>
+            <circle cx="256" cy="256" r="240" fill="url(#bg)" />
+            <rect
+              x="116"
+              y="156"
+              width="280"
+              height="240"
+              rx="24"
+              ry="24"
+              fill="url(#vault)"
+              stroke="#334155"
+              strokeWidth="3"
+            />
+            <circle cx="140" cy="216" r="8" fill="#334155" />
+            <circle cx="140" cy="336" r="8" fill="#334155" />
+            <rect
+              x="156"
+              y="186"
+              width="200"
+              height="240"
+              rx="8"
+              ry="8"
+              fill="url(#paper)"
+              stroke="#cbd5e1"
+              strokeWidth="2"
+            />
+            <path
+              d="M356 186 L356 206 L336 206 L336 186 Z"
+              fill="#f1f5f9"
+              stroke="#cbd5e1"
+              strokeWidth="1"
+            />
+            <path
+              d="M336 186 L356 186 L356 206"
+              fill="none"
+              stroke="#cbd5e1"
+              strokeWidth="1.5"
+            />
+            <rect
+              x="180"
+              y="216"
+              width="120"
+              height="10"
+              rx="5"
+              fill="url(#text)"
+            />
+            <rect
+              x="180"
+              y="240"
+              width="152"
+              height="10"
+              rx="5"
+              fill="url(#text)"
+            />
+            <rect
+              x="180"
+              y="264"
+              width="140"
+              height="10"
+              rx="5"
+              fill="url(#text)"
+            />
+            <rect
+              x="180"
+              y="288"
+              width="100"
+              height="10"
+              rx="5"
+              fill="url(#text)"
+            />
+            <rect
+              x="180"
+              y="312"
+              width="152"
+              height="10"
+              rx="5"
+              fill="url(#text)"
+            />
+            <rect
+              x="180"
+              y="336"
+              width="130"
+              height="10"
+              rx="5"
+              fill="url(#text)"
+            />
+            <rect
+              x="180"
+              y="360"
+              width="110"
+              height="10"
+              rx="5"
+              fill="url(#text)"
+            />
+            <circle
+              cx="316"
+              cy="276"
+              r="36"
+              fill="#334155"
+              stroke="#1e293b"
+              strokeWidth="3"
+            />
+            <circle
+              cx="316"
+              cy="276"
+              r="28"
+              fill="#475569"
+              stroke="#1e293b"
+              strokeWidth="2"
+            />
+            <circle cx="316" cy="276" r="6" fill="#1e293b" />
+            <path
+              d="M316 248 L316 256"
+              stroke="#94a3b8"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <path
+              d="M338 262 L332 268"
+              stroke="#94a3b8"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <path
+              d="M344 276 L336 276"
+              stroke="#94a3b8"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <path
+              d="M338 290 L332 284"
+              stroke="#94a3b8"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <rect x="296" y="372" width="40" height="8" rx="4" fill="#1e293b" />
+          </svg>
+          <span className="app-top-header-title">Paper Vault</span>
+        </div>
+        <div className="app-top-header-center">
+          <div className="app-top-header-search">
+            <SearchBar value={searchQuery} onChange={setSearchQuery} />
+          </div>
+        </div>
+        <div className="app-top-header-right">
+          <div className="gear-menu-wrap" ref={gearMenuRef}>
+            <button
+              className="gear-btn"
+              onClick={() => {
+                setShowGearMenu((v) => !v);
+                setShowSettingsSubmenu(false);
+              }}
+              title="Menu"
+              aria-label="Menu"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </button>
+            {showGearMenu && !showSettingsSubmenu && (
+              <div className="gear-menu-popup">
+                <button
+                  className="gear-menu-item"
+                  onClick={() => setShowSettingsSubmenu(true)}
+                >
+                  Settings
+                </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setShowAboutDialog(true);
+                  }}
+                >
+                  About{appVersion ? ` (${appVersion})` : ""}
+                </button>
+                <div className="gear-menu-divider" />
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setShowReindexDialog(true);
+                    setReindexProgress({
+                      status: "building",
+                      total: 0,
+                      current: 0,
+                      percent: 0,
+                      phase: "Starting...",
+                      error: null,
+                      elapsed: 0,
+                    });
+                    startReindex().catch(() => {});
+                    startReindexPolling(true);
+                  }}
+                >
+                  Rebuild index
+                </button>
+              </div>
+            )}
+            {showGearMenu && showSettingsSubmenu && (
+              <div className="gear-menu-popup gear-menu-popup--sub">
+                <button
+                  className="gear-menu-item gear-menu-back"
+                  onClick={() => setShowSettingsSubmenu(false)}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="15 18 9 12 15 6" />
+                  </svg>
+                  Back
+                </button>
+                <div className="gear-menu-divider" />
+                <label className="gear-menu-item gear-menu-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={labelIncludeSub}
+                    onChange={(e) => setLabelIncludeSub(e.target.checked)}
+                  />
+                  <span>Show sub-label papers recursively</span>
+                </label>
+                <div className="gear-menu-divider" />
+                <div className="gear-menu-section-title">Preview panel</div>
+                {(["right", "bottom"] as const).map((pos) => (
+                  <button
+                    key={pos}
+                    className={`gear-menu-item ${pos === previewPanelPos ? "gear-menu-item--active" : ""}`}
+                    onClick={() => {
+                      setPreviewPanelPos(pos);
+                      localStorage.setItem("preview-panel-pos", pos);
+                      window.electronAPI?.saveUiState("preview-panel-pos", pos);
+                    }}
+                  >
+                    {pos === "right" ? "Right side" : "Bottom side"}
+                  </button>
+                ))}
+                <div className="gear-menu-divider" />
+                <div className="gear-menu-section-title">Theme</div>
+                {THEME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt}
+                    className={`gear-menu-item ${opt === theme ? "gear-menu-item--active" : ""}`}
+                    onClick={() => setTheme(opt)}
+                  >
+                    {THEME_LABELS[opt]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
       {/* ── Tab bar at the top of the window ──────────────────── */}
       <nav className="app-tab-bar">
         <div className="app-tab-bar-scroll">
@@ -1312,7 +1610,7 @@ export default function App() {
               className="app-tab"
               onClick={() => setActiveTabId("library")}
             >
-              Paper Vault
+              Library
             </button>
           </div>
           {openTabs.map((tab, index) => (
@@ -1362,183 +1660,6 @@ export default function App() {
               </button>
             </div>
           ))}
-        </div>
-        <div className="app-tab-trailing">
-          <div className="gear-menu-wrap" ref={gearMenuRef}>
-            <button
-              className="gear-btn"
-              onClick={() => {
-                setShowGearMenu((v) => !v);
-                setShowSettingsSubmenu(false);
-              }}
-              title="Menu"
-              aria-label="Menu"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-            </button>
-            {showGearMenu && !showSettingsSubmenu && (
-              <div className="gear-menu-popup">
-                <button
-                  className="gear-menu-item"
-                  onClick={() => setShowSettingsSubmenu(true)}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                  </svg>
-                  Settings
-                </button>
-                <button
-                  className="gear-menu-item"
-                  onClick={() => {
-                    setShowGearMenu(false);
-                    setShowAboutDialog(true);
-                  }}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="12" y1="16" x2="12" y2="12" />
-                    <line x1="12" y1="8" x2="12.01" y2="8" />
-                  </svg>
-                  About{appVersion ? ` (${appVersion})` : ""}
-                </button>
-                <div className="gear-menu-divider" />
-                <button
-                  className="gear-menu-item"
-                  onClick={() => {
-                    setShowGearMenu(false);
-                    setShowReindexDialog(true);
-                    setReindexProgress({
-                      status: "building",
-                      total: 0,
-                      current: 0,
-                      percent: 0,
-                      phase: "Starting...",
-                      error: null,
-                      elapsed: 0,
-                    });
-                    startReindex().catch(() => {});
-                    startReindexPolling(true);
-                  }}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <polyline points="23 4 23 10 17 10" />
-                    <polyline points="1 20 1 14 7 14" />
-                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                  </svg>
-                  Rebuild index
-                </button>
-              </div>
-            )}
-            {showGearMenu && showSettingsSubmenu && (
-              <div className="gear-menu-popup gear-menu-popup--sub">
-                <button
-                  className="gear-menu-item gear-menu-back"
-                  onClick={() => setShowSettingsSubmenu(false)}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <polyline points="15 18 9 12 15 6" />
-                  </svg>
-                  Back
-                </button>
-                <div className="gear-menu-divider" />
-                <label className="gear-menu-item gear-menu-checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={labelIncludeSub}
-                    onChange={(e) => setLabelIncludeSub(e.target.checked)}
-                  />
-                  <span>Show sub-label papers recursively</span>
-                </label>
-                <div className="gear-menu-divider" />
-                <div className="gear-menu-section-title">Preview panel</div>
-                {(["right", "bottom"] as const).map((pos) => (
-                  <button
-                    key={pos}
-                    className={`gear-menu-item ${pos === previewPanelPos ? "gear-menu-item--active" : ""}`}
-                    onClick={() => {
-                      setPreviewPanelPos(pos);
-                      localStorage.setItem("preview-panel-pos", pos);
-                      window.electronAPI?.saveUiState("preview-panel-pos", pos);
-                    }}
-                  >
-                    <span className="gear-menu-item-icon">
-                      {pos === "right" ? "↔" : "↕"}
-                    </span>
-                    {pos === "right" ? "Right side" : "Bottom side"}
-                  </button>
-                ))}
-                <div className="gear-menu-divider" />
-                <div className="gear-menu-section-title">Theme</div>
-                {THEME_OPTIONS.map((opt) => (
-                  <button
-                    key={opt}
-                    className={`gear-menu-item ${opt === theme ? "gear-menu-item--active" : ""}`}
-                    onClick={() => setTheme(opt)}
-                  >
-                    <span
-                      className="gear-menu-item-icon"
-                      dangerouslySetInnerHTML={{ __html: THEME_ICONS[opt] }}
-                    />
-                    {THEME_LABELS[opt]}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       </nav>
 
@@ -1668,160 +1789,135 @@ export default function App() {
                 onToggleDetail={handleLibToggleDetail}
                 list={
                   <>
-                    <div className="library-top-bar">
-                      <div className="library-top-bar-left">
-                        {view !== "trash" && (
-                          <button
-                            className="btn btn-primary"
-                            onClick={() => setShowAddDialog(true)}
-                          >
-                            + Add
-                          </button>
-                        )}
-                        {view !== "trash" && checkedKeys.size > 0 && (
-                          <>
-                            <button
-                              className="btn btn-secondary"
-                              disabled={translating}
-                              onClick={handleBatchTranslate}
-                            >
-                              {translating ? "Translating..." : "Translate"}
-                            </button>
-                            <button
-                              className="btn btn-secondary"
-                              onClick={handleBatchDownload}
-                            >
-                              Fetch Full Text ({checkedKeys.size})
-                            </button>
-                            <div
-                              style={{
-                                position: "relative",
-                                display: "inline-block",
-                              }}
-                            >
+                    {(view === "trash" || checkedKeys.size > 0) && (
+                      <div className="library-top-bar">
+                        <div className="library-top-bar-left">
+                          {view !== "trash" && checkedKeys.size > 0 && (
+                            <>
                               <button
                                 className="btn btn-secondary"
-                                onClick={() => setShowBatchLabel((v) => !v)}
-                                onMouseDown={(e) => e.stopPropagation()}
+                                disabled={translating}
+                                onClick={handleBatchTranslate}
                               >
-                                Labels
+                                {translating ? "Translating..." : "Translate"}
                               </button>
-                              {showBatchLabel && (
-                                <BatchLabelDialog
-                                  paperKeys={Array.from(checkedKeys)}
-                                  currentLabels={
-                                    new Map(
-                                      Array.from(checkedKeys).map((k) => [
-                                        k,
-                                        allPapers.find((p) => p.key === k)
-                                          ?.labels ?? [],
-                                      ]),
-                                    )
-                                  }
-                                  onDone={() => {
-                                    setShowBatchLabel(false);
-                                    setCheckedKeys(new Set());
-                                    handleRefreshAll();
-                                  }}
-                                  onClose={() => setShowBatchLabel(false)}
-                                />
-                              )}
-                            </div>
-                            <button
-                              className="btn btn-danger"
-                              onClick={handleBatchTrash}
-                            >
-                              Delete ({checkedKeys.size})
-                            </button>
-                            {(() => {
-                              const checked = Array.from(checkedKeys);
-                              const starredCount = checked.filter((k) => {
-                                const p =
-                                  papers.find((pp) => pp.key === k) ||
-                                  allPapers.find((pp) => pp.key === k);
-                                return p && p.star;
-                              }).length;
-                              const allStarred =
-                                starredCount === checked.length &&
-                                checked.length > 0;
-                              const noneStarred = starredCount === 0;
-                              return (
-                                <>
-                                  {!allStarred && (
-                                    <button
-                                      className="btn btn-secondary"
-                                      onClick={() =>
-                                        handleBatchStar(checked, "yellow")
-                                      }
-                                    >
-                                      Star
-                                    </button>
-                                  )}
-                                  {!noneStarred && (
-                                    <button
-                                      className="btn btn-secondary"
-                                      onClick={() =>
-                                        handleBatchStar(checked, null)
-                                      }
-                                    >
-                                      Unstar
-                                    </button>
-                                  )}
-                                </>
-                              );
-                            })()}
-                          </>
-                        )}
-                        {view === "trash" && (
-                          <>
-                            {checkedKeys.size > 0 && (
-                              <>
+                              <button
+                                className="btn btn-secondary"
+                                onClick={handleBatchDownload}
+                              >
+                                Fetch Full Text ({checkedKeys.size})
+                              </button>
+                              <div
+                                style={{
+                                  position: "relative",
+                                  display: "inline-block",
+                                }}
+                              >
                                 <button
                                   className="btn btn-secondary"
-                                  onClick={handleBatchRestore}
+                                  onClick={() => setShowBatchLabel((v) => !v)}
+                                  onMouseDown={(e) => e.stopPropagation()}
                                 >
-                                  Restore ({checkedKeys.size})
+                                  Labels
                                 </button>
-                                <button
-                                  className="btn btn-danger"
-                                  onClick={handleBatchDeleteForever}
-                                >
-                                  Delete ({checkedKeys.size})
-                                </button>
-                              </>
-                            )}
-                            <button
-                              className="btn btn-small trash-empty-btn"
-                              onClick={handleEmptyTrash}
-                              disabled={!loading && currentPapers.length === 0}
-                            >
-                              Empty trash
-                            </button>
-                          </>
-                        )}
-                      </div>
-                      <div className="library-top-bar-center">
-                        <div className="library-top-bar-search">
-                          <SearchBar
-                            value={searchQuery}
-                            onChange={setSearchQuery}
-                          />
+                                {showBatchLabel && (
+                                  <BatchLabelDialog
+                                    paperKeys={Array.from(checkedKeys)}
+                                    currentLabels={
+                                      new Map(
+                                        Array.from(checkedKeys).map((k) => [
+                                          k,
+                                          allPapers.find((p) => p.key === k)
+                                            ?.labels ?? [],
+                                        ]),
+                                      )
+                                    }
+                                    onDone={() => {
+                                      setShowBatchLabel(false);
+                                      setCheckedKeys(new Set());
+                                      handleRefreshAll();
+                                    }}
+                                    onClose={() => setShowBatchLabel(false)}
+                                  />
+                                )}
+                              </div>
+                              <button
+                                className="btn btn-danger"
+                                onClick={handleBatchTrash}
+                              >
+                                Delete ({checkedKeys.size})
+                              </button>
+                              {(() => {
+                                const checked = Array.from(checkedKeys);
+                                const starredCount = checked.filter((k) => {
+                                  const p =
+                                    papers.find((pp) => pp.key === k) ||
+                                    allPapers.find((pp) => pp.key === k);
+                                  return p && p.star;
+                                }).length;
+                                const allStarred =
+                                  starredCount === checked.length &&
+                                  checked.length > 0;
+                                const noneStarred = starredCount === 0;
+                                return (
+                                  <>
+                                    {!allStarred && (
+                                      <button
+                                        className="btn btn-secondary"
+                                        onClick={() =>
+                                          handleBatchStar(checked, "yellow")
+                                        }
+                                      >
+                                        Star
+                                      </button>
+                                    )}
+                                    {!noneStarred && (
+                                      <button
+                                        className="btn btn-secondary"
+                                        onClick={() =>
+                                          handleBatchStar(checked, null)
+                                        }
+                                      >
+                                        Unstar
+                                      </button>
+                                    )}
+                                  </>
+                                );
+                              })()}
+                            </>
+                          )}
+                          {view === "trash" && (
+                            <>
+                              {checkedKeys.size > 0 && (
+                                <>
+                                  <button
+                                    className="btn btn-secondary"
+                                    onClick={handleBatchRestore}
+                                  >
+                                    Restore ({checkedKeys.size})
+                                  </button>
+                                  <button
+                                    className="btn btn-danger"
+                                    onClick={handleBatchDeleteForever}
+                                  >
+                                    Delete ({checkedKeys.size})
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                className="btn btn-small trash-empty-btn"
+                                onClick={handleEmptyTrash}
+                                disabled={
+                                  !loading && currentPapers.length === 0
+                                }
+                              >
+                                Empty trash
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
-                      <div className="library-top-bar-right">
-                        <button
-                          className={`btn btn-small ${showTranslation ? "btn-active" : ""}`}
-                          onClick={() => setShowTranslation((v) => !v)}
-                          title={
-                            showTranslation
-                              ? "Hide translations"
-                              : "Show translations"
-                          }
-                        >
-                          {"中"}
-                        </button>
-                      </div>
-                    </div>
+                    )}
                     {(dateFrom || dateTo || filterYear) && view !== "trash" && (
                       <div className="date-range-bar">
                         <span className="date-range-label">
@@ -1846,6 +1942,12 @@ export default function App() {
                     {/* ── Pagination bar (fixed, does NOT scroll) ── */}
                     {!loading && view !== "trash" && paperTotal > 0 && (
                       <div className="library-table-pagination-bar">
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => setShowAddDialog(true)}
+                        >
+                          + Add
+                        </button>
                         <div className="inbox-page-size-selector">
                           <span className="inbox-page-size-label">Show</span>
                           <select
@@ -1959,7 +2061,6 @@ export default function App() {
                       }
                       onStarToggle={handleStarChange}
                       loading={loading}
-                      showTranslation={showTranslation}
                       showTrashActions={view === "trash"}
                       checkedKeys={checkedKeys}
                       onCheckChange={setCheckedKeys}
