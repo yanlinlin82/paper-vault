@@ -32,6 +32,7 @@ from paper_vault.repository import PaperRepository
 from paper_vault.url_utils import (
     ArticleMetadata,
     doi_to_article_url,
+    doi_to_article_urls,
     extract_id_from_url_or_fetch,
     fetch_page_metadata,
     fetch_page_metadata_detailed,
@@ -583,14 +584,15 @@ def lookup_paper(data: dict):
         entry = lookup_id(clean_id)
     except ValueError:
         if clean_id.startswith("10."):
-            article_url = doi_to_article_url(clean_id)
-            if article_url:
+            article_urls = doi_to_article_urls(clean_id)
+            for article_url in article_urls:
                 meta = fetch_page_metadata(article_url)
                 if meta.title:
                     return _article_metadata_to_paper_dict(meta, clean_id, article_url)
+            if article_urls:
                 return {
                     "url_fallback": True,
-                    "url": article_url,
+                    "url": article_urls[0],
                     "title": "",
                     "doi": clean_id,
                     "url_suggestion": "Could not find metadata for this DOI.",
@@ -606,14 +608,15 @@ def lookup_paper(data: dict):
         )
     except urllib.error.HTTPError as exc:
         if clean_id.startswith("10."):
-            article_url = doi_to_article_url(clean_id)
-            if article_url:
+            article_urls = doi_to_article_urls(clean_id)
+            for article_url in article_urls:
                 meta = fetch_page_metadata(article_url)
                 if meta.title:
                     return _article_metadata_to_paper_dict(meta, clean_id, article_url)
+            if article_urls:
                 return {
                     "url_fallback": True,
-                    "url": article_url,
+                    "url": article_urls[0],
                     "title": "",
                     "doi": clean_id,
                     "url_suggestion": f"Metadata lookup failed (HTTP {exc.code}).",
@@ -642,17 +645,12 @@ def lookup_paper(data: dict):
             url_meta = fetched
 
     if clean_id.startswith("10."):
-        article_url = doi_to_article_url(clean_id)
-        if article_url:
+        article_urls = doi_to_article_urls(clean_id)
+        for article_url in article_urls:
             meta, captcha = fetch_page_metadata_detailed(article_url)
             if captcha:
-                result["requires_browser"] = True
-                result["browser_url"] = article_url
-                result["browser_message"] = (
-                    "This site requires browser verification. "
-                    "Open the link in your browser to complete the check."
-                )
-            elif meta.title:
+                continue
+            if meta.title:
                 if meta.description and "abstract" not in result:
                     result["abstract"] = meta.description
                 if meta.keywords and "keywords" not in result:
@@ -661,6 +659,7 @@ def lookup_paper(data: dict):
                     result["is_open_access"] = meta.is_open_access
                 if meta.date_published and "year" in result:
                     result["date_published"] = meta.date_published
+                break
 
     # If the URL page metadata differs from the resolved paper, offer both
     if url_meta and is_url and result.get("title", "").lower() != url_meta.title.lower():

@@ -26,6 +26,7 @@ from paper_vault.url_utils import (
     _jsonld_get_text,
     _parse_jsonld,
     doi_to_article_url,
+    doi_to_article_urls,
     extract_id_from_url,
     extract_ids_from_html,
     extract_metadata_from_html,
@@ -271,17 +272,17 @@ class TestMatchUrl:
 
 
 class TestDoiToArticleUrl:
-    """DOI → article page URL resolution."""
+    """DOI → article page URL resolution (first candidate)."""
 
     def test_biorxiv_1101(self) -> None:
         """10.1101/ DOIs map to biorxiv.org."""
         url = doi_to_article_url("10.1101/2023.01.01.522456v1")
         assert url == "https://www.biorxiv.org/content/10.1101/2023.01.01.522456v1"
 
-    def test_medrxiv_64898(self) -> None:
-        """10.64898/ DOIs map to medrxiv.org."""
-        url = doi_to_article_url("10.64898/2026.06.09.26355260v1")
-        assert url == "https://www.medrxiv.org/content/10.64898/2026.06.09.26355260v1"
+    def test_biorxiv_64898(self) -> None:
+        """10.64898/ DOIs return biorxiv.org as first candidate."""
+        url = doi_to_article_url("10.64898/2026.05.30.728980v2")
+        assert url == "https://www.biorxiv.org/content/10.64898/2026.05.30.728980v2"
 
     def test_unknown_doi(self) -> None:
         url = doi_to_article_url("10.1234/unknown.12345")
@@ -289,6 +290,31 @@ class TestDoiToArticleUrl:
 
     def test_empty_string(self) -> None:
         assert doi_to_article_url("") is None
+
+
+class TestDoiToArticleUrls:
+    """DOI → all possible article page URLs."""
+
+    def test_biorxiv_1101(self) -> None:
+        """10.1101/ DOIs return only biorxiv.org."""
+        urls = doi_to_article_urls("10.1101/2023.01.01.522456v1")
+        assert urls == [
+            "https://www.biorxiv.org/content/10.1101/2023.01.01.522456v1",
+        ]
+
+    def test_biorxiv_64898(self) -> None:
+        """10.64898/ DOIs return both biorxiv.org and medrxiv.org."""
+        urls = doi_to_article_urls("10.64898/2026.05.30.728980v2")
+        assert urls == [
+            "https://www.biorxiv.org/content/10.64898/2026.05.30.728980v2",
+            "https://www.medrxiv.org/content/10.64898/2026.05.30.728980v2",
+        ]
+
+    def test_unknown_doi(self) -> None:
+        assert doi_to_article_urls("10.1234/unknown.12345") == []
+
+    def test_empty_string(self) -> None:
+        assert doi_to_article_urls("") == []
 
 
 # ── lookup_from_url ──────────────────────────────────────────────

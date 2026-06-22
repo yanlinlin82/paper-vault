@@ -194,6 +194,9 @@ CAPTCHA_TITLE_PATTERNS = [
     re.compile(r"Attention Required", re.IGNORECASE),
     re.compile(r"Access Denied", re.IGNORECASE),
     re.compile(r"Bot Detection", re.IGNORECASE),
+    # Cloudflare challenge / site-served pages that return the site
+    # branding instead of the actual article content.
+    re.compile(r"^(?:bioRxiv|medRxiv|Research Square)$", re.IGNORECASE),
 ]
 
 # ── DOI → article URL helpers ────────────────────────────────────
@@ -203,10 +206,15 @@ _PUBLISHER_URL_PATTERNS: dict[str, str] = {
     "nature.com": "https://www.nature.com/articles/{suffix}",
 }
 
-# DOI prefixes for preprint servers → article page URL template
-_DOI_PREFIX_URLS: dict[str, str] = {
-    "10.1101/": "https://www.biorxiv.org/content/{doi}",
-    "10.64898/": "https://www.medrxiv.org/content/{doi}",
+# DOI prefixes for preprint servers → article page URL template.
+# Some prefixes (e.g. 10.64898/) are used by both bioRxiv and medRxiv,
+# so we list all candidate URLs for each prefix.
+_DOI_PREFIX_URLS: dict[str, list[str]] = {
+    "10.1101/": ["https://www.biorxiv.org/content/{doi}"],
+    "10.64898/": [
+        "https://www.biorxiv.org/content/{doi}",
+        "https://www.medrxiv.org/content/{doi}",
+    ],
 }
 
 
@@ -216,17 +224,30 @@ def doi_to_article_url(doi: str) -> str | None:
     Checks known publisher domain patterns first, then falls back to
     well-known DOI prefixes (bioRxiv, medRxiv, etc.).
 
-    Returns ``None`` if no known pattern matches the DOI.
+    Returns the first matching URL, or ``None`` if no pattern matches.
+    If multiple candidates exist (e.g. ``10.64898/`` used by both
+    bioRxiv and medRxiv), only the first is returned.  Use
+    :func:`doi_to_article_urls` to get all candidates.
+    """
+    urls = doi_to_article_urls(doi)
+    return urls[0] if urls else None
+
+
+def doi_to_article_urls(doi: str) -> list[str]:
+    """Resolve a DOI to all possible publisher article page URLs.
+
+    Returns a list of candidate URLs (e.g. bioRxiv + medRxiv for
+    ``10.64898/`` DOIs), or an empty list if no pattern matches.
     """
     doi = doi.strip()
     for domain, template in _PUBLISHER_URL_PATTERNS.items():
         if domain in doi:
             suffix = doi.split("/", 1)[-1]
-            return template.format(suffix=urllib.request.quote(suffix, safe=""))
-    for prefix, template in _DOI_PREFIX_URLS.items():
+            return [template.format(suffix=urllib.request.quote(suffix, safe=""))]
+    for prefix, templates in _DOI_PREFIX_URLS.items():
         if doi.startswith(prefix):
-            return template.format(doi=doi)
-    return None
+            return [t.format(doi=doi) for t in templates]
+    return []
 
 
 def _is_captcha_body(html: str) -> bool:
@@ -811,6 +832,31 @@ def extract_metadata_from_html(html: str, source_url: str = "") -> ArticleMetada
     return meta
 
 
+def _is_generic_site_page(meta: ArticleMetadata) -> bool:
+    """Check if extracted metadata looks like a generic site page (not a real paper).
+
+    Cloudflare challenge pages and site-branding pages often return
+    HTML with just the site title (e.g. "medRxiv", "bioRxiv") and a
+    generic description, but no paper-specific fields like DOI, authors,
+    or journal.
+    """
+    # If the page has no DOI, no authors, and no journal, and the title
+    # is very short (just a site name), it's likely not a real paper.
+    if meta.doi or meta.authors or meta.journal:
+        return False
+    title = (meta.title or "").strip()
+    if not title:
+        return True
+    # Titles like "medRxiv", "bioRxiv", "Research Square" are site pages
+    site_pattern = re.compile(r"^(?:bioRxiv|medRxiv|Research\s*Square)$", re.IGNORECASE)
+    if site_pattern.match(title):
+        return True
+    # Very short titles (< 10 chars) with no paper metadata are suspect
+    if len(title) < 10 and not meta.description:
+        return True
+    return False
+
+
 def fetch_page_metadata(url: str, timeout: int = 30) -> ArticleMetadata:
     """Fetch an article URL and extract rich metadata from its HTML.
 
@@ -830,7 +876,8 @@ def fetch_page_metadata(url: str, timeout: int = 30) -> ArticleMetadata:
     -------
     ArticleMetadata
         Populated with whatever metadata could be extracted.
-        Returns an empty metadata object if the page cannot be fetched.
+        Returns an empty metadata object if the page cannot be fetched
+        or if the response is a CAPTCHA / site-branding page.
 
     Examples
     --------
@@ -847,7 +894,15 @@ def fetch_page_metadata(url: str, timeout: int = 30) -> ArticleMetadata:
     True
     """
     fetch_result = _fetch_with_captcha_check(url, timeout=timeout)
-    return extract_metadata_from_html(fetch_result.html, source_url=url)
+    if fetch_result.captcha_detected:
+        return ArticleMetadata()
+    meta = extract_metadata_from_html(fetch_result.html, source_url=url)
+    # Only apply the generic-site heuristic when we actually got
+    # HTML content (network errors leave html empty and should
+    # preserve whatever metadata the parser extracted).
+    if fetch_result.html and _is_generic_site_page(meta):
+        return ArticleMetadata()
+    return meta
 
 
 def fetch_page_metadata_detailed(url: str, timeout: int = 30) -> tuple[ArticleMetadata, bool]:
@@ -859,10 +914,16 @@ def fetch_page_metadata_detailed(url: str, timeout: int = 30) -> tuple[ArticleMe
     Returns
     -------
     (ArticleMetadata, captcha_detected)
+        Returns empty metadata if the page is a CAPTCHA or generic
+        site-branding page.
     """
     fetch_result = _fetch_with_captcha_check(url, timeout=timeout)
+    if fetch_result.captcha_detected:
+        return ArticleMetadata(), True
     meta = extract_metadata_from_html(fetch_result.html, source_url=url)
-    return meta, fetch_result.captcha_detected
+    if fetch_result.html and _is_generic_site_page(meta):
+        return ArticleMetadata(), True
+    return meta, False
 
 
 # ── CAPTCHA-aware fetching ───────────────────────────────────────

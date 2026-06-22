@@ -651,7 +651,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           )}
 
           {/* Add to library button */}
-          {(preview !== null || candidates !== null) && !browserUrl && (
+          {(preview !== null || candidates !== null) && (
             <div className="dialog-actions">
               <button className="btn btn-outline" onClick={onClose}>
                 Cancel
