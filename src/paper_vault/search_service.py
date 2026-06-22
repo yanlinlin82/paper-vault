@@ -170,4 +170,10 @@ class SearchService:
             return self.search_recent_added()
         if preset == "recent_read":
             return self.search_recent_read()
+        if preset == "unlabeled":
+            return [
+                rec
+                for rec in self._repo.iter_records()
+                if not rec.labels or all(not lb for lb in rec.labels)
+            ]
         return self._repo.iter_records()
