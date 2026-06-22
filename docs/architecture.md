@@ -529,6 +529,8 @@ Structure:
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
 
+### Unit tests (`tests/`)
+
 | Test file | What it covers |
 |---|---|
 | `test_api.py` | Batch download endpoint with mocked repo/downloader |
@@ -549,6 +551,34 @@ Structure:
 | `test_star_state.py` | Star set/remove/cycle |
 | `test_trash_manager.py` | Trash/restore/permanent-delete lifecycle |
 | `test_url_utils.py` | URL pattern matching, ID extraction |
+
+### E2E tests (`tests/e2e/`)
+
+- **Framework**: Playwright
+- **Location**: `tests/e2e/web/` (web mode), `tests/e2e/electron/` (Electron mode)
+- **Run**:
+  - `npm run build:web` — builds frontend, then runs web e2e tests on the built dist
+  - `npm run build:electron` — builds Electron package, then runs electron e2e tests
+  - `npm run build` — runs both builds each with their e2e tests
+  - `npm run test:e2e` — standalone Playwright run
+  - `npm run test:e2e:web` — web-only e2e tests
+  - `npm run test:e2e:electron` — electron-only e2e tests
+- **Isolation**: Each test run creates a temporary directory (`/tmp/paper-vault-e2e-*`) with seeded test data; cleaned up after completion (use `--keep-data` to preserve for debugging)
+- **Architecture**:
+  - `tests/e2e/scripts/test-web.sh` orchestrates web tests: starts Python backend + static file server with API proxy, runs Playwright, cleans up
+  - `tests/e2e/scripts/test-electron.sh` orchestrates Electron tests: finds AppImage, creates isolated data dir, runs Playwright
+  - `tests/e2e/scripts/serve-web.mjs` — minimal Node.js HTTP server serving frontend dist and proxying `/api` to the backend (zero extra dependencies)
+  - `tests/e2e/fixtures/seed-data.sh` — creates a minimal test data directory with one paper
+- **Scenarios covered**:
+  - Application loads and displays core layout
+  - Search bar is functional
+  - Static assets (JS, CSS) load without 404s
+  - Trash view loads without error
+  - Seeded paper is visible in the paper list
+  - (Web) Label manager dialog opens
+  - (Electron) Window size is reasonable
+  - (Electron) Backend API is accessible
+  - (Electron) IPC bridge works (if exposed)
 
 ---
 

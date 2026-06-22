@@ -14,3 +14,8 @@ electron/out/
 electron/dist/
 config.json
 backup/
+
+# E2E test artifacts
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/.auth/
