@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS entries (
     keywords            TEXT NOT NULL DEFAULT '',
     urls                TEXT NOT NULL DEFAULT '',
     source              TEXT NOT NULL DEFAULT '',
+    source_seq          INTEGER NOT NULL DEFAULT 0,
     matched_rule_ids    TEXT NOT NULL DEFAULT '[]',
     translated_title    TEXT NOT NULL DEFAULT '',
     translated_abstract TEXT NOT NULL DEFAULT '',
@@ -134,6 +135,11 @@ class InboxStore:
         conn = self._conn()
         try:
             conn.executescript(_SCHEMA_SQL)
+            # Schema migrations for existing databases
+            try:
+                conn.execute("ALTER TABLE entries ADD COLUMN source_seq INTEGER NOT NULL DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass  # Column already exists
             conn.commit()
         finally:
             conn.close()
@@ -383,7 +389,7 @@ class InboxStore:
             page_params = params + [limit, offset]
             rows = conn.execute(
                 f"SELECT * FROM entries WHERE {where_sql} "
-                "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                "ORDER BY source DESC, source_seq DESC, id DESC LIMIT ? OFFSET ?",
                 page_params,
             ).fetchall()
 
@@ -415,8 +421,22 @@ class InboxStore:
         try:
             pmid = entry.get("pmid", "")
             if pmid:
-                existing = conn.execute("SELECT id FROM entries WHERE pmid = ?", (pmid,)).fetchone()
+                existing = conn.execute(
+                    "SELECT id, source FROM entries WHERE pmid = ?", (pmid,)
+                ).fetchone()
                 if existing:
+                    # Only update if the new source is from a newer file than
+                    # the existing entry (or the existing entry has no source).
+                    # Source names follow pubmed{YY}n{SEQ} format where
+                    # higher sequence number = newer file. Simple string
+                    # comparison works because the sequence is zero-padded:
+                    #   pubmed26n1496 < pubmed26n1497 (same year, higher seq)
+                    #   pubmed25n9999 < pubmed26n0001 (higher year)
+                    new_source = (entry.get("source") or "").split(".")[0]
+                    old_source = (existing["source"] or "").split(".")[0]
+                    if new_source and old_source and new_source < old_source:
+                        # New source is older than existing — skip update
+                        return existing["id"]
                     entry_id = existing["id"]
                     self._update_entry_row(conn, entry_id, entry)
                     conn.commit()
@@ -434,14 +454,14 @@ class InboxStore:
             """INSERT INTO entries (
                 pmid, doi, title, journal, authors,
                 published_date, pub_year, abstract, keywords, urls,
-                source, matched_rule_ids,
+                source, source_seq, matched_rule_ids,
                 translated_title, translated_abstract,
                 is_read, added_to_library, library_key,
                 read_at, created_at
             ) VALUES (
                 ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?,
-                ?, ?,
+                ?, ?, ?,
                 ?, ?,
                 ?, ?, ?,
                 ?, ?
@@ -458,6 +478,7 @@ class InboxStore:
                 entry.get("keywords", ""),
                 entry.get("urls", ""),
                 entry.get("source", ""),
+                entry.get("source_seq", 0),
                 entry.get("matched_rule_ids", "[]"),
                 entry.get("translated_title", ""),
                 entry.get("translated_abstract", ""),
@@ -487,6 +508,7 @@ class InboxStore:
             "keywords",
             "urls",
             "source",
+            "source_seq",
             "matched_rule_ids",
             "translated_title",
             "translated_abstract",

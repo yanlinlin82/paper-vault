@@ -50,14 +50,16 @@ def collect_xml_sources(
         pubmed_root: Root directory containing baseline/ and updatefiles/
         prefer: 'updatefiles' or 'baseline'
         latest_count: Number of latest XML files to scan (0 = all)
-        since_days: Only include files modified in recent N days (None = no filter)
+        since_days: Number of most recent XML files to scan (None = all).
+            Unlike date_from/date_to (which filter by file mtime),
+            since_days selects the N files with the highest sequence numbers
+            (i.e. the most recently published PubMed update files).
         date_from: Include files modified on or after this date (YYYY-MM-DD)
         date_to: Include files modified on or before this date (YYYY-MM-DD)
 
     Returns list of dicts with keys: name (source name), path, mtime.
     """
     pubmed_root = normalize_pubmed_root(pubmed_root)
-    now = datetime.now()
     candidates: list[dict] = []
     ordered_dirs = (
         ["updatefiles", "baseline"] if prefer == "updatefiles" else ["baseline", "updatefiles"]
@@ -79,11 +81,7 @@ def collect_xml_sources(
                         }
                     )
 
-    # Apply date filters
-    if since_days is not None:
-        threshold = now.timestamp() - since_days * 86400
-        candidates = [c for c in candidates if c["mtime"].timestamp() >= threshold]
-
+    # Apply date filters (date_from/date_to use mtime for custom range mode)
     if date_from:
         dt_from = datetime.strptime(date_from, "%Y-%m-%d")
         candidates = [c for c in candidates if c["mtime"].date() >= dt_from.date()]
@@ -102,8 +100,12 @@ def collect_xml_sources(
     candidates = list(seen.values())
     candidates.sort(key=lambda c: c["name"])
 
-    if latest_count > 0:
-        candidates = candidates[-latest_count:]
+    # Truncate to N most recent files (sorted by name = sequential order)
+    count = latest_count
+    if since_days is not None and since_days > 0:
+        count = since_days
+    if count > 0:
+        candidates = candidates[-count:]
 
     return candidates
 
@@ -524,7 +526,7 @@ class InboxScanner:
                 continue
 
             matched_count += 1
-            current_source = source + "." + get_file_modification_time(xml_gz_path)
+            current_source = source
 
             entry = {
                 "pmid": paper_info.pmid or "",
@@ -538,6 +540,7 @@ class InboxScanner:
                 "keywords": "\n".join(paper_info.keywords or []),
                 "urls": "\n".join(paper_info.urls or []),
                 "source": current_source,
+                "source_seq": index,
                 "matched_rule_ids": str(matched_rule_ids),
             }
             self.store.upsert_entry(entry)

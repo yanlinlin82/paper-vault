@@ -73,6 +73,9 @@ export default function FetchDialog({
     null,
   );
 
+  // Force re-scan (ignore existing scan records)
+  const [forceRescan, setForceRescan] = useState(false);
+
   // Progress
   const [taskId, setTaskId] = useState<string | null>(null);
   const [status, setStatus] = useState<
@@ -212,6 +215,7 @@ export default function FetchDialog({
           selectedRuleIds !== null && selectedRuleIds.size > 0
             ? Array.from(selectedRuleIds)
             : undefined,
+        force_rescan: forceRescan,
       });
 
       setTaskId(result.task_id);
@@ -582,6 +586,24 @@ export default function FetchDialog({
                   </label>
                 ))}
               </div>
+            </div>
+
+            {/* Force re-scan */}
+            <div
+              className="fetch-form-group"
+              style={{ marginBottom: "0.25rem" }}
+            >
+              <label
+                className="fetch-rule-checkbox"
+                style={{ fontWeight: "normal" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={forceRescan}
+                  onChange={(e) => setForceRescan(e.target.checked)}
+                />
+                <span>Force re-scan (ignore existing scan records)</span>
+              </label>
             </div>
           </div>
         )}

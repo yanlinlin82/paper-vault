@@ -116,6 +116,7 @@ export interface InboxEntry {
   keywords: string;
   urls: string;
   source: string;
+  source_seq: number;
   matched_rule_ids: string;
   is_read: number;
   added_to_library: number;
