@@ -34,17 +34,38 @@ paper-vault/
 │           ├── Tabs.tsx
 │           └── ThemeToggle.tsx
 ├── electron/                 # Electron desktop shell
-│   ├── main.js               # Main process (spawns backend + vite)
+│   ├── main.ts               # Main process (spawns backend + vite)
 │   ├── preload.js            # Context bridge
+│   ├── dev.js                # Dev entry (runs main.ts via tsx)
 │   └── electron-wrapper.sh   # .desktop file launcher
-├── tests/                    # pytest tests
+├── tests/                    # pytest tests (18 files)
+│   ├── test_api.py
+│   ├── test_api_serializers.py
+│   ├── test_ai.py
 │   ├── test_bibtex.py
 │   ├── test_cli.py
+│   ├── test_config.py
+│   ├── test_db_index.py
 │   ├── test_doi.py
-│   └── test_repository.py
+│   ├── test_downloader.py
+│   ├── test_file_manager.py
+│   ├── test_label_manager.py
+│   ├── test_lookup.py
+│   ├── test_pdf_util.py
+│   ├── test_repository.py
+│   ├── test_search_service.py
+│   ├── test_star_state.py
+│   ├── test_trash_manager.py
+│   └── test_url_utils.py
 ├── scripts/                  # Utility scripts
+│   ├── backup.sh
 │   ├── bashrc.sh             # Bash shortcuts (paper-xxx functions)
-│   └── generate-icon.py      # App icon generation
+│   ├── generate-icon.py      # App icon generation
+│   ├── import-zotero.py
+│   ├── import_paper_tracker.py
+│   ├── merge-duplicate-labels.py
+│   ├── start-electron.js
+│   └── sync-version.js
 ├── assets/                   # App icons (.svg, .png, .desktop)
 ├── data/
 │   ├── papers/               # One subdirectory per paper
@@ -122,8 +143,8 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | Module | Responsibility |
 |---|---|
 | `cli.py` | Typer-based CLI entry point. Entry: `main()` → `cli.app()` |
-| `api.py` | FastAPI REST API server. Entry: `app` |
-| `repository.py` | `PaperRepository` — coordinator (~480 loc), delegates to sub-managers |
+| `api.py` | FastAPI REST API server (~1600 loc). Entry: `app` |
+| `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `bibtex.py` | BibTeX parser and text builder |
 | `config.py` | Configuration loading, DeepSeek API key resolution |
@@ -136,9 +157,13 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `file_manager.py` | `FileManager` — file upload, metadata, sorting, reordering |
 | `trash_manager.py` | `TrashManager` — trash/restore/permanent-delete lifecycle |
 | `search_service.py` | `SearchService` — filesystem-based search fallback + presets |
+| `inbox_store.py` | `InboxStore` — SQLite-backed inbox for PubMed scan results |
+| `inbox_scanner.py` | `InboxScanner` — PubMed XML file scanner with rule matching |
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429 |
-| `doi.py` | **Deprecated** — use `lookup.lookup_doi()` instead |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
+| `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
+| `_version.py` | Dynamic version computation from git tags |
+| `doi.py` | **Deprecated** — use `lookup.lookup_doi()` instead |
 
 ### 3.2 CLI (`cli.py`)
 
@@ -287,25 +312,71 @@ App
 ├── SearchBar                         # Full-text search input
 ├── Sidebar                           # Navigation tree
 │   ├── ThemeToggle                   # Light/dark/system selector
-│   ├── Filter by year / type
-│   ├── Label tree browser
-│   └── Presets (starred, recent)
-├── [Main area: library or detail]
-│   ├── Tabs (multi-paper tabs)
+│   ├── Filter by year / type / preset
+│   ├── Label tree browser (hierarchical, /-separated)
+│   │   └── LabelContextMenu          # Right-click: rename, delete, change color
+│   ├── Inbox (with unread count)
+│   ├── Calendar view
+│   └── Trash (with count)
+├── [Main area: library, detail, inbox, calendar, or trash]
+│   ├── Tabs (multi-paper tabs, drag-to-reorder)
 │   │   └── PaperTab
 │   │       ├── PaperDetail           # Bib fields, files, notes, AI
 │   │       │   ├── Tabs              # Info, Notes, AI sub-tabs
 │   │       │   │   ├── Info panel
 │   │       │   │   ├── Notes panel   # Markdown editor + preview
 │   │       │   │   └── AiPanel       # Translate, Summarize, Chat
-│   │       │   └── File management
-│   │       └── PdfViewer             # PDF.js with annotations
-│   └── PaperList                     # Sortable table view
-│       ├── Sort controls
-│       ├── Checkbox batch selection
-│       └── Star toggle per row
-├── AddPaperDialog                    # Modal: lookup by ID → preview → create
-└── LabelManagerDialog                # Modal: rename/delete labels
+│   │       │   └── File management (upload, reorder, delete)
+│   │       │       └── TextViewer    # Plain text file viewer
+│   │       └── PdfViewer             # PDF.js with annotations layer
+│   ├── PaperList                     # Sortable table with batch actions
+│   │   ├── Sort controls (title, author, year, date added)
+│   │   ├── Checkbox batch selection
+│   │   ├── Star toggle per row
+│   │   └── Inline translation status
+│   ├── CalendarView                  # Month-grid activity calendar
+│   ├── Inbox                         # PubMed scan results table
+│   │   ├── Filters: read/unread, added/not-added
+│   │   └── RulesEditor               # Auto-labeling rules CRUD
+│   └── [Trash: paper list with restore/delete actions]
+├── Dialog components:
+│   ├── AddPaperDialog                # Enter ID/URL → lookup → preview → create
+│   ├── FetchDialog                   # Trigger PubMed inbox scan
+│   ├── LabelManagerDialog            # Rename/delete labels, change colors
+│   ├── LabelSearchDialog             # Browse and filter by label
+│   ├── BatchLabelDialog              # Assign/remove labels in bulk
+│   ├── BatchDownloadDialog           # Batch PDF download progress
+│   ├── RebuildIndexDialog            # Reindex progress bar
+│   └── AboutDialog                   # App version and credits
+├── ResizableHandle                   # Draggable panel dividers
+└── GearMenu                          # Settings: Pubmed dir, theme, reindex
+```
+
+Key component files in `frontend/src/components/`:
+
+```
+AboutDialog.tsx
+AddPaperDialog.tsx
+AiPanel.tsx
+BatchDownloadDialog.tsx
+BatchLabelDialog.tsx
+CalendarView.tsx
+FetchDialog.tsx
+Inbox.tsx
+LabelContextMenu.tsx
+LabelManagerDialog.tsx
+LabelSearchDialog.tsx
+PaperDetail.tsx
+PaperList.tsx
+PdfViewer.tsx
+RebuildIndexDialog.tsx
+ResizableHandle.tsx
+RulesEditor.tsx
+SearchBar.tsx
+Sidebar.tsx
+Tabs.tsx
+TextViewer.tsx
+ThemeToggle.tsx
 ```
 
 ### 4.3 State management
@@ -340,33 +411,51 @@ Multi-color stars (Gmail-style) with cycling order: yellow → orange → red �
 
 ## 5. Electron Desktop App
 
+Source files: `electron/main.ts` (main process), `electron/preload.js` (context bridge), `electron/dev.js` (dev entry via tsx).
+
 ### 5.1 Startup flow
 
 ```
-electron/main.js
-  1. Find a free TCP port for the Python backend
-  2. Start Python backend: uvicorn paper_vault.api:app on 127.0.0.1:<port>
-  3. Start Vite dev server (npm run dev in frontend/)
-  4. Wait for both to respond with HTTP 200
-  5. Create BrowserWindow, load http://127.0.0.1:<vite-port>
+electron/main.ts
+  1. Resolve project root and app icon
+  2. Optionally: start Vite dev server (unpackaged mode only)
+  3. Find a free TCP port for the Python backend
+  4. Start Python backend: uvicorn on 127.0.0.1:<port>
+  5. Wait for backend to respond with HTTP 200
+  6. Restore saved window state (position, size, maximized)
+  7. Create BrowserWindow, set CSP headers, load frontend
 ```
 
 ### 5.2 Python discovery
 
-- Prefers `.venv/bin/python3` if it exists
+- Prefers `.venv/bin/python` (project-local venv) if it exists
 - Falls back to `uv run uvicorn`
+- The backend port is passed to the renderer via `--api-port` CLI argument
 
 ### 5.3 Window state persistence
 
-Window bounds and maximized state are saved to `app.getPath("userData")/window-state.json` on close. The URL hash is also captured so the last-viewed paper is restored on next launch.
+Window bounds and maximized state are saved to a JSON file in `app.getPath("userData")` on close. The URL hash is also captured so the last-viewed paper and filter state are restored on next launch.
 
 ### 5.4 IPC
 
-Minimal: `showItemInFolder` (open file in native file manager) and `quitApp`.
+File operations: `showItemInFolder`, `openFile`, `openFileDialog`, `openFolderDialog`.
+App lifecycle: `quitApp`.
+UI persistence: `saveUiState`, `loadUiState` (survives port changes across restarts).
 
 ### 5.5 Content Security Policy
 
-Strict CSP headers are added to all responses, allowing `'self'`, inline scripts/styles, WebSocket to Vite, `data:` images, and `blob:` workers.
+Strict CSP headers are injected via `session.webRequest.onHeadersReceived`, allowing `'self'`, inline scripts/styles, WebSocket to Vite, `data:` images, and `blob:` workers.
+
+### 5.6 Electron Builder
+
+Packaging is configured in `electron/electron-builder.js`. Version for the packaged build is sourced from the Python `_version.py` via `scripts/sync-version.js`, passed as `extraMetadata.version`.
+
+### 5.7 Preload script
+
+`electron/preload.js` exposes a minimal `window.electronAPI` via `contextBridge`:
+- `apiUrl`, `platform`, `isElectron`
+- File/folder dialog invocations
+- `saveUiState` / `loadUiState` for persisting frontend settings
 
 ---
 
@@ -414,8 +503,10 @@ Structure:
 {
   "deepseek": {
     "api_key": "sk-...",
-    "api_key_command": "pass show api/deepseek"
-  }
+    "api_key_command": "pass show api/deepseek",
+    "model": "deepseek-v4-flash"
+  },
+  "pubmed_data_dir": "/path/to/pubmed/data"
 }
 ```
 
@@ -433,15 +524,31 @@ Structure:
 ## 9. Testing
 
 - **Framework**: pytest
-- **Location**: `tests/`
-- **Coverage**:
-  - `test_bibtex.py` — BibTeX parsing and building
-  - `test_cli.py` — CLI commands via `CliRunner`
-  - `test_doi.py` — DOI validation, CrossRef response parsing, PDF download
-  - `test_repository.py` — CRUD, search, labels, import/export, files
-- **Pattern**: Use `tmp_path` fixture for isolated file I/O tests
-- **Mocking**: `unittest.mock.patch` for network-dependent code (CrossRef, arXiv APIs)
+- **Location**: `tests/` (18 test files, 146+ tests)
 - **Run**: `uv run pytest`
+- **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
+- **Coverage by file**:
+
+| Test file | What it covers |
+|---|---|
+| `test_api.py` | Batch download endpoint with mocked repo/downloader |
+| `test_api_serializers.py` | `to_api_dict` and `_trashed_record_to_dict` |
+| `test_ai.py` | DeepSeek API client (translate, summarize, chat) |
+| `test_bibtex.py` | BibTeX parsing, entry splitting, text building |
+| `test_cli.py` | CLI commands via `CliRunner` |
+| `test_config.py` | Config file loading and DeepSeek key resolution |
+| `test_db_index.py` | SQLite schema, upsert, search, rebuild |
+| `test_doi.py` | DOI validation, CrossRef metadata (deprecated module) |
+| `test_downloader.py` | Source detection, download success/failure/auth |
+| `test_file_manager.py` | File save/delete/list/reorder/metadata |
+| `test_label_manager.py` | Label CRUD, paper-label association, normalisation |
+| `test_lookup.py` | Metadata lookup for DOI, arXiv, PMID, PMCID |
+| `test_pdf_util.py` | PDF text extraction |
+| `test_repository.py` | Paper CRUD, search, labels, import/export, files |
+| `test_search_service.py` | Filesystem search, date/star/preset filters |
+| `test_star_state.py` | Star set/remove/cycle |
+| `test_trash_manager.py` | Trash/restore/permanent-delete lifecycle |
+| `test_url_utils.py` | URL pattern matching, ID extraction |
 
 ---
 
