@@ -599,15 +599,13 @@ export default function Sidebar({
           </div>
         </div>
         <button
-          className={`sidebar-tree-item ${filterLabel === "__unlabeled__" ? "active" : ""}`}
+          className={`sidebar-tree-item ${filterPreset === "unlabeled" ? "active" : ""}`}
           onClick={() => {
             onViewChange("library");
             onFilterYear(null);
             onFilterType(null);
-            onFilterLabel(
-              filterLabel === "__unlabeled__" ? null : "__unlabeled__",
-            );
-            onFilterPreset(null);
+            onFilterLabel(null);
+            onFilterPreset(filterPreset === "unlabeled" ? null : "unlabeled");
           }}
           style={{ paddingLeft: 8 }}
         >

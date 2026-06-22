@@ -771,6 +771,16 @@ class PaperDbIndex:
             total = len(filtered)
             return filtered[offset : offset + limit], total
 
+        if preset == "unlabeled":
+            rows = conn.execute(
+                f"SELECT * FROM papers WHERE labels IS NULL OR labels = '' {order_sql}"
+            ).fetchall()
+            filtered = self._filter_rows(
+                rows, query, year, author, title, entry_type, label, label_include_sub
+            )
+            total = len(filtered)
+            return filtered[offset : offset + limit], total
+
         # Build SQL query
         conditions: list[str] = []
         params: list = []
@@ -790,9 +800,7 @@ class PaperDbIndex:
         if entry_type:
             conditions.append("entry_type = ?")
             params.append(entry_type)
-        if label == "__unlabeled__":
-            conditions.append("(labels IS NULL OR labels = '')")
-        elif label:
+        if label:
             if label_include_sub:
                 conditions.append("(',' || labels || ',' LIKE ? OR ',' || labels || ',' LIKE ?)")
                 params.append(f"%,{label},%")
@@ -896,11 +904,7 @@ class PaperDbIndex:
                 continue
             if title_l and title_l not in (row["title"] or "").lower():
                 continue
-            if label_l == "__unlabeled__":
-                row_labels = (row["labels"] or "").split(",")
-                if any(lb for lb in row_labels if lb):
-                    continue
-            elif label_l:
+            if label_l:
                 row_labels = (row["labels"] or "").split(",")
                 if label_include_sub:
                     prefix = label_l + "/"
