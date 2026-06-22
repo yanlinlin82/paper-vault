@@ -215,7 +215,11 @@ export default function App() {
   const [previewAbstractError, setPreviewAbstractError] = useState<
     string | null
   >(null);
-  const [previewPanelSize, setPreviewPanelSize] = useState(50); // percentage
+  const [previewPanelSize, setPreviewPanelSize] = useState(() => {
+    const saved = localStorage.getItem("preview-panel-size");
+    const n = Number(saved);
+    return n >= 20 && n <= 80 ? n : 50;
+  });
   const pendingAppGKeyRef = useRef(false);
   const previewDismissedRef = useRef(false);
   const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
@@ -242,6 +246,18 @@ export default function App() {
       if (saved === "right" || saved === "bottom") {
         setPreviewPanelPos(saved);
         localStorage.setItem("preview-panel-pos", saved);
+      }
+    });
+  }, []);
+
+  // Restore preview panel size from Electron persistent storage
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    window.electronAPI.loadUiState("preview-panel-size").then((saved) => {
+      const n = Number(saved);
+      if (n >= 20 && n <= 80) {
+        setPreviewPanelSize(n);
+        localStorage.setItem("preview-panel-size", String(n));
       }
     });
   }, []);
@@ -783,6 +799,13 @@ export default function App() {
       String(paperSidebarWidth),
     );
   }, [paperSidebarWidth]);
+
+  // Persist preview panel size
+  useEffect(() => {
+    const val = String(previewPanelSize);
+    localStorage.setItem("preview-panel-size", val);
+    window.electronAPI?.saveUiState("preview-panel-size", previewPanelSize);
+  }, [previewPanelSize]);
 
   // ── Sync URL hash → state (browser back/forward) ───────────────
 
