@@ -306,6 +306,14 @@ export default function Inbox({
             scrollToEntryId(target.id);
             if (detailEntry) {
               setDetailEntry(target);
+              if (!target.is_read) {
+                markInboxEntryRead(target.id).catch(() => {});
+                setEntries((prev) =>
+                  prev.map((e) =>
+                    e.id === target.id ? { ...e, is_read: 1 } : e,
+                  ),
+                );
+              }
             }
           } else if (currentIdx === 0 && currentPage > 0) {
             // Previous page, focus first entry
@@ -318,6 +326,14 @@ export default function Inbox({
             scrollToEntryId(target.id);
             setDetailEntry(target);
             loadDetailNav();
+            if (!target.is_read) {
+              markInboxEntryRead(target.id).catch(() => {});
+              setEntries((prev) =>
+                prev.map((e) =>
+                  e.id === target.id ? { ...e, is_read: 1 } : e,
+                ),
+              );
+            }
           }
         } else if (isDown) {
           if (currentIdx >= 0 && currentIdx < entries.length - 1) {
@@ -326,6 +342,14 @@ export default function Inbox({
             scrollToEntryId(target.id);
             if (detailEntry) {
               setDetailEntry(target);
+              if (!target.is_read) {
+                markInboxEntryRead(target.id).catch(() => {});
+                setEntries((prev) =>
+                  prev.map((e) =>
+                    e.id === target.id ? { ...e, is_read: 1 } : e,
+                  ),
+                );
+              }
             }
           } else if (
             currentIdx === entries.length - 1 &&
@@ -341,6 +365,14 @@ export default function Inbox({
             scrollToEntryId(target.id);
             setDetailEntry(target);
             loadDetailNav();
+            if (!target.is_read) {
+              markInboxEntryRead(target.id).catch(() => {});
+              setEntries((prev) =>
+                prev.map((e) =>
+                  e.id === target.id ? { ...e, is_read: 1 } : e,
+                ),
+              );
+            }
           }
         }
         return;
@@ -357,6 +389,20 @@ export default function Inbox({
           setDetailTab("en");
           loadDetailNav();
         }
+        return;
+      }
+
+      if (e.key === "x" && focusedId) {
+        e.preventDefault();
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(focusedId)) {
+            next.delete(focusedId);
+          } else {
+            next.add(focusedId);
+          }
+          return next;
+        });
         return;
       }
 
@@ -626,6 +672,78 @@ export default function Inbox({
   }, []);
 
   const renderDetailView = () => {
+    const isMulti = selectedIds.size > 1;
+
+    // Multi-select summary
+    if (isMulti) {
+      const checkedEntries = entries.filter((en) => selectedIds.has(en.id));
+      const readCount = checkedEntries.filter((en) => en.is_read).length;
+      const addedCount = checkedEntries.filter(
+        (en) => en.added_to_library,
+      ).length;
+      const years = checkedEntries
+        .map((en) => en.pub_year)
+        .filter((y): y is number => y !== null);
+      const sourceCount: Record<string, number> = {};
+      for (const en of checkedEntries) {
+        const s = en.source || "unknown";
+        sourceCount[s] = (sourceCount[s] || 0) + 1;
+      }
+
+      return (
+        <div className="inbox-detail-panel">
+          <div className="inbox-detail-content">
+            <button
+              className="inbox-detail-close-btn"
+              onClick={() => setSelectedIds(new Set())}
+              title="Close"
+              style={{
+                position: "absolute",
+                top: "0.25rem",
+                right: "0.25rem",
+                zIndex: 1,
+              }}
+            >
+              &times;
+            </button>
+            <div className="multi-select-summary">
+              <h3 className="multi-select-title">
+                {checkedEntries.length} entries selected
+              </h3>
+              <div className="multi-select-stats-row">
+                <span className="multi-select-stat">
+                  Read: {readCount}/{checkedEntries.length}
+                </span>
+                <span className="multi-select-stat-sep">|</span>
+                <span className="multi-select-stat">
+                  In Library: {addedCount}/{checkedEntries.length}
+                </span>
+              </div>
+              {years.length > 0 && (
+                <div className="multi-select-year-range">
+                  Year range: {Math.min(...years)}&ndash;{Math.max(...years)}
+                </div>
+              )}
+              {Object.keys(sourceCount).length > 0 && (
+                <div className="multi-select-types">
+                  {Object.entries(sourceCount)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([source, count]) => (
+                      <span key={source} className="multi-select-type-badge">
+                        {source}: {count}
+                      </span>
+                    ))}
+                </div>
+              )}
+              <p className="multi-select-hint">
+                Batch actions available via checkboxes
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (!detailEntry) return null;
     const e = detailEntry;
 
@@ -1110,7 +1228,9 @@ export default function Inbox({
 
       <div
         className={
-          detailEntry ? `inbox-split-layout inbox-split-${previewPanelPos}` : ""
+          detailEntry || selectedIds.size > 1
+            ? `inbox-split-layout inbox-split-${previewPanelPos}`
+            : ""
         }
         style={{
           flex: 1,
@@ -1120,7 +1240,9 @@ export default function Inbox({
         }}
       >
         <div
-          className={detailEntry ? "inbox-list-panel" : ""}
+          className={
+            detailEntry || selectedIds.size > 1 ? "inbox-list-panel" : ""
+          }
           style={{
             flex: 1,
             display: "flex",
@@ -1572,7 +1694,7 @@ export default function Inbox({
           )}
         </div>
 
-        {detailEntry && renderDetailView()}
+        {(detailEntry || selectedIds.size > 1) && renderDetailView()}
       </div>
 
       {showFetchDialog && (
