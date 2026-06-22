@@ -336,8 +336,7 @@ export default function App() {
         }
       } catch (e) {
         console.error("Failed to load papers:", e);
-        setPapers([]);
-        setPaperTotal(0);
+        // Keep last known good state instead of showing empty list
       } finally {
         setLoading(false);
       }
@@ -634,15 +633,21 @@ export default function App() {
     setCheckedKeys(new Set());
     setBatchActiveKeys(new Set());
     setBatchPendingKeys(new Set());
-    // Reload to sync with backend
-    await Promise.all([loadPapers(), loadAllPapers()]);
+    // Translations are already applied locally; do a lightweight refresh
+    // without cascading through goToPage (which would cause a fetch storm).
+    try {
+      const allResult = await fetchPapers({ limit: 2000, offset: 0 });
+      setAllPapers(allResult.items);
+    } catch (e) {
+      console.error("Failed to refresh all papers after translation:", e);
+    }
     if (errors > 0) {
       alert(
         `Translation completed with ${errors} error(s). Inline buttons show details.`,
       );
     }
     setTranslating(false);
-  }, [checkedKeys, papers, allPapers, loadPapers, loadAllPapers]);
+  }, [checkedKeys, papers, allPapers]);
 
   const handleBatchDownload = useCallback(async () => {
     const keys = Array.from(checkedKeys);
