@@ -204,6 +204,14 @@ export default function Inbox({
               const found = data.items.find((en) => en.id === focusId);
               if (found) {
                 setDetailEntry(found);
+                if (!found.is_read) {
+                  markInboxEntryRead(found.id).catch(() => {});
+                  setEntries((prev) =>
+                    prev.map((e) =>
+                      e.id === found.id ? { ...e, is_read: 1 } : e,
+                    ),
+                  );
+                }
               }
             }
           }
