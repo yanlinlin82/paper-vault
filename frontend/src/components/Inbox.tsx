@@ -61,6 +61,7 @@ export default function Inbox({
   const [addingToLibraryId, setAddingToLibraryId] = useState<number | null>(
     null,
   );
+  const [batchAdding, setBatchAdding] = useState(false);
 
   // Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -260,6 +261,45 @@ export default function Inbox({
     }
   }, [detailEntry]);
 
+  const handleAddToLibrary = async (id: number) => {
+    setAddingToLibraryId(id);
+    try {
+      await addInboxEntryToLibrary(id);
+      // Update both entries list and detail entry in-place to avoid
+      // a full list refresh that would lose scroll position.
+      setEntries((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, added_to_library: 1 } : e)),
+      );
+      setDetailEntry((prev) =>
+        prev && prev.id === id ? { ...prev, added_to_library: 1 } : prev,
+      );
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to add to library");
+    } finally {
+      setAddingToLibraryId(null);
+    }
+  };
+
+  const handleBatchAddToLibrary = useCallback(async () => {
+    if (selectedIds.size === 0) return;
+    setBatchAdding(true);
+    const ids = entries
+      .filter((e) => selectedIds.has(e.id) && !e.added_to_library)
+      .map((e) => e.id);
+    for (const id of ids) {
+      try {
+        await addInboxEntryToLibrary(id);
+        setEntries((prev) =>
+          prev.map((e) => (e.id === id ? { ...e, added_to_library: 1 } : e)),
+        );
+      } catch (err) {
+        alert(err instanceof Error ? err.message : "Failed to add to library");
+        break;
+      }
+    }
+    setBatchAdding(false);
+  }, [selectedIds, entries]);
+
   // Keyboard navigation: j/k/u2191/u2193 to move focus, Enter/o to open detail
   const handleListKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -375,13 +415,36 @@ export default function Inbox({
         return;
       }
 
+      if (e.key === "e" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (selectedIds.size > 0) {
+          handleBatchAddToLibrary();
+        } else if (focusedId) {
+          const entry = entries.find((en) => en.id === focusedId);
+          if (entry && !entry.added_to_library) {
+            handleAddToLibrary(focusedId);
+          }
+        }
+        return;
+      }
+
       if (e.key === "/" && !detailEntry) {
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
       }
     },
-    [focusedId, entries, total, currentPage, pageSize, detailEntry],
+    [
+      focusedId,
+      entries,
+      total,
+      currentPage,
+      pageSize,
+      detailEntry,
+      selectedIds,
+      handleAddToLibrary,
+      handleBatchAddToLibrary,
+    ],
   );
 
   useEffect(() => {
@@ -543,7 +606,15 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await markInboxEntryRead(id);
-      setRefreshTick((t) => t + 1);
+      // When filtering by unread/read, skip refresh to avoid the list jumping.
+      // The change is reflected locally; the list is re-fetched on manual refresh.
+      if (statusFilter !== "all") {
+        setEntries((prev) =>
+          prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
+        );
+      } else {
+        setRefreshTick((t) => t + 1);
+      }
     } catch {
       // ignore
     } finally {
@@ -591,25 +662,6 @@ export default function Inbox({
     handleMarkRead,
     loadDetailNav,
   ]);
-
-  const handleAddToLibrary = async (id: number) => {
-    setAddingToLibraryId(id);
-    try {
-      await addInboxEntryToLibrary(id);
-      // Update both entries list and detail entry in-place to avoid
-      // a full list refresh that would lose scroll position.
-      setEntries((prev) =>
-        prev.map((e) => (e.id === id ? { ...e, added_to_library: 1 } : e)),
-      );
-      setDetailEntry((prev) =>
-        prev && prev.id === id ? { ...prev, added_to_library: 1 } : prev,
-      );
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to add to library");
-    } finally {
-      setAddingToLibraryId(null);
-    }
-  };
 
   const toggleSelect = (id: number) => {
     setSelectedIds((prev) => {
