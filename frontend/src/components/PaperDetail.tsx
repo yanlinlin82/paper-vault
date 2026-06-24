@@ -31,8 +31,8 @@ import { isTextFile, TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
 import ResizableHandle from "./ResizableHandle";
 
-function md(text: string): { __html: string } {
-  return { __html: marked.parse(text, { async: false }) as string };
+function md(text: string | null | undefined): { __html: string } {
+  return { __html: marked.parse(text ?? "", { async: false }) as string };
 }
 
 function getBodyFile(atts?: FileInfo[]): FileInfo | undefined {
