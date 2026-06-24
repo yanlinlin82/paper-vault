@@ -76,6 +76,15 @@ CREATE TABLE IF NOT EXISTS scan_records (
 );
 
 CREATE INDEX IF NOT EXISTS idx_scan_records_source ON scan_records(source, rule_hash);
+
+CREATE TABLE IF NOT EXISTS rule_file_scans (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    source     TEXT NOT NULL,
+    rule_id    INTEGER NOT NULL,
+    rule_hash  TEXT NOT NULL DEFAULT '',
+    scanned_at TEXT NOT NULL,
+    UNIQUE(source, rule_id)
+);
 """
 
 
@@ -137,12 +146,13 @@ class InboxStore:
         try:
             conn.executescript(_SCHEMA_SQL)
             # Schema migrations for existing databases
-            for col, col_def in [
-                ("source_seq", "INTEGER NOT NULL DEFAULT 0"),
-                ("updated_at", "TEXT NOT NULL DEFAULT ''"),
-            ]:
+            migrations = [
+                ("entries", "source_seq", "INTEGER NOT NULL DEFAULT 0"),
+                ("rules", "updated_at", "TEXT NOT NULL DEFAULT ''"),
+            ]
+            for tbl, col, col_def in migrations:
                 try:
-                    conn.execute(f"ALTER TABLE rules ADD COLUMN {col} {col_def}")
+                    conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}")
                 except sqlite3.OperationalError:
                     pass  # Column already exists
             conn.commit()
@@ -764,5 +774,53 @@ class InboxStore:
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    # ── Per-rule file scan tracking ────────────────────────────
+
+    def get_rule_file_scans(self, source: str, rule_ids: list[int]) -> dict[int, str]:
+        """Get existing rule content hashes for a source.
+
+        Returns dict mapping rule_id -> rule_hash for rules that have
+        already processed this source.
+        """
+        if not rule_ids:
+            return {}
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            placeholders = ",".join("?" for _ in rule_ids)
+            rows = conn.execute(
+                f"SELECT rule_id, rule_hash FROM rule_file_scans "
+                f"WHERE source = ? AND rule_id IN ({placeholders})",
+                [source] + rule_ids,
+            ).fetchall()
+            return {r["rule_id"]: r["rule_hash"] for r in rows}
+        finally:
+            conn.close()
+
+    def record_rule_file_scans(self, source: str, rule_hashes: list[tuple[int, str]]) -> None:
+        """Record that rules have processed a source.
+
+        Args:
+            source: XML source name
+            rule_hashes: list of (rule_id, rule_hash) tuples for rules
+                         that were successfully processed for this source.
+        """
+        if not rule_hashes:
+            return
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            now = _now()
+            for rule_id, r_hash in rule_hashes:
+                conn.execute(
+                    "INSERT OR REPLACE INTO rule_file_scans "
+                    "(source, rule_id, rule_hash, scanned_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (source, rule_id, r_hash, now),
+                )
+            conn.commit()
         finally:
             conn.close()

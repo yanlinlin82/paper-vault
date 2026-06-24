@@ -443,9 +443,13 @@ class InboxScanner:
         rules: list[dict],
         force_rescan: bool = False,
         log_callback: callable | None = None,
-        rule_hash: str = "",
+        rule_hashes: dict[int, str] | None = None,
     ) -> dict:
         """Load and scan a single PubMed XML file.
+
+        Only rules that need processing (new or changed) trigger a scan,
+        but once the file is parsed, ALL current rules are checked.
+        This avoids re-parsing the XML for each rule.
 
         Args:
             pubmed_dir: Root directory containing baseline/ and updatefiles/
@@ -453,7 +457,8 @@ class InboxScanner:
             rules: List of rule dicts with keys: id, type, value, label_name
             force_rescan: If True, re-scan even if already recorded
             log_callback: Optional callable(msg: str) for progress logging
-            rule_hash: Hash of rule IDs for dedup tracking
+            rule_hashes: dict mapping rule_id -> current_content_hash for all rules.
+                         Rules whose stored hash differs need re-processing.
 
         Returns:
             dict with counts: total, matched, skipped (already scanned),
@@ -468,17 +473,37 @@ class InboxScanner:
         if xml_gz_path is None:
             return {"total": 0, "matched": 0, "skipped": True, "cancelled": False}
 
-        # Rule-aware skip: only skip if same source AND same rule_hash
-        if not force_rescan:
-            existing = self.store.get_scan_record_for_rules(source, rule_hash)
-            if existing and existing.get("success"):
-                return {"total": 0, "matched": 0, "skipped": True, "cancelled": False}
+        # Determine which rules need processing for this source.
+        # A rule needs processing if:
+        #   - force_rescan is True, OR
+        #   - it has no scan record for this source, OR
+        #   - its content hash changed (type or value modified)
+        rule_hashes = rule_hashes or {}
+        if force_rescan:
+            pending_rule_ids = {r["id"] for r in rules}
+        else:
+            existing_scans = self.store.get_rule_file_scans(source, [r["id"] for r in rules])
+            pending_rule_ids = set()
+            for r in rules:
+                rid = r["id"]
+                current_hash = rule_hashes.get(rid, "")
+                stored_hash = existing_scans.get(rid, "")
+                if rid not in existing_scans or current_hash != stored_hash:
+                    pending_rule_ids.add(rid)
+
+        if not pending_rule_ids:
+            return {"total": 0, "matched": 0, "skipped": True, "cancelled": False}
 
         def log(msg: str) -> None:
             if log_callback:
                 log_callback(msg)
 
-        log(f"Loading '{xml_gz_path}'...")
+        changed_count = len(pending_rule_ids)
+        rule_count = len(rules)
+        if changed_count < rule_count:
+            log(f"Processing {source} ({changed_count}/{rule_count} rules need update)")
+        else:
+            log(f"Loading '{xml_gz_path}'...")
 
         tree = etree.parse(xml_gz_path)
         root = tree.getroot()
@@ -546,8 +571,9 @@ class InboxScanner:
             self.store.upsert_entry(entry)
 
         if not cancelled:
-            # Only record scan as complete if not cancelled
-            self.store.upsert_scan_record(source, total_articles, matched_count, True, rule_hash)
+            # Record per-rule scan only for rules that needed processing
+            recorded_hashes = [(rid, rule_hashes.get(rid, "")) for rid in pending_rule_ids]
+            self.store.record_rule_file_scans(source, recorded_hashes)
             log(f"  -> {matched_count} matched articles")
         else:
             log(
@@ -573,7 +599,7 @@ class InboxScanner:
         date_to: str | None = None,
         force_rescan: bool = False,
         log_callback: callable | None = None,
-        rule_hash: str = "",
+        rule_hashes: dict[int, str] | None = None,
     ) -> dict:
         """Scan all available PubMed XML files.
 
@@ -587,7 +613,7 @@ class InboxScanner:
             date_to: Include files modified on or before this date (YYYY-MM-DD)
             force_rescan: If True, re-scan even if already recorded
             log_callback: Optional callable(msg: str) for progress logging
-            rule_hash: Hash of rule IDs for dedup tracking
+            rule_hashes: dict mapping rule_id -> content hash (type+value only)
 
         Returns:
             dict with aggregate counts
@@ -617,7 +643,7 @@ class InboxScanner:
                 rules,
                 force_rescan=force_rescan,
                 log_callback=log_callback,
-                rule_hash=rule_hash,
+                rule_hashes=rule_hashes,
             )
             totals["total"] += result["total"]
             totals["matched"] += result["matched"]

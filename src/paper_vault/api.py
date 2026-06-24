@@ -1493,10 +1493,12 @@ def inbox_fetch(data: FetchInboxRequest):
 
     task_id = uuid.uuid4().hex[:12]
 
-    # Compute a hash of rule content so we can detect rule changes
-    # (modified values, labels, or memos change the hash, triggering a re-scan)
-    rule_data = sorted((r["id"], r["type"], r["value"], r["label_name"], r["memo"]) for r in rules)
-    rule_hash = hashlib.sha256(json.dumps(rule_data).encode()).hexdigest()[:16]
+    # Compute per-rule content hashes (based on type+value only, not label_name/memo)
+    # so that name/memo changes don't trigger re-scans.
+    rule_hashes: dict[int, str] = {}
+    for r in rules:
+        content = json.dumps((r["type"], r["value"]), sort_keys=True)
+        rule_hashes[r["id"]] = hashlib.sha256(content.encode()).hexdigest()[:8]
 
     task_state = {
         "status": "running",
@@ -1542,7 +1544,7 @@ def inbox_fetch(data: FetchInboxRequest):
                 date_to=data.date_to,
                 force_rescan=data.force_rescan,
                 log_callback=log_callback,
-                rule_hash=rule_hash,
+                rule_hashes=rule_hashes,
             )
             with _inbox_scan_lock:
                 if task_id in _inbox_scan_tasks:
