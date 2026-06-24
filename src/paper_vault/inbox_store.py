@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS rules (
     value      TEXT NOT NULL,
     label_name TEXT NOT NULL DEFAULT '',
     memo       TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS entries (
@@ -136,10 +137,14 @@ class InboxStore:
         try:
             conn.executescript(_SCHEMA_SQL)
             # Schema migrations for existing databases
-            try:
-                conn.execute("ALTER TABLE entries ADD COLUMN source_seq INTEGER NOT NULL DEFAULT 0")
-            except sqlite3.OperationalError:
-                pass  # Column already exists
+            for col, col_def in [
+                ("source_seq", "INTEGER NOT NULL DEFAULT 0"),
+                ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+            ]:
+                try:
+                    conn.execute(f"ALTER TABLE rules ADD COLUMN {col} {col_def}")
+                except sqlite3.OperationalError:
+                    pass  # Column already exists
             conn.commit()
         finally:
             conn.close()
@@ -273,7 +278,8 @@ class InboxStore:
         conn = self._conn()
         try:
             rows = conn.execute(
-                "SELECT id, type, value, label_name, memo, created_at FROM rules ORDER BY id"
+                "SELECT id, type, value, label_name, memo, created_at, updated_at "
+                "FROM rules ORDER BY id"
             ).fetchall()
             return [dict(r) for r in rows]
         finally:
@@ -283,10 +289,11 @@ class InboxStore:
         self._ensure_ready()
         conn = self._conn()
         try:
+            now = _now()
             cur = conn.execute(
-                "INSERT INTO rules (type, value, label_name, memo, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (rule_type, value, label_name, memo, _now()),
+                "INSERT INTO rules (type, value, label_name, memo, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (rule_type, value, label_name, memo, now, now),
             )
             conn.commit()
             rid = cur.lastrowid
@@ -311,6 +318,7 @@ class InboxStore:
         updates = {k: v for k, v in kwargs.items() if k in allowed}
         if not updates:
             return False
+        updates["updated_at"] = _now()
         sets = ", ".join(f"{k} = ?" for k in updates)
         values = list(updates.values()) + [rule_id]
         conn = self._conn()

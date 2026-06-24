@@ -1242,6 +1242,26 @@ def create_inbox_rule(data: CreateInboxRuleRequest):
     return {"success": True, "id": rule_id}
 
 
+@app.put("/api/inbox/rules/{rule_id}")
+def update_inbox_rule(rule_id: int, data: CreateInboxRuleRequest):
+    """Update an inbox rule (type, value, label_name, memo)."""
+    store = get_inbox_store()
+    if data.type not in {"keyword", "author", "affiliation", "journal", "cite"}:
+        return JSONResponse({"error": "Invalid rule type"}, status_code=400)
+    if not data.value.strip():
+        return JSONResponse({"error": "Value is required"}, status_code=400)
+    ok = store.update_rule(
+        rule_id,
+        type=data.type,
+        value=data.value.strip(),
+        label_name=data.label_name.strip(),
+        memo=data.memo.strip(),
+    )
+    if not ok:
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
+    return {"success": True}
+
+
 @app.delete("/api/inbox/rules/{rule_id}")
 def delete_inbox_rule(rule_id: int):
     """Delete an inbox rule."""
@@ -1473,9 +1493,10 @@ def inbox_fetch(data: FetchInboxRequest):
 
     task_id = uuid.uuid4().hex[:12]
 
-    # Compute a hash of the selected rule IDs so we can detect rule changes
-    rule_ids_sorted = sorted(r["id"] for r in rules)
-    rule_hash = hashlib.sha256(json.dumps(rule_ids_sorted).encode()).hexdigest()[:16]
+    # Compute a hash of rule content so we can detect rule changes
+    # (modified values, labels, or memos change the hash, triggering a re-scan)
+    rule_data = sorted((r["id"], r["type"], r["value"], r["label_name"], r["memo"]) for r in rules)
+    rule_hash = hashlib.sha256(json.dumps(rule_data).encode()).hexdigest()[:16]
 
     task_state = {
         "status": "running",

@@ -643,6 +643,22 @@ export async function createInboxRule(data: {
   return res.json();
 }
 
+export async function updateInboxRule(
+  id: number,
+  data: { type: string; value: string; label_name?: string; memo?: string },
+): Promise<{ success: boolean }> {
+  const res = await fetch(`${BASE}/inbox/rules/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function deleteInboxRule(
   id: number,
 ): Promise<{ success: boolean }> {

@@ -4,24 +4,79 @@ import {
   createInboxRule,
   deleteInboxRule,
   fetchInboxRules,
+  updateInboxRule,
 } from "../api";
 import "./RulesEditor.css";
 
-const RULE_TYPES = [
-  { value: "keyword", label: "Keyword" },
-  { value: "author", label: "Author" },
-  { value: "affiliation", label: "Affiliation" },
-  { value: "journal", label: "Journal" },
-  { value: "cite", label: "Citation" },
-];
+const RULE_TABS = [
+  { type: "keyword", label: "Keyword", icon: "K" },
+  { type: "author", label: "Author", icon: "A" },
+  { type: "affiliation", label: "Affiliation", icon: "F" },
+  { type: "journal", label: "Journal", icon: "J" },
+  { type: "cite", label: "Citation", icon: "C" },
+] as const;
+
+interface TypeHelp {
+  valuePlaceholder: string;
+  valueHint: string;
+  labelHint: string;
+  memoHint: string;
+  supportsMultiple: boolean;
+}
+
+const TYPE_HELP: Record<string, TypeHelp> = {
+  keyword: {
+    valuePlaceholder: 'e.g. "deep learning" AND CRISPR',
+    valueHint:
+      "Matches in title, abstract, and keywords. Use AND, OR, and quotes for advanced queries (case-insensitive).",
+    labelHint: "Label applied to matched papers (optional).",
+    memoHint: "Optional notes about this keyword rule.",
+    supportsMultiple: false,
+  },
+  author: {
+    valuePlaceholder: "e.g. Zhang Wei",
+    valueHint:
+      "Enter the author's name in any order (e.g. 'Wei Zhang' or 'Zhang Wei'). Middle names are ignored — only first and last name are matched.",
+    labelHint: "Label applied to matched papers (optional).",
+    memoHint:
+      "Chinese name (中文名), e.g. 张伟. Displayed for reference; not used for matching.",
+    supportsMultiple: false,
+  },
+  affiliation: {
+    valuePlaceholder: "e.g. Broad Institute",
+    valueHint:
+      "One affiliation per rule. Supports * as wildcard. Add multiple rules for different spellings of the same institution.",
+    labelHint: "Label applied to matched papers (optional).",
+    memoHint: "Optional notes about this affiliation rule.",
+    supportsMultiple: true,
+  },
+  journal: {
+    valuePlaceholder: "e.g. Nature Biotechnology",
+    valueHint:
+      "Use the full journal name as it appears in PubMed (journal title, not ISO abbreviation).",
+    labelHint: "Label applied to matched papers (optional).",
+    memoHint: "Optional notes about this journal rule.",
+    supportsMultiple: false,
+  },
+  cite: {
+    valuePlaceholder: "e.g. 35048143 or 10.1038/s41587-022-01234-5",
+    valueHint:
+      "Track by PMID or DOI. Matches articles that reference this publication in their reference list.",
+    labelHint: "Label applied to matched papers (optional).",
+    memoHint: "Optional notes about this citation rule.",
+    supportsMultiple: false,
+  },
+};
 
 export default function RulesEditor({ onBack }: { onBack: () => void }) {
   const [rules, setRules] = useState<InboxRule[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Active tab
+  const [activeTab, setActiveTab] = useState("keyword");
+
   // Create form
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [createType, setCreateType] = useState("keyword");
   const [createValue, setCreateValue] = useState("");
   const [createLabelName, setCreateLabelName] = useState("");
   const [createMemo, setCreateMemo] = useState("");
@@ -30,7 +85,6 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
 
   // Edit state
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [editType, setEditType] = useState("");
   const [editValue, setEditValue] = useState("");
   const [editLabelName, setEditLabelName] = useState("");
   const [editMemo, setEditMemo] = useState("");
@@ -54,13 +108,23 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
     loadRules();
   }, [loadRules]);
 
+  const filteredRules = rules.filter((r) => r.type === activeTab);
+
+  const startCreate = () => {
+    setEditingId(null);
+    setCreateValue("");
+    setCreateLabelName("");
+    setCreateMemo("");
+    setCreateError(null);
+    setShowCreateForm((v) => !v);
+  };
+
   const startEdit = (rule: InboxRule) => {
+    setShowCreateForm(false);
     setEditingId(rule.id);
-    setEditType(rule.type);
     setEditValue(rule.value);
     setEditLabelName(rule.label_name);
     setEditMemo(rule.memo);
-    setShowCreateForm(false);
   };
 
   const cancelEdit = () => {
@@ -69,11 +133,9 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
 
   const saveEdit = async (id: number) => {
     if (!editValue.trim()) return;
-    // To edit, we delete and re-create (simple approach)
     try {
-      await deleteInboxRule(id);
-      await createInboxRule({
-        type: editType,
+      await updateInboxRule(id, {
+        type: activeTab,
         value: editValue.trim(),
         label_name: editLabelName.trim(),
         memo: editMemo.trim(),
@@ -107,7 +169,7 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
     setCreateSubmitting(true);
     try {
       await createInboxRule({
-        type: createType,
+        type: activeTab,
         value: createValue.trim(),
         label_name: createLabelName.trim(),
         memo: createMemo.trim(),
@@ -126,6 +188,8 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const help = TYPE_HELP[activeTab] || TYPE_HELP.keyword;
+
   return (
     <div className="rules-page">
       {/* Header */}
@@ -135,17 +199,40 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
         </button>
         <h2 className="rules-title">Inbox Rules</h2>
         <div className="rules-header-actions">
-          <span className="rules-count">{rules.length} rules</span>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setShowCreateForm(!showCreateForm);
-              setEditingId(null);
-            }}
-          >
+          <span className="rules-count">{filteredRules.length} rules</span>
+          <button className="btn btn-primary" onClick={startCreate}>
             {showCreateForm ? "Cancel" : "+ New Rule"}
           </button>
         </div>
+      </div>
+
+      {/* Tab bar */}
+      <div className="rules-tab-bar">
+        {RULE_TABS.map((tab) => (
+          <button
+            key={tab.type}
+            className={`rules-tab ${activeTab === tab.type ? "rules-tab--active" : ""}`}
+            onClick={() => {
+              setActiveTab(tab.type);
+              setShowCreateForm(false);
+              setEditingId(null);
+            }}
+          >
+            <span className={`rules-tab-icon rules-type-${tab.type}`}>
+              {tab.icon}
+            </span>
+            <span className="rules-tab-label">{tab.label}</span>
+            <span className="rules-tab-count">
+              {rules.filter((r) => r.type === tab.type).length}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Type hint bar */}
+      <div className="rules-hint-bar">
+        <span className="rules-hint-icon">&#9432;</span>
+        <span className="rules-hint-text">{help.valueHint}</span>
       </div>
 
       {/* Create form */}
@@ -153,37 +240,27 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
         <div className="rules-create-card">
           <form onSubmit={handleCreate}>
             <div className="rules-form-row">
-              <select
-                className="form-select"
-                value={createType}
-                onChange={(e) => setCreateType(e.target.value)}
-              >
-                {RULE_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
               <input
                 type="text"
                 className="form-input"
-                placeholder="Value (e.g. machine learning)"
+                placeholder={help.valuePlaceholder}
                 value={createValue}
                 onChange={(e) => setCreateValue(e.target.value)}
+                autoFocus
               />
             </div>
             <div className="rules-form-row">
               <input
                 type="text"
                 className="form-input"
-                placeholder="Label name (optional)"
+                placeholder={help.labelHint}
                 value={createLabelName}
                 onChange={(e) => setCreateLabelName(e.target.value)}
               />
               <input
                 type="text"
                 className="form-input"
-                placeholder="Memo (optional)"
+                placeholder={help.memoHint}
                 value={createMemo}
                 onChange={(e) => setCreateMemo(e.target.value)}
               />
@@ -208,39 +285,25 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
       {/* Rules table */}
       {!loading && (
         <div className="rules-table-wrapper">
-          {rules.length === 0 ? (
+          {filteredRules.length === 0 && !showCreateForm ? (
             <div className="empty-state">
-              <p>No rules defined</p>
+              <p>No {activeTab} rules defined</p>
               <p className="empty-hint">Click "+ New Rule" to add one</p>
             </div>
           ) : (
             <div className="rules-table">
               <div className="rules-table-header">
-                <span className="rules-col-type">Type</span>
                 <span className="rules-col-value">Value</span>
                 <span className="rules-col-label">Label</span>
                 <span className="rules-col-memo">Memo</span>
-                <span className="rules-col-time">Created</span>
+                <span className="rules-col-time">Updated</span>
                 <span className="rules-col-actions">Actions</span>
               </div>
-              {rules.map((rule) => (
+              {filteredRules.map((rule) => (
                 <div key={rule.id} className="rules-table-row">
                   {editingId === rule.id ? (
                     /* Edit mode */
                     <>
-                      <span className="rules-col-type">
-                        <select
-                          className="form-select form-select-sm"
-                          value={editType}
-                          onChange={(e) => setEditType(e.target.value)}
-                        >
-                          {RULE_TYPES.map((t) => (
-                            <option key={t.value} value={t.value}>
-                              {t.label}
-                            </option>
-                          ))}
-                        </select>
-                      </span>
                       <span className="rules-col-value">
                         <input
                           type="text"
@@ -268,7 +331,9 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
                         />
                       </span>
                       <span className="rules-col-time">
-                        {new Date(rule.created_at).toLocaleDateString()}
+                        {rule.updated_at
+                          ? new Date(rule.updated_at).toLocaleDateString()
+                          : new Date(rule.created_at).toLocaleDateString()}
                       </span>
                       <span className="rules-col-actions">
                         <button
@@ -288,11 +353,6 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
                   ) : (
                     /* Display mode */
                     <>
-                      <span className="rules-col-type">
-                        <span className={`rules-type-badge rules-type-${rule.type}`}>
-                          {rule.type}
-                        </span>
-                      </span>
                       <span className="rules-col-value rules-value-text">
                         {rule.value}
                       </span>
@@ -305,7 +365,9 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
                         {rule.memo || <span className="rules-muted">-</span>}
                       </span>
                       <span className="rules-col-time">
-                        {new Date(rule.created_at).toLocaleDateString()}
+                        {rule.updated_at
+                          ? new Date(rule.updated_at).toLocaleDateString()
+                          : new Date(rule.created_at).toLocaleDateString()}
                       </span>
                       <span className="rules-col-actions">
                         <button
@@ -318,9 +380,7 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
                           className="btn btn-sm btn-danger"
                           onClick={() => {
                             if (
-                              window.confirm(
-                                `Delete rule "${rule.value}"?`,
-                              )
+                              window.confirm(`Delete rule "${rule.value}"?`)
                             ) {
                               handleDelete(rule.id);
                             }
