@@ -2007,6 +2007,13 @@ export default function App() {
                     {!loading && view !== "trash" && paperTotal > 0 && (
                       <div className="library-table-pagination-bar">
                         <button
+                          className="btn btn-small"
+                          onClick={() => goToPage(currentPage)}
+                          title="Refresh the current list"
+                        >
+                          Refresh
+                        </button>
+                        <button
                           className="btn btn-primary"
                           onClick={() => setShowAddDialog(true)}
                         >
