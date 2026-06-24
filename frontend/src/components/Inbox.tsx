@@ -1150,6 +1150,13 @@ export default function Inbox({
             {/* Pagination (top) */}
             {!loading && total > 0 && (
               <div className="inbox-pagination-bar">
+                <button
+                  className="btn btn-small"
+                  onClick={() => setRefreshTick((t) => t + 1)}
+                  title="Refresh the inbox list"
+                >
+                  Refresh
+                </button>
                 <div className="inbox-page-size-selector">
                   <span className="inbox-page-size-label">Show</span>
                   <select
