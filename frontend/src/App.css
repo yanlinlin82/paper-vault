@@ -3888,7 +3888,7 @@ body,
     grid-template-columns: repeat(7, 1fr);
     gap: 1px;
     flex: 1;
-    align-content: start;
+    grid-auto-rows: 1fr;
 }
 
 .cal-block-day {
@@ -3902,7 +3902,6 @@ body,
     border-radius: 3px;
     color: var(--text-primary);
     transition: background 0.1s;
-    aspect-ratio: 1;
 }
 
 .cal-block-day:hover {
