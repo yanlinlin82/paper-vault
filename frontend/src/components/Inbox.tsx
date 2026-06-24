@@ -587,6 +587,45 @@ export default function Inbox({
     };
   }, []);
 
+  const handleToggleDetail = useCallback(() => {
+    if (detailEntry || selectedIds.size > 1) {
+      // Panel open → close
+      setDetailEntry(null);
+      setSelectedIds(new Set());
+    } else {
+      // Panel closed → open with focused entry or first entry
+      const target = focusedId
+        ? entries.find((en) => en.id === focusedId)
+        : entries[0];
+      if (target) {
+        if (!target.is_read) {
+          handleMarkRead(target.id);
+        }
+        setDetailEntry(target);
+        setFocusedId(target.id);
+        setDetailTab("en");
+        loadDetailNav();
+      }
+    }
+  }, [
+    detailEntry,
+    selectedIds,
+    focusedId,
+    entries,
+    handleMarkRead,
+    loadDetailNav,
+  ]);
+
+  const scrollToEntryId = useCallback((id: number) => {
+    if (!entriesListRef.current) return;
+    const row = entriesListRef.current.querySelector(
+      `tr[data-entry-id="${id}"]`,
+    ) as HTMLElement | null;
+    if (row) {
+      row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, []);
+
   if (page === "rules") {
     return <RulesEditor onBack={() => setPage("inbox")} />;
   }
@@ -704,35 +743,6 @@ export default function Inbox({
     setRefreshTick((t) => t + 1);
   };
 
-  const handleToggleDetail = useCallback(() => {
-    if (detailEntry || selectedIds.size > 1) {
-      // Panel open → close
-      setDetailEntry(null);
-      setSelectedIds(new Set());
-    } else {
-      // Panel closed → open with focused entry or first entry
-      const target = focusedId
-        ? entries.find((en) => en.id === focusedId)
-        : entries[0];
-      if (target) {
-        if (!target.is_read) {
-          handleMarkRead(target.id);
-        }
-        setDetailEntry(target);
-        setFocusedId(target.id);
-        setDetailTab("en");
-        loadDetailNav();
-      }
-    }
-  }, [
-    detailEntry,
-    selectedIds,
-    focusedId,
-    entries,
-    handleMarkRead,
-    loadDetailNav,
-  ]);
-
   const toggleSelect = (id: number) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -780,16 +790,6 @@ export default function Inbox({
       return dateStr;
     }
   };
-
-  const scrollToEntryId = useCallback((id: number) => {
-    if (!entriesListRef.current) return;
-    const row = entriesListRef.current.querySelector(
-      `tr[data-entry-id="${id}"]`,
-    ) as HTMLElement | null;
-    if (row) {
-      row.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
-  }, []);
 
   const renderDetailView = () => {
     const isMulti = selectedIds.size > 1;
