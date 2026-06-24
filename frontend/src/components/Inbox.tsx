@@ -109,6 +109,9 @@ export default function Inbox({
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  // Help overlay
+  const [showHelp, setShowHelp] = useState(false);
+
   // Detail view
   const [detailEntry, setDetailEntry] = useState<InboxEntry | null>(null);
   const [detailNavEntries, setDetailNavEntries] = useState<InboxEntry[]>([]);
@@ -321,6 +324,13 @@ export default function Inbox({
       )
         return;
 
+      // Close help on Escape
+      if (e.key === "Escape" && showHelp) {
+        e.preventDefault();
+        setShowHelp(false);
+        return;
+      }
+
       // Handle g+n / g+p for page navigation (vim-style leader key)
       if (pendingGKeyRef.current) {
         pendingGKeyRef.current = false;
@@ -439,6 +449,12 @@ export default function Inbox({
         return;
       }
 
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowHelp((v) => !v);
+        return;
+      }
+
       if (e.key === "/" && !detailEntry) {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -453,6 +469,7 @@ export default function Inbox({
       pageSize,
       detailEntry,
       selectedIds,
+      showHelp,
       handleAddToLibrary,
       handleBatchAddToLibrary,
     ],
@@ -1633,6 +1650,88 @@ export default function Inbox({
         }
         detail={renderDetailView()}
       />
+
+      {/* Help overlay */}
+      {showHelp && (
+        <div className="dialog-overlay" onClick={() => setShowHelp(false)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-header">
+              <h2>Inbox Keyboard shortcuts</h2>
+              <button
+                className="dialog-close"
+                onClick={() => setShowHelp(false)}
+              >
+                &times;
+              </button>
+            </div>
+            <div className="dialog-body">
+              <table className="shortcuts-table">
+                <tbody>
+                  <tr>
+                    <td>
+                      <kbd>j</kbd> or <kbd>&darr;</kbd>
+                    </td>
+                    <td>Move focus down</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>k</kbd> or <kbd>&uarr;</kbd>
+                    </td>
+                    <td>Move focus up</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>Enter</kbd> or <kbd>o</kbd>
+                    </td>
+                    <td>Open entry detail</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>a</kbd>
+                    </td>
+                    <td>Add focused/selected to library</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>x</kbd>
+                    </td>
+                    <td>Toggle select focused entry</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>/</kbd>
+                    </td>
+                    <td>Focus search box</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>?</kbd>
+                    </td>
+                    <td>Toggle this help</td>
+                  </tr>
+                  <tr className="shortcuts-section-row">
+                    <td colSpan={2} className="shortcuts-section">
+                      Page navigation
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>g</kbd> then <kbd>n</kbd>
+                    </td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>g</kbd> then <kbd>p</kbd>
+                    </td>
+                    <td>Previous page</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showFetchDialog && (
         <FetchDialog
