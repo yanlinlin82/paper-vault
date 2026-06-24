@@ -931,6 +931,22 @@ body,
     scroll-margin-top: 40px;
 }
 
+.library-table th.library-table-th-num,
+.library-table .library-table-th-num {
+    width: 42px;
+    min-width: 42px;
+    text-align: center;
+}
+
+.library-table-td-num {
+    text-align: center;
+    vertical-align: middle;
+    width: 42px;
+    min-width: 42px;
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
 .library-table-td-actions {
     white-space: nowrap;
     width: 120px;

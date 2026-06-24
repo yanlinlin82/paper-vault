@@ -1305,6 +1305,7 @@ export default function Inbox({
                   <table className="library-table inbox-table">
                     <thead>
                       <tr>
+                        <th className="library-table-th-num">#</th>
                         <th className="library-table-th-check">
                           <input
                             type="checkbox"
@@ -1328,7 +1329,7 @@ export default function Inbox({
                       </tr>
                     </thead>
                     <tbody>
-                      {entries.map((entry) => {
+                      {entries.map((entry, index) => {
                         const isUnread = !entry.is_read;
                         const isSelected = selectedIds.has(entry.id);
                         const isActLoading = actionLoading === entry.id;
@@ -1371,6 +1372,10 @@ export default function Inbox({
                               loadDetailNav();
                             }}
                           >
+                            {/* Number column */}
+                            <td className="library-table-td-num library-table-td-numeric">
+                              {currentPage * pageSize + index + 1}
+                            </td>
                             {/* Checkbox */}
                             <td
                               className="library-table-td-check"

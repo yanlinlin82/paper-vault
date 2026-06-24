@@ -629,6 +629,7 @@ export default function PaperList({
         <table className="library-table">
           <thead>
             <tr>
+              <th className="library-table-th-num">#</th>
               {onCheckChange && (
                 <th className="library-table-th-check">
                   <input
@@ -688,7 +689,7 @@ export default function PaperList({
             </tr>
           </thead>
           <tbody>
-            {sortedPapers.map((paper) => {
+            {sortedPapers.map((paper, index) => {
               const isStarred = !!paper.star;
               const starDef = paper.star ? getStarDef(paper.star) : null;
               const hasPdf = hasPdfFile(paper);
@@ -751,6 +752,10 @@ export default function PaperList({
                   }}
                   onDoubleClick={() => onOpenPaper(paper)}
                 >
+                  {/* Number column */}
+                  <td className="library-table-td-num library-table-td-numeric">
+                    {(page ?? 0) * (pageSize ?? 50) + index + 1}
+                  </td>
                   {/* Checkbox column */}
                   {onCheckChange && (
                     <td className="library-table-td-check">
