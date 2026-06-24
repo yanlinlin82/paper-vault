@@ -426,7 +426,7 @@ export default function Inbox({
         return;
       }
 
-      if (e.key === "e" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === "a" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (selectedIds.size > 0) {
           handleBatchAddToLibrary();
