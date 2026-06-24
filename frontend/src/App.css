@@ -472,7 +472,8 @@ body,
 }
 
 /* ── Load more / pagination status ───────────────────────────── */
-.library-table-status-count {
+.library-table-status-count,
+.inbox-status-count {
     font-weight: 500;
     font-size: 12px;
     color: var(--text-secondary);
@@ -3005,6 +3006,7 @@ body,
     padding: 16px 20px;
     overflow-y: auto;
     flex: 1;
+    min-height: 0;
 }
 
 .dialog-label {

@@ -315,6 +315,38 @@ export default function Inbox({
     setBatchAdding(false);
   }, [selectedIds, entries]);
 
+  const handleMarkRead = async (id: number) => {
+    setActionLoading(id);
+    try {
+      await markInboxEntryRead(id);
+      // When filtering by unread/read, skip refresh to avoid the list jumping.
+      // The change is reflected locally; the list is re-fetched on manual refresh.
+      if (statusFilter !== "all") {
+        setEntries((prev) =>
+          prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
+        );
+      } else {
+        setRefreshTick((t) => t + 1);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleRestore = async (id: number) => {
+    setActionLoading(id);
+    try {
+      await restoreInboxEntry(id);
+      setRefreshTick((t) => t + 1);
+    } catch {
+      // ignore
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   // Keyboard navigation: j/k/u2191/u2193 to move focus, Enter/o to open detail
   const handleListKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -331,6 +363,9 @@ export default function Inbox({
         setShowHelp(false);
         return;
       }
+
+      // When help is open, block all other keyboard actions
+      if (showHelp) return;
 
       // Handle g+n / g+p for page navigation (vim-style leader key)
       if (pendingGKeyRef.current) {
@@ -459,6 +494,20 @@ export default function Inbox({
         return;
       }
 
+      if (e.key === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const targetId = focusedId;
+        if (!targetId) return;
+        const entry = entries.find((en) => en.id === targetId);
+        if (!entry) return;
+        if (entry.is_read) {
+          handleRestore(targetId);
+        } else {
+          handleMarkRead(targetId);
+        }
+        return;
+      }
+
       if (e.key === "a" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (selectedIds.size > 0) {
@@ -493,6 +542,8 @@ export default function Inbox({
       detailEntry,
       selectedIds,
       showHelp,
+      handleRestore,
+      handleMarkRead,
       handleAddToLibrary,
       handleBatchAddToLibrary,
     ],
@@ -651,38 +702,6 @@ export default function Inbox({
       setPubmedDataDirState(newDir);
     }
     setRefreshTick((t) => t + 1);
-  };
-
-  const handleMarkRead = async (id: number) => {
-    setActionLoading(id);
-    try {
-      await markInboxEntryRead(id);
-      // When filtering by unread/read, skip refresh to avoid the list jumping.
-      // The change is reflected locally; the list is re-fetched on manual refresh.
-      if (statusFilter !== "all") {
-        setEntries((prev) =>
-          prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
-        );
-      } else {
-        setRefreshTick((t) => t + 1);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleRestore = async (id: number) => {
-    setActionLoading(id);
-    try {
-      await restoreInboxEntry(id);
-      setRefreshTick((t) => t + 1);
-    } catch {
-      // ignore
-    } finally {
-      setActionLoading(null);
-    }
   };
 
   const handleToggleDetail = useCallback(() => {
@@ -1683,7 +1702,7 @@ export default function Inbox({
         <div className="dialog-overlay" onClick={() => setShowHelp(false)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
             <div className="dialog-header">
-              <h2>Inbox Keyboard shortcuts</h2>
+              <h2>Keyboard shortcuts</h2>
               <button
                 className="dialog-close"
                 onClick={() => setShowHelp(false)}
@@ -1724,6 +1743,12 @@ export default function Inbox({
                     </td>
                     <td>Toggle select focused entry</td>
                   </tr>
+                  <tr>
+                    <td>
+                      <kbd>r</kbd>
+                    </td>
+                    <td>Toggle read/unread</td>
+                  </tr>
                   <tr className="shortcuts-section-row">
                     <td colSpan={2} className="shortcuts-section">
                       Selection
@@ -1752,6 +1777,23 @@ export default function Inbox({
                       <kbd>?</kbd>
                     </td>
                     <td>Toggle this help</td>
+                  </tr>
+                  <tr className="shortcuts-section-row">
+                    <td colSpan={2} className="shortcuts-section">
+                      Multi-select
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>Shift</kbd>+click
+                    </td>
+                    <td>Select range from previous selection</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>Ctrl</kbd>+click
+                    </td>
+                    <td>Toggle individual item selection</td>
                   </tr>
                   <tr className="shortcuts-section-row">
                     <td colSpan={2} className="shortcuts-section">
