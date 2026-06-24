@@ -151,6 +151,7 @@ export default function PaperList({
 }: Props) {
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
+  const pendingStarKeyRef = useRef(false);
   const [showHelp, setShowHelp] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -493,6 +494,32 @@ export default function PaperList({
       }
 
       if (showHelp) return;
+
+      // Handle * leader key for selection (Gmail-style: *a = select all, *n = none)
+      if (pendingStarKeyRef.current) {
+        pendingStarKeyRef.current = false;
+        if (e.key === "a") {
+          e.preventDefault();
+          if (onCheckChange) {
+            onCheckChange(new Set(sortedPapers.map((p) => p.key)));
+          }
+          return;
+        }
+        if (e.key === "n") {
+          e.preventDefault();
+          if (onCheckChange) {
+            onCheckChange(new Set());
+          }
+          return;
+        }
+        // Any other key after * cancels the leader sequence
+      }
+
+      if (e.key === "*" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        pendingStarKeyRef.current = true;
+        return;
+      }
 
       if (e.key === "x" && onCheckChange && checkedKeys && selectedKey) {
         e.preventDefault();
@@ -1136,6 +1163,23 @@ export default function PaperList({
                       <kbd>Ctrl</kbd>+<kbd>w</kbd>
                     </td>
                     <td>Close active tab</td>
+                  </tr>
+                  <tr className="shortcuts-section-row">
+                    <td colSpan={2} className="shortcuts-section">
+                      Selection
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>*</kbd> then <kbd>a</kbd>
+                    </td>
+                    <td>Select all</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>*</kbd> then <kbd>n</kbd>
+                    </td>
+                    <td>Deselect all</td>
                   </tr>
                 </tbody>
               </table>

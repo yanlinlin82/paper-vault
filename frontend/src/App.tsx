@@ -1245,6 +1245,34 @@ export default function App() {
           setFilterPreset("starred");
           return;
         }
+        if (e.key === "r") {
+          e.preventDefault();
+          handleViewChange("library");
+          setFilterPreset("recent_added");
+          return;
+        }
+        if (e.key === "d") {
+          e.preventDefault();
+          handleViewChange("library");
+          setFilterPreset("recent_read");
+          return;
+        }
+        if (e.key === "c") {
+          e.preventDefault();
+          handleViewChange("calendar");
+          return;
+        }
+        if (e.key === "u") {
+          e.preventDefault();
+          handleViewChange("library");
+          setFilterPreset("unlabeled");
+          return;
+        }
+        if (e.key === "t") {
+          e.preventDefault();
+          handleViewChange("trash");
+          return;
+        }
         if (e.key === "l") {
           e.preventDefault();
           setShowLabelSearch(true);
@@ -1270,6 +1298,28 @@ export default function App() {
       if (e.key === "g" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         pendingAppGKeyRef.current = true;
+        return;
+      }
+
+      if (
+        e.key === "s" &&
+        view !== "trash" &&
+        view !== "calendar" &&
+        selectedKey
+      ) {
+        e.preventDefault();
+        const paper = allPapers.find((p) => p.key === selectedKey);
+        if (paper) {
+          if (paper.star) {
+            removeStar(paper.key)
+              .then(() => handleStarChange(paper.key, null))
+              .catch(() => {});
+          } else {
+            setStar(paper.key, "yellow")
+              .then(() => handleStarChange(paper.key, "yellow"))
+              .catch(() => {});
+          }
+        }
         return;
       }
 
@@ -1300,6 +1350,9 @@ export default function App() {
     currentPage,
     pageSize,
     paperTotal,
+    selectedKey,
+    allPapers,
+    handleStarChange,
   ]);
 
   const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
