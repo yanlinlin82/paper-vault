@@ -226,13 +226,23 @@ export default function PaperList({
     });
   }, []);
 
-  // Scroll selected row into view
+  // Scroll selected row into view when it changes or when the container
+  // resizes (e.g. the preview detail panel appears/disappears).
   useEffect(() => {
     if (!selectedKey || !tableRef.current) return;
-    const row = tableRef.current.querySelector(
-      `tr[data-key="${selectedKey.replace(/["\\]/g, "")}"]`,
-    ) as HTMLElement | null;
-    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const el = tableRef.current;
+    const scrollSelected = () => {
+      const row = el.querySelector(
+        `tr[data-key="${selectedKey.replace(/["\\]/g, "")}"]`,
+      ) as HTMLElement | null;
+      row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    // Initial scroll when selectedKey changes
+    scrollSelected();
+    // Re-scroll if the container size changes (detail panel appears/resizes)
+    const observer = new ResizeObserver(scrollSelected);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [selectedKey]);
 
   const handleHeaderClick = (column: SortColumn) => {
