@@ -820,7 +820,9 @@ export default function App() {
     if (view !== "trash" && selectedKey) {
       // Clicking a paper always restores the preview panel
       previewDismissedRef.current = false;
-      const paper = allPapers.find((p) => p.key === selectedKey);
+      const paper =
+        allPapers.find((p) => p.key === selectedKey) ||
+        papers.find((p) => p.key === selectedKey);
       if (paper) {
         setPreviewPaper(paper);
         setPreviewShowAllAuthors(false);
@@ -834,7 +836,7 @@ export default function App() {
     } else if (!selectedKey) {
       setPreviewPaper(null);
     }
-  }, [view, selectedKey, allPapers]);
+  }, [view, selectedKey, allPapers, papers]);
 
   // ── Persist panel widths ────────────────────────────────────────
 
