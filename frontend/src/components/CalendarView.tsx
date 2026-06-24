@@ -188,8 +188,8 @@ export default function CalendarView({
           {MONTHS[monthIdx]}
         </div>
         <div className="cal-block-weekdays">
-          {DAYS_SHORT.map((n) => (
-            <span key={n} className="cal-block-wd">
+          {DAYS_SHORT.map((n, i) => (
+            <span key={`wd-${i}`} className="cal-block-wd">
               {n}
             </span>
           ))}
