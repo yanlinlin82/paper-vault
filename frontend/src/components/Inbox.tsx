@@ -1350,6 +1350,7 @@ export default function Inbox({
                               if (el) el.indeterminate = someSelected;
                             }}
                             onChange={toggleSelectAll}
+                            onClick={(e) => (e.target as HTMLElement).blur()}
                           />
                         </th>
                         <th className="library-table-th-title">Title</th>
@@ -1421,7 +1422,10 @@ export default function Inbox({
                                 className="table-checkbox"
                                 checked={isSelected}
                                 onChange={() => toggleSelect(entry.id)}
-                                onClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  (e.target as HTMLElement).blur();
+                                }}
                               />
                             </td>
 
