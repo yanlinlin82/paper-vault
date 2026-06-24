@@ -50,7 +50,13 @@ export default function Inbox({
   const [allTotal, setAllTotal] = useState(0);
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [readTotal, setReadTotal] = useState(0);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+    (() => {
+      const saved = localStorage.getItem("inbox-status-filter");
+      if (saved === "unread" || saved === "read") return saved;
+      return "all";
+    })(),
+  );
   const [loading, setLoading] = useState(true);
 
   // Selected entries and hovered for mark-read
@@ -161,6 +167,11 @@ export default function Inbox({
     }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  // Persist status filter in localStorage
+  useEffect(() => {
+    localStorage.setItem("inbox-status-filter", statusFilter);
+  }, [statusFilter]);
 
   // Load entries on mount and when filters/search/page change.
   useEffect(() => {
