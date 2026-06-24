@@ -85,6 +85,7 @@ export default function Inbox({
   const entriesListRef = useRef<HTMLDivElement>(null);
   const pendingPageNavRef = useRef<number | null>(null);
   const pendingGKeyRef = useRef(false);
+  const pendingStarKeyRef = useRef(false);
   const detailEntryRef = useRef<InboxEntry | null>(null);
 
   // Keyboard shortcut: / to focus search, Escape to blur
@@ -353,6 +354,28 @@ export default function Inbox({
         }
 
         // Any other key after g cancels the leader sequence
+      }
+
+      // Handle * leader key for selection (Gmail-style: *a = select all, *n = none)
+      if (pendingStarKeyRef.current) {
+        pendingStarKeyRef.current = false;
+        if (e.key === "a") {
+          e.preventDefault();
+          setSelectedIds(new Set(entries.map((en) => en.id)));
+          return;
+        }
+        if (e.key === "n") {
+          e.preventDefault();
+          setSelectedIds(new Set());
+          return;
+        }
+        // Any other key after * cancels the leader sequence
+      }
+
+      if (e.key === "*" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        pendingStarKeyRef.current = true;
+        return;
       }
 
       if (e.key === "g" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1700,6 +1723,23 @@ export default function Inbox({
                       <kbd>x</kbd>
                     </td>
                     <td>Toggle select focused entry</td>
+                  </tr>
+                  <tr className="shortcuts-section-row">
+                    <td colSpan={2} className="shortcuts-section">
+                      Selection
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>*</kbd> then <kbd>a</kbd>
+                    </td>
+                    <td>Select all</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>*</kbd> then <kbd>n</kbd>
+                    </td>
+                    <td>Deselect all</td>
                   </tr>
                   <tr>
                     <td>
