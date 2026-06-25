@@ -18,16 +18,26 @@ function truncateAuthors(author: string): string {
   return parts.slice(0, MAX_AUTHORS).join(" and ") + " et al.";
 }
 
-function buildFallbackBibTeX(url: string, title: string, doi?: string): string {
+function buildFallbackBibTeX(
+  url: string,
+  title: string,
+  doi?: string,
+  author?: string,
+  year?: string,
+  journal?: string,
+): string {
   const key = url
     .replace(/https?:\/\//, "")
     .replace(/[^a-zA-Z0-9]/g, "_")
     .slice(0, 40);
   const fields: string[] = [];
   if (title) fields.push(`  title = {${title}},`);
+  if (author) fields.push(`  author = {${author}},`);
+  if (year) fields.push(`  year = {${year}},`);
+  if (journal) fields.push(`  journal = {${journal}},`);
   if (url) fields.push(`  url = {${url}},`);
   if (doi) fields.push(`  doi = {${doi}},`);
-  fields.push(`  howpublished = {\\\\url{${url}}},`);
+  fields.push(`  howpublished = {\\url{${url}}},`);
   return `@misc{${key},\n${fields.join("\n")}\n}\n`;
 }
 
@@ -50,6 +60,8 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
   const [isFallback, setIsFallback] = useState(false);
+  const [showDoiInput, setShowDoiInput] = useState(false);
+  const [doiValue, setDoiValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -119,6 +131,88 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         return;
       }
 
+      // Browser verification required: site blocked by anti-crawler
+      if ((result as any).requires_browser && (result as any).browser_url) {
+        const url = (result as any).browser_url;
+
+        if (window.electronAPI?.isElectron) {
+          // ── Electron: try embedded browser window first ──
+          setStatus("loading");
+          const bwResult = await window.electronAPI.openBrowserWindow(url);
+
+          if (bwResult.success) {
+            const m = bwResult.metadata;
+            const authors = Array.isArray(m.authors)
+              ? m.authors.join(" and ")
+              : "";
+            const key = m.doi
+              ? "doi_" + m.doi.replace(/[^a-zA-Z0-9]/g, "_")
+              : generateFallbackKey(m.url || url);
+            const rawBib = buildFallbackBibTeX(
+              m.url || url,
+              m.title,
+              m.doi,
+              authors,
+              m.year,
+              m.journal,
+            );
+            const paperPreview: Paper = {
+              key,
+              entry_type: "article",
+              title: m.title || url,
+              doi: m.doi || undefined,
+              author: authors || undefined,
+              year: m.year || undefined,
+              journal: m.journal || undefined,
+              publisher: m.publisher || undefined,
+              volume: m.volume || undefined,
+              number: m.issue || undefined,
+              pages: m.pages || undefined,
+              abstract: m.abstract || undefined,
+              url: m.url || url,
+              raw_bib: rawBib,
+              files: [],
+              labels: [],
+            };
+            setPreview(paperPreview);
+            setStatus("preview");
+            addButtonRef.current?.focus();
+            return;
+          }
+
+          if (bwResult.error === "challenge") {
+            // Cloudflare / bot detection → open in system browser
+            // (Electron intercepts window.open → shell.openExternal)
+            window.open(url, "_blank");
+            setShowDoiInput(true);
+            setBrowserUrl(url);
+            setBrowserMessage(
+              "This site is protected by bot detection. " +
+                "The link has been opened in your system browser. " +
+                "Once the page loads, find the DOI and paste it below.",
+            );
+            setStatus("preview");
+            return;
+          }
+
+          // User cancelled or timed out → show URL fallback
+          setBrowserUrl(url);
+          setBrowserMessage(
+            bwResult.error === "timeout"
+              ? "The browser window timed out. Please try again."
+              : (result as any).browser_message || null,
+          );
+          setStatus("preview");
+          return;
+        }
+
+        // ── Web: show prompt to open in external browser ──
+        setBrowserUrl(url);
+        setBrowserMessage((result as any).browser_message || null);
+        setStatus("preview");
+        return;
+      }
+
       // URL fallback: couldn't look up via CrossRef, but offer to add as web page
       if (result.url_fallback) {
         setIsFallback(true);
@@ -145,18 +239,10 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         return;
       }
 
-      if (result.requires_browser && result.browser_url) {
-        setBrowserUrl(result.browser_url);
-        setBrowserMessage(result.browser_message || null);
-      }
-
       setPreview(result);
       setCandidates(null);
       setStatus("preview");
-
-      if (!result.requires_browser) {
-        addButtonRef.current?.focus();
-      }
+      addButtonRef.current?.focus();
     } catch (e: unknown) {
       const errMsg = e instanceof Error ? e.message : "Lookup failed";
       setError(errMsg);
@@ -246,6 +332,37 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const handleOpenBrowser = () => {
     if (browserUrl) {
       window.open(browserUrl, "_blank");
+    }
+  };
+
+  const handleDoiLookup = async () => {
+    const doi = doiValue.trim();
+    if (!doi) return;
+    setStatus("loading");
+    setError("");
+    try {
+      const result = await lookupPaper(doi);
+      if ((result as any).error) {
+        setError((result as any).error);
+        setStatus("preview");
+        return;
+      }
+      setPreview(result);
+      setCandidates(null);
+      setStatus("preview");
+      setShowDoiInput(false);
+      addButtonRef.current?.focus();
+    } catch (e: unknown) {
+      const errMsg = e instanceof Error ? e.message : "Lookup failed";
+      setError(errMsg);
+      setStatus("preview");
+    }
+  };
+
+  const handleDoiKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleDoiLookup();
     }
   };
 
@@ -445,6 +562,32 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
               >
                 Open in browser
               </button>
+            </div>
+          )}
+
+          {/* DOI manual input (for Cloudflare / bot-protected sites) */}
+          {showDoiInput && (
+            <div className="dialog-browser-verify">
+              <p className="browser-verify-message">{browserMessage}</p>
+              <div className="dialog-input-row" style={{ marginTop: "0.5rem" }}>
+                <input
+                  type="text"
+                  className="dialog-input"
+                  placeholder="Paste the DOI here, e.g. 10.1016/j.molcel.2026.xxxxx"
+                  value={doiValue}
+                  onChange={(e) => setDoiValue(e.target.value)}
+                  onKeyDown={handleDoiKeyDown}
+                  autoFocus
+                />
+                <button
+                  className="btn btn-primary"
+                  onClick={handleDoiLookup}
+                  disabled={!doiValue.trim() || status === "loading"}
+                >
+                  {status === "loading" && <span className="spinner" />}
+                  {status === "loading" ? "Looking up..." : "Look up DOI"}
+                </button>
+              </div>
             </div>
           )}
 

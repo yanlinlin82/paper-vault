@@ -487,6 +487,244 @@ function createWindow(): void {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Browser-window page extraction (for CAPTCHA / anti-crawler pages) */
+/* ------------------------------------------------------------------ */
+
+/**
+ * JavaScript injected into the Electron BrowserWindow to scrape article
+ * metadata from the DOM after the user has navigated to the article page
+ * (e.g. after passing a CAPTCHA challenge).
+ *
+ * Returns an object with extracted metadata, or empty fields when the
+ * page does not look like a scholarly article.
+ */
+/**
+ * JavaScript injected into the Electron BrowserWindow to:
+ * 1. Detect Cloudflare / bot-challenge pages
+ * 2. Extract article metadata from a successfully-loaded article page
+ *
+ * Returns an object with extracted metadata (``title``, ``doi``, …) and
+ * a special ``\_\_challenge`` flag when the page is a security challenge.
+ */
+const PAGE_EXTRACTION_SCRIPT = `
+(() => {
+  const html = document.documentElement?.outerHTML || "";
+  const text = document.body?.innerText || "";
+  const title = document.title || "";
+  const result: Record<string, unknown> = {};
+
+  // ── Detect Cloudflare / security challenge pages ──
+  if (
+    title.toLowerCase().includes("just a moment")
+    || text.includes("security verification")
+    || text.includes("checking your browser")
+    || text.includes("verifying you are not a bot")
+    || html.includes("challenges.cloudflare.com")
+    || html.includes("cf-browser-verification")
+    || html.includes("__cf_chl_opt")
+    || !!document.querySelector("#challenge-form, #cf-content, .cf-browser-verification")
+  ) {
+    result.__challenge = true;
+    return result;
+  }
+
+  // ── Title ──
+  result.title =
+    document.querySelector('meta[name="citation_title"]')?.content
+    || document.querySelector('meta[property="og:title"]')?.content
+    || document.querySelector('meta[name="DC.Title"]')?.content
+    || document.title;
+
+  // ── DOI ──
+  result.doi =
+    document.querySelector('meta[name="citation_doi"]')?.content
+    || document.querySelector('meta[name="DC.Identifier"][scheme="DOI"]')?.content
+    || document.querySelector('meta[property="og:url"]')?.content?.match(/10\\.[0-9]{4,}[^\\s"]*/)?.[0]
+    || '';
+
+  // ── Authors ──
+  const authorEls = document.querySelectorAll('meta[name="citation_author"]');
+  result.authors = authorEls.length
+    ? [...authorEls].map(m => m.content)
+    : [];
+
+  // ── Journal ──
+  result.journal =
+    document.querySelector('meta[name="citation_journal_title"]')?.content
+    || document.querySelector('meta[property="og:site_name"]')?.content
+    || document.querySelector('meta[name="DC.Source"]')?.content
+    || '';
+
+  // ── Date / Year ──
+  result.date =
+    document.querySelector('meta[name="citation_date"]')?.content
+    || document.querySelector('meta[name="citation_publication_date"]')?.content
+    || document.querySelector('meta[property="article:published_time"]')?.content
+    || '';
+  result.year = result.date ? result.date.slice(0, 4) : '';
+
+  // ── Publisher ──
+  result.publisher =
+    document.querySelector('meta[name="citation_publisher"]')?.content
+    || '';
+
+  // ── Abstract ──
+  result.abstract =
+    document.querySelector('meta[name="citation_abstract"]')?.content
+    || document.querySelector('meta[name="DC.Description"]')?.content
+    || document.querySelector('meta[property="og:description"]')?.content
+    || document.querySelector('meta[name="description"]')?.content
+    || '';
+
+  // ── Volume / Issue / Pages ──
+  result.volume = document.querySelector('meta[name="citation_volume"]')?.content || '';
+  result.issue = document.querySelector('meta[name="citation_issue"]')?.content || '';
+  result.pages = document.querySelector('meta[name="citation_firstpage"]')?.content || '';
+  const lastPage = document.querySelector('meta[name="citation_lastpage"]')?.content;
+  if (result.pages && lastPage) result.pages = result.pages + '-' + lastPage;
+
+  // ── Keywords ──
+  const kwEls = document.querySelectorAll('meta[name="citation_keywords"]');
+  result.keywords = kwEls.length ? [...kwEls].map(m => m.content) : [];
+
+  // ── JSON-LD backup ──
+  if (!result.doi || !result.authors.length) {
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const items = [].concat(JSON.parse(script.textContent || "{}"));
+        for (const item of items) {
+          if (/Article/i.test(item["@type"] || "")) {
+            if (!result.doi && item.identifier) {
+              const id = typeof item.identifier === "string" ? item.identifier
+                : (Array.isArray(item.identifier)
+                  ? item.identifier.find(i => i["@type"] === "PropertyValue" && i.propertyID === "DOI")?.value
+                  : "");
+              if (id) result.doi = id;
+            }
+            if (!result.authors.length && item.author) {
+              result.authors = (Array.isArray(item.author) ? item.author : [item.author])
+                .map(a => typeof a === "string" ? a : a.name || "")
+                .filter(Boolean);
+            }
+            if (!result.date && item.datePublished) {
+              result.date = item.datePublished;
+              result.year = result.date.slice(0, 4);
+            }
+            if (!result.publisher && item.publisher?.name) result.publisher = item.publisher.name;
+            if (!result.abstract && item.description) result.abstract = item.description;
+            if (!result.journal && item.isPartOf?.name) result.journal = item.isPartOf.name;
+            break;
+          }
+        }
+      } catch {}
+    }
+  }
+
+  return result;
+})()`;
+
+/**
+ * Guess whether extracted metadata looks like a real scholarly article
+ * (has at least a title AND one of DOI / authors / journal).
+ */
+function _looksLikeArticle(meta: Record<string, unknown>): boolean {
+  if ((meta as any).__challenge) return false;
+  if (!meta.title) return false;
+  if (
+    !meta.doi &&
+    (!Array.isArray(meta.authors) || meta.authors.length === 0) &&
+    !meta.journal
+  )
+    return false;
+  return true;
+}
+
+function _isChallenge(meta: Record<string, unknown>): boolean {
+  return (meta as any).__challenge === true;
+}
+
+/**
+ * Open a browser window for a URL that the backend could not fetch.
+ *
+ * When Cloudflare / bot-detection is detected on the initial page load,
+ * the promise resolves quickly with ``{ success: false, error: "challenge" }``
+ * and the caller should open the URL in the **system browser** instead.
+ *
+ * When the page loads normally and article metadata is found, the promise
+ * resolves with ``{ success: true, metadata }``.
+ */
+ipcMain.handle("open-browser-window", async (_event, url: string) => {
+  return new Promise((resolve) => {
+    const win = new BrowserWindow({
+      width: 1100,
+      height: 800,
+      show: false,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+      },
+    });
+
+    let shown = false;
+    win.once("ready-to-show", () => {
+      shown = true;
+      win.show();
+    });
+
+    let resolved = false;
+    const TIMEOUT_MS = 5 * 60 * 1000;
+    const timeout = setTimeout(() => {
+      if (resolved) return;
+      resolved = true;
+      resolve({ success: false, error: "timeout" });
+      win.close();
+    }, TIMEOUT_MS);
+
+    function checkPage() {
+      if (resolved) return;
+      win.webContents
+        .executeJavaScript(PAGE_EXTRACTION_SCRIPT)
+        .then((meta: Record<string, unknown>) => {
+          if (resolved) return;
+
+          // Cloudflare / bot challenge detected → give up quickly
+          if (_isChallenge(meta)) {
+            resolved = true;
+            clearTimeout(timeout);
+            resolve({ success: false, error: "challenge" });
+            win.close();
+            return;
+          }
+
+          if (_looksLikeArticle(meta)) {
+            resolved = true;
+            clearTimeout(timeout);
+            meta.url = win.webContents.getURL();
+            resolve({ success: true, metadata: meta });
+            win.close();
+          }
+        })
+        .catch(() => {
+          // Script injection failed — try on next navigation
+        });
+    }
+
+    win.webContents.on("did-finish-load", checkPage);
+    win.webContents.on("did-navigate", checkPage);
+
+    win.on("closed", () => {
+      clearTimeout(timeout);
+      if (!resolved) {
+        resolved = true;
+        resolve({ success: false, error: "cancelled" });
+      }
+    });
+
+    win.loadURL(url);
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  IPC handlers                                                      */
 /* ------------------------------------------------------------------ */
 
