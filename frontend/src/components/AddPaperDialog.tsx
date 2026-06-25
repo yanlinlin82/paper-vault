@@ -129,7 +129,8 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         return;
       }
 
-      // Site blocked (403, CAPTCHA, etc.) → show message + Open button
+      // Site blocked (403, CAPTCHA, etc.) → show message + Open button,
+      // and also offer to add the URL directly as a web page entry
       if ((result as any).requires_browser && (result as any).browser_url) {
         setBrowserUrl((result as any).browser_url);
         setBrowserMessage(
@@ -138,7 +139,23 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
               "Open the link in your browser, find the DOI, " +
               'paste it into the input field above, and click "Look up".',
         );
+        // Also build a fallback preview so the user can add as web page directly
+        const url = (result as any).browser_url;
+        const key = generateFallbackKey(url);
+        const rawBib = buildFallbackBibTeX(url, "");
+        const fallbackPreview: Paper = {
+          key,
+          entry_type: "misc",
+          title: url,
+          url,
+          raw_bib: rawBib,
+          files: [],
+          labels: [],
+        };
+        setPreview(fallbackPreview);
+        setIsFallback(true);
         setStatus("preview");
+        addButtonRef.current?.focus();
         return;
       }
 
@@ -453,13 +470,18 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
                 {browserMessage ||
                   "This site requires browser verification. Open the link in your browser to complete the check, then retry the lookup."}
               </p>
-              <button
-                className="btn btn-primary"
-                onClick={handleOpenBrowser}
-                autoFocus
-              >
-                Open in browser
-              </button>
+              <div className="browser-verify-buttons">
+                <button
+                  className="btn btn-primary"
+                  onClick={handleOpenBrowser}
+                  autoFocus
+                >
+                  Open in browser
+                </button>
+                <button className="btn btn-outline" onClick={handleAddAsUrl}>
+                  Add as web page
+                </button>
+              </div>
             </div>
           )}
 
