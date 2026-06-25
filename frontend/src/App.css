@@ -3062,7 +3062,9 @@ body,
     background: #fff8e1;
     border: 1px solid #ffe082;
     color: #6d4c00;
-    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
 }
 
 [data-theme="dark"] .dialog-browser-verify {
@@ -3075,6 +3077,11 @@ body,
     margin: 0 0 10px;
     font-size: 13px;
     line-height: 1.5;
+    text-align: left;
+}
+
+.dialog-browser-verify .btn {
+    align-self: flex-end;
 }
 
 .dialog-preview {
