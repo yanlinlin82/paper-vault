@@ -608,19 +608,16 @@ def lookup_paper(data: dict):
 
         if captcha or meta.fetch_error:
             # Page blocked by anti-crawler / CAPTCHA / HTTP error
-            # (e.g. cell.com returns 403). Ask the user to open the
-            # URL in their real browser to pass the verification check.
+            # (e.g. cell.com returns 403). A retry won't help because
+            # the backend can't share the browser's session, so tell
+            # the user to find the DOI manually in their browser.
+            hint = f" ({meta.fetch_error})" if meta.fetch_error else ""
             message = (
-                "This site could not be accessed automatically. "
-                "Open the link in your browser to complete any "
-                "verification, then retry the lookup."
+                f"Cannot access this site{hint}. "
+                "Open the link in your browser, find the DOI, "
+                "then paste it into the input field above and "
+                'click "Look up".'
             )
-            if meta.fetch_error:
-                message = (
-                    f"Could not access this site ({meta.fetch_error}). "
-                    "Open the link in your browser to complete any "
-                    "verification, then retry the lookup."
-                )
             return {
                 "requires_browser": True,
                 "browser_url": raw,

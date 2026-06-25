@@ -48,16 +48,4 @@ contextBridge.exposeInMainWorld("electronAPI", {
   loadUiState(key) {
     return ipcRenderer.invoke("load-ui-state", key);
   },
-
-  /**
-   * Open a browser window for a URL that the backend could not fetch
-   * automatically (e.g. behind a CAPTCHA / anti-crawler check).
-   * The user navigates to the article page in the window, then the
-   * metadata is extracted from the DOM and returned.
-   *
-   * Returns { success: true, metadata: {...} } or { success: false, error: "..." }.
-   */
-  openBrowserWindow(url) {
-    return ipcRenderer.invoke("open-browser-window", url);
-  },
 });
