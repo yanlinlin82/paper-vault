@@ -1174,18 +1174,43 @@ export default function App() {
           return;
         }
 
-        const num = Number(e.key);
-        if (num >= 1 && num <= 9) {
+        // Ctrl+1 → Paper Vault home (first tab)
+        if (e.key === "1") {
           e.preventDefault();
-          if (num === 1) {
-            setActiveTabId("library");
-          } else {
-            const tabIndex = num - 2;
-            const tab = openTabs[tabIndex];
-            if (tab) {
-              setActiveTabId(tab.key);
-            }
+          setActiveTabId("library");
+          setView("library");
+          return;
+        }
+        // Ctrl+2..8 → open paper tabs (2nd through 8th tab positions)
+        const num = Number(e.key);
+        if (num >= 2 && num <= 8) {
+          e.preventDefault();
+          const tabIndex = num - 2; // Ctrl+2 → openTabs[0], Ctrl+3 → openTabs[1], ...
+          const tab = openTabs[tabIndex];
+          if (tab) {
+            setActiveTabId(tab.key);
+            setView("library");
           }
+          return;
+        }
+        // Ctrl+= or Ctrl++ → zoom in via CSS zoom
+        if (e.key === "=" || e.key === "+") {
+          e.preventDefault();
+          const z = parseFloat(document.body.style.zoom) || 1;
+          document.body.style.zoom = String(Math.min(z + 0.1, 2.0));
+          return;
+        }
+        // Ctrl+- → zoom out via CSS zoom
+        if (e.key === "-") {
+          e.preventDefault();
+          const z = parseFloat(document.body.style.zoom) || 1;
+          document.body.style.zoom = String(Math.max(z - 0.1, 0.3));
+          return;
+        }
+        // Ctrl+0 → reset zoom via CSS zoom
+        if (e.key === "0") {
+          e.preventDefault();
+          document.body.style.zoom = "1";
           return;
         }
 
@@ -1303,11 +1328,6 @@ export default function App() {
         e.preventDefault();
         setShowAddDialog(true);
         return;
-      }
-
-      if (e.key === "u" && activeTabId !== "library") {
-        e.preventDefault();
-        setActiveTabId("library");
       }
     };
 
