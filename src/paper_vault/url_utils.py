@@ -565,6 +565,7 @@ class ArticleMetadata:
     article_type: str = ""
     image: str = ""
     is_open_access: bool | None = None
+    fetch_error: str = ""  # Set when fetching the page failed (e.g. HTTP 403)
 
 
 def _parse_jsonld(html: str) -> list[dict[str, Any]]:
@@ -895,13 +896,15 @@ def fetch_page_metadata(url: str, timeout: int = 30) -> ArticleMetadata:
     """
     fetch_result = _fetch_with_captcha_check(url, timeout=timeout)
     if fetch_result.captcha_detected:
-        return ArticleMetadata()
+        return ArticleMetadata(fetch_error=fetch_result.http_error)
     meta = extract_metadata_from_html(fetch_result.html, source_url=url)
     # Only apply the generic-site heuristic when we actually got
     # HTML content (network errors leave html empty and should
     # preserve whatever metadata the parser extracted).
     if fetch_result.html and _is_generic_site_page(meta):
-        return ArticleMetadata()
+        return ArticleMetadata(fetch_error=fetch_result.http_error)
+    if not fetch_result.html and fetch_result.http_error:
+        meta.fetch_error = fetch_result.http_error
     return meta
 
 
@@ -919,10 +922,12 @@ def fetch_page_metadata_detailed(url: str, timeout: int = 30) -> tuple[ArticleMe
     """
     fetch_result = _fetch_with_captcha_check(url, timeout=timeout)
     if fetch_result.captcha_detected:
-        return ArticleMetadata(), True
+        return ArticleMetadata(fetch_error=fetch_result.http_error), True
     meta = extract_metadata_from_html(fetch_result.html, source_url=url)
     if fetch_result.html and _is_generic_site_page(meta):
-        return ArticleMetadata(), True
+        return ArticleMetadata(fetch_error=fetch_result.http_error), True
+    if not fetch_result.html and fetch_result.http_error:
+        meta.fetch_error = fetch_result.http_error
     return meta, False
 
 
@@ -936,6 +941,7 @@ class FetchResult:
     html: str = ""
     captcha_detected: bool = False
     article_url: str = ""  # URL that triggered the challenge
+    http_error: str = ""  # Human-readable HTTP error, e.g. "403 Forbidden"
 
 
 def _fetch_with_captcha_check(url: str, timeout: int = 30) -> FetchResult:
@@ -964,10 +970,12 @@ def _fetch_with_captcha_check(url: str, timeout: int = 30) -> FetchResult:
                 result.captcha_detected = _check_captcha(url, status, result.html)
     except urllib.error.HTTPError as exc:
         status = exc.code
+        result.http_error = f"{status} {exc.reason}"
         if not result.captcha_detected:
             result.captcha_detected = _check_captcha(url, status)
         logger.warning("HTTP error fetching %s: %d %s", url, status, exc.reason)
     except Exception as exc:
+        result.http_error = str(exc)
         logger.warning("Failed to fetch %s: %s", url, exc)
 
     return result

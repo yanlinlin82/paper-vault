@@ -183,7 +183,9 @@ class PaperDbIndex:
     def _get_conn(self) -> sqlite3.Connection:
         with self._conn_lock:
             if self._needs_reconnect.is_set() and self._conn is not None:
-                self._conn.close()
+                # Do NOT close the old connection -- other threads may still
+                # be executing queries on it.  Let it be garbage-collected
+                # naturally once all references are gone.
                 self._conn = None
                 self._needs_reconnect.clear()
             if self._conn is None:
@@ -700,14 +702,15 @@ class PaperDbIndex:
 
         Returns (rows, total_count).
         """
-        conn = self._get_conn()
-        row = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()
-        total = row["cnt"] if row else 0
-        rows = conn.execute(
-            "SELECT * FROM papers ORDER BY added_at DESC LIMIT ? OFFSET ?",
-            (limit, offset),
-        ).fetchall()
-        return rows, total
+        with self._conn_lock:
+            conn = self._get_conn()
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()
+            total = row["cnt"] if row else 0
+            rows = conn.execute(
+                "SELECT * FROM papers ORDER BY added_at DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+            return rows, total
 
     def search(
         self,
@@ -728,8 +731,47 @@ class PaperDbIndex:
     ) -> tuple[list[sqlite3.Row], int]:
         """Search papers with structured filters and optional full-text search.
 
-        Returns (rows, total_count).
+        Returns (rows, total_count).  On transient errors (e.g. connection
+        closed by concurrent rebuild) the query is retried once.
         """
+        # Hold the connection lock for the entire method so that no other
+        # thread can close/replace the connection mid-query (see _get_conn).
+        with self._conn_lock:
+            return self._search_locked(
+                query=query,
+                year=year,
+                entry_type=entry_type,
+                author=author,
+                title=title,
+                label=label,
+                label_include_sub=label_include_sub,
+                preset=preset,
+                date_from=date_from,
+                date_to=date_to,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                limit=limit,
+                offset=offset,
+            )
+
+    def _search_locked(
+        self,
+        query: str | None = None,
+        year: str | None = None,
+        entry_type: str | None = None,
+        author: str | None = None,
+        title: str | None = None,
+        label: str | None = None,
+        label_include_sub: bool = False,
+        preset: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        sort_by: str | None = None,
+        sort_dir: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> tuple[list[sqlite3.Row], int]:
+        """Internal: execute search while _conn_lock is held."""
         conn = self._get_conn()
 
         order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")

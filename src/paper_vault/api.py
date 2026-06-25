@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import sys
 import threading
 import time
@@ -268,7 +269,7 @@ def list_papers(
     date_to: str | None = Query(None),
     limit: int = Query(200, ge=1, le=5000),
     offset: int = Query(0, ge=0),
-) -> dict:
+):
     """List/search papers with pagination.
 
     Returns {"items": [...], "total": N}.
@@ -294,22 +295,60 @@ def list_papers(
                     logging.exception("Skipping corrupt paper %s", k)
         return {"items": items, "total": total}
 
-    rows, total = db.search(
-        query=query,
-        year=year,
-        entry_type=entry_type,
-        author=author,
-        title=title,
-        label=label,
-        label_include_sub=label_include_sub,
-        sort_by=sort_by,
-        sort_dir=sort_dir,
-        preset=preset,
-        date_from=date_from,
-        date_to=date_to,
-        limit=limit,
-        offset=offset,
-    )
+    try:
+        rows, total = db.search(
+            query=query,
+            year=year,
+            entry_type=entry_type,
+            author=author,
+            title=title,
+            label=label,
+            label_include_sub=label_include_sub,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            preset=preset,
+            date_from=date_from,
+            date_to=date_to,
+            limit=limit,
+            offset=offset,
+        )
+    except sqlite3.InterfaceError:
+        logging.exception(
+            "SQLite InterfaceError in list_papers "
+            "(query=%r, sort_by=%r, sort_dir=%r, limit=%d, offset=%d, "
+            "date_from=%r, date_to=%r, year=%r, entry_type=%r, "
+            "author=%r, title=%r, label=%r, label_include_sub=%r, preset=%r)",
+            query,
+            sort_by,
+            sort_dir,
+            limit,
+            offset,
+            date_from,
+            date_to,
+            year,
+            entry_type,
+            author,
+            title,
+            label,
+            label_include_sub,
+            preset,
+        )
+        return JSONResponse(
+            {
+                "error": (
+                    "The search index encountered an internal error. "
+                    "Try rebuilding the index from the settings menu."
+                )
+            },
+            status_code=500,
+        )
+    except Exception:
+        logging.exception("Unexpected error in list_papers")
+        return JSONResponse(
+            {"error": "An unexpected error occurred while loading papers."},
+            status_code=500,
+        )
+
     items = []
     for row in rows:
         try:
@@ -564,8 +603,32 @@ def lookup_paper(data: dict):
     if url_result:
         _, clean_id = url_result
     elif is_url:
-        # URL with no extractable ID → offer as web page
-        meta = fetch_page_metadata(raw)
+        # URL with no extractable ID → check if page is accessible
+        meta, captcha = fetch_page_metadata_detailed(raw)
+
+        if captcha or meta.fetch_error:
+            # Page blocked by anti-crawler / CAPTCHA / HTTP error
+            # (e.g. cell.com returns 403). Ask the user to open the
+            # URL in their real browser to pass the verification check.
+            message = (
+                "This site could not be accessed automatically. "
+                "Open the link in your browser to complete any "
+                "verification, then retry the lookup."
+            )
+            if meta.fetch_error:
+                message = (
+                    f"Could not access this site ({meta.fetch_error}). "
+                    "Open the link in your browser to complete any "
+                    "verification, then retry the lookup."
+                )
+            return {
+                "requires_browser": True,
+                "browser_url": raw,
+                "browser_message": message,
+            }
+
+        # Page fetched successfully but no paper IDs found
+        # → offer as web page entry
         return {
             "url_fallback": True,
             "url": raw,
