@@ -26,7 +26,7 @@ import Sidebar from "./components/Sidebar";
 import CalendarView from "./components/CalendarView";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
-import SearchBar from "./components/SearchBar";
+
 import AddPaperDialog from "./components/AddPaperDialog";
 import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
@@ -39,50 +39,26 @@ import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
 import "./App.css";
 
-/* ── label:XXX query helpers ────────────────────────────────────── */
+/* ── Active filter chip component ───────────────────────────── */
 
-/** Encode a label name for use in a `label:XXX` search token.
- *  If the name contains spaces, it is wrapped in double quotes
- *  so the token is not broken by whitespace splitting. */
-function encodeLabelForQuery(label: string): string {
-  if (label.includes(" ")) {
-    return `"${label}"`;
-  }
-  return label;
+interface FilterChipProps {
+  label: string;
+  onRemove: () => void;
 }
 
-/** Extract a `label:XXX` token from the search query, returning the
- *  label value and the remaining query without that token.
- *  Handles both quoted labels (``label:"has spaces"``) and unquoted
- *  labels (``label:simple``). */
-function extractLabelFromQuery(query: string): {
-  label: string | null;
-  cleanQuery: string;
-} {
-  if (!query) return { label: null, cleanQuery: "" };
-  // Try quoted label first: label:"..."
-  const quoted = query.match(/label:"([^"]*)"/);
-  if (quoted) {
-    const clean = query.replace(quoted[0], "").trim();
-    return { label: quoted[1] || null, cleanQuery: clean };
-  }
-  // Fall back to unquoted: label:non-space-token
-  const unquoted = query.match(/(?:^|\s)label:(\S+)/);
-  if (unquoted) {
-    const clean = query.replace(unquoted[0], "").trim();
-    return { label: unquoted[1] || null, cleanQuery: clean };
-  }
-  return { label: null, cleanQuery: query };
-}
-
-/** Add or replace the `label:XXX` token in a query.  Returns the
- *  new query string with the label token placed first. */
-function setLabelInQuery(query: string, label: string | null): string {
-  const { cleanQuery } = extractLabelFromQuery(query);
-  if (!label) return cleanQuery;
-  const encoded = encodeLabelForQuery(label);
-  const rest = cleanQuery.trim();
-  return rest ? `label:${encoded} ${rest}` : `label:${encoded}`;
+function FilterChip({ label, onRemove }: FilterChipProps) {
+  return (
+    <span className="filter-chip">
+      <span>{label}</span>
+      <button
+        className="filter-chip-remove"
+        onClick={onRemove}
+        title={`Remove filter: ${label}`}
+      >
+        &times;
+      </button>
+    </span>
+  );
 }
 
 const MIN_SIDEBAR = 140;
@@ -184,19 +160,18 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
   );
-  const [searchQuery, setSearchQuery] = useState(
-    initialURL.filterLabel
-      ? `label:${encodeLabelForQuery(initialURL.filterLabel)}`
-      : "",
+  const [filterLabel, setFilterLabel] = useState<string | null>(
+    initialURL.filterLabel ?? null,
   );
+  const [fullTextQuery, setFullTextQuery] = useState("");
+  const [localFilter, setLocalFilter] = useState("");
   const [filterYear, setFilterYear] = useState<string | null>(
     initialURL.filterYear,
   );
   const [filterType, setFilterType] = useState<string | null>(
     initialURL.filterType,
   );
-  // filterLabel is now derived from searchQuery via label:XXX syntax.
-  const { label: effectiveFilterLabel } = extractLabelFromQuery(searchQuery);
+
   const [labelIncludeSub, setLabelIncludeSub] = useState(true);
   const [filterPreset, setFilterPreset] = useState<string | null>(
     initialURL.filterPreset ?? null,
@@ -340,10 +315,9 @@ export default function App() {
     string | number | boolean
   > => {
     const params: Record<string, string | number | boolean> = {};
-    const { label: qLabel, cleanQuery } = extractLabelFromQuery(searchQuery);
-    if (cleanQuery) params.query = cleanQuery;
-    if (qLabel) {
-      params.label = qLabel;
+    if (fullTextQuery) params.query = fullTextQuery;
+    if (filterLabel) {
+      params.label = filterLabel;
       if (labelIncludeSub) params.label_include_sub = true;
     }
     if (filterYear) params.year = filterYear;
@@ -355,7 +329,8 @@ export default function App() {
     if (dateTo) params.date_to = dateTo;
     return params;
   }, [
-    searchQuery,
+    fullTextQuery,
+    filterLabel,
     filterYear,
     filterType,
     labelIncludeSub,
@@ -428,16 +403,16 @@ export default function App() {
   // Reset labelIncludeSub to default (true) when switching to a different label
   useEffect(() => {
     setLabelIncludeSub(true);
-  }, [effectiveFilterLabel]);
+  }, [filterLabel]);
 
   // Reset to page 0 when filters change
   useEffect(() => {
     setCurrentPage(0);
   }, [
-    searchQuery,
+    fullTextQuery,
+    filterLabel,
     filterYear,
     filterType,
-    effectiveFilterLabel,
     labelIncludeSub,
     sortColumn,
     sortDirection,
@@ -872,11 +847,9 @@ export default function App() {
       // Only clear non-hash state on real browser navigation (back/forward),
       // not when the app itself changes the hash (e.g. selectedKey during pagination).
       if (!appChangedHash.current) {
-        if (u.filterLabel) {
-          setSearchQuery(`label:${encodeLabelForQuery(u.filterLabel)}`);
-        } else {
-          setSearchQuery("");
-        }
+        setFilterLabel(u.filterLabel ?? null);
+        setFullTextQuery("");
+        setLocalFilter("");
         setDateFrom(null);
         setDateTo(null);
       }
@@ -896,7 +869,7 @@ export default function App() {
       view,
       filterYear,
       filterType,
-      filterLabel: effectiveFilterLabel,
+      filterLabel,
       filterPreset,
       selectedKey,
     });
@@ -904,14 +877,7 @@ export default function App() {
       appChangedHash.current = true;
       window.location.hash = hash;
     }
-  }, [
-    view,
-    filterYear,
-    filterType,
-    effectiveFilterLabel,
-    filterPreset,
-    selectedKey,
-  ]);
+  }, [view, filterYear, filterType, filterLabel, filterPreset, selectedKey]);
 
   // ── Actions ─────────────────────────────────────────────────────
 
@@ -1103,10 +1069,8 @@ export default function App() {
     }
   }, [previewPaper, selectedKey, allPapers]);
 
-  // Label filter is now embedded in searchQuery as label:XXX.
-  // This callback updates the search query when a label is clicked in the sidebar.
   const handleFilterLabelChange = useCallback((label: string | null) => {
-    setSearchQuery((prev) => setLabelInQuery(prev, label));
+    setFilterLabel(label);
     setLabelIncludeSub(true);
   }, []);
 
@@ -1114,7 +1078,9 @@ export default function App() {
     setView(v);
     setSelectedKey(null);
     setCheckedKeys(new Set());
-    setSearchQuery("");
+    setFilterLabel(null);
+    setFullTextQuery("");
+    setLocalFilter("");
     setFilterYear(null);
     setFilterType(null);
     setFilterPreset(null);
@@ -1128,7 +1094,9 @@ export default function App() {
     setView("library");
     setSelectedKey(null);
     setCheckedKeys(new Set());
-    setSearchQuery("");
+    setFilterLabel(null);
+    setFullTextQuery("");
+    setLocalFilter("");
     setFilterYear(null);
     setFilterType(null);
     setFilterPreset(null);
@@ -1426,178 +1394,240 @@ export default function App() {
 
   return (
     <div className="app">
-      {/* ── Top header: logo + search + settings ───────────── */}
-      <header className="app-top-header">
-        <div className="app-top-header-left">
-          <svg
-            className="app-logo-icon"
-            xmlns="http://www.w3.org/2000/svg"
-            width="22"
-            height="22"
-            viewBox="0 0 512 512"
+      {/* ── Tab bar at the top of the window ──────────────────── */}
+      <nav className="app-tab-bar">
+        <div className="app-tab-bar-scroll">
+          <div
+            className={`app-tab-wrap app-tab-home ${activeTabId === "library" ? "active" : ""}`}
+            title="Library"
           >
-            <defs>
-              <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#475569" />
-                <stop offset="100%" stopColor="#334155" />
-              </linearGradient>
-              <linearGradient id="vault" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#64748b" />
-                <stop offset="100%" stopColor="#475569" />
-              </linearGradient>
-              <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#f8fafc" />
-                <stop offset="100%" stopColor="#e2e8f0" />
-              </linearGradient>
-              <linearGradient id="text" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#94a3b8" />
-                <stop offset="100%" stopColor="#64748b" />
-              </linearGradient>
-            </defs>
-            <circle cx="256" cy="256" r="240" fill="url(#bg)" />
-            <rect
-              x="116"
-              y="156"
-              width="280"
-              height="240"
-              rx="24"
-              ry="24"
-              fill="url(#vault)"
-              stroke="#334155"
-              strokeWidth="3"
-            />
-            <circle cx="140" cy="216" r="8" fill="#334155" />
-            <circle cx="140" cy="336" r="8" fill="#334155" />
-            <rect
-              x="156"
-              y="186"
-              width="200"
-              height="240"
-              rx="8"
-              ry="8"
-              fill="url(#paper)"
-              stroke="#cbd5e1"
-              strokeWidth="2"
-            />
-            <path
-              d="M356 186 L356 206 L336 206 L336 186 Z"
-              fill="#f1f5f9"
-              stroke="#cbd5e1"
-              strokeWidth="1"
-            />
-            <path
-              d="M336 186 L356 186 L356 206"
-              fill="none"
-              stroke="#cbd5e1"
-              strokeWidth="1.5"
-            />
-            <rect
-              x="180"
-              y="216"
-              width="120"
-              height="10"
-              rx="5"
-              fill="url(#text)"
-            />
-            <rect
-              x="180"
-              y="240"
-              width="152"
-              height="10"
-              rx="5"
-              fill="url(#text)"
-            />
-            <rect
-              x="180"
-              y="264"
-              width="140"
-              height="10"
-              rx="5"
-              fill="url(#text)"
-            />
-            <rect
-              x="180"
-              y="288"
-              width="100"
-              height="10"
-              rx="5"
-              fill="url(#text)"
-            />
-            <rect
-              x="180"
-              y="312"
-              width="152"
-              height="10"
-              rx="5"
-              fill="url(#text)"
-            />
-            <rect
-              x="180"
-              y="336"
-              width="130"
-              height="10"
-              rx="5"
-              fill="url(#text)"
-            />
-            <rect
-              x="180"
-              y="360"
-              width="110"
-              height="10"
-              rx="5"
-              fill="url(#text)"
-            />
-            <circle
-              cx="316"
-              cy="276"
-              r="36"
-              fill="#334155"
-              stroke="#1e293b"
-              strokeWidth="3"
-            />
-            <circle
-              cx="316"
-              cy="276"
-              r="28"
-              fill="#475569"
-              stroke="#1e293b"
-              strokeWidth="2"
-            />
-            <circle cx="316" cy="276" r="6" fill="#1e293b" />
-            <path
-              d="M316 248 L316 256"
-              stroke="#94a3b8"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-            <path
-              d="M338 262 L332 268"
-              stroke="#94a3b8"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-            <path
-              d="M344 276 L336 276"
-              stroke="#94a3b8"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-            <path
-              d="M338 290 L332 284"
-              stroke="#94a3b8"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-            <rect x="296" y="372" width="40" height="8" rx="4" fill="#1e293b" />
-          </svg>
-          <span className="app-top-header-title">Paper Vault</span>
-        </div>
-        <div className="app-top-header-center">
-          <div className="app-top-header-search">
-            <SearchBar value={searchQuery} onChange={setSearchQuery} />
+            <button
+              className="app-tab app-tab-home-btn"
+              onClick={() => {
+                setActiveTabId("library");
+                setView("library");
+              }}
+            >
+              <svg
+                className="app-logo-icon"
+                xmlns="http://www.w3.org/2000/svg"
+                width="18"
+                height="18"
+                viewBox="0 0 512 512"
+              >
+                <defs>
+                  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#475569" />
+                    <stop offset="100%" stopColor="#334155" />
+                  </linearGradient>
+                  <linearGradient id="vault" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#64748b" />
+                    <stop offset="100%" stopColor="#475569" />
+                  </linearGradient>
+                  <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f8fafc" />
+                    <stop offset="100%" stopColor="#e2e8f0" />
+                  </linearGradient>
+                  <linearGradient id="text" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#94a3b8" />
+                    <stop offset="100%" stopColor="#64748b" />
+                  </linearGradient>
+                </defs>
+                <circle cx="256" cy="256" r="240" fill="url(#bg)" />
+                <rect
+                  x="116"
+                  y="156"
+                  width="280"
+                  height="240"
+                  rx="24"
+                  ry="24"
+                  fill="url(#vault)"
+                  stroke="#334155"
+                  strokeWidth="3"
+                />
+                <circle cx="140" cy="216" r="8" fill="#334155" />
+                <circle cx="140" cy="336" r="8" fill="#334155" />
+                <rect
+                  x="156"
+                  y="186"
+                  width="200"
+                  height="240"
+                  rx="8"
+                  ry="8"
+                  fill="url(#paper)"
+                  stroke="#cbd5e1"
+                  strokeWidth="2"
+                />
+                <path
+                  d="M356 186 L356 206 L336 206 L336 186 Z"
+                  fill="#f1f5f9"
+                  stroke="#cbd5e1"
+                  strokeWidth="1"
+                />
+                <path
+                  d="M336 186 L356 186 L356 206"
+                  fill="none"
+                  stroke="#cbd5e1"
+                  strokeWidth="1.5"
+                />
+                <rect
+                  x="180"
+                  y="216"
+                  width="120"
+                  height="10"
+                  rx="5"
+                  fill="url(#text)"
+                />
+                <rect
+                  x="180"
+                  y="240"
+                  width="152"
+                  height="10"
+                  rx="5"
+                  fill="url(#text)"
+                />
+                <rect
+                  x="180"
+                  y="264"
+                  width="140"
+                  height="10"
+                  rx="5"
+                  fill="url(#text)"
+                />
+                <rect
+                  x="180"
+                  y="288"
+                  width="100"
+                  height="10"
+                  rx="5"
+                  fill="url(#text)"
+                />
+                <rect
+                  x="180"
+                  y="312"
+                  width="152"
+                  height="10"
+                  rx="5"
+                  fill="url(#text)"
+                />
+                <rect
+                  x="180"
+                  y="336"
+                  width="130"
+                  height="10"
+                  rx="5"
+                  fill="url(#text)"
+                />
+                <rect
+                  x="180"
+                  y="360"
+                  width="110"
+                  height="10"
+                  rx="5"
+                  fill="url(#text)"
+                />
+                <circle
+                  cx="316"
+                  cy="276"
+                  r="36"
+                  fill="#334155"
+                  stroke="#1e293b"
+                  strokeWidth="3"
+                />
+                <circle
+                  cx="316"
+                  cy="276"
+                  r="28"
+                  fill="#475569"
+                  stroke="#1e293b"
+                  strokeWidth="2"
+                />
+                <circle cx="316" cy="276" r="6" fill="#1e293b" />
+                <path
+                  d="M316 248 L316 256"
+                  stroke="#94a3b8"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M338 262 L332 268"
+                  stroke="#94a3b8"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M344 276 L336 276"
+                  stroke="#94a3b8"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M338 290 L332 284"
+                  stroke="#94a3b8"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+                <rect
+                  x="296"
+                  y="372"
+                  width="40"
+                  height="8"
+                  rx="4"
+                  fill="#1e293b"
+                />
+              </svg>
+              <span className="app-tab-home-title">Paper Vault</span>
+            </button>
           </div>
+          {openTabs.map((tab, index) => (
+            <div
+              key={tab.key}
+              className={`app-tab-wrap ${activeTabId === tab.key ? "active" : ""}`}
+              draggable
+              onDragStart={(e) => {
+                dragIndexRef.current = index;
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", String(index));
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const fromIndex = dragIndexRef.current;
+                if (fromIndex !== null && fromIndex !== index) {
+                  handleTabReorder(fromIndex, index);
+                }
+                dragIndexRef.current = null;
+              }}
+              onDragEnd={() => {
+                dragIndexRef.current = null;
+              }}
+            >
+              <button
+                className="app-tab"
+                onClick={() => {
+                  setActiveTabId(tab.key);
+                  setView("library");
+                }}
+              >
+                {tab.title}
+              </button>
+              <button
+                className="app-tab-close"
+                title="Close tab"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCloseTab(tab.key);
+                }}
+              >
+                &times;
+              </button>
+            </div>
+          ))}
         </div>
-        <div className="app-top-header-right">
+        <div className="app-tab-trailing">
           <div className="gear-menu-wrap" ref={gearMenuRef}>
             <button
               className="gear-btn"
@@ -1723,69 +1753,6 @@ export default function App() {
             )}
           </div>
         </div>
-      </header>
-
-      {/* ── Tab bar at the top of the window ──────────────────── */}
-      <nav className="app-tab-bar">
-        <div className="app-tab-bar-scroll">
-          <div
-            className={`app-tab-wrap ${activeTabId === "library" ? "active" : ""}`}
-          >
-            <button
-              className="app-tab"
-              onClick={() => setActiveTabId("library")}
-            >
-              Library
-            </button>
-          </div>
-          {openTabs.map((tab, index) => (
-            <div
-              key={tab.key}
-              className={`app-tab-wrap ${activeTabId === tab.key ? "active" : ""}`}
-              draggable
-              onDragStart={(e) => {
-                dragIndexRef.current = index;
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setData("text/plain", String(index));
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const fromIndex = dragIndexRef.current;
-                if (fromIndex !== null && fromIndex !== index) {
-                  handleTabReorder(fromIndex, index);
-                }
-                dragIndexRef.current = null;
-              }}
-              onDragEnd={() => {
-                dragIndexRef.current = null;
-              }}
-            >
-              <button
-                className="app-tab"
-                onClick={() => {
-                  setActiveTabId(tab.key);
-                  setView("library");
-                }}
-              >
-                {tab.title}
-              </button>
-              <button
-                className="app-tab-close"
-                title="Close tab"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCloseTab(tab.key);
-                }}
-              >
-                &times;
-              </button>
-            </div>
-          ))}
-        </div>
       </nav>
 
       {/* ── Content area ──────────────────────────────────────── */}
@@ -1800,7 +1767,7 @@ export default function App() {
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
-              filterLabel={effectiveFilterLabel}
+              filterLabel={filterLabel}
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
@@ -1835,7 +1802,7 @@ export default function App() {
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
-              filterLabel={effectiveFilterLabel}
+              filterLabel={filterLabel}
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
@@ -1884,7 +1851,7 @@ export default function App() {
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
-              filterLabel={effectiveFilterLabel}
+              filterLabel={filterLabel}
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
@@ -2058,6 +2025,112 @@ export default function App() {
                         )}
                       </div>
                     </div>
+                    {/* ── Library filter/search bar ────────────── */}
+                    {view !== "trash" && (
+                      <div className="library-filter-bar">
+                        <svg
+                          className="library-filter-icon"
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <circle cx="11" cy="11" r="8" />
+                          <path d="m21 21-4.35-4.35" />
+                        </svg>
+                        <input
+                          className="library-filter-input"
+                          type="text"
+                          placeholder="Filter by title..."
+                          value={localFilter}
+                          onChange={(e) => setLocalFilter(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              setLocalFilter("");
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                        />
+                        <input
+                          className="library-search-input"
+                          type="text"
+                          placeholder="Search all papers... (Enter to search)"
+                          value={fullTextQuery}
+                          onChange={(e) => setFullTextQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              goToPage(0, "first");
+                              (e.target as HTMLInputElement).blur();
+                            }
+                            if (e.key === "Escape") {
+                              setFullTextQuery("");
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                        />
+                        <button
+                          className="btn btn-small library-search-btn"
+                          onClick={() => goToPage(0, "first")}
+                          title="Search all papers"
+                        >
+                          Search
+                        </button>
+                        {fullTextQuery && (
+                          <button
+                            className="btn btn-small library-search-clear"
+                            onClick={() => {
+                              setFullTextQuery("");
+                              goToPage(0);
+                            }}
+                            title="Clear search"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {/* ── Active filter chips ────────────────────── */}
+                    {view !== "trash" &&
+                      (filterLabel || filterYear || filterType) && (
+                        <div className="library-active-filters">
+                          {filterLabel && (
+                            <FilterChip
+                              label={`Label: ${filterLabel}`}
+                              onRemove={() => setFilterLabel(null)}
+                            />
+                          )}
+                          {filterYear && (
+                            <FilterChip
+                              label={`Year: ${filterYear}`}
+                              onRemove={() => setFilterYear(null)}
+                            />
+                          )}
+                          {filterType && (
+                            <FilterChip
+                              label={`Type: ${filterType}`}
+                              onRemove={() => setFilterType(null)}
+                            />
+                          )}
+                          <button
+                            className="btn btn-small library-clear-all"
+                            onClick={() => {
+                              setFilterLabel(null);
+                              setFilterYear(null);
+                              setFilterType(null);
+                              setFilterPreset(null);
+                              setDateFrom(null);
+                              setDateTo(null);
+                            }}
+                          >
+                            Clear all
+                          </button>
+                        </div>
+                      )}
                     {(dateFrom || dateTo || filterYear) && view !== "trash" && (
                       <div className="date-range-bar">
                         <span className="date-range-label">
@@ -2180,6 +2253,7 @@ export default function App() {
                     )}
                     <PaperList
                       papers={currentPapers}
+                      localFilter={view !== "trash" ? localFilter : undefined}
                       total={
                         view === "trash" ? currentPapers.length : paperTotal
                       }
@@ -2780,11 +2854,11 @@ export default function App() {
           onClose={() => setShowAddDialog(false)}
           onAdded={async (key: string) => {
             setShowAddDialog(false);
-            setSearchQuery("");
+            setLocalFilter("");
             // If currently filtering by a label, assign it so the paper appears here
-            if (effectiveFilterLabel) {
+            if (filterLabel) {
               try {
-                await addPaperLabel(key, effectiveFilterLabel);
+                await addPaperLabel(key, filterLabel);
               } catch {}
             }
             // Reload without search filter, then select the new paper
@@ -2846,7 +2920,9 @@ export default function App() {
           onSelect={(label: string) => {
             setShowLabelSearch(false);
             handleViewChange("library");
-            setSearchQuery(`label:${encodeLabelForQuery(label)}`);
+            setFilterLabel(label);
+            setFullTextQuery("");
+            setLocalFilter("");
             setExpandLabelPath(label);
           }}
           onClose={() => setShowLabelSearch(false)}

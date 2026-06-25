@@ -309,7 +309,10 @@ API key resolved in order: `config.json` `deepseek.api_key` → `deepseek.api_ke
 
 ```
 App
-├── SearchBar                         # Full-text search input
+├── Tab bar                           # Logo + paper tabs + gear menu
+│   ├── Home tab (logo + "Paper Vault") — replaces "Library" button
+│   ├── Paper tabs (open papers, draggable)
+│   └── Gear menu (far right)
 ├── Sidebar                           # Navigation tree
 │   ├── ThemeToggle                   # Light/dark/system selector
 │   ├── Filter by year / type / preset
@@ -319,6 +322,10 @@ App
 │   ├── Calendar view
 │   └── Trash (with count)
 ├── [Main area: library, detail, inbox, calendar, or trash]
+│   ├── Library toolbar                # Local filter + full-text search
+│   │   ├── Filter by title (client-side, instant)
+│   │   ├── Search all papers (Enter to search, backend FTS5)
+│   │   └── Active filter chips (label, year, type)
 │   ├── Tabs (multi-paper tabs, drag-to-reorder)
 │   │   └── PaperTab
 │   │       ├── PaperDetail           # Bib fields, files, notes, AI
@@ -383,7 +390,8 @@ ThemeToggle.tsx
 
 All state lives in `App.tsx` via `useState`. No Redux/Zustand.
 
-- **Filters**: `filterYear`, `filterType`, `filterLabel`, `filterPreset`
+- **Filters**: `filterLabel`, `filterYear`, `filterType`, `filterPreset` (sidebar-driven)
+- **Search**: `fullTextQuery` (Enter to trigger backend FTS5), `localFilter` (instant client-side title filter)
 - **Papers**: `papers` (filtered), `allPapers` (unfiltered cache), `trashPapers`
 - **UI**: `sidebarWidth` (persisted in localStorage), `showAddDialog`, `showLabelManager`
 - **Multi-tab**: `openTabs` (persisted in localStorage), `activeTabId`
