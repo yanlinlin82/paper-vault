@@ -59,6 +59,8 @@ interface Props {
   batchActiveKeys?: Set<string>;
   /** Set of paper keys waiting in the batch translate queue */
   batchPendingKeys?: Set<string>;
+  /** Client-side title filter (case-insensitive substring match). */
+  localFilter?: string;
 }
 
 /** Rapid-click window for cycling star colors (ms). */
@@ -148,6 +150,7 @@ export default function PaperList({
   onSortChange,
   batchActiveKeys,
   batchPendingKeys,
+  localFilter,
 }: Props) {
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
@@ -486,7 +489,12 @@ export default function PaperList({
   };
 
   // Papers are already sorted by the server
-  const sortedPapers = papers;
+  // Apply client-side local filter (case-insensitive title match)
+  const sortedPapers = useMemo(() => {
+    if (!localFilter) return papers;
+    const q = localFilter.toLowerCase();
+    return papers.filter((p) => p.title && p.title.toLowerCase().includes(q));
+  }, [papers, localFilter]);
 
   // Keyboard navigation: j/k, ? , Enter/o
   const handleListKeyDown = useCallback(
