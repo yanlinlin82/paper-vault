@@ -135,6 +135,7 @@ export default function PaperDetail({
   const [editFields, setEditFields] = useState<Record<string, string>>({});
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
+  const [infoEditing, setInfoEditing] = useState(false);
 
   // Populate editFields when entering edit mode
   useEffect(() => {
@@ -517,6 +518,7 @@ export default function PaperDetail({
     try {
       await updatePaper(paper.key, { fields: editFields });
       setEditing(false);
+      setInfoEditing(false);
       onRefresh();
     } catch (e: unknown) {
       setEditError(e instanceof Error ? e.message : "Failed to save");
@@ -527,6 +529,7 @@ export default function PaperDetail({
 
   const handleCancelEdit = useCallback(() => {
     setEditing(false);
+    setInfoEditing(false);
     setEditError("");
   }, []);
 
@@ -1026,31 +1029,157 @@ export default function PaperDetail({
       </div>
 
       <div className="detail-section">
-        <div className="detail-section-title">Details</div>
-        {metaFields
-          .filter(([, v]) => v)
-          .map(([label, value]) => (
-            <div className="detail-field" key={label}>
-              <span className="field-label">{label}</span>
-              <span className="field-value">
-                {label === "DOI" && value ? (
-                  <a
-                    href={`https://doi.org/${value}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {value}
-                  </a>
-                ) : label === "URL" && value ? (
-                  <a href={value} target="_blank" rel="noopener noreferrer">
-                    {value}
-                  </a>
-                ) : (
-                  value
-                )}
-              </span>
+        <div
+          className="detail-section-title"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <span>Details</span>
+          {!infoEditing && (
+            <button
+              className="btn btn-small"
+              onClick={() => {
+                const fields: Record<string, string> = {};
+                const keyNames = [
+                  "title",
+                  "author",
+                  "year",
+                  "journal",
+                  "doi",
+                  "url",
+                  "volume",
+                  "number",
+                  "pages",
+                  "publisher",
+                  "abstract",
+                ];
+                for (const k of keyNames) {
+                  const v = (paper as any)[k];
+                  if (v) fields[k] = String(v);
+                }
+                setEditFields(fields);
+                setEditError("");
+                setInfoEditing(true);
+              }}
+            >
+              Edit
+            </button>
+          )}
+        </div>
+        {infoEditing ? (
+          <>
+            {editError && <div className="dialog-error">{editError}</div>}
+            {[
+              ["title", "Title"],
+              ["author", "Author"],
+              ["year", "Year"],
+              ["journal", "Journal"],
+              ["doi", "DOI"],
+              ["url", "URL"],
+              ["volume", "Volume"],
+              ["number", "Number"],
+              ["pages", "Pages"],
+              ["publisher", "Publisher"],
+            ].map(([field, label]) => (
+              <div className="detail-field" key={field}>
+                <span className="field-label">{label}</span>
+                <input
+                  className="dialog-input"
+                  type="text"
+                  value={editFields[field] || ""}
+                  onChange={(e) =>
+                    setEditFields((prev) => ({
+                      ...prev,
+                      [field]: e.target.value,
+                    }))
+                  }
+                  disabled={editSaving}
+                  style={{ width: "100%" }}
+                />
+              </div>
+            ))}
+            <div className="detail-field" key="abstract">
+              <span className="field-label">Abstract</span>
+              <textarea
+                className="dialog-input"
+                value={editFields["abstract"] || ""}
+                onChange={(e) =>
+                  setEditFields((prev) => ({
+                    ...prev,
+                    abstract: e.target.value,
+                  }))
+                }
+                disabled={editSaving}
+                style={{ width: "100%", minHeight: "60px", resize: "vertical" }}
+              />
             </div>
-          ))}
+            <div className="sidebar-actions" style={{ gap: "8px" }}>
+              <button
+                className="btn btn-primary"
+                onClick={async () => {
+                  if (!paper) return;
+                  setEditSaving(true);
+                  setEditError("");
+                  try {
+                    await updatePaper(paper.key, { fields: editFields });
+                    setInfoEditing(false);
+                    onRefresh();
+                  } catch (e: unknown) {
+                    setEditError(
+                      e instanceof Error ? e.message : "Failed to save",
+                    );
+                  } finally {
+                    setEditSaving(false);
+                  }
+                }}
+                disabled={editSaving}
+                style={{ flex: 1 }}
+              >
+                {editSaving && <span className="spinner" />}
+                {editSaving ? "Saving..." : "Save"}
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  setInfoEditing(false);
+                  setEditError("");
+                }}
+                disabled={editSaving}
+                style={{ flex: 1 }}
+              >
+                Cancel
+              </button>
+            </div>
+          </>
+        ) : (
+          metaFields
+            .filter(([, v]) => v)
+            .map(([label, value]) => (
+              <div className="detail-field" key={label}>
+                <span className="field-label">{label}</span>
+                <span className="field-value">
+                  {label === "DOI" && value ? (
+                    <a
+                      href={`https://doi.org/${value}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {value}
+                    </a>
+                  ) : label === "URL" && value ? (
+                    <a href={value} target="_blank" rel="noopener noreferrer">
+                      {value}
+                    </a>
+                  ) : (
+                    value
+                  )}
+                </span>
+              </div>
+            ))
+        )}
       </div>
 
       {view === "library" && (
