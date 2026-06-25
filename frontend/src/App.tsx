@@ -1420,6 +1420,10 @@ export default function App() {
           <div
             className={`app-tab-wrap app-tab-home ${activeTabId === "library" ? "active" : ""}`}
             title="Library"
+            onDragOver={(e) => {
+              // Reject drops — home tab stays first
+              e.dataTransfer.dropEffect = "none";
+            }}
           >
             <button
               className="app-tab app-tab-home-btn"
