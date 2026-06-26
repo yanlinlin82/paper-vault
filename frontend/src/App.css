@@ -4036,9 +4036,7 @@ body,
     color: var(--accent);
 }
 
-.cal-block-weekdays {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
+.cal-block-wd {
     text-align: center;
     font-size: 9px;
     color: var(--text-muted);
@@ -4048,10 +4046,38 @@ body,
 
 .cal-block-days {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: auto repeat(7, 1fr);
     gap: 1px;
     flex: 1;
-    grid-auto-rows: 1fr;
+}
+
+.cal-week-header {
+    /* Empty cell aligning with the week number column */
+}
+
+.cal-week-number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 2px 4px;
+    cursor: pointer;
+    border-radius: 3px;
+    user-select: none;
+    transition:
+        color 0.1s,
+        background 0.1s;
+    min-width: 20px;
+}
+
+.cal-week-number:hover {
+    color: var(--accent);
+    background: var(--bg-hover);
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+    z-index: 1;
 }
 
 .cal-block-day {
