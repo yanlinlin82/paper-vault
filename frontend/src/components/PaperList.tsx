@@ -1105,15 +1105,6 @@ export default function PaperList({
             })}
           </tbody>
         </table>
-
-        {/* ── Bottom info ────────────────────────────────── */}
-        {!loading && total != null && (
-          <div className="library-table-footer">
-            <span className="library-table-status-count">
-              {total} paper{total !== 1 ? "s" : ""}
-            </span>
-          </div>
-        )}
       </div>
 
       {showHelp && (

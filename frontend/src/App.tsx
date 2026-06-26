@@ -2498,8 +2498,11 @@ export default function App() {
                   let years: number[] = [];
                   const typeCount: Record<string, number> = {};
                   if (isMulti) {
-                    checkedPapers = allPapers.filter((cp) =>
-                      checkedKeys.has(cp.key),
+                    const checkedCount = checkedKeys.size;
+                    // Compute stats from papers we have in memory
+                    checkedPapers = [...allPapers, ...papers].filter(
+                      (cp, i, arr) =>
+                        checkedKeys.has(cp.key) && arr.indexOf(cp) === i,
                     );
                     pdfCount = checkedPapers.filter((cp) =>
                       cp.files.some((f) =>
@@ -2549,7 +2552,7 @@ export default function App() {
                       {isMulti ? (
                         <div className="multi-select-summary">
                           <h3 className="multi-select-title">
-                            {checkedPapers.length} papers selected
+                            {checkedKeys.size} papers selected
                           </h3>
                           <div className="multi-select-stats-row">
                             <span className="multi-select-stat">
