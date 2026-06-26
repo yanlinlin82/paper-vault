@@ -304,6 +304,10 @@ def list_papers(
                     logging.exception("Skipping corrupt paper %s", k)
         return {"items": items, "total": total}
 
+    # When project filter is active, fetch all rows first (no pagination)
+    # so project filtering can work correctly before pagination.
+    search_limit = 999999 if project else limit
+    search_offset = 0 if project else offset
     try:
         rows, total = db.search(
             query=query,
@@ -318,8 +322,8 @@ def list_papers(
             preset=preset,
             date_from=date_from,
             date_to=date_to,
-            limit=limit,
-            offset=offset,
+            limit=search_limit,
+            offset=search_offset,
         )
     except sqlite3.InterfaceError:
         logging.exception(
