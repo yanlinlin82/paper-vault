@@ -361,6 +361,17 @@ export default function Sidebar({
 
   /* ── End context menu handlers ───────────────────────────── */
 
+  // Scroll active label into view
+  useEffect(() => {
+    if (!filterLabel) return;
+    const el = document.querySelector(
+      `.sidebar-tree-item.active .sidebar-tree-label`,
+    );
+    if (el) {
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [filterLabel]);
+
   // Auto-expand label path when jumping to a label
   useEffect(() => {
     if (!expandLabelPath) return;
