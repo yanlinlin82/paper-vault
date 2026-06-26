@@ -32,6 +32,7 @@ import AddPaperDialog from "./components/AddPaperDialog";
 import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
+import CreateLabelDialog from "./components/CreateLabelDialog";
 import ResizableHandle from "./components/ResizableHandle";
 import SplitDetailLayout from "./components/SplitDetailLayout";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
@@ -161,10 +162,24 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
   );
-  const [filterLabel, setFilterLabel] = useState<string | null>(
-    initialURL.filterLabel ?? null,
+  const [filterLabel, setFilterLabel] = useState<string[]>(
+    initialURL.filterLabel ? [initialURL.filterLabel] : [],
   );
   const [fullTextQuery, setFullTextQuery] = useState("");
+
+  const handleFilterLabelChange = useCallback(
+    (label: string | string[] | null) => {
+      if (label === null) {
+        setFilterLabel([]);
+      } else if (typeof label === "string") {
+        setFilterLabel([label]);
+      } else {
+        setFilterLabel(label);
+      }
+      setLabelIncludeSub(true);
+    },
+    [],
+  );
   const [filterYear, setFilterYear] = useState<string | null>(
     initialURL.filterYear,
   );
@@ -193,6 +208,7 @@ export default function App() {
   );
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
+  const [showCreateLabel, setShowCreateLabel] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [batchActiveKeys, setBatchActiveKeys] = useState<Set<string>>(
@@ -322,8 +338,8 @@ export default function App() {
   > => {
     const params: Record<string, string | number | boolean> = {};
     if (fullTextQuery) params.query = fullTextQuery;
-    if (filterLabel) {
-      params.label = filterLabel;
+    if (filterLabel.length > 0) {
+      params.label = filterLabel.join(",");
       if (labelIncludeSub) params.label_include_sub = true;
     }
     if (filterYear) params.year = filterYear;
@@ -865,7 +881,7 @@ export default function App() {
       // Only clear non-hash state on real browser navigation (back/forward),
       // not when the app itself changes the hash (e.g. selectedKey during pagination).
       if (!appChangedHash.current) {
-        setFilterLabel(u.filterLabel ?? null);
+        setFilterLabel(u.filterLabel ? [u.filterLabel] : []);
         setFullTextQuery("");
         setDateFrom(null);
         setDateTo(null);
@@ -886,7 +902,7 @@ export default function App() {
       view,
       filterYear,
       filterType,
-      filterLabel,
+      filterLabel: filterLabel[0] || null,
       filterPreset,
       selectedKey,
     });
@@ -1086,16 +1102,11 @@ export default function App() {
     }
   }, [previewPaper, selectedKey, allPapers]);
 
-  const handleFilterLabelChange = useCallback((label: string | null) => {
-    setFilterLabel(label);
-    setLabelIncludeSub(true);
-  }, []);
-
   const handleViewChange = useCallback((v: View) => {
     setView(v);
     setSelectedKey(null);
     setCheckedKeys(new Set());
-    setFilterLabel(null);
+    setFilterLabel([]);
     setFullTextQuery("");
     setFilterYear(null);
     setFilterType(null);
@@ -1110,7 +1121,7 @@ export default function App() {
     setView("library");
     setSelectedKey(null);
     setCheckedKeys(new Set());
-    setFilterLabel(null);
+    setFilterLabel([]);
     setFullTextQuery("");
     setFilterYear(null);
     setFilterType(null);
@@ -1814,6 +1825,7 @@ export default function App() {
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
+              onCreateLabel={() => setShowCreateLabel(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
@@ -1849,6 +1861,7 @@ export default function App() {
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
+              onCreateLabel={() => setShowCreateLabel(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
@@ -1898,6 +1911,7 @@ export default function App() {
               onFilterPreset={setFilterPreset}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
+              onCreateLabel={() => setShowCreateLabel(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               style={{ width: sidebarWidth }}
@@ -2090,14 +2104,20 @@ export default function App() {
                     </div>
                     {/* ── Active filter chips ────────────────────── */}
                     {view !== "trash" &&
-                      (filterLabel || filterYear || filterType) && (
+                      (filterLabel.length > 0 || filterYear || filterType) && (
                         <div className="library-active-filters">
-                          {filterLabel && (
-                            <FilterChip
-                              label={`Label: ${filterLabel}`}
-                              onRemove={() => setFilterLabel(null)}
-                            />
-                          )}
+                          {filterLabel.length > 0 &&
+                            filterLabel.map((lbl) => (
+                              <FilterChip
+                                key={lbl}
+                                label={`Label: ${lbl}`}
+                                onRemove={() =>
+                                  setFilterLabel((prev) =>
+                                    prev.filter((l) => l !== lbl),
+                                  )
+                                }
+                              />
+                            ))}
                           {filterYear && (
                             <FilterChip
                               label={`Year: ${filterYear}`}
@@ -2113,7 +2133,7 @@ export default function App() {
                           <button
                             className="btn btn-small library-clear-all"
                             onClick={() => {
-                              setFilterLabel(null);
+                              setFilterLabel([]);
                               setFilterYear(null);
                               setFilterType(null);
                               setFilterPreset(null);
@@ -2288,10 +2308,20 @@ export default function App() {
                       }}
                       onLabelClick={
                         view !== "trash"
-                          ? (label) => {
-                              setFilterLabel((prev) =>
-                                prev === label ? null : label,
-                              );
+                          ? (label, e) => {
+                              if (e?.ctrlKey || e?.metaKey) {
+                                setFilterLabel((prev) =>
+                                  prev.includes(label)
+                                    ? prev.filter((l) => l !== label)
+                                    : [...prev, label],
+                                );
+                              } else {
+                                setFilterLabel((prev) =>
+                                  prev.length === 1 && prev[0] === label
+                                    ? []
+                                    : [label],
+                                );
+                              }
                               setLabelIncludeSub(true);
                               setExpandLabelPath(label);
                             }
@@ -3039,9 +3069,9 @@ export default function App() {
           onAdded={async (key: string) => {
             setShowAddDialog(false);
             // If currently filtering by a label, assign it so the paper appears here
-            if (filterLabel) {
+            if (filterLabel.length > 0) {
               try {
-                await addPaperLabel(key, filterLabel);
+                await addPaperLabel(key, filterLabel[0]);
               } catch {}
             }
             // Reload without search filter, then select the new paper
@@ -3049,6 +3079,15 @@ export default function App() {
             await loadAllPapers();
             await loadStats();
             setSelectedKey(key);
+          }}
+        />
+      )}
+
+      {showCreateLabel && (
+        <CreateLabelDialog
+          onClose={() => setShowCreateLabel(false)}
+          onCreated={() => {
+            handleRefreshAll();
           }}
         />
       )}
@@ -3103,7 +3142,7 @@ export default function App() {
           onSelect={(label: string) => {
             setShowLabelSearch(false);
             handleViewChange("library");
-            setFilterLabel(label);
+            setFilterLabel([label]);
             setFullTextQuery("");
             setExpandLabelPath(label);
           }}
