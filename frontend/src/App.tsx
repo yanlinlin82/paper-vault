@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Paper, Stats } from "./types";
 import {
+  fetchLabels,
   fetchPapers,
   fetchStats,
   fetchTrashedPapers,
@@ -3097,6 +3098,17 @@ export default function App() {
           onClose={() => setShowLabelManager(false)}
           onChanged={() => {
             handleRefreshAll();
+            if (filterLabel.length > 0) {
+              fetchLabels()
+                .then((data) => {
+                  const existing = new Set(data.map((l) => l.name));
+                  const stillValid = filterLabel.filter((l) => existing.has(l));
+                  if (stillValid.length !== filterLabel.length) {
+                    setFilterLabel(stillValid);
+                  }
+                })
+                .catch(() => {});
+            }
           }}
         />
       )}

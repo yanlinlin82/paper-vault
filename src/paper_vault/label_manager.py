@@ -212,31 +212,57 @@ class LabelManager:
         return True
 
     def rename_label(self, old_name: str, new_name: str) -> bool:
-        """Rename a label.
+        """Rename a label and all its sub-labels.
 
-        Returns False if *old_name* doesn't exist or *new_name* already
-        exists.
+        Example: renaming "xxx" to "yyy" also renames "xxx/aaa" to
+        "yyy/aaa" and "xxx/bbb/ccc" to "yyy/bbb/ccc".
+
+        Returns False if *old_name* doesn't exist or any target name
+        conflicts with an existing label.
         """
         data = self.load_labels_data()
         labels: list[str] = data.get("labels", [])
-        new_lower = new_name.lower()
-        name_conflict = any(lbl != old_name and lbl.lower() == new_lower for lbl in labels)
-        if old_name not in labels or name_conflict:
+        if old_name not in labels:
             return False
-        labels.remove(old_name)
-        labels.append(new_name)
-        data["labels"] = sorted(labels, key=str.lower)
 
+        # Collect all labels to rename (the label itself + sub-labels)
+        prefix = old_name + "/"
+        to_rename: list[tuple[str, str]] = []
+        for lbl in labels:
+            if lbl == old_name:
+                to_rename.append((lbl, new_name))
+            elif lbl.startswith(prefix):
+                suffix = lbl[len(prefix) :]
+                to_rename.append((lbl, f"{new_name}/{suffix}"))
+
+        # Check target name conflicts: none of the new names should
+        # collide with an existing label that is NOT being renamed.
+        new_names = {n for _, n in to_rename}
+        existing = set(labels) - {o for o, _ in to_rename}
+        if new_names & existing:
+            return False
+
+        # Build new labels list
+        renamed = {o: n for o, n in to_rename}
+        new_labels = [renamed.get(l, l) for l in labels]
+        data["labels"] = sorted(new_labels, key=str.lower)
+
+        # Update paper-label associations
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-        for key in paper_labels:
-            if old_name in paper_labels[key]:
-                paper_labels[key].remove(old_name)
-                paper_labels[key].append(new_name)
+        for key in list(paper_labels):
+            paper_labels[key] = [renamed.get(l, l) for l in paper_labels[key]]
+
+        # Update color mapping
+        label_colors: dict[str, str] = data.get("label_colors", {})
+        for old_lbl, new_lbl in to_rename:
+            if old_lbl in label_colors:
+                label_colors[new_lbl] = label_colors.pop(old_lbl)
+
         self._save_labels_data(data)
         return True
 
     def delete_label(self, name: str) -> bool:
-        """Delete a label and remove it from all papers.
+        """Delete a label and all its sub-labels, removing them from all papers.
 
         Returns False if the label doesn't exist.
         """
@@ -244,13 +270,25 @@ class LabelManager:
         labels: list[str] = data.get("labels", [])
         if name not in labels:
             return False
-        labels.remove(name)
-        data["labels"] = sorted(labels)
+
+        # Collect this label and all sub-labels
+        prefix = name + "/"
+        to_delete = {name} | {l for l in labels if l.startswith(prefix)}
+
+        remaining = [l for l in labels if l not in to_delete]
+        data["labels"] = sorted(remaining)
 
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         for key in list(paper_labels):
-            if name in paper_labels[key]:
-                paper_labels[key].remove(name)
+            paper_labels[key] = [l for l in paper_labels[key] if l not in to_delete]
+            if not paper_labels[key]:
+                del paper_labels[key]
+
+        # Also clean up stored colors for deleted labels
+        label_colors: dict[str, str] = data.get("label_colors", {})
+        for lbl in to_delete:
+            label_colors.pop(lbl, None)
+
         self._save_labels_data(data)
         return True
 
