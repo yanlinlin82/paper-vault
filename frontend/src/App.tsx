@@ -279,6 +279,10 @@ export default function App() {
       : 10;
   });
   const gearMenuRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const toolbarLeftRef = useRef<HTMLDivElement>(null);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [toolbarWidth, setToolbarWidth] = useState(0);
   const stopReindexPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   const allPapersRef = useRef(allPapers);
@@ -330,6 +334,34 @@ export default function App() {
   useEffect(() => {
     saveOpenTabs(openTabs);
   }, [openTabs]);
+
+  // ── Toolbar responsive width tracking ───────────────────────────
+  useEffect(() => {
+    const el = toolbarLeftRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setToolbarWidth(entry.contentRect.width);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // ── Close More menu on outside click ───────────────────────────
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const handler = (e: MouseEvent) => {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowMoreMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showMoreMenu]);
 
   // ── Load active papers (filtered for library) ────────────────
 
@@ -1929,7 +1961,10 @@ export default function App() {
                 list={
                   <>
                     <div className="library-top-bar">
-                      <div className="library-top-bar-left">
+                      <div
+                        className="library-top-bar-left"
+                        ref={toolbarLeftRef}
+                      >
                         {view !== "trash" && (
                           <>
                             <button
@@ -1949,19 +1984,15 @@ export default function App() {
                         )}
                         {view !== "trash" && checkedKeys.size > 0 && (
                           <>
-                            <button
-                              className="btn btn-secondary"
-                              disabled={translating}
-                              onClick={handleBatchTranslate}
-                            >
-                              {translating ? "Translating..." : "Translate"}
-                            </button>
-                            <button
-                              className="btn btn-secondary"
-                              onClick={handleBatchDownload}
-                            >
-                              Fetch Full Text ({checkedKeys.size})
-                            </button>
+                            {/* ── Primary batch actions ───────────── */}
+                            {toolbarWidth >= 380 && (
+                              <button
+                                className="btn btn-secondary"
+                                onClick={handleBatchDownload}
+                              >
+                                Fetch Full Text ({checkedKeys.size})
+                              </button>
+                            )}
                             <div
                               style={{
                                 position: "relative",
@@ -1996,49 +2027,72 @@ export default function App() {
                                 />
                               )}
                             </div>
-                            <button
-                              className="btn btn-danger"
-                              onClick={handleBatchTrash}
-                            >
-                              Delete ({checkedKeys.size})
-                            </button>
-                            {(() => {
-                              const checked = Array.from(checkedKeys);
-                              const starredCount = checked.filter((k) => {
-                                const p =
-                                  papers.find((pp) => pp.key === k) ||
-                                  allPapers.find((pp) => pp.key === k);
-                                return p && p.star;
-                              }).length;
-                              const allStarred =
-                                starredCount === checked.length &&
-                                checked.length > 0;
-                              const noneStarred = starredCount === 0;
-                              return (
-                                <>
-                                  {!allStarred && (
+
+                            {/* ── More menu ─── */}
+                            <div className="more-menu-wrap" ref={moreMenuRef}>
+                              <button
+                                className="btn btn-secondary"
+                                onClick={() => setShowMoreMenu((v) => !v)}
+                                title="More actions"
+                                aria-label="More actions"
+                              >
+                                <svg
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  width="14"
+                                  height="14"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <circle cx="12" cy="12" r="1" />
+                                  <circle cx="12" cy="5" r="1" />
+                                  <circle cx="12" cy="19" r="1" />
+                                </svg>
+                              </button>
+                              {showMoreMenu && (
+                                <div className="more-menu-popup">
+                                  {/* Collapsed items when width is narrow */}
+                                  {toolbarWidth < 380 && (
                                     <button
-                                      className="btn btn-secondary"
-                                      onClick={() =>
-                                        handleBatchStar(checked, "yellow")
-                                      }
+                                      className="more-menu-item"
+                                      onClick={() => {
+                                        handleBatchDownload();
+                                        setShowMoreMenu(false);
+                                      }}
                                     >
-                                      Star
+                                      Fetch Full Text ({checkedKeys.size})
                                     </button>
                                   )}
-                                  {!noneStarred && (
-                                    <button
-                                      className="btn btn-secondary"
-                                      onClick={() =>
-                                        handleBatchStar(checked, null)
-                                      }
-                                    >
-                                      Unstar
-                                    </button>
-                                  )}
-                                </>
-                              );
-                            })()}
+                                  {/* Translate (always in More) */}
+                                  <button
+                                    className="more-menu-item"
+                                    disabled={translating}
+                                    onClick={() => {
+                                      handleBatchTranslate();
+                                      setShowMoreMenu(false);
+                                    }}
+                                  >
+                                    {translating
+                                      ? "Translating..."
+                                      : "Translate"}
+                                  </button>
+                                  <div className="more-menu-divider" />
+                                  {/* ── Move to Trash (always in More) ── */}
+                                  <button
+                                    className="more-menu-item more-menu-item--danger"
+                                    onClick={() => {
+                                      handleBatchTrash();
+                                      setShowMoreMenu(false);
+                                    }}
+                                  >
+                                    Move to Trash ({checkedKeys.size})
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </>
                         )}
                         {view === "trash" && (
@@ -2055,7 +2109,7 @@ export default function App() {
                                   className="btn btn-danger"
                                   onClick={handleBatchDeleteForever}
                                 >
-                                  Delete ({checkedKeys.size})
+                                  Delete forever ({checkedKeys.size})
                                 </button>
                               </>
                             )}
