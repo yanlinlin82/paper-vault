@@ -3471,15 +3471,17 @@ body,
     left: 0;
     z-index: 100;
     width: 280px;
-    max-height: 400px;
-    overflow-y: auto;
+    max-height: 420px;
     background: var(--bg-color);
     border: 1px solid var(--border-color);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+    display: flex;
+    flex-direction: column;
 }
 
 .label-popover-header {
+    flex-shrink: 0;
     padding: 10px 12px;
     border-bottom: 1px solid var(--border-color);
 }
@@ -3490,26 +3492,33 @@ body,
     color: var(--text-color);
 }
 
-.label-popover-body {
+.label-popover-search {
+    flex-shrink: 0;
     display: flex;
-    flex-direction: column;
+    gap: 6px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-color);
+}
+.label-popover-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    font-size: 13px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--input-bg);
+    color: var(--text-color);
+    outline: none;
+}
+.label-popover-search input:focus {
+    border-color: var(--accent-color);
 }
 
-.label-popover-section {
+.label-popover-list {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
     padding: 4px 0;
-}
-
-.label-popover-section + .label-popover-section {
-    border-top: 1px solid var(--border-color);
-}
-
-.label-popover-section-title {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    padding: 6px 12px 4px;
 }
 
 .label-popover-item {
@@ -3538,27 +3547,6 @@ body,
     white-space: nowrap;
 }
 
-.label-popover-create {
-    display: flex;
-    gap: 6px;
-    padding: 8px 12px;
-    border-top: 1px solid var(--border-color);
-}
-.label-popover-create input {
-    flex: 1;
-    min-width: 0;
-    padding: 4px 8px;
-    font-size: 13px;
-    border: 1px solid var(--border-color);
-    border-radius: 4px;
-    background: var(--input-bg);
-    color: var(--text-color);
-    outline: none;
-}
-.label-popover-create input:focus {
-    border-color: var(--accent-color);
-}
-
 .label-popover-empty {
     padding: 16px 12px;
     font-size: 12px;
@@ -3567,6 +3555,7 @@ body,
 }
 
 .label-popover-actions {
+    flex-shrink: 0;
     display: flex;
     gap: 8px;
     justify-content: flex-end;

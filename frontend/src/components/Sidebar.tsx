@@ -30,6 +30,7 @@ interface Props {
   onCreateLabel?: () => void;
   labelIncludeSub?: boolean;
   onLabelIncludeSubChange?: (v: boolean) => void;
+  onRefreshPapers?: () => void;
   expandLabelPath?: string | null;
   onExpandLabelPath?: () => void;
   style?: CSSProperties;
@@ -173,6 +174,7 @@ export default function Sidebar({
   onCreateLabel,
   labelIncludeSub = true,
   onLabelIncludeSubChange,
+  onRefreshPapers,
   expandLabelPath,
   onExpandLabelPath,
   style,
@@ -313,11 +315,12 @@ export default function Sidebar({
           onFilterLabel(null);
         }
         refreshLabels();
+        onRefreshPapers?.();
       } catch {
         /* ignore */
       }
     },
-    [refreshLabels, filterLabel, onFilterLabel],
+    [refreshLabels, filterLabel, onFilterLabel, onRefreshPapers],
   );
 
   /* ── End context menu handlers ───────────────────────────── */

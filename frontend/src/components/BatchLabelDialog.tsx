@@ -24,9 +24,12 @@ export default function BatchLabelDialog({
   const [allLabels, setAllLabels] = useState<LabelInfo[]>([]);
   const [pendingAdd, setPendingAdd] = useState<Set<string>>(new Set());
   const [pendingRemove, setPendingRemove] = useState<Set<string>>(new Set());
-  const [newLabelName, setNewLabelName] = useState("");
+  const [filterText, setFilterText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [highlightIdx, setHighlightIdx] = useState(0);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Close on outside click
   useEffect(() => {
@@ -51,11 +54,12 @@ export default function BatchLabelDialog({
     return () => window.removeEventListener("keydown", handleKey);
   }, [onClose]);
 
-  // Load all labels
+  // Load all labels and focus input
   useEffect(() => {
     fetchLabels()
       .then(setAllLabels)
       .catch(() => {});
+    inputRef.current?.focus();
   }, []);
 
   // Determine label states
@@ -64,22 +68,16 @@ export default function BatchLabelDialog({
   const anyPaperHas = (label: string) =>
     paperKeys.some((k) => (currentLabels.get(k) ?? []).includes(label));
 
-  // Classify and sort labels:
-  // 1. labels all papers have (checked), alphabetically
-  // 2. labels some papers have (indeterminate), alphabetically
-  // 3. labels no papers have (unchecked), alphabetically
-  const sortedLabels = [...allLabels].sort((a, b) => {
-    const aAll = allPapersHave(a.name);
-    const bAll = allPapersHave(b.name);
-    const aSome = anyPaperHas(a.name);
-    const bSome = anyPaperHas(b.name);
+  const isChecked = (label: string) => {
+    if (pendingRemove.has(label)) return false;
+    if (pendingAdd.has(label)) return true;
+    return allPapersHave(label);
+  };
 
-    // Compute group: 0 = all have, 1 = some have, 2 = none have
-    const groupA = aAll ? 0 : aSome ? 1 : 2;
-    const groupB = bAll ? 0 : bSome ? 1 : 2;
-    if (groupA !== groupB) return groupA - groupB;
-    return a.name.localeCompare(b.name);
-  });
+  const isMixed = (label: string) => {
+    if (pendingAdd.has(label) || pendingRemove.has(label)) return false;
+    return anyPaperHas(label) && !allPapersHave(label);
+  };
 
   const handleToggle = (label: string) => {
     if (pendingAdd.has(label)) {
@@ -100,26 +98,41 @@ export default function BatchLabelDialog({
     }
   };
 
-  const isChecked = (label: string) => {
-    if (pendingRemove.has(label)) return false;
-    if (pendingAdd.has(label)) return true;
-    return allPapersHave(label);
-  };
+  // Classify and sort labels using pending-aware state:
+  // 1. checked (isChecked = true), alphabetically
+  // 2. indeterminate/mixed (isMixed = true), alphabetically
+  // 3. unchecked (all others), alphabetically
+  const sortedLabels = [...allLabels].sort((a, b) => {
+    const aChecked = isChecked(a.name);
+    const bChecked = isChecked(b.name);
 
-  const isMixed = (label: string) => {
-    if (pendingAdd.has(label) || pendingRemove.has(label)) return false;
-    return anyPaperHas(label) && !allPapersHave(label);
-  };
+    // Group: 0 = checked, 1 = mixed, 2 = unchecked
+    const groupA = aChecked ? 0 : isMixed(a.name) ? 1 : 2;
+    const groupB = bChecked ? 0 : isMixed(b.name) ? 1 : 2;
+    if (groupA !== groupB) return groupA - groupB;
+    return a.name.localeCompare(b.name);
+  });
 
   const handleCreateAndToggle = async () => {
-    const name = newLabelName.trim();
+    const name = filterText.trim();
     if (!name) return;
+
+    // If a label with this name already exists, just toggle it
+    const existing = allLabels.find((l) => l.name === name);
+    if (existing) {
+      handleToggle(name);
+      setFilterText("");
+      inputRef.current?.focus();
+      return;
+    }
+
     try {
       await createLabel(name);
       const updated = await fetchLabels();
       setAllLabels(updated);
       setPendingAdd((prev) => new Set(prev).add(name));
-      setNewLabelName("");
+      setFilterText("");
+      inputRef.current?.focus();
     } catch {
       // ignore
     }
@@ -148,6 +161,36 @@ export default function BatchLabelDialog({
     }
   };
 
+  // Auto-scroll the highlighted item into view
+  useEffect(() => {
+    const el = listRef.current?.children[highlightIdx] as
+      | HTMLElement
+      | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [highlightIdx]);
+
+  // Filter labels by input text
+  const filteredLabels = sortedLabels.filter(
+    (l) =>
+      !filterText || l.name.toLowerCase().includes(filterText.toLowerCase()),
+  );
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlightIdx((i) => Math.min(i + 1, filteredLabels.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightIdx((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter" && filteredLabels[highlightIdx]) {
+      // Enter on a highlighted item toggles it
+      e.preventDefault();
+      handleToggle(filteredLabels[highlightIdx].name);
+    } else if (e.key === "Escape") {
+      onClose();
+    }
+  };
+
   const hasChanges = pendingAdd.size > 0 || pendingRemove.size > 0;
 
   return (
@@ -157,47 +200,65 @@ export default function BatchLabelDialog({
           Labels ({paperKeys.length} papers)
         </span>
       </div>
-      <div className="label-popover-body">
-        <div className="label-popover-section">
-          {sortedLabels.length === 0 ? (
-            <div className="label-popover-empty">No labels yet</div>
-          ) : (
-            sortedLabels.map((li) => (
-              <label key={li.name} className="label-popover-item">
-                <input
-                  type="checkbox"
-                  checked={isChecked(li.name)}
-                  ref={(el) => {
-                    if (el) el.indeterminate = isMixed(li.name);
-                  }}
-                  onChange={() => handleToggle(li.name)}
-                />
-                <span
-                  className={`label-popover-item-name ${labelColorClass(li.name)}`}
-                >
-                  {li.name}
-                </span>
-              </label>
-            ))
-          )}
-        </div>
-        <div className="label-popover-section">
-          <div className="label-popover-section-title">New label</div>
-          <div className="label-popover-create">
-            <input
-              type="text"
-              placeholder="Label name"
-              value={newLabelName}
-              onChange={(e) => setNewLabelName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreateAndToggle();
-              }}
-            />
-            <button className="btn btn-small" onClick={handleCreateAndToggle}>
-              Create
-            </button>
+      <div className="label-popover-search">
+        <input
+          ref={inputRef}
+          type="text"
+          placeholder="Filter or create label..."
+          value={filterText}
+          onChange={(e) => {
+            setFilterText(e.target.value);
+            setHighlightIdx(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && filteredLabels.length === 0) {
+              // No matching labels — create a new one
+              handleCreateAndToggle();
+            } else if (e.key === "Enter") {
+              // Matching labels exist — use arrow+Enter navigation
+              handleKeyDown(e);
+            } else {
+              handleKeyDown(e);
+            }
+          }}
+        />
+        <button className="btn btn-small" onClick={handleCreateAndToggle}>
+          Create
+        </button>
+      </div>
+      <div className="label-popover-list" ref={listRef}>
+        {filteredLabels.length === 0 ? (
+          <div className="label-popover-empty">
+            {filterText
+              ? `No labels matching "${filterText}"`
+              : "No labels yet"}
           </div>
-        </div>
+        ) : (
+          filteredLabels.map((li, i) => (
+            <label
+              key={li.name}
+              className="label-popover-item"
+              style={{
+                background:
+                  i === highlightIdx ? "var(--bg-selected)" : "transparent",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={isChecked(li.name)}
+                ref={(el) => {
+                  if (el) el.indeterminate = isMixed(li.name);
+                }}
+                onChange={() => handleToggle(li.name)}
+              />
+              <span
+                className={`label-popover-item-name ${labelColorClass(li.name)}`}
+              >
+                {li.name}
+              </span>
+            </label>
+          ))
+        )}
       </div>
       <div className="label-popover-actions">
         <button className="btn btn-small btn-cancel" onClick={onClose}>
