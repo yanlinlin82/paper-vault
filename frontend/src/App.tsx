@@ -20,6 +20,8 @@ import {
   fetchConfig,
   fetchInboxStats,
   addPaperLabel,
+  fetchProjects,
+  setPaperProjects,
 } from "./api";
 import type { ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
@@ -34,12 +36,17 @@ import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import CreateLabelDialog from "./components/CreateLabelDialog";
+import CreateProjectDialog from "./components/CreateProjectDialog";
+import ManageProjectsDialog from "./components/ManageProjectsDialog";
 import ResizableHandle from "./components/ResizableHandle";
 import SplitDetailLayout from "./components/SplitDetailLayout";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
 import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
+import BatchProjectSelect from "./components/BatchProjectSelect";
+import ProjectBanner from "./components/ProjectBanner";
+import ProjectChatPanel from "./components/ProjectChatPanel";
 import "./App.css";
 
 /* ── Active filter chip component ───────────────────────────── */
@@ -178,6 +185,7 @@ export default function App() {
         setFilterLabel(label);
       }
       setLabelIncludeSub(true);
+      setFilterProject(null);
     },
     [],
   );
@@ -192,6 +200,7 @@ export default function App() {
   const [filterPreset, setFilterPreset] = useState<string | null>(
     initialURL.filterPreset ?? null,
   );
+  const [filterProject, setFilterProject] = useState<string | null>(null);
   const [sortColumn, setSortColumn] = useState("added_at");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [dateFrom, setDateFrom] = useState<string | null>(null);
@@ -210,7 +219,10 @@ export default function App() {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showCreateLabel, setShowCreateLabel] = useState(false);
+  const [showCreateProject, setShowCreateProject] = useState(false);
+  const [showManageProjects, setShowManageProjects] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
+  const [showBatchProject, setShowBatchProject] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [batchActiveKeys, setBatchActiveKeys] = useState<Set<string>>(
     new Set(),
@@ -380,6 +392,7 @@ export default function App() {
     params.sort_by = sortColumn;
     params.sort_dir = sortDirection;
     if (filterPreset) params.preset = filterPreset;
+    if (filterProject) params.project = filterProject;
     if (dateFrom) params.date_from = dateFrom;
     if (dateTo) params.date_to = dateTo;
     return params;
@@ -388,6 +401,7 @@ export default function App() {
     filterLabel,
     filterYear,
     filterType,
+    filterProject,
     labelIncludeSub,
     sortColumn,
     sortDirection,
@@ -533,6 +547,15 @@ export default function App() {
       loadStats();
     }
   }, [view, loadPapers, loadAllPapers, loadStats]);
+
+  // Reload papers when filterProject changes
+  useEffect(() => {
+    if (view === "library") {
+      loadPapers();
+      loadAllPapers();
+      loadStats();
+    }
+  }, [filterProject, view, loadPapers, loadAllPapers, loadStats]);
 
   useEffect(() => {
     fetchConfig()
@@ -1136,6 +1159,7 @@ export default function App() {
     setFilterYear(null);
     setFilterType(null);
     setFilterPreset(null);
+    setFilterProject(null);
     setDateFrom(null);
     setDateTo(null);
   }, []);
@@ -1848,11 +1872,17 @@ export default function App() {
               onFilterType={setFilterType}
               onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
+              filterProject={filterProject}
+              onFilterProject={setFilterProject}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
+              onCreateProject={() => setShowCreateProject(true)}
+              onManageProjects={() => setShowManageProjects(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
+              onRefreshPapers={handleRefreshAll}
+              onRefreshAll={handleRefreshAll}
               style={{ width: sidebarWidth }}
               expandLabelPath={expandLabelPath}
               onExpandLabelPath={() => setExpandLabelPath(null)}
@@ -1884,11 +1914,17 @@ export default function App() {
               onFilterType={setFilterType}
               onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
+              filterProject={filterProject}
+              onFilterProject={setFilterProject}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
+              onCreateProject={() => setShowCreateProject(true)}
+              onManageProjects={() => setShowManageProjects(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
+              onRefreshPapers={handleRefreshAll}
+              onRefreshAll={handleRefreshAll}
               style={{ width: sidebarWidth }}
               expandLabelPath={expandLabelPath}
               onExpandLabelPath={() => setExpandLabelPath(null)}
@@ -1934,12 +1970,17 @@ export default function App() {
               onFilterType={setFilterType}
               onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
+              filterProject={filterProject}
+              onFilterProject={setFilterProject}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
+              onCreateProject={() => setShowCreateProject(true)}
+              onManageProjects={() => setShowManageProjects(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               onRefreshPapers={handleRefreshAll}
+              onRefreshAll={handleRefreshAll}
               style={{ width: sidebarWidth }}
               expandLabelPath={expandLabelPath}
               onExpandLabelPath={() => setExpandLabelPath(null)}
@@ -1956,432 +1997,497 @@ export default function App() {
                 panelPos={previewPanelPos}
                 panelSize={previewPanelSize}
                 onPanelSizeChange={setPreviewPanelSize}
-                detailVisible={!!previewPaper || checkedKeys.size > 1}
+                detailVisible={
+                  !!filterProject || !!previewPaper || checkedKeys.size > 1
+                }
                 onToggleDetail={handleLibToggleDetail}
                 list={
                   <>
-                    <div className="library-top-bar">
+                    {filterProject && (
                       <div
-                        className="library-top-bar-left"
-                        ref={toolbarLeftRef}
+                        style={{
+                          flex: "1 1 50%",
+                          overflow: "auto",
+                          borderBottom: "1px solid var(--border-color)",
+                        }}
                       >
-                        {view !== "trash" && (
-                          <>
-                            <button
-                              className="btn btn-secondary"
-                              onClick={() => goToPage(currentPage)}
-                              title="Refresh the current list"
-                            >
-                              Refresh
-                            </button>
-                            <button
-                              className="btn btn-primary"
-                              onClick={() => setShowAddDialog(true)}
-                            >
-                              + Add
-                            </button>
-                          </>
-                        )}
-                        {view !== "trash" && checkedKeys.size > 0 && (
-                          <>
-                            {/* ── Primary batch actions ───────────── */}
-                            {toolbarWidth >= 380 && (
+                        <ProjectBanner project={filterProject} />
+                      </div>
+                    )}
+                    <div
+                      style={
+                        filterProject
+                          ? {
+                              flex: "1 1 50%",
+                              display: "flex",
+                              flexDirection: "column",
+                              overflow: "hidden",
+                            }
+                          : {
+                              flex: 1,
+                              display: "flex",
+                              flexDirection: "column",
+                              overflow: "hidden",
+                            }
+                      }
+                    >
+                      <div className="library-top-bar">
+                        <div
+                          className="library-top-bar-left"
+                          ref={toolbarLeftRef}
+                        >
+                          {view !== "trash" && (
+                            <>
                               <button
                                 className="btn btn-secondary"
-                                onClick={handleBatchDownload}
+                                onClick={() => goToPage(currentPage)}
+                                title="Refresh the current list"
                               >
-                                Fetch Full Text ({checkedKeys.size})
+                                Refresh
                               </button>
-                            )}
-                            <div
-                              style={{
-                                position: "relative",
-                                display: "inline-block",
-                              }}
-                            >
                               <button
-                                className="btn btn-secondary"
-                                onClick={() => setShowBatchLabel((v) => !v)}
-                                onMouseDown={(e) => e.stopPropagation()}
+                                className="btn btn-primary"
+                                onClick={() => setShowAddDialog(true)}
                               >
-                                Labels
+                                + Add
                               </button>
-                              {showBatchLabel && (
-                                <BatchLabelDialog
-                                  paperKeys={Array.from(checkedKeys)}
-                                  currentLabels={
-                                    new Map(
-                                      Array.from(checkedKeys).map((k) => [
-                                        k,
-                                        allPapers.find((p) => p.key === k)
-                                          ?.labels ?? [],
-                                      ]),
-                                    )
-                                  }
-                                  onDone={() => {
-                                    setShowBatchLabel(false);
-                                    setCheckedKeys(new Set());
-                                    handleRefreshAll();
-                                  }}
-                                  onClose={() => setShowBatchLabel(false)}
-                                />
-                              )}
-                            </div>
-
-                            {/* ── More menu ─── */}
-                            <div className="more-menu-wrap" ref={moreMenuRef}>
-                              <button
-                                className="btn btn-secondary"
-                                onClick={() => setShowMoreMenu((v) => !v)}
-                                title="More actions"
-                                aria-label="More actions"
-                              >
-                                <svg
-                                  xmlns="http://www.w3.org/2000/svg"
-                                  width="14"
-                                  height="14"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
+                            </>
+                          )}
+                          {view !== "trash" && checkedKeys.size > 0 && (
+                            <>
+                              {/* ── Primary batch actions ───────────── */}
+                              {toolbarWidth >= 380 && (
+                                <button
+                                  className="btn btn-secondary"
+                                  onClick={handleBatchDownload}
                                 >
-                                  <circle cx="12" cy="12" r="1" />
-                                  <circle cx="12" cy="5" r="1" />
-                                  <circle cx="12" cy="19" r="1" />
-                                </svg>
-                              </button>
-                              {showMoreMenu && (
-                                <div className="more-menu-popup">
-                                  {/* Collapsed items when width is narrow */}
-                                  {toolbarWidth < 380 && (
+                                  Fetch Full Text ({checkedKeys.size})
+                                </button>
+                              )}
+                              <div
+                                style={{
+                                  position: "relative",
+                                  display: "inline-block",
+                                }}
+                              >
+                                <button
+                                  className="btn btn-secondary"
+                                  onClick={() => setShowBatchLabel((v) => !v)}
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                >
+                                  Labels
+                                </button>
+                                {showBatchLabel && (
+                                  <BatchLabelDialog
+                                    paperKeys={Array.from(checkedKeys)}
+                                    currentLabels={
+                                      new Map(
+                                        Array.from(checkedKeys).map((k) => [
+                                          k,
+                                          allPapers.find((p) => p.key === k)
+                                            ?.labels ?? [],
+                                        ]),
+                                      )
+                                    }
+                                    onDone={() => {
+                                      setShowBatchLabel(false);
+                                      setCheckedKeys(new Set());
+                                      handleRefreshAll();
+                                    }}
+                                    onClose={() => setShowBatchLabel(false)}
+                                  />
+                                )}
+                              </div>
+
+                              <div
+                                style={{
+                                  position: "relative",
+                                  display: "inline-block",
+                                }}
+                              >
+                                <button
+                                  className="btn btn-secondary"
+                                  onClick={() => setShowBatchProject((v) => !v)}
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                >
+                                  Projects
+                                </button>
+                                {showBatchProject && (
+                                  <BatchProjectSelect
+                                    paperKeys={Array.from(checkedKeys)}
+                                    onDone={() => {
+                                      setShowBatchProject(false);
+                                      setCheckedKeys(new Set());
+                                      handleRefreshAll();
+                                    }}
+                                    onClose={() => setShowBatchProject(false)}
+                                  />
+                                )}
+                              </div>
+
+                              {/* ── More menu ─── */}
+                              <div className="more-menu-wrap" ref={moreMenuRef}>
+                                <button
+                                  className="btn btn-secondary"
+                                  onClick={() => setShowMoreMenu((v) => !v)}
+                                  title="More actions"
+                                  aria-label="More actions"
+                                >
+                                  <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    <circle cx="12" cy="12" r="1" />
+                                    <circle cx="12" cy="5" r="1" />
+                                    <circle cx="12" cy="19" r="1" />
+                                  </svg>
+                                </button>
+                                {showMoreMenu && (
+                                  <div className="more-menu-popup">
+                                    {/* Collapsed items when width is narrow */}
+                                    {toolbarWidth < 380 && (
+                                      <button
+                                        className="more-menu-item"
+                                        onClick={() => {
+                                          handleBatchDownload();
+                                          setShowMoreMenu(false);
+                                        }}
+                                      >
+                                        Fetch Full Text ({checkedKeys.size})
+                                      </button>
+                                    )}
+                                    {/* Translate (always in More) */}
                                     <button
                                       className="more-menu-item"
+                                      disabled={translating}
                                       onClick={() => {
-                                        handleBatchDownload();
+                                        handleBatchTranslate();
                                         setShowMoreMenu(false);
                                       }}
                                     >
-                                      Fetch Full Text ({checkedKeys.size})
+                                      {translating
+                                        ? "Translating..."
+                                        : "Translate"}
                                     </button>
-                                  )}
-                                  {/* Translate (always in More) */}
+                                    <div className="more-menu-divider" />
+                                    {/* ── Move to Trash (always in More) ── */}
+                                    <button
+                                      className="more-menu-item more-menu-item--danger"
+                                      onClick={() => {
+                                        handleBatchTrash();
+                                        setShowMoreMenu(false);
+                                      }}
+                                    >
+                                      Move to Trash ({checkedKeys.size})
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </>
+                          )}
+                          {view === "trash" && (
+                            <>
+                              {checkedKeys.size > 0 && (
+                                <>
                                   <button
-                                    className="more-menu-item"
-                                    disabled={translating}
-                                    onClick={() => {
-                                      handleBatchTranslate();
-                                      setShowMoreMenu(false);
-                                    }}
+                                    className="btn btn-secondary"
+                                    onClick={handleBatchRestore}
                                   >
-                                    {translating
-                                      ? "Translating..."
-                                      : "Translate"}
+                                    Restore ({checkedKeys.size})
                                   </button>
-                                  <div className="more-menu-divider" />
-                                  {/* ── Move to Trash (always in More) ── */}
                                   <button
-                                    className="more-menu-item more-menu-item--danger"
-                                    onClick={() => {
-                                      handleBatchTrash();
-                                      setShowMoreMenu(false);
-                                    }}
+                                    className="btn btn-danger"
+                                    onClick={handleBatchDeleteForever}
                                   >
-                                    Move to Trash ({checkedKeys.size})
+                                    Delete forever ({checkedKeys.size})
                                   </button>
-                                </div>
+                                </>
                               )}
-                            </div>
-                          </>
+                              <button
+                                className="btn trash-empty-btn"
+                                onClick={handleEmptyTrash}
+                                disabled={
+                                  !loading && currentPapers.length === 0
+                                }
+                              >
+                                Empty trash
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        <div className="library-top-bar-spacer" />
+                        {view !== "trash" && (
+                          <div className="library-top-bar-right">
+                            <form
+                              className="library-search-form"
+                              onSubmit={(e) => e.preventDefault()}
+                            >
+                              <div className="library-search-bar">
+                                <input
+                                  type="search"
+                                  placeholder="Search all papers..."
+                                  value={fullTextQuery}
+                                  onChange={(e) =>
+                                    setFullTextQuery(e.target.value)
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") {
+                                      setFullTextQuery("");
+                                      (e.target as HTMLInputElement).blur();
+                                    }
+                                  }}
+                                />
+                              </div>
+                            </form>
+                          </div>
                         )}
-                        {view === "trash" && (
-                          <>
-                            {checkedKeys.size > 0 && (
-                              <>
-                                <button
-                                  className="btn btn-secondary"
-                                  onClick={handleBatchRestore}
-                                >
-                                  Restore ({checkedKeys.size})
-                                </button>
-                                <button
-                                  className="btn btn-danger"
-                                  onClick={handleBatchDeleteForever}
-                                >
-                                  Delete forever ({checkedKeys.size})
-                                </button>
-                              </>
+                      </div>
+                      {/* ── Active filter chips ────────────────────── */}
+                      {view !== "trash" &&
+                        (filterLabel.length > 0 ||
+                          filterYear ||
+                          filterType) && (
+                          <div className="library-active-filters">
+                            {filterLabel.length > 0 &&
+                              filterLabel.map((lbl) => (
+                                <FilterChip
+                                  key={lbl}
+                                  label={`Label: ${lbl}`}
+                                  onRemove={() =>
+                                    setFilterLabel((prev) =>
+                                      prev.filter((l) => l !== lbl),
+                                    )
+                                  }
+                                />
+                              ))}
+                            {filterYear && (
+                              <FilterChip
+                                label={`Year: ${filterYear}`}
+                                onRemove={() => setFilterYear(null)}
+                              />
+                            )}
+                            {filterType && (
+                              <FilterChip
+                                label={`Type: ${filterType}`}
+                                onRemove={() => setFilterType(null)}
+                              />
                             )}
                             <button
-                              className="btn trash-empty-btn"
-                              onClick={handleEmptyTrash}
-                              disabled={!loading && currentPapers.length === 0}
+                              className="btn btn-small library-clear-all"
+                              onClick={() => {
+                                setFilterLabel([]);
+                                setFilterYear(null);
+                                setFilterType(null);
+                                setFilterPreset(null);
+                                setDateFrom(null);
+                                setDateTo(null);
+                              }}
                             >
-                              Empty trash
+                              Clear all
                             </button>
-                          </>
+                          </div>
                         )}
-                      </div>
-                      <div className="library-top-bar-spacer" />
-                      {view !== "trash" && (
-                        <div className="library-top-bar-right">
-                          <form
-                            className="library-search-form"
-                            onSubmit={(e) => e.preventDefault()}
-                          >
-                            <div className="library-search-bar">
+                      {(dateFrom || dateTo || filterYear) &&
+                        view !== "trash" && (
+                          <div className="date-range-bar">
+                            <span className="date-range-label">
+                              {filterYear
+                                ? `Year: ${filterYear}`
+                                : `Date: ${dateFrom} ~ ${dateTo}`}
+                            </span>
+                            <button
+                              className="btn btn-small"
+                              onClick={() => {
+                                setFilterYear(null);
+                                setDateFrom(null);
+                                setDateTo(null);
+                                handleViewChange("calendar");
+                              }}
+                              title="Back to Calendar"
+                            >
+                              Back to Calendar
+                            </button>
+                          </div>
+                        )}
+                      {/* ── Pagination bar (fixed, does NOT scroll) ── */}
+                      {!loading && view !== "trash" && paperTotal > 0 && (
+                        <div className="library-table-pagination-bar">
+                          <div className="inbox-page-size-selector">
+                            <span className="inbox-page-size-label">Show</span>
+                            <select
+                              className="form-input inbox-page-size-select"
+                              value={String(pageSize)}
+                              onChange={(e) => {
+                                const newSize = Number(
+                                  e.target.value,
+                                ) as PageSize;
+                                setPageSize(newSize);
+                                localStorage.setItem(
+                                  "page-size",
+                                  String(newSize),
+                                );
+                                goToPage(0, "first", false, newSize);
+                              }}
+                            >
+                              {PAGE_SIZE_OPTIONS.map((n) => (
+                                <option key={n} value={n}>
+                                  {n}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <span className="library-table-status-count">
+                            {currentPage * pageSize + 1}–
+                            {Math.min((currentPage + 1) * pageSize, paperTotal)}{" "}
+                            of {paperTotal}
+                          </span>
+                          <div className="library-table-pagination">
+                            <button
+                              className="btn btn-small"
+                              disabled={currentPage <= 0}
+                              onClick={() => goToPage(currentPage - 1, "first")}
+                            >
+                              &larr; Prev
+                            </button>
+                            {pageInput !== null ? (
                               <input
-                                type="search"
-                                placeholder="Search all papers..."
-                                value={fullTextQuery}
-                                onChange={(e) =>
-                                  setFullTextQuery(e.target.value)
-                                }
+                                className="library-table-page-input"
+                                type="text"
+                                value={pageInput}
+                                onChange={(e) => setPageInput(e.target.value)}
+                                onBlur={(e) => {
+                                  // Navigate on blur if valid
+                                  const totalPages = Math.max(
+                                    1,
+                                    Math.ceil(paperTotal / pageSize),
+                                  );
+                                  const p = Math.max(
+                                    1,
+                                    Math.min(
+                                      totalPages,
+                                      parseInt(e.target.value, 10) || 1,
+                                    ),
+                                  );
+                                  goToPage(p - 1, "first");
+                                  setPageInput(null);
+                                }}
                                 onKeyDown={(e) => {
-                                  if (e.key === "Escape") {
-                                    setFullTextQuery("");
+                                  if (e.key === "Enter") {
                                     (e.target as HTMLInputElement).blur();
                                   }
+                                  if (e.key === "Escape") {
+                                    setPageInput(null);
+                                  }
                                 }}
+                                autoFocus
                               />
-                            </div>
-                          </form>
-                        </div>
-                      )}
-                    </div>
-                    {/* ── Active filter chips ────────────────────── */}
-                    {view !== "trash" &&
-                      (filterLabel.length > 0 || filterYear || filterType) && (
-                        <div className="library-active-filters">
-                          {filterLabel.length > 0 &&
-                            filterLabel.map((lbl) => (
-                              <FilterChip
-                                key={lbl}
-                                label={`Label: ${lbl}`}
-                                onRemove={() =>
-                                  setFilterLabel((prev) =>
-                                    prev.filter((l) => l !== lbl),
-                                  )
+                            ) : (
+                              <span
+                                className="library-table-page-text"
+                                onClick={() =>
+                                  setPageInput(String(currentPage + 1))
                                 }
-                              />
-                            ))}
-                          {filterYear && (
-                            <FilterChip
-                              label={`Year: ${filterYear}`}
-                              onRemove={() => setFilterYear(null)}
-                            />
-                          )}
-                          {filterType && (
-                            <FilterChip
-                              label={`Type: ${filterType}`}
-                              onRemove={() => setFilterType(null)}
-                            />
-                          )}
-                          <button
-                            className="btn btn-small library-clear-all"
-                            onClick={() => {
-                              setFilterLabel([]);
-                              setFilterYear(null);
-                              setFilterType(null);
-                              setFilterPreset(null);
-                              setDateFrom(null);
-                              setDateTo(null);
-                            }}
-                          >
-                            Clear all
-                          </button>
-                        </div>
-                      )}
-                    {(dateFrom || dateTo || filterYear) && view !== "trash" && (
-                      <div className="date-range-bar">
-                        <span className="date-range-label">
-                          {filterYear
-                            ? `Year: ${filterYear}`
-                            : `Date: ${dateFrom} ~ ${dateTo}`}
-                        </span>
-                        <button
-                          className="btn btn-small"
-                          onClick={() => {
-                            setFilterYear(null);
-                            setDateFrom(null);
-                            setDateTo(null);
-                            handleViewChange("calendar");
-                          }}
-                          title="Back to Calendar"
-                        >
-                          Back to Calendar
-                        </button>
-                      </div>
-                    )}
-                    {/* ── Pagination bar (fixed, does NOT scroll) ── */}
-                    {!loading && view !== "trash" && paperTotal > 0 && (
-                      <div className="library-table-pagination-bar">
-                        <div className="inbox-page-size-selector">
-                          <span className="inbox-page-size-label">Show</span>
-                          <select
-                            className="form-input inbox-page-size-select"
-                            value={String(pageSize)}
-                            onChange={(e) => {
-                              const newSize = Number(
-                                e.target.value,
-                              ) as PageSize;
-                              setPageSize(newSize);
-                              localStorage.setItem(
-                                "page-size",
-                                String(newSize),
-                              );
-                              goToPage(0, "first", false, newSize);
-                            }}
-                          >
-                            {PAGE_SIZE_OPTIONS.map((n) => (
-                              <option key={n} value={n}>
-                                {n}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <span className="library-table-status-count">
-                          {currentPage * pageSize + 1}–
-                          {Math.min((currentPage + 1) * pageSize, paperTotal)}{" "}
-                          of {paperTotal}
-                        </span>
-                        <div className="library-table-pagination">
-                          <button
-                            className="btn btn-small"
-                            disabled={currentPage <= 0}
-                            onClick={() => goToPage(currentPage - 1, "first")}
-                          >
-                            &larr; Prev
-                          </button>
-                          {pageInput !== null ? (
-                            <input
-                              className="library-table-page-input"
-                              type="text"
-                              value={pageInput}
-                              onChange={(e) => setPageInput(e.target.value)}
-                              onBlur={(e) => {
-                                // Navigate on blur if valid
-                                const totalPages = Math.max(
-                                  1,
-                                  Math.ceil(paperTotal / pageSize),
-                                );
-                                const p = Math.max(
-                                  1,
-                                  Math.min(
-                                    totalPages,
-                                    parseInt(e.target.value, 10) || 1,
-                                  ),
-                                );
-                                goToPage(p - 1, "first");
-                                setPageInput(null);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  (e.target as HTMLInputElement).blur();
-                                }
-                                if (e.key === "Escape") {
-                                  setPageInput(null);
-                                }
-                              }}
-                              autoFocus
-                            />
-                          ) : (
-                            <span
-                              className="library-table-page-text"
-                              onClick={() =>
-                                setPageInput(String(currentPage + 1))
-                              }
-                              title="Click to jump to page"
-                            >
-                              {currentPage + 1}
+                                title="Click to jump to page"
+                              >
+                                {currentPage + 1}
+                              </span>
+                            )}
+                            <span className="library-table-page-info">
+                              / {Math.max(1, Math.ceil(paperTotal / pageSize))}
                             </span>
-                          )}
-                          <span className="library-table-page-info">
-                            / {Math.max(1, Math.ceil(paperTotal / pageSize))}
-                          </span>
-                          <button
-                            className="btn btn-small"
-                            disabled={
-                              currentPage >=
-                              Math.ceil(paperTotal / pageSize) - 1
-                            }
-                            onClick={() => goToPage(currentPage + 1, "first")}
-                          >
-                            Next &rarr;
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <PaperList
-                      papers={currentPapers}
-                      total={
-                        view === "trash" ? currentPapers.length : paperTotal
-                      }
-                      selectedKey={selectedKey}
-                      onSelect={setSelectedKey}
-                      onOpenPaper={handleOpenPaper}
-                      onRestore={view === "trash" ? handleRestore : undefined}
-                      onDeleteForever={
-                        view === "trash" ? handleDeleteForever : undefined
-                      }
-                      onEmptyTrash={
-                        view === "trash" ? handleEmptyTrash : undefined
-                      }
-                      onStarToggle={handleStarChange}
-                      loading={loading}
-                      showTrashActions={view === "trash"}
-                      checkedKeys={checkedKeys}
-                      onCheckChange={setCheckedKeys}
-                      onBatchLabel={
-                        view !== "trash"
-                          ? () => setShowBatchLabel((v) => !v)
-                          : undefined
-                      }
-                      onBatchDownload={
-                        view !== "trash" ? handleBatchDownload : undefined
-                      }
-                      onBatchStar={
-                        view !== "trash" ? handleBatchStar : undefined
-                      }
-                      onFilesAttached={handleRefreshAll}
-                      page={currentPage}
-                      pageSize={pageSize}
-                      onPageChange={view !== "trash" ? goToPage : undefined}
-                      sortColumn={sortColumn}
-                      sortDirection={sortDirection}
-                      onSortChange={(col, dir) => {
-                        setSortColumn(col);
-                        setSortDirection(dir);
-                      }}
-                      onLabelClick={
-                        view !== "trash"
-                          ? (label, e) => {
-                              if (e?.ctrlKey || e?.metaKey) {
-                                setFilterLabel((prev) =>
-                                  prev.includes(label)
-                                    ? prev.filter((l) => l !== label)
-                                    : [...prev, label],
-                                );
-                              } else {
-                                setFilterLabel((prev) =>
-                                  prev.length === 1 && prev[0] === label
-                                    ? []
-                                    : [label],
-                                );
+                            <button
+                              className="btn btn-small"
+                              disabled={
+                                currentPage >=
+                                Math.ceil(paperTotal / pageSize) - 1
                               }
-                              setLabelIncludeSub(true);
-                              setExpandLabelPath(label);
-                            }
-                          : undefined
-                      }
-                      activeLabelFilter={filterLabel}
-                      batchActiveKeys={batchActiveKeys}
-                      batchPendingKeys={batchPendingKeys}
-                    />
+                              onClick={() => goToPage(currentPage + 1, "first")}
+                            >
+                              Next &rarr;
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <PaperList
+                        papers={currentPapers}
+                        total={
+                          view === "trash" ? currentPapers.length : paperTotal
+                        }
+                        selectedKey={selectedKey}
+                        onSelect={setSelectedKey}
+                        onOpenPaper={handleOpenPaper}
+                        onRestore={view === "trash" ? handleRestore : undefined}
+                        onDeleteForever={
+                          view === "trash" ? handleDeleteForever : undefined
+                        }
+                        onEmptyTrash={
+                          view === "trash" ? handleEmptyTrash : undefined
+                        }
+                        onStarToggle={handleStarChange}
+                        loading={loading}
+                        showTrashActions={view === "trash"}
+                        checkedKeys={checkedKeys}
+                        onCheckChange={setCheckedKeys}
+                        onBatchLabel={
+                          view !== "trash"
+                            ? () => setShowBatchLabel((v) => !v)
+                            : undefined
+                        }
+                        onBatchDownload={
+                          view !== "trash" ? handleBatchDownload : undefined
+                        }
+                        onBatchStar={
+                          view !== "trash" ? handleBatchStar : undefined
+                        }
+                        onFilesAttached={handleRefreshAll}
+                        page={currentPage}
+                        pageSize={pageSize}
+                        onPageChange={view !== "trash" ? goToPage : undefined}
+                        sortColumn={sortColumn}
+                        sortDirection={sortDirection}
+                        onSortChange={(col, dir) => {
+                          setSortColumn(col);
+                          setSortDirection(dir);
+                        }}
+                        onLabelClick={
+                          view !== "trash"
+                            ? (label, e) => {
+                                if (e?.ctrlKey || e?.metaKey) {
+                                  setFilterLabel((prev) =>
+                                    prev.includes(label)
+                                      ? prev.filter((l) => l !== label)
+                                      : [...prev, label],
+                                  );
+                                } else {
+                                  setFilterLabel((prev) =>
+                                    prev.length === 1 && prev[0] === label
+                                      ? []
+                                      : [label],
+                                  );
+                                }
+                                setLabelIncludeSub(true);
+                                setExpandLabelPath(label);
+                              }
+                            : undefined
+                        }
+                        activeLabelFilter={filterLabel}
+                        batchActiveKeys={batchActiveKeys}
+                        batchPendingKeys={batchPendingKeys}
+                      />
+                    </div>
                   </>
                 }
                 detail={(() => {
+                  if (filterProject && !previewPaper && checkedKeys.size <= 1) {
+                    return <ProjectChatPanel project={filterProject} />;
+                  }
                   const isMulti = view !== "trash" && checkedKeys.size > 1;
 
                   // Compute multi-select stats
@@ -3135,6 +3241,24 @@ export default function App() {
         <CreateLabelDialog
           onClose={() => setShowCreateLabel(false)}
           onCreated={() => {
+            handleRefreshAll();
+          }}
+        />
+      )}
+
+      {showCreateProject && (
+        <CreateProjectDialog
+          onClose={() => setShowCreateProject(false)}
+          onCreated={() => {
+            handleRefreshAll();
+          }}
+        />
+      )}
+
+      {showManageProjects && (
+        <ManageProjectsDialog
+          onClose={() => setShowManageProjects(false)}
+          onChanged={() => {
             handleRefreshAll();
           }}
         />

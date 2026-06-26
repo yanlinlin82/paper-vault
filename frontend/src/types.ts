@@ -19,6 +19,7 @@ export interface Paper {
   translated_title?: string | null;
   translated_abstract?: string | null;
   labels: string[];
+  projects: string[];
   star?: string | null;
   has_notes?: boolean;
   added_at?: string;
@@ -137,4 +138,11 @@ export interface Stats {
   unlabeled?: number;
   recent_added?: number;
   recent_read?: number;
+}
+
+export interface ProjectInfo {
+  name: string;
+  description: string;
+  count: number;
+  created_at: string;
 }

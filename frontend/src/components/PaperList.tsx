@@ -739,6 +739,18 @@ export default function PaperList({
                   key={paper.key}
                   data-key={paper.key}
                   className={`library-table-row ${selectedKey === paper.key ? "selected" : ""} ${checkedKeys?.has(paper.key) ? "checked" : ""}`}
+                  draggable
+                  onDragStart={(e) => {
+                    const keysToDrag =
+                      checkedKeys && checkedKeys.size > 0
+                        ? Array.from(checkedKeys)
+                        : [paper.key];
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData(
+                      "text/plain",
+                      JSON.stringify(keysToDrag),
+                    );
+                  }}
                   onContextMenu={(e) => handleContextMenu(e, paper)}
                   onClick={(e) => {
                     if (e.shiftKey) {

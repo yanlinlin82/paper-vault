@@ -1,16 +1,20 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import type { CSSProperties } from "react";
-import type { LabelInfo, Stats } from "../types";
+import type { LabelInfo, ProjectInfo, Stats } from "../types";
 import {
   fetchLabels,
   createLabel,
   renameLabel,
   updateLabelColor,
   deleteLabel,
+  fetchProjects,
+  addPaperProject,
+  addPaperLabel,
 } from "../api";
 import { labelColorClass } from "../labelColors";
 import LabelContextMenu from "./LabelContextMenu";
 import EditLabelDialog from "./EditLabelDialog";
+import ProjectChatDialog from "./ProjectChatDialog";
 
 interface Props {
   stats: Stats | null;
@@ -28,11 +32,18 @@ interface Props {
   onViewChange: (view: "library" | "trash" | "calendar" | "inbox") => void;
   onManageLabels?: () => void;
   onCreateLabel?: () => void;
+  onCreateProject?: () => void;
+  onManageProjects?: () => void;
+  filterProject?: string | null;
+  onFilterProject?: (project: string | null) => void;
   labelIncludeSub?: boolean;
   onLabelIncludeSubChange?: (v: boolean) => void;
   onRefreshPapers?: () => void;
   expandLabelPath?: string | null;
   onExpandLabelPath?: () => void;
+  onRefreshAll?: () => void;
+  /** List of selected paper keys for drag operations */
+  draggedKeys?: Set<string> | null;
   style?: CSSProperties;
 }
 
@@ -172,9 +183,14 @@ export default function Sidebar({
   onViewChange,
   onManageLabels,
   onCreateLabel,
+  onCreateProject,
+  onManageProjects,
+  filterProject,
+  onFilterProject,
   labelIncludeSub = true,
   onLabelIncludeSubChange,
   onRefreshPapers,
+  onRefreshAll,
   expandLabelPath,
   onExpandLabelPath,
   style,
@@ -207,6 +223,13 @@ export default function Sidebar({
   const [editContextLabel, setEditContextLabel] = useState<TreeNode | null>(
     null,
   );
+
+  /* ── Projects state ───────────────────────────────────────────── */
+  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const [projectsCollapsed, setProjectsCollapsed] = useState(false);
+  const [labelsCollapsed, setLabelsCollapsed] = useState(false);
+
+  const [showProjectChat, setShowProjectChat] = useState<string | null>(null);
 
   // Restore collapsed state from Electron IPC or localStorage
   useEffect(() => {
@@ -243,6 +266,12 @@ export default function Sidebar({
       .catch(() => {});
   }, [stats, refreshTick]);
 
+  useEffect(() => {
+    fetchProjects()
+      .then(setProjects)
+      .catch(() => {});
+  }, [stats, refreshTick]);
+
   const years =
     stats && stats.by_year
       ? Object.entries(stats.by_year).sort(([a], [b]) => Number(b) - Number(a))
@@ -252,6 +281,9 @@ export default function Sidebar({
       ? Object.entries(stats.by_type).sort(([, a], [, b]) => b - a)
       : [];
 
+  const [projectHover, setProjectHover] = useState<string | null>(null);
+  const [labelHover, setLabelHover] = useState<string | null>(null);
+
   const tree = useMemo(() => buildTree(labels), [labels]);
 
   const handleCreateLabel = async () => {
@@ -259,13 +291,16 @@ export default function Sidebar({
   };
 
   const handleLabelClick = (label: string) => {
+    if (filterLabel.length === 1 && filterLabel[0] === label) {
+      // Already selected — refresh instead of deselect
+      onRefreshPapers?.();
+      return;
+    }
     onViewChange("library");
     onFilterYear(null);
     onFilterType(null);
     onFilterPreset(null);
-    onFilterLabel(
-      filterLabel.length === 1 && filterLabel[0] === label ? null : label,
-    );
+    onFilterLabel(label);
   };
 
   /* ── Context menu handlers ───────────────────────────────── */
@@ -395,7 +430,8 @@ export default function Sidebar({
     !filterYear &&
     !filterType &&
     filterLabel.length === 0 &&
-    !filterPreset;
+    !filterPreset &&
+    !filterProject;
 
   const isPresetActive = (preset: string) =>
     view === "library" &&
@@ -408,6 +444,8 @@ export default function Sidebar({
   const showCount = (node: TreeNode) =>
     labelIncludeSub ? node.count : node.directCount;
 
+  const labelDropRef = useRef<string | null>(null);
+
   const renderTree = (nodes: TreeNode[], depth: number): React.ReactNode[] => {
     return nodes
       .sort((a, b) => a.label.localeCompare(b.label))
@@ -415,15 +453,41 @@ export default function Sidebar({
         const isCollapsed = collapsed.has(node.name);
         const hasChildren = node.children.length > 0;
         const isActive = filterLabel.includes(node.name);
+        const isDropTarget = labelDropRef.current === node.name;
 
         const items: React.ReactNode[] = [];
 
         items.push(
           <div
             key={node.name}
-            className={`sidebar-tree-item ${isActive ? "active" : ""}`}
+            className={`sidebar-tree-item ${isActive ? "active" : ""} ${isDropTarget ? "sidebar-tree-item--drop-target" : ""}`}
             style={{ paddingLeft: 8 + depth * 16 }}
             onContextMenu={(e) => handleLabelContextMenu(e, node)}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              labelDropRef.current = node.name;
+            }}
+            onDragLeave={() => {
+              labelDropRef.current = null;
+            }}
+            onDrop={async (e) => {
+              e.preventDefault();
+              labelDropRef.current = null;
+              const data = e.dataTransfer.getData("text/plain");
+              if (data) {
+                try {
+                  const keys = JSON.parse(data);
+                  if (Array.isArray(keys)) {
+                    for (const key of keys) {
+                      await addPaperLabel(key, node.name);
+                    }
+                    onRefreshPapers?.();
+                    onRefreshAll?.();
+                  }
+                } catch {}
+              }
+            }}
           >
             {hasChildren ? (
               <span
@@ -478,6 +542,7 @@ export default function Sidebar({
     onFilterType(null);
     onFilterLabel(null);
     onFilterPreset(null);
+    onFilterProject?.(null);
   };
 
   return (
@@ -550,16 +615,25 @@ export default function Sidebar({
         </button>
       </div>
 
-      {/* Labels */}
+      {/* Labels (collapsible) */}
       <div className="sidebar-section">
-        <div className="sidebar-section-title">
-          <span>Labels</span>
+        <div
+          className="sidebar-section-title sidebar-section-title--clickable"
+          onClick={() => setLabelsCollapsed((v) => !v)}
+          title={labelsCollapsed ? "Expand Labels" : "Collapse Labels"}
+        >
+          <span>
+            <span style={{ fontSize: "9px", marginRight: 4 }}>
+              {labelsCollapsed ? "\u25B6" : "\u25BC"}
+            </span>
+            Labels
+          </span>
           <div style={{ display: "flex", gap: "0.15rem" }}>
             <button
               className="btn-icon"
               title="Collapse all"
-              onClick={() => {
-                // Collect all label names that have children (i.e. are expandable)
+              onClick={(e) => {
+                e.stopPropagation();
                 const collectExpandable = (nodes: TreeNode[]): string[] =>
                   nodes.flatMap((n) =>
                     n.children.length > 0
@@ -576,7 +650,10 @@ export default function Sidebar({
               <button
                 className="btn-icon"
                 title="Manage labels"
-                onClick={onManageLabels}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onManageLabels();
+                }}
                 style={{ fontSize: "0.7rem" }}
               >
                 &#x2699;
@@ -585,37 +662,160 @@ export default function Sidebar({
             <button
               className="btn-icon"
               title="Create label"
-              onClick={() => onCreateLabel?.()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCreateLabel?.();
+              }}
             >
               +
             </button>
           </div>
         </div>
-        <button
-          className={`sidebar-tree-item ${filterPreset === "unlabeled" ? "active" : ""}`}
-          onClick={() => {
-            onViewChange("library");
-            onFilterYear(null);
-            onFilterType(null);
-            onFilterLabel(null);
-            onFilterPreset(filterPreset === "unlabeled" ? null : "unlabeled");
-          }}
-          style={{ paddingLeft: 8 }}
-        >
-          <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
-          <span className="sidebar-tree-label">
-            <span className="sidebar-label-dot sidebar-label-dot--unlabeled" />
-            <span className="sidebar-label-name">Unlabeled</span>
-            {stats && stats.unlabeled != null && stats.unlabeled > 0 && (
-              <span className="count">{stats.unlabeled}</span>
+        {!labelsCollapsed && (
+          <>
+            <button
+              className={`sidebar-tree-item ${filterPreset === "unlabeled" ? "active" : ""}`}
+              onClick={() => {
+                onViewChange("library");
+                onFilterYear(null);
+                onFilterType(null);
+                onFilterLabel(null);
+                onFilterPreset(
+                  filterPreset === "unlabeled" ? null : "unlabeled",
+                );
+              }}
+              style={{ paddingLeft: 8 }}
+            >
+              <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
+              <span className="sidebar-tree-label">
+                <span className="sidebar-label-dot sidebar-label-dot--unlabeled" />
+                <span className="sidebar-label-name">Unlabeled</span>
+                {stats && stats.unlabeled != null && stats.unlabeled > 0 && (
+                  <span className="count">{stats.unlabeled}</span>
+                )}
+              </span>
+            </button>
+            {labels.length === 0 && (
+              <div className="sidebar-empty-hint">No labels yet</div>
             )}
-          </span>
-        </button>
-        {labels.length === 0 && (
-          <div className="sidebar-empty-hint">No labels yet</div>
+            {labels.length > 0 && (
+              <div className="sidebar-tree">{renderTree(tree, 0)}</div>
+            )}
+          </>
         )}
-        {labels.length > 0 && (
-          <div className="sidebar-tree">{renderTree(tree, 0)}</div>
+      </div>
+
+      {/* Projects (collapsible) */}
+      <div className="sidebar-section">
+        <div
+          className="sidebar-section-title sidebar-section-title--clickable"
+          onClick={() => setProjectsCollapsed((v) => !v)}
+          title={projectsCollapsed ? "Expand Projects" : "Collapse Projects"}
+        >
+          <span>
+            <span style={{ fontSize: "9px", marginRight: 4 }}>
+              {projectsCollapsed ? "\u25B6" : "\u25BC"}
+            </span>
+            Projects
+          </span>
+          <div style={{ display: "flex", gap: "0.15rem" }}>
+            {onManageProjects && (
+              <button
+                className="btn-icon"
+                title="Manage projects"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onManageProjects();
+                }}
+                style={{ fontSize: "0.7rem" }}
+              >
+                &#x2699;
+              </button>
+            )}
+            <button
+              className="btn-icon"
+              title="Create project"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCreateProject?.();
+              }}
+            >
+              +
+            </button>
+          </div>
+        </div>
+        {!projectsCollapsed && (
+          <>
+            {projects.length === 0 && (
+              <div className="sidebar-empty-hint">No projects yet</div>
+            )}
+            {projects.map((proj) => (
+              <div key={proj.name}>
+                <div
+                  className={`sidebar-tree-item ${projectHover === proj.name ? "sidebar-tree-item--drop-target" : ""}`}
+                  style={{ paddingLeft: 8 }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    setProjectHover(proj.name);
+                  }}
+                  onDragLeave={() => setProjectHover(null)}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    setProjectHover(null);
+                    const data = e.dataTransfer.getData("text/plain");
+                    if (data) {
+                      try {
+                        const keys = JSON.parse(data);
+                        if (Array.isArray(keys)) {
+                          for (const key of keys) {
+                            await addPaperProject(key, proj.name);
+                          }
+                          onRefreshPapers?.();
+                          onRefreshAll?.();
+                        }
+                      } catch {}
+                    }
+                  }}
+                >
+                  <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
+                  <button
+                    className={`sidebar-tree-label ${filterProject === proj.name ? "active" : ""}`}
+                    onClick={() => {
+                      if (filterProject === proj.name) {
+                        // Already selected — refresh instead of deselect
+                        onRefreshPapers?.();
+                        return;
+                      }
+                      onViewChange("library");
+                      onFilterYear(null);
+                      onFilterType(null);
+                      onFilterPreset(null);
+                      onFilterLabel(null);
+                      onFilterProject?.(proj.name);
+                    }}
+                  >
+                    <span className="sidebar-label-dot sidebar-label-dot--project" />
+                    <span className="sidebar-label-name">{proj.name}</span>
+                    <span className="count">{proj.count}</span>
+                  </button>
+                  <div style={{ display: "flex", gap: 2, marginRight: 4 }}>
+                    <button
+                      className="btn-icon"
+                      title="Chat about project"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowProjectChat(proj.name);
+                      }}
+                      style={{ fontSize: "0.6rem", opacity: 0.6 }}
+                    >
+                      &#x1F4AC;
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </>
         )}
       </div>
 
@@ -646,6 +846,16 @@ export default function Sidebar({
             refreshLabels();
           }}
           onClose={() => setEditContextLabel(null)}
+        />
+      )}
+
+      {showProjectChat && (
+        <ProjectChatDialog
+          project={showProjectChat}
+          onClose={() => {
+            setShowProjectChat(null);
+            refreshLabels();
+          }}
         />
       )}
     </aside>

@@ -155,6 +155,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
                     translated_abstract = translate_result["abstract"]
         except Exception:
             pass
+        projects = repo.projects.get_paper_projects(source.key)
         return {
             "key": source.key,
             "entry_type": source.entry_type,
@@ -162,6 +163,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
             "raw_bib": source.raw_bib,
             "files": repo.list_files(source.key),
             "labels": source.labels,
+            "projects": projects,
             "star": source.star,
             "has_notes": has_notes,
             "translated_title": translated_title,
@@ -180,6 +182,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
         files_cache.append({"name": pdf_name or "fulltext.pdf", "size": 0, "sort_order": 0})
     elif (source["file_count"] or 0) > 0:
         files_cache.append({"name": "(files)", "size": 0, "sort_order": 0})
+    projects = repo.projects.get_paper_projects(source["key"])
     return {
         "key": source["key"],
         "entry_type": source["entry_type"],
@@ -187,6 +190,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
         "raw_bib": source["raw_bib"],
         "files": files_cache,
         "labels": labels,
+        "projects": projects,
         "star": source["star"],
         "has_notes": bool(source["has_notes"]),
         "translated_title": source["translated_title"],
@@ -262,6 +266,7 @@ def list_papers(
     title: str | None = Query(None),
     label: str | None = Query(None),
     label_include_sub: bool = Query(False),
+    project: str | None = Query(None),
     sort_by: str | None = Query(None),
     sort_dir: str | None = Query(None),
     preset: str | None = Query(None),
@@ -284,6 +289,10 @@ def list_papers(
         keys = repo.list_keys()
         keys.sort(key=lambda k: _key_added_at(repo, k), reverse=True)
         total = len(keys)
+        if project:
+            project_keys = repo.projects.get_project_papers(project)
+            keys = [k for k in keys if k in project_keys]
+            total = len(keys)
         page_keys = keys[offset : offset + limit]
         items = []
         for k in page_keys:
@@ -348,6 +357,14 @@ def list_papers(
             {"error": "An unexpected error occurred while loading papers."},
             status_code=500,
         )
+
+    # Project filtering: post-filter by project membership
+    if project:
+        project_keys = repo.projects.get_project_papers(project)
+        rows = [r for r in rows if r["key"] in project_keys]
+        total = len(rows)
+        rows = rows[offset : offset + limit]
+        offset = 0
 
     items = []
     for row in rows:
@@ -919,6 +936,105 @@ def remove_paper_label(key: str, label: str):
     if not ok:
         return JSONResponse({"error": "Label not applied"}, status_code=409)
     return {"labels": repo.get_paper_labels(key)}
+
+
+# ── Projects ────────────────────────────────────────────────────
+
+
+@app.get("/api/projects")
+def list_projects():
+    repo = get_repo()
+    return repo.projects.list_projects()
+
+
+@app.post("/api/projects")
+def create_project(data: dict):
+    repo = get_repo()
+    name = (data.get("name") or "").strip()
+    description = (data.get("description") or "").strip()
+    if not name:
+        return JSONResponse({"error": "name is required"}, status_code=400)
+    ok = repo.projects.create_project(name, description)
+    if not ok:
+        return JSONResponse({"error": "Project already exists or invalid"}, status_code=409)
+    return {"status": "ok"}
+
+
+@app.post("/api/projects/rename")
+def rename_project(data: dict):
+    repo = get_repo()
+    old = (data.get("name") or "").strip()
+    new = (data.get("new_name") or "").strip()
+    if not old or not new:
+        return JSONResponse({"error": "name and new_name are required"}, status_code=400)
+    ok = repo.projects.rename_project(old, new)
+    if not ok:
+        return JSONResponse(
+            {"error": "Project not found or new name already exists"}, status_code=409
+        )
+    return {"status": "ok"}
+
+
+@app.post("/api/projects/delete")
+def delete_project(data: dict):
+    repo = get_repo()
+    name = (data.get("name") or "").strip()
+    if not name:
+        return JSONResponse({"error": "name is required"}, status_code=400)
+    ok = repo.projects.delete_project(name)
+    if not ok:
+        return JSONResponse({"error": "Project not found"}, status_code=404)
+    return {"status": "ok"}
+
+
+@app.post("/api/papers/{key}/projects")
+def set_paper_projects(key: str, data: dict):
+    repo = get_repo()
+    projects = data.get("projects", [])
+    repo.projects.set_paper_projects(key, projects)
+    return {"projects": repo.projects.get_paper_projects(key)}
+
+
+@app.post("/api/papers/{key}/projects/{project}")
+def add_paper_project(key: str, project: str):
+    repo = get_repo()
+    ok = repo.projects.add_paper_project(key, project)
+    if not ok:
+        return JSONResponse({"error": "Project not found or already applied"}, status_code=409)
+    return {"projects": repo.projects.get_paper_projects(key)}
+
+
+@app.delete("/api/papers/{key}/projects/{project}")
+def remove_paper_project(key: str, project: str):
+    repo = get_repo()
+    ok = repo.projects.remove_paper_project(key, project)
+    if not ok:
+        return JSONResponse({"error": "Project not applied"}, status_code=409)
+    return {"projects": repo.projects.get_paper_projects(key)}
+
+
+@app.post("/api/projects/{project}/index")
+def index_project_papers(project: str):
+    repo = get_repo()
+    result = repo.projects.index_project_papers(project, repo)
+    return result
+
+
+@app.get("/api/projects/{project}/index-stats")
+def project_index_stats(project: str):
+    repo = get_repo()
+    return repo.projects.get_index_stats(project)
+
+
+class ProjectChatRequest(BaseModel):
+    question: str
+
+
+@app.post("/api/projects/{project}/chat")
+def project_chat(project: str, data: ProjectChatRequest):
+    repo = get_repo()
+    answer = repo.projects.query_project(project, data.question, repo)
+    return {"answer": answer}
 
 
 # ── Stars ──────────────────────────────────────────────────────

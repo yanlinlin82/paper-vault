@@ -309,6 +309,21 @@ body,
     justify-content: space-between;
 }
 
+.sidebar-section-title--clickable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.sidebar-section-title--clickable:hover {
+    background: var(--bg-hover);
+}
+
+.sidebar-tree-item--drop-target {
+    background: var(--bg-selected) !important;
+    outline: 1px dashed var(--accent);
+    outline-offset: -1px;
+}
+
 .sidebar-item {
     display: flex;
     align-items: center;
@@ -379,6 +394,17 @@ body,
 
 .sidebar-reindex-btn:hover {
     color: var(--accent-color);
+}
+
+.sidebar-label-dot--project {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 6px;
+    flex-shrink: 0;
+    background: var(--accent);
+    opacity: 0.7;
 }
 
 /* ===== Library Main Area (sidebar + table) ===== */
