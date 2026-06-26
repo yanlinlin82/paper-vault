@@ -382,14 +382,7 @@ export default function App() {
           delete filterParams.query;
         }
         const params = { ...filterParams, limit: effectivePageSize, offset };
-        console.log("[goToPage] fetching with params:", JSON.stringify(params));
         const result = await fetchPapers(params);
-        console.log(
-          "[goToPage] got items:",
-          result.items.length,
-          "total:",
-          result.total,
-        );
         setPapers(result.items);
         setPaperTotal(result.total);
         if (autoSelect === "first" && result.items.length > 0) {
@@ -580,7 +573,6 @@ export default function App() {
         try {
           const progress = await fetchReindexProgress();
           if (!mounted) return;
-          console.log("[reindex] progress:", JSON.stringify(progress));
           if (progress.status !== "idle") {
             setReindexProgress(progress);
           }
@@ -1915,6 +1907,7 @@ export default function App() {
               onCreateLabel={() => setShowCreateLabel(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
+              onRefreshPapers={handleRefreshAll}
               style={{ width: sidebarWidth }}
               expandLabelPath={expandLabelPath}
               onExpandLabelPath={() => setExpandLabelPath(null)}

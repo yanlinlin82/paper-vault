@@ -87,6 +87,45 @@ class TestLabelCrud:
         assert mgr.delete_label("to-delete")
         assert mgr.list_labels() == []
 
+    def test_delete_label_removes_paper_associations(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("old")
+        mgr.create_label("old/sub")
+        mgr.add_paper_label("p1", "old")
+        mgr.add_paper_label("p1", "old/sub")
+        mgr.add_paper_label("p2", "old")
+        # p3 has a different label that should survive
+        mgr.create_label("other")
+        mgr.add_paper_label("p3", "other")
+
+        assert mgr.delete_label("old")
+
+        # Paper associations for deleted labels are gone
+        assert mgr.get_paper_labels("p1") == []
+        assert mgr.get_paper_labels("p2") == []
+        # Unrelated labels survive
+        assert mgr.get_paper_labels("p3") == ["other"]
+        # Deleted labels no longer searchable
+        assert mgr.search_matching_keys("old") == set()
+        assert mgr.search_matching_keys("old/sub") == set()
+
+    def test_delete_sub_labels_from_papers(self, tmp_path: Path) -> None:
+        """Deleting a parent label also removes its sub-labels from papers."""
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("parent")
+        mgr.create_label("parent/sub-a")
+        mgr.create_label("parent/sub-b")
+        mgr.create_label("other")
+        mgr.add_paper_label("p1", "parent/sub-a")
+        mgr.add_paper_label("p1", "other")
+        mgr.add_paper_label("p2", "parent/sub-b")
+
+        assert mgr.delete_label("parent")
+
+        # Sub-labels removed from papers
+        assert mgr.get_paper_labels("p1") == ["other"]
+        assert mgr.get_paper_labels("p2") == []
+
     def test_delete_nonexistent_fails(self, tmp_path: Path) -> None:
         mgr = _make_repo(tmp_path)
         assert not mgr.delete_label("nonexistent")

@@ -265,6 +265,7 @@ class LabelManager:
         """Delete a label and all its sub-labels, removing them from all papers.
 
         Returns False if the label doesn't exist.
+        Also updates the DB index for all affected papers.
         """
         data = self.load_labels_data()
         labels: list[str] = data.get("labels", [])
@@ -278,10 +279,17 @@ class LabelManager:
         remaining = [l for l in labels if l not in to_delete]
         data["labels"] = sorted(remaining)
 
+        # Remove the deleted labels from all paper associations
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+        affected_keys: list[str] = []
         for key in list(paper_labels):
-            paper_labels[key] = [l for l in paper_labels[key] if l not in to_delete]
-            if not paper_labels[key]:
+            original = paper_labels[key]
+            filtered = [l for l in original if l not in to_delete]
+            if len(filtered) != len(original):
+                affected_keys.append(key)
+            if filtered:
+                paper_labels[key] = filtered
+            else:
                 del paper_labels[key]
 
         # Also clean up stored colors for deleted labels
@@ -290,6 +298,14 @@ class LabelManager:
             label_colors.pop(lbl, None)
 
         self._save_labels_data(data)
+
+        # Sync DB index for all affected papers
+        for key in affected_keys:
+            try:
+                self._repo.db_index.upsert(key, self._repo)
+            except Exception:
+                logging.warning("delete_label: failed to update index for %s", key)
+
         return True
 
     # ── Paper-label association ───────────────────────────────────
