@@ -2286,6 +2286,18 @@ export default function App() {
                         setSortColumn(col);
                         setSortDirection(dir);
                       }}
+                      onLabelClick={
+                        view !== "trash"
+                          ? (label) => {
+                              setFilterLabel((prev) =>
+                                prev === label ? null : label,
+                              );
+                              setLabelIncludeSub(true);
+                              setExpandLabelPath(label);
+                            }
+                          : undefined
+                      }
+                      activeLabelFilter={filterLabel}
                       batchActiveKeys={batchActiveKeys}
                       batchPendingKeys={batchPendingKeys}
                     />

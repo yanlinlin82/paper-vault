@@ -876,7 +876,7 @@ body,
 }
 
 .library-table-td-title {
-    max-width: 300px;
+    max-width: 450px;
     overflow: visible;
     white-space: normal;
     line-height: 1.5;
@@ -1014,7 +1014,7 @@ body,
 }
 
 .library-table-td {
-    max-width: 200px;
+    max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1028,11 +1028,17 @@ body,
     min-width: 60px;
 }
 
-.library-table-td-labels {
-    max-width: 120px;
+.lib-labels-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 3px;
+    margin-top: 3px;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+}
+
+.lib-labels-row .item-label-badge {
+    max-width: 120px;
+    direction: rtl;
 }
 
 /* Offset for sticky header when scrolling rows into view */

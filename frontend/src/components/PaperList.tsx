@@ -59,6 +59,10 @@ interface Props {
   batchActiveKeys?: Set<string>;
   /** Set of paper keys waiting in the batch translate queue */
   batchPendingKeys?: Set<string>;
+  /** Callback when a label badge is clicked */
+  onLabelClick?: (label: string) => void;
+  /** Current active label filter – hide this label from badges */
+  activeLabelFilter?: string | null;
 }
 
 /** Rapid-click window for cycling star colors (ms). */
@@ -148,6 +152,8 @@ export default function PaperList({
   onSortChange,
   batchActiveKeys,
   batchPendingKeys,
+  onLabelClick,
+  activeLabelFilter,
 }: Props) {
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
@@ -687,20 +693,6 @@ export default function PaperList({
                 aria-label="Star"
                 onClick={() => handleHeaderClick("star")}
               />
-              <th
-                className={`library-table-th-pdf ${thClass("pdf")}`}
-                aria-label="PDF"
-                onClick={() => handleHeaderClick("pdf")}
-              >
-                PDF
-              </th>
-              <th
-                className={`library-table-th-notes ${thClass("notes")}`}
-                aria-label="Notes"
-                onClick={() => handleHeaderClick("notes")}
-              >
-                Notes
-              </th>
               {COLUMNS.map((col) => (
                 <th
                   key={col.key}
@@ -719,10 +711,19 @@ export default function PaperList({
                 </th>
               )}
               <th
-                className={`library-table-th-labels ${thClass("labels")}`}
-                aria-label="Labels"
-                onClick={() => handleHeaderClick("labels")}
-              />
+                className={`library-table-th-pdf ${thClass("pdf")}`}
+                aria-label="PDF"
+                onClick={() => handleHeaderClick("pdf")}
+              >
+                PDF
+              </th>
+              <th
+                className={`library-table-th-notes ${thClass("notes")}`}
+                aria-label="Notes"
+                onClick={() => handleHeaderClick("notes")}
+              >
+                Notes
+              </th>
               {showTrashActions && <th aria-label="Actions" />}
             </tr>
           </thead>
@@ -853,38 +854,6 @@ export default function PaperList({
                     </button>
                   </td>
 
-                  {/* PDF column */}
-                  <td className="library-table-td-pdf">
-                    {hasPdf && (
-                      <span
-                        className="item-file-icon has-pdf"
-                        title="Open full text"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenPaper(paper, "fulltext");
-                        }}
-                      >
-                        PDF
-                      </span>
-                    )}
-                  </td>
-
-                  {/* Notes column */}
-                  <td className="library-table-td-notes">
-                    {paperHasNotes && (
-                      <span
-                        className="item-notes-indicator"
-                        title="Open notes"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenPaper(paper, "notes");
-                        }}
-                      >
-                        Notes
-                      </span>
-                    )}
-                  </td>
-
                   {/* Data columns */}
                   <td className="library-table-td-title">
                     <span className="lib-title-row">
@@ -1009,6 +978,33 @@ export default function PaperList({
                         </>
                       );
                     })()}
+                    {/* Labels row inside title cell */}
+                    {paper.labels &&
+                      paper.labels.filter(
+                        (l) => l !== "starred" && l !== activeLabelFilter,
+                      ).length > 0 && (
+                        <div className="lib-labels-row">
+                          {paper.labels
+                            .filter(
+                              (lbl) =>
+                                lbl !== "starred" && lbl !== activeLabelFilter,
+                            )
+                            .map((lbl) => (
+                              <span
+                                key={lbl}
+                                className={`item-label-badge ${labelColorClass(lbl)}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onLabelClick?.(lbl);
+                                }}
+                                title={`Filter by label: ${lbl}`}
+                                style={{ cursor: "pointer" }}
+                              >
+                                {truncateText(lbl, 16)}
+                              </span>
+                            ))}
+                        </div>
+                      )}
                   </td>
                   <td className="library-table-td">
                     {paper.author ? truncateText(paper.author, 50) : ""}
@@ -1030,19 +1026,36 @@ export default function PaperList({
                     </td>
                   )}
 
-                  {/* Labels */}
-                  <td className="library-table-td-labels">
-                    {paper.labels
-                      .filter((lbl) => lbl !== "starred")
-                      .slice(0, 3)
-                      .map((lbl) => (
-                        <span
-                          key={lbl}
-                          className={`item-label-badge ${labelColorClass(lbl)}`}
-                        >
-                          {truncateText(lbl, 12)}
-                        </span>
-                      ))}
+                  {/* PDF column */}
+                  <td className="library-table-td-pdf">
+                    {hasPdf && (
+                      <span
+                        className="item-file-icon has-pdf"
+                        title="Open full text"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenPaper(paper, "fulltext");
+                        }}
+                      >
+                        PDF
+                      </span>
+                    )}
+                  </td>
+
+                  {/* Notes column */}
+                  <td className="library-table-td-notes">
+                    {paperHasNotes && (
+                      <span
+                        className="item-notes-indicator"
+                        title="Open notes"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenPaper(paper, "notes");
+                        }}
+                      >
+                        Notes
+                      </span>
+                    )}
                   </td>
 
                   {/* Trash actions */}
