@@ -5,6 +5,7 @@ import type {
   InboxRule,
   LabelInfo,
   Paper,
+  ProjectInfo,
   Stats,
 } from "./types";
 
@@ -25,6 +26,7 @@ export async function fetchPapers(params?: {
   title?: string;
   label?: string;
   label_include_sub?: boolean;
+  project?: string;
   sort_by?: string;
   sort_dir?: string;
   preset?: string;
@@ -43,6 +45,7 @@ export async function fetchPapers(params?: {
   if (params?.label_include_sub) search.set("label_include_sub", "true");
   if (params?.sort_by) search.set("sort_by", params.sort_by);
   if (params?.sort_dir) search.set("sort_dir", params.sort_dir);
+  if (params?.project) search.set("project", params.project);
   if (params?.preset) search.set("preset", params.preset);
   if (params?.date_from) search.set("date_from", params.date_from);
   if (params?.date_to) search.set("date_to", params.date_to);
@@ -424,6 +427,157 @@ export async function removePaperLabel(
   }
   const data = await res.json();
   return data.labels;
+}
+
+/* ===== Projects API ===== */
+
+export async function fetchProjects(): Promise<ProjectInfo[]> {
+  const res = await fetch(`${BASE}/projects`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function createProject(
+  name: string,
+  description?: string,
+): Promise<void> {
+  const res = await fetch(`${BASE}/projects`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, description: description || "" }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function renameProject(
+  oldName: string,
+  newName: string,
+): Promise<void> {
+  const res = await fetch(`${BASE}/projects/rename`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: oldName, new_name: newName }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function deleteProject(name: string): Promise<void> {
+  const res = await fetch(`${BASE}/projects/delete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function addPaperProject(
+  key: string,
+  project: string,
+): Promise<string[]> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/projects/${encodeURIComponent(project)}`,
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.projects;
+}
+
+export async function removePaperProject(
+  key: string,
+  project: string,
+): Promise<string[]> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/projects/${encodeURIComponent(project)}`,
+    { method: "DELETE" },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.projects;
+}
+
+export async function setPaperProjects(
+  key: string,
+  projects: string[],
+): Promise<string[]> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/projects`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projects }),
+    },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.projects;
+}
+
+export async function indexProject(project: string): Promise<{
+  status: string;
+  papers_indexed?: number;
+  chunks_created?: number;
+  error?: string;
+}> {
+  const res = await fetch(
+    `${BASE}/projects/${encodeURIComponent(project)}/index`,
+    {
+      method: "POST",
+    },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function fetchProjectIndexStats(
+  project: string,
+): Promise<{ chunks: number; papers: number; indexed: boolean }> {
+  const res = await fetch(
+    `${BASE}/projects/${encodeURIComponent(project)}/index-stats`,
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function chatProject(
+  project: string,
+  question: string,
+): Promise<string> {
+  const res = await fetch(
+    `${BASE}/projects/${encodeURIComponent(project)}/chat`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.answer;
 }
 
 /* ===== Star API ===== */
