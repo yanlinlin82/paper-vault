@@ -165,7 +165,6 @@ export default function App() {
     initialURL.filterLabel ?? null,
   );
   const [fullTextQuery, setFullTextQuery] = useState("");
-  const [localFilter, setLocalFilter] = useState("");
   const [filterYear, setFilterYear] = useState<string | null>(
     initialURL.filterYear,
   );
@@ -406,6 +405,18 @@ export default function App() {
       console.error("Failed to load all papers:", e);
     }
   }, []);
+
+  // ── Debounced search: auto-search when fullTextQuery changes ──
+  const goToPageRef = useRef(goToPage);
+  goToPageRef.current = goToPage;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      goToPageRef.current(0);
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullTextQuery]);
 
   // Reset labelIncludeSub to default (true) when switching to a different label
   useEffect(() => {
@@ -856,7 +867,6 @@ export default function App() {
       if (!appChangedHash.current) {
         setFilterLabel(u.filterLabel ?? null);
         setFullTextQuery("");
-        setLocalFilter("");
         setDateFrom(null);
         setDateTo(null);
       }
@@ -1087,7 +1097,6 @@ export default function App() {
     setCheckedKeys(new Set());
     setFilterLabel(null);
     setFullTextQuery("");
-    setLocalFilter("");
     setFilterYear(null);
     setFilterType(null);
     setFilterPreset(null);
@@ -1103,7 +1112,6 @@ export default function App() {
     setCheckedKeys(new Set());
     setFilterLabel(null);
     setFullTextQuery("");
-    setLocalFilter("");
     setFilterYear(null);
     setFilterType(null);
     setFilterPreset(null);
@@ -1915,13 +1923,21 @@ export default function App() {
                     <div className="library-top-bar">
                       <div className="library-top-bar-left">
                         {view !== "trash" && (
-                          <button
-                            className="btn btn-secondary"
-                            onClick={() => goToPage(currentPage)}
-                            title="Refresh the current list"
-                          >
-                            Refresh
-                          </button>
+                          <>
+                            <button
+                              className="btn btn-secondary"
+                              onClick={() => goToPage(currentPage)}
+                              title="Refresh the current list"
+                            >
+                              Refresh
+                            </button>
+                            <button
+                              className="btn btn-primary"
+                              onClick={() => setShowAddDialog(true)}
+                            >
+                              + Add
+                            </button>
+                          </>
                         )}
                         {view !== "trash" && checkedKeys.size > 0 && (
                           <>
@@ -2045,86 +2061,33 @@ export default function App() {
                           </>
                         )}
                       </div>
-                      <div className="library-top-bar-right">
-                        {view !== "trash" && (
-                          <button
-                            className="btn btn-primary"
-                            onClick={() => setShowAddDialog(true)}
+                      <div className="library-top-bar-spacer" />
+                      {view !== "trash" && (
+                        <div className="library-top-bar-right">
+                          <form
+                            className="library-search-form"
+                            onSubmit={(e) => e.preventDefault()}
                           >
-                            + Add
-                          </button>
-                        )}
-                      </div>
+                            <div className="library-search-bar">
+                              <input
+                                type="search"
+                                placeholder="Search all papers..."
+                                value={fullTextQuery}
+                                onChange={(e) =>
+                                  setFullTextQuery(e.target.value)
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") {
+                                    setFullTextQuery("");
+                                    (e.target as HTMLInputElement).blur();
+                                  }
+                                }}
+                              />
+                            </div>
+                          </form>
+                        </div>
+                      )}
                     </div>
-                    {/* ── Library filter/search bar ────────────── */}
-                    {view !== "trash" && (
-                      <div className="library-filter-bar">
-                        <svg
-                          className="library-filter-icon"
-                          xmlns="http://www.w3.org/2000/svg"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <circle cx="11" cy="11" r="8" />
-                          <path d="m21 21-4.35-4.35" />
-                        </svg>
-                        <input
-                          className="library-filter-input"
-                          type="text"
-                          placeholder="Filter by title..."
-                          value={localFilter}
-                          onChange={(e) => setLocalFilter(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") {
-                              setLocalFilter("");
-                              (e.target as HTMLInputElement).blur();
-                            }
-                          }}
-                        />
-                        <input
-                          className="library-search-input"
-                          type="text"
-                          placeholder="Search all papers... (Enter to search)"
-                          value={fullTextQuery}
-                          onChange={(e) => setFullTextQuery(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              goToPage(0, "first");
-                              (e.target as HTMLInputElement).blur();
-                            }
-                            if (e.key === "Escape") {
-                              setFullTextQuery("");
-                              (e.target as HTMLInputElement).blur();
-                            }
-                          }}
-                        />
-                        <button
-                          className="btn btn-small library-search-btn"
-                          onClick={() => goToPage(0, "first")}
-                          title="Search all papers"
-                        >
-                          Search
-                        </button>
-                        {fullTextQuery && (
-                          <button
-                            className="btn btn-small library-search-clear"
-                            onClick={() => {
-                              setFullTextQuery("");
-                              goToPage(0);
-                            }}
-                            title="Clear search"
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    )}
                     {/* ── Active filter chips ────────────────────── */}
                     {view !== "trash" &&
                       (filterLabel || filterYear || filterType) && (
@@ -2284,7 +2247,6 @@ export default function App() {
                     )}
                     <PaperList
                       papers={currentPapers}
-                      localFilter={view !== "trash" ? localFilter : undefined}
                       total={
                         view === "trash" ? currentPapers.length : paperTotal
                       }
@@ -3064,7 +3026,6 @@ export default function App() {
           onClose={() => setShowAddDialog(false)}
           onAdded={async (key: string) => {
             setShowAddDialog(false);
-            setLocalFilter("");
             // If currently filtering by a label, assign it so the paper appears here
             if (filterLabel) {
               try {
@@ -3132,7 +3093,6 @@ export default function App() {
             handleViewChange("library");
             setFilterLabel(label);
             setFullTextQuery("");
-            setLocalFilter("");
             setExpandLabelPath(label);
           }}
           onClose={() => setShowLabelSearch(false)}
