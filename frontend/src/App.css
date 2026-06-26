@@ -415,73 +415,53 @@ body,
     flex: 0 0 auto;
 }
 
-/* ── Library filter/search bar ────────────────────────────── */
-.library-filter-bar {
+.library-top-bar-spacer {
+    flex: 1;
+}
+
+/* ── Library search bar ──────────────────────────────────── */
+.library-search-form {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 16px;
-    border-bottom: 1px solid var(--border-color);
-    background: var(--bg-secondary);
-    flex-shrink: 0;
+    width: 100%;
 }
 
-.library-filter-icon {
-    flex-shrink: 0;
-    color: var(--text-muted);
+.library-search-bar {
+    width: 33.33vw;
+    min-width: 200px;
+    max-width: 500px;
+    position: relative;
 }
 
-.library-filter-input {
-    flex: 0 1 200px;
-    min-width: 100px;
-    padding: 4px 8px;
+.library-search-bar input {
+    width: 100%;
+    padding: 5px;
     border: 1px solid var(--border-color);
     border-radius: 4px;
+    font-size: 12px;
     background: var(--bg-primary);
     color: var(--text-primary);
-    font-size: 0.8rem;
     outline: none;
+    transition: border-color 0.15s;
+    box-sizing: border-box;
 }
 
-.library-filter-input:focus {
+.library-search-bar input:focus {
     border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
 }
 
-.library-filter-input::placeholder {
+.library-search-bar input::placeholder {
     color: var(--text-muted);
 }
 
-.library-search-input {
-    flex: 0 1 280px;
-    min-width: 140px;
-    padding: 4px 8px;
-    border: 1px solid var(--border-color);
-    border-radius: 4px;
-    background: var(--bg-primary);
-    color: var(--text-primary);
-    font-size: 0.8rem;
-    outline: none;
+.library-search-bar input[type="search"] {
+    -webkit-appearance: none;
+    appearance: none;
 }
 
-.library-search-input:focus {
-    border-color: var(--accent);
-}
-
-.library-search-input::placeholder {
-    color: var(--text-muted);
-}
-
-.library-search-btn {
-    flex-shrink: 0;
-}
-
-.library-search-clear {
-    flex-shrink: 0;
-    color: var(--text-muted);
-}
-
-.library-search-clear:hover {
-    color: var(--text-primary);
+.library-search-bar input[type="search"]::-webkit-search-decoration {
+    display: none;
 }
 
 /* ── Active filter chips ──────────────────────────────────── */
