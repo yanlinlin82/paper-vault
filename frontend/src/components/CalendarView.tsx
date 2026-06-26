@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { fetchCalendarCounts } from "../api";
 
 interface Props {
@@ -25,6 +25,13 @@ const MONTHS = [
   "Dec",
 ];
 
+function fmt(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function daysInMonth(year: number, month: number): number {
   return new Date(year, month + 1, 0).getDate();
 }
@@ -48,12 +55,6 @@ function getWeekRange(
   const startDate = new Date(year, 0, 1 + (week - 1) * 7 - dayOfWeek);
   const endDate = new Date(startDate);
   endDate.setDate(endDate.getDate() + 6);
-  const fmt = (d: Date) => {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
   return { from: fmt(startDate), to: fmt(endDate) };
 }
 
@@ -69,6 +70,51 @@ function getMonthRange(
   };
 }
 
+interface WeekRow {
+  weekNum: number;
+  days: (number | null)[];
+}
+
+function getWeeksInMonth(year: number, month: number): WeekRow[] {
+  const dim = daysInMonth(year, month);
+  const startDay = firstDayOfMonth(year, month);
+  const weeks: WeekRow[] = [];
+  let currentRow: (number | null)[] = [];
+
+  for (let i = 0; i < startDay; i++) {
+    currentRow.push(null);
+  }
+
+  for (let d = 1; d <= dim; d++) {
+    currentRow.push(d);
+    if (currentRow.length === 7) {
+      const firstNonNull = currentRow.find((v) => v !== null) ?? 1;
+      const weekNum = getWeekNumber(new Date(year, month, firstNonNull));
+      weeks.push({ weekNum, days: currentRow });
+      currentRow = [];
+    }
+  }
+
+  if (currentRow.length > 0) {
+    while (currentRow.length < 7) {
+      currentRow.push(null);
+    }
+    const firstNonNull = currentRow.find((v) => v !== null) ?? dim;
+    const weekNum = getWeekNumber(new Date(year, month, firstNonNull));
+    weeks.push({ weekNum, days: currentRow });
+  }
+
+  return weeks;
+}
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  year: number;
+  month: number;
+  day: number;
+}
+
 export default function CalendarView({
   onDateSelect,
   onYearSelect,
@@ -80,6 +126,8 @@ export default function CalendarView({
     initialYear ?? new Date().getFullYear(),
   );
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetchCalendarCounts(year)
@@ -87,27 +135,47 @@ export default function CalendarView({
       .catch(() => setCounts({}));
   }, [year]);
 
-  const handlePrevYear = useCallback(() => {
-    setYear((y) => {
-      const ny = y - 1;
-      onYearChange?.(ny);
-      return ny;
-    });
-  }, [onYearChange]);
+  // Close context menu on outside click / Escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handleClick = (e: MouseEvent) => {
+      if (
+        contextMenuRef.current &&
+        !contextMenuRef.current.contains(e.target as Node)
+      ) {
+        setContextMenu(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setContextMenu(null);
+    };
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [contextMenu]);
 
-  const handleNextYear = useCallback(() => {
-    setYear((y) => {
-      const ny = y + 1;
-      onYearChange?.(ny);
-      return ny;
-    });
-  }, [onYearChange]);
+  const changeYear = useCallback(
+    (delta: number) => {
+      setYear((y) => {
+        const ny = y + delta;
+        onYearChange?.(ny);
+        return ny;
+      });
+    },
+    [onYearChange],
+  );
+
+  const handlePrevYear = useCallback(() => changeYear(-1), [changeYear]);
+  const handleNextYear = useCallback(() => changeYear(1), [changeYear]);
+  const handlePrev5 = useCallback(() => changeYear(-5), [changeYear]);
+  const handleNext5 = useCallback(() => changeYear(5), [changeYear]);
 
   const handleDayClick = useCallback(
     (month: number, day: number) => {
-      const m = String(month + 1).padStart(2, "0");
-      const d = String(day).padStart(2, "0");
-      const dateStr = `${year}-${m}-${d}`;
+      const dateStr = fmt(new Date(year, month, day));
       onDateSelect(dateStr, dateStr);
     },
     [year, onDateSelect],
@@ -116,9 +184,14 @@ export default function CalendarView({
   const handleDayContextMenu = useCallback(
     (e: React.MouseEvent, month: number, day: number) => {
       e.preventDefault();
-      const date = new Date(year, month, day);
-      const week = getWeekNumber(date);
-      const range = getWeekRange(year, week);
+      setContextMenu({ x: e.clientX, y: e.clientY, year, month, day });
+    },
+    [year],
+  );
+
+  const handleWeekClick = useCallback(
+    (weekNum: number) => {
+      const range = getWeekRange(year, weekNum);
       onDateSelect(range.from, range.to);
     },
     [year, onDateSelect],
@@ -136,9 +209,7 @@ export default function CalendarView({
   const maxCount = Math.max(1, ...Object.values(safeCounts));
 
   const getIntensity = (month: number, day: number): string => {
-    const m = String(month + 1).padStart(2, "0");
-    const d = String(day).padStart(2, "0");
-    const key = `${year}-${m}-${d}`;
+    const key = fmt(new Date(year, month, day));
     const count = safeCounts[key] || 0;
     if (count === 0) return "";
     const ratio = count / maxCount;
@@ -148,51 +219,81 @@ export default function CalendarView({
   };
 
   const today = new Date();
-  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const todayStr = fmt(today);
   const totalInYear = Object.values(safeCounts).reduce((a, b) => a + b, 0);
 
+  const adjustMenuPos = (x: number, y: number) => {
+    const menuW = 240;
+    const menuH = 110;
+    return {
+      left: Math.min(x, window.innerWidth - menuW),
+      top: Math.min(y, window.innerHeight - menuH),
+    };
+  };
+
   const renderMonth = (monthIdx: number) => {
-    const dim = daysInMonth(year, monthIdx);
-    const startDay = firstDayOfMonth(year, monthIdx);
+    const weeks = getWeeksInMonth(year, monthIdx);
     const cells: React.ReactNode[] = [];
 
-    for (let i = 0; i < startDay; i++) {
+    // Week column header + weekday headers
+    cells.push(<div key="wh" className="cal-week-header" />);
+    DAYS_SHORT.forEach((n, i) => {
       cells.push(
-        <div key={`sp-${i}`} className="cal-block-day cal-block-empty" />,
+        <span key={`wd-${i}`} className="cal-block-wd">
+          {n}
+        </span>,
       );
-    }
-    for (let d = 1; d <= dim; d++) {
-      const dateStr = `${year}-${String(monthIdx + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      const count = safeCounts[dateStr] || 0;
-      const isToday = dateStr === todayStr;
+    });
+
+    // Week rows
+    weeks.forEach((week) => {
+      const range = getWeekRange(year, week.weekNum);
       cells.push(
         <div
-          key={`d-${d}`}
-          className={`cal-block-day ${getIntensity(monthIdx, d)} ${isToday ? "cal-block-today" : ""}`}
-          title={`${MONTHS[monthIdx]} ${d}, ${year}${count ? ` (${count})` : ""} — left-click day, right-click week`}
-          onClick={() => handleDayClick(monthIdx, d)}
-          onContextMenu={(e) => handleDayContextMenu(e, monthIdx, d)}
+          key={`wk-${week.weekNum}`}
+          className="cal-week-number"
+          title={`Week ${week.weekNum}: ${range.from} ~ ${range.to}`}
+          onClick={() => handleWeekClick(week.weekNum)}
         >
-          {d}
+          {week.weekNum}
         </div>,
       );
-    }
+
+      week.days.forEach((day, di) => {
+        if (day === null) {
+          cells.push(
+            <div
+              key={`sp-${week.weekNum}-${di}`}
+              className="cal-block-day cal-block-empty"
+            />,
+          );
+        } else {
+          const dateStr = fmt(new Date(year, monthIdx, day));
+          const count = safeCounts[dateStr] || 0;
+          const isToday = dateStr === todayStr;
+          cells.push(
+            <div
+              key={`d-${week.weekNum}-${day}`}
+              className={`cal-block-day ${getIntensity(monthIdx, day)} ${isToday ? "cal-block-today" : ""}`}
+              title={`${dateStr}${count ? ` (${count})` : ""}`}
+              onClick={() => handleDayClick(monthIdx, day)}
+              onContextMenu={(e) => handleDayContextMenu(e, monthIdx, day)}
+            >
+              {day}
+            </div>,
+          );
+        }
+      });
+    });
 
     return (
       <div key={monthIdx} className="cal-month-block">
         <div
           className="cal-block-title"
           onClick={() => handleMonthClick(monthIdx)}
-          title={`View all papers from ${MONTHS[monthIdx]} ${year}`}
+          title={`View all papers from ${year}-${String(monthIdx + 1).padStart(2, "0")}`}
         >
           {MONTHS[monthIdx]}
-        </div>
-        <div className="cal-block-weekdays">
-          {DAYS_SHORT.map((n, i) => (
-            <span key={`wd-${i}`} className="cal-block-wd">
-              {n}
-            </span>
-          ))}
         </div>
         <div className="cal-block-days">{cells}</div>
       </div>
@@ -200,14 +301,26 @@ export default function CalendarView({
   };
 
   return (
-    <div className="calendar-view">
+    <div className="calendar-view" onClick={() => setContextMenu(null)}>
       <div className="calendar-header">
-        <button className="btn btn-small" onClick={handlePrevYear}>
-          &larr;
+        <button
+          className="btn btn-small"
+          onClick={handlePrev5}
+          title="Previous 5 years"
+        >
+          &laquo;
+        </button>
+        <button
+          className="btn btn-small"
+          onClick={handlePrevYear}
+          title="Previous year"
+        >
+          &lsaquo;
         </button>
         <h2
           className="calendar-year-label calendar-year-label--clickable"
-          onClick={() => {
+          onClick={(e) => {
+            e.stopPropagation();
             onYearSelect?.(String(year));
             onViewPapers?.();
           }}
@@ -215,12 +328,24 @@ export default function CalendarView({
         >
           {year}
         </h2>
-        <button className="btn btn-small" onClick={handleNextYear}>
-          &rarr;
+        <button
+          className="btn btn-small"
+          onClick={handleNextYear}
+          title="Next year"
+        >
+          &rsaquo;
         </button>
         <button
           className="btn btn-small"
-          onClick={() => {
+          onClick={handleNext5}
+          title="Next 5 years"
+        >
+          &raquo;
+        </button>
+        <button
+          className="btn btn-small"
+          onClick={(e) => {
+            e.stopPropagation();
             setYear(new Date().getFullYear());
             onYearChange?.(new Date().getFullYear());
           }}
@@ -242,6 +367,70 @@ export default function CalendarView({
         <div className="cal-block-day cal-cell-high" />
         <span className="calendar-legend-label">More</span>
       </div>
+
+      {/* Right-click context menu */}
+      {contextMenu && (
+        <div
+          ref={contextMenuRef}
+          className="context-menu cal-context-menu"
+          style={adjustMenuPos(contextMenu.x, contextMenu.y)}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              const dateStr = fmt(
+                new Date(contextMenu.year, contextMenu.month, contextMenu.day),
+              );
+              onDateSelect(dateStr, dateStr);
+              setContextMenu(null);
+            }}
+          >
+            Select day:{" "}
+            {fmt(
+              new Date(contextMenu.year, contextMenu.month, contextMenu.day),
+            )}
+          </div>
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              const date = new Date(
+                contextMenu.year,
+                contextMenu.month,
+                contextMenu.day,
+              );
+              const week = getWeekNumber(date);
+              const range = getWeekRange(contextMenu.year, week);
+              onDateSelect(range.from, range.to);
+              setContextMenu(null);
+            }}
+          >
+            Select week:{" "}
+            {(() => {
+              const date = new Date(
+                contextMenu.year,
+                contextMenu.month,
+                contextMenu.day,
+              );
+              const week = getWeekNumber(date);
+              const range = getWeekRange(contextMenu.year, week);
+              return `${range.from} ~ ${range.to}`;
+            })()}
+          </div>
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              const range = getMonthRange(contextMenu.year, contextMenu.month);
+              onDateSelect(range.from, range.to);
+              setContextMenu(null);
+            }}
+          >
+            Select month:{" "}
+            {getMonthRange(contextMenu.year, contextMenu.month).from} ~{" "}
+            {getMonthRange(contextMenu.year, contextMenu.month).to}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
