@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { labelColorClass } from "../labelColors";
 import LabelContextMenu from "./LabelContextMenu";
+import EditLabelDialog from "./EditLabelDialog";
 
 interface Props {
   stats: Stats | null;
@@ -201,6 +202,9 @@ export default function Sidebar({
     node: TreeNode;
   } | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [editContextLabel, setEditContextLabel] = useState<TreeNode | null>(
+    null,
+  );
 
   // Restore collapsed state from Electron IPC or localStorage
   useEffect(() => {
@@ -293,54 +297,27 @@ export default function Sidebar({
     setRefreshTick((t) => t + 1);
   }, []);
 
-  const handleContextRename = useCallback(
-    async (oldName: string, newName: string) => {
-      try {
-        await renameLabel(oldName, newName);
-        refreshLabels();
-      } catch {
-        /* ignore */
-      }
+  const handleContextEdit = useCallback(
+    (name: string) => {
+      const node = contextMenu?.node;
+      if (node) setEditContextLabel(node);
     },
-    [refreshLabels],
-  );
-
-  const handleContextColorChange = useCallback(
-    async (name: string, color: string | null) => {
-      try {
-        await updateLabelColor(name, color);
-        refreshLabels();
-      } catch {
-        /* ignore */
-      }
-    },
-    [refreshLabels],
-  );
-
-  const handleContextDuplicate = useCallback(
-    async (name: string) => {
-      try {
-        // Duplicate by creating the same label; papers with the original
-        // label won't auto-assign, but the label will appear in the list.
-        await createLabel(name + " (copy)");
-        refreshLabels();
-      } catch {
-        /* ignore */
-      }
-    },
-    [refreshLabels],
+    [contextMenu],
   );
 
   const handleContextDelete = useCallback(
     async (name: string) => {
       try {
         await deleteLabel(name);
+        if (filterLabel.includes(name)) {
+          onFilterLabel(null);
+        }
         refreshLabels();
       } catch {
         /* ignore */
       }
     },
-    [refreshLabels],
+    [refreshLabels, filterLabel, onFilterLabel],
   );
 
   /* ── End context menu handlers ───────────────────────────── */
@@ -639,10 +616,27 @@ export default function Sidebar({
           y={contextMenu.y}
           node={contextMenu.node}
           onClose={() => setContextMenu(null)}
-          onRename={handleContextRename}
-          onColorChange={handleContextColorChange}
-          onDuplicate={handleContextDuplicate}
+          onEdit={handleContextEdit}
           onDelete={handleContextDelete}
+        />
+      )}
+
+      {editContextLabel && (
+        <EditLabelDialog
+          label={{
+            name: editContextLabel.name,
+            count: editContextLabel.count,
+            color: editContextLabel.color,
+          }}
+          allLabels={labels.map((l) => ({
+            name: l.name,
+            count: l.count,
+            color: l.color,
+          }))}
+          onSave={() => {
+            refreshLabels();
+          }}
+          onClose={() => setEditContextLabel(null)}
         />
       )}
     </aside>

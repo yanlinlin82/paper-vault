@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { fetchLabels, createLabel } from "../api";
+import { fetchLabels, createLabel, updateLabelColor } from "../api";
+import { LABEL_COLOR_NAMES } from "../labelColors";
 import type { LabelInfo } from "../types";
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 export default function CreateLabelDialog({ onClose, onCreated }: Props) {
   const [name, setName] = useState("");
   const [parent, setParent] = useState("");
+  const [color, setColor] = useState("blue");
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -28,6 +30,9 @@ export default function CreateLabelDialog({ onClose, onCreated }: Props) {
     try {
       const fullName = parent ? `${parent}/${trimmed}` : trimmed;
       await createLabel(fullName);
+      if (color) {
+        await updateLabelColor(fullName, color);
+      }
       onCreated();
       onClose();
     } catch (e: unknown) {
@@ -35,11 +40,15 @@ export default function CreateLabelDialog({ onClose, onCreated }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [name, parent, onCreated, onClose]);
+  }, [name, parent, color, onCreated, onClose]);
 
   return (
     <div className="dialog-overlay" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: "400px" }}>
+      <div
+        className="dialog"
+        onClick={(e) => e.stopPropagation()}
+        style={{ maxWidth: "400px" }}
+      >
         <div className="dialog-header">
           <h2>Create Label</h2>
           <button className="dialog-close" onClick={onClose}>
@@ -64,7 +73,11 @@ export default function CreateLabelDialog({ onClose, onCreated }: Props) {
               className="dialog-input"
               value={parent}
               onChange={(e) => setParent(e.target.value)}
-              style={{ width: "100%", padding: "0.35rem 0.4rem", fontSize: "0.85rem" }}
+              style={{
+                width: "100%",
+                padding: "0.35rem 0.4rem",
+                fontSize: "0.85rem",
+              }}
             >
               <option value="">(none — top-level label)</option>
               {labels.map((l) => (
@@ -97,8 +110,68 @@ export default function CreateLabelDialog({ onClose, onCreated }: Props) {
                 if (e.key === "Escape") onClose();
               }}
               autoFocus
-              style={{ width: "100%", padding: "0.35rem 0.4rem", fontSize: "0.85rem", boxSizing: "border-box" }}
+              style={{
+                width: "100%",
+                padding: "0.35rem 0.4rem",
+                fontSize: "0.85rem",
+                boxSizing: "border-box",
+              }}
             />
+          </div>
+
+          <div style={{ marginBottom: "0.75rem" }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.8rem",
+                marginBottom: "0.25rem",
+                color: "var(--text-secondary)",
+              }}
+            >
+              Color
+            </label>
+            <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+              {LABEL_COLOR_NAMES.map((c) => (
+                <span
+                  key={c}
+                  className={`sidebar-label-dot label-color-${c}`}
+                  style={{
+                    width: "22px",
+                    height: "22px",
+                    borderRadius: "50%",
+                    cursor: "pointer",
+                    border:
+                      color === c
+                        ? "2px solid var(--text-primary)"
+                        : "2px solid transparent",
+                  }}
+                  onClick={() => setColor(c)}
+                  title={c}
+                />
+              ))}
+              <span
+                className="sidebar-label-dot"
+                style={{
+                  width: "22px",
+                  height: "22px",
+                  borderRadius: "50%",
+                  cursor: "pointer",
+                  border: !color
+                    ? "2px solid var(--text-primary)"
+                    : "2px solid var(--border-color)",
+                  background: "var(--bg-tertiary)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "10px",
+                  color: "var(--text-muted)",
+                }}
+                onClick={() => setColor("")}
+                title="Default (blue)"
+              >
+                A
+              </span>
+            </div>
           </div>
 
           <div className="dialog-actions">

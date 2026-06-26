@@ -831,6 +831,7 @@ def list_labels():
         {
             "name": lb.name,
             "count": lb.count,
+            "color": lb.color,
             "count_with_sub": lb.count_with_sub,
         }
         for lb in repo.list_labels()
