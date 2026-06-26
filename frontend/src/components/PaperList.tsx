@@ -60,9 +60,9 @@ interface Props {
   /** Set of paper keys waiting in the batch translate queue */
   batchPendingKeys?: Set<string>;
   /** Callback when a label badge is clicked */
-  onLabelClick?: (label: string) => void;
-  /** Current active label filter – hide this label from badges */
-  activeLabelFilter?: string | null;
+  onLabelClick?: (label: string, e?: React.MouseEvent) => void;
+  /** Current active label filter – hide these labels from badges */
+  activeLabelFilter?: string[];
 }
 
 /** Rapid-click window for cycling star colors (ms). */
@@ -981,13 +981,15 @@ export default function PaperList({
                     {/* Labels row inside title cell */}
                     {paper.labels &&
                       paper.labels.filter(
-                        (l) => l !== "starred" && l !== activeLabelFilter,
+                        (l) =>
+                          l !== "starred" && !activeLabelFilter?.includes(l),
                       ).length > 0 && (
                         <div className="lib-labels-row">
                           {paper.labels
                             .filter(
                               (lbl) =>
-                                lbl !== "starred" && lbl !== activeLabelFilter,
+                                lbl !== "starred" &&
+                                !activeLabelFilter?.includes(lbl),
                             )
                             .map((lbl) => (
                               <span
@@ -995,12 +997,12 @@ export default function PaperList({
                                 className={`item-label-badge ${labelColorClass(lbl)}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onLabelClick?.(lbl);
+                                  onLabelClick?.(lbl, e);
                                 }}
                                 title={`Filter by label: ${lbl}`}
                                 style={{ cursor: "pointer" }}
                               >
-                                {truncateText(lbl, 16)}
+                                {lbl}
                               </span>
                             ))}
                         </div>

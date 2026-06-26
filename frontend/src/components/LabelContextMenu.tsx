@@ -17,7 +17,6 @@ interface Props {
   onClose: () => void;
   onRename: (oldName: string, newName: string) => void;
   onColorChange: (name: string, color: string | null) => void;
-  onCreateSubLabel: (parentPath: string) => void;
   onDelete: (name: string) => void;
   onDuplicate: (name: string) => void;
 }
@@ -29,7 +28,6 @@ export default function LabelContextMenu({
   onClose,
   onRename,
   onColorChange,
-  onCreateSubLabel,
   onDelete,
   onDuplicate,
 }: Props) {
@@ -74,11 +72,6 @@ export default function LabelContextMenu({
 
   const handleDuplicate = () => {
     onDuplicate(node.name);
-    onClose();
-  };
-
-  const handleCreateSub = () => {
-    onCreateSubLabel(node.name);
     onClose();
   };
 
@@ -175,7 +168,7 @@ This action CANNOT be undone.`;
           <span
             className="label-context-color-swatch label-context-color-swatch--none"
             onClick={() => handleColorSelect(null)}
-            title="Auto (hash-based)"
+            title="Default (blue)"
             style={{
               width: "22px",
               height: "22px",
@@ -218,11 +211,6 @@ This action CANNOT be undone.`;
               className={`sidebar-label-dot label-color-${node.color || "blue"}`}
               style={{ marginLeft: "auto" }}
             />
-          </div>
-
-          <div className="context-menu-item" onClick={handleCreateSub}>
-            <span className="context-menu-icon">&#43;</span>
-            Create sub-label
           </div>
 
           <div className="context-menu-item" onClick={handleDuplicate}>

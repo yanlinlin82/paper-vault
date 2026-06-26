@@ -18,7 +18,7 @@ interface Props {
   trashCount: number;
   filterYear: string | null;
   filterType: string | null;
-  filterLabel: string | null;
+  filterLabel: string[];
   filterPreset: string | null;
   onFilterYear: (year: string | null) => void;
   onFilterType: (type: string | null) => void;
@@ -26,6 +26,7 @@ interface Props {
   onFilterPreset: (preset: string | null) => void;
   onViewChange: (view: "library" | "trash" | "calendar" | "inbox") => void;
   onManageLabels?: () => void;
+  onCreateLabel?: () => void;
   labelIncludeSub?: boolean;
   onLabelIncludeSubChange?: (v: boolean) => void;
   expandLabelPath?: string | null;
@@ -168,6 +169,7 @@ export default function Sidebar({
   onFilterPreset,
   onViewChange,
   onManageLabels,
+  onCreateLabel,
   labelIncludeSub = true,
   onLabelIncludeSubChange,
   expandLabelPath,
@@ -190,8 +192,6 @@ export default function Sidebar({
     setLabels(deduped);
   };
   const [showCreateInput, setShowCreateInput] = useState(false);
-  const [newLabelName, setNewLabelName] = useState("");
-  const [labelCreateError, setLabelCreateError] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const collapsedRestored = useRef(false);
   const collapsedSaved = useRef(false);
@@ -249,20 +249,7 @@ export default function Sidebar({
   const tree = useMemo(() => buildTree(labels), [labels]);
 
   const handleCreateLabel = async () => {
-    const name = newLabelName.trim();
-    if (!name) return;
-    setLabelCreateError("");
-    try {
-      await createLabel(name);
-      const updated = await fetchLabels();
-      handleLabelsFetched(updated);
-      setNewLabelName("");
-      setShowCreateInput(false);
-    } catch (e: unknown) {
-      setLabelCreateError(
-        e instanceof Error ? e.message : "Failed to create label",
-      );
-    }
+    setShowCreateInput(false);
   };
 
   const handleLabelClick = (label: string) => {
@@ -270,7 +257,9 @@ export default function Sidebar({
     onFilterYear(null);
     onFilterType(null);
     onFilterPreset(null);
-    onFilterLabel(filterLabel === label ? null : label);
+    onFilterLabel(
+      filterLabel.length === 1 && filterLabel[0] === label ? null : label,
+    );
   };
 
   /* ── Context menu handlers ───────────────────────────────── */
@@ -327,11 +316,6 @@ export default function Sidebar({
     },
     [refreshLabels],
   );
-
-  const handleContextCreateSubLabel = useCallback((parentPath: string) => {
-    setNewLabelName(parentPath + "/");
-    setShowCreateInput(true);
-  }, []);
 
   const handleContextDuplicate = useCallback(
     async (name: string) => {
@@ -430,7 +414,7 @@ export default function Sidebar({
     view === "library" &&
     !filterYear &&
     !filterType &&
-    !filterLabel &&
+    filterLabel.length === 0 &&
     !filterPreset;
 
   const isPresetActive = (preset: string) =>
@@ -438,7 +422,7 @@ export default function Sidebar({
     filterPreset === preset &&
     !filterYear &&
     !filterType &&
-    !filterLabel;
+    filterLabel.length === 0;
 
   /* ---- Render tree node ---- */
   const showCount = (node: TreeNode) =>
@@ -450,7 +434,7 @@ export default function Sidebar({
       .flatMap((node) => {
         const isCollapsed = collapsed.has(node.name);
         const hasChildren = node.children.length > 0;
-        const isActive = filterLabel === node.name;
+        const isActive = filterLabel.includes(node.name);
 
         const items: React.ReactNode[] = [];
 
@@ -587,14 +571,6 @@ export default function Sidebar({
           <div style={{ display: "flex", gap: "0.15rem" }}>
             <button
               className="btn-icon"
-              title="Expand all"
-              onClick={() => setCollapsed(new Set())}
-              style={{ fontSize: "0.65rem" }}
-            >
-              &#x25B6;&#x25BC;
-            </button>
-            <button
-              className="btn-icon"
               title="Collapse all"
               onClick={() => {
                 // Collect all label names that have children (i.e. are expandable)
@@ -623,7 +599,7 @@ export default function Sidebar({
             <button
               className="btn-icon"
               title="Create label"
-              onClick={() => setShowCreateInput(true)}
+              onClick={() => onCreateLabel?.()}
             >
               +
             </button>
@@ -649,35 +625,7 @@ export default function Sidebar({
             )}
           </span>
         </button>
-        {showCreateInput && (
-          <div className="sidebar-create-input">
-            <input
-              type="text"
-              placeholder="Label name (use / for hierarchy)"
-              value={newLabelName}
-              onChange={(e) => {
-                setNewLabelName(e.target.value);
-                if (labelCreateError) setLabelCreateError("");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreateLabel();
-                if (e.key === "Escape") {
-                  setShowCreateInput(false);
-                  setNewLabelName("");
-                  setLabelCreateError("");
-                }
-              }}
-              autoFocus
-            />
-            <button className="btn btn-small" onClick={handleCreateLabel}>
-              Add
-            </button>
-            {labelCreateError && (
-              <div className="sidebar-create-error">{labelCreateError}</div>
-            )}
-          </div>
-        )}
-        {labels.length === 0 && !showCreateInput && (
+        {labels.length === 0 && (
           <div className="sidebar-empty-hint">No labels yet</div>
         )}
         {labels.length > 0 && (
@@ -693,7 +641,6 @@ export default function Sidebar({
           onClose={() => setContextMenu(null)}
           onRename={handleContextRename}
           onColorChange={handleContextColorChange}
-          onCreateSubLabel={handleContextCreateSubLabel}
           onDuplicate={handleContextDuplicate}
           onDelete={handleContextDelete}
         />

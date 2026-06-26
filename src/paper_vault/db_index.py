@@ -843,14 +843,20 @@ class PaperDbIndex:
             conditions.append("entry_type = ?")
             params.append(entry_type)
         if label:
-            if label_include_sub:
-                conditions.append("(',' || labels || ',' LIKE ? OR ',' || labels || ',' LIKE ?)")
-                params.append(f"%,{label},%")
-                # Match any sub-path under label: label/... followed by comma
-                params.append(f"%,{label}/%,%")
-            else:
-                conditions.append("',' || labels || ',' LIKE ?")
-                params.append(f"%,{label},%")
+            # Support comma-separated multiple labels (AND logic)
+            for lbl in label.split(","):
+                lbl = lbl.strip()
+                if not lbl:
+                    continue
+                if label_include_sub:
+                    conditions.append(
+                        "(',' || labels || ',' LIKE ? OR ',' || labels || ',' LIKE ?)"
+                    )
+                    params.append(f"%,{lbl},%")
+                    params.append(f"%,{lbl}/%,%")
+                else:
+                    conditions.append("',' || labels || ',' LIKE ?")
+                    params.append(f"%,{lbl},%")
         if query:
             pass  # Handled separately via FTS
         if author:
@@ -948,13 +954,23 @@ class PaperDbIndex:
                 continue
             if label_l:
                 row_labels = (row["labels"] or "").split(",")
-                if label_include_sub:
-                    prefix = label_l + "/"
-                    if not any(lb == label_l or lb.startswith(prefix) for lb in row_labels):
+                # Support comma-separated multiple labels (AND logic)
+                all_match = True
+                for lbl in label_l.split(","):
+                    lbl = lbl.strip()
+                    if not lbl:
                         continue
-                else:
-                    if label_l not in row_labels:
-                        continue
+                    if label_include_sub:
+                        prefix = lbl + "/"
+                        if not any(lb == lbl or lb.startswith(prefix) for lb in row_labels):
+                            all_match = False
+                            break
+                    else:
+                        if lbl not in row_labels:
+                            all_match = False
+                            break
+                if not all_match:
+                    continue
             matched.append(row)
         return matched
 
