@@ -1019,10 +1019,24 @@ class PaperDbIndex:
             "SELECT COUNT(*) AS cnt FROM papers WHERE labels IS NULL OR labels = ''"
         ).fetchone()
         unlabeled = unlabeled_row["cnt"] if unlabeled_row else 0
+
+        # Recent counts (papers added / read within the last 30 days)
+        cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+        recent_added_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM papers WHERE added_at >= ?", (cutoff,)
+        ).fetchone()
+        recent_added = recent_added_row["cnt"] if recent_added_row else 0
+        recent_read_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM papers WHERE last_read_at >= ?", (cutoff,)
+        ).fetchone()
+        recent_read = recent_read_row["cnt"] if recent_read_row else 0
+
         return {
             "total": total,
             "by_type": by_type,
             "by_year": by_year,
             "starred": starred,
             "unlabeled": unlabeled,
+            "recent_added": recent_added,
+            "recent_read": recent_read,
         }

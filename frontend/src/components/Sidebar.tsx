@@ -518,12 +518,18 @@ export default function Sidebar({
           onClick={() => handlePresetClick("recent_added")}
         >
           <span>Recent Added</span>
+          {stats && stats.recent_added != null && stats.recent_added > 0 && (
+            <span className="count">{stats.recent_added}</span>
+          )}
         </button>
         <button
           className={`sidebar-item ${isPresetActive("recent_read") ? "active" : ""}`}
           onClick={() => handlePresetClick("recent_read")}
         >
           <span>Recent Read</span>
+          {stats && stats.recent_read != null && stats.recent_read > 0 && (
+            <span className="count">{stats.recent_read}</span>
+          )}
         </button>
         <button
           className={`sidebar-item ${view === "trash" ? "active" : ""}`}

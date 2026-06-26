@@ -135,4 +135,6 @@ export interface Stats {
   by_year: Record<string, number>;
   starred: number;
   unlabeled?: number;
+  recent_added?: number;
+  recent_read?: number;
 }
