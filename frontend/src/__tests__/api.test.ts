@@ -1,0 +1,144 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  fetchPapers,
+  fetchLabels,
+  createLabel,
+  trashPaper,
+  restorePaper,
+} from "../api";
+
+// Mock global fetch
+const mockFetch = vi.fn();
+vi.stubGlobal("fetch", mockFetch);
+
+// Mock window.electronAPI
+Object.defineProperty(window, "electronAPI", {
+  value: { apiUrl: "/api" },
+  writable: true,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("fetchPapers", () => {
+  it("calls /api/papers with no params", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ items: [], total: 0 }),
+    });
+
+    await fetchPapers();
+    expect(mockFetch).toHaveBeenCalledWith("/api/papers");
+  });
+
+  it("passes query params correctly", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ items: [], total: 0 }),
+    });
+
+    await fetchPapers({
+      query: "deep learning",
+      year: "2024",
+      limit: 10,
+      offset: 0,
+    });
+
+    const url = mockFetch.mock.calls[0][0];
+    expect(url).toContain("/api/papers?");
+    expect(url).toContain("query=deep+learning");
+    expect(url).toContain("year=2024");
+    expect(url).toContain("limit=10");
+    expect(url).toContain("offset=0");
+  });
+
+  it("includes label_include_sub only when true", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ items: [], total: 0 }),
+    });
+
+    await fetchPapers({ label: "AI", label_include_sub: true });
+    const url1 = mockFetch.mock.calls[0][0];
+    expect(url1).toContain("label_include_sub=true");
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ items: [], total: 0 }),
+    });
+
+    await fetchPapers({ label: "AI", label_include_sub: false });
+    const url2 = mockFetch.mock.calls[1][0];
+    expect(url2).not.toContain("label_include_sub");
+  });
+
+  it("throws on non-ok response", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+    });
+
+    await expect(fetchPapers()).rejects.toThrow("HTTP 500");
+  });
+});
+
+describe("fetchLabels", () => {
+  it("calls /api/labels and returns parsed data", async () => {
+    const labels = [{ name: "AI", count: 5, color: "blue" }];
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve(labels),
+    });
+
+    const result = await fetchLabels();
+    expect(mockFetch).toHaveBeenCalledWith("/api/labels");
+    expect(result).toEqual(labels);
+  });
+});
+
+describe("createLabel", () => {
+  it("POSTs to /api/labels with correct payload", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve(),
+    });
+
+    await createLabel("AI/Deep Learning");
+    expect(mockFetch).toHaveBeenCalledWith("/api/labels", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "AI/Deep Learning" }),
+    });
+  });
+});
+
+describe("trashPaper", () => {
+  it("POSTs to /api/paper/{key}/trash", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ key: "test-key" }),
+    });
+
+    const result = await trashPaper("test-key");
+    expect(mockFetch).toHaveBeenCalledWith("/api/papers/test-key/trash", {
+      method: "POST",
+    });
+    expect(result).toEqual({ key: "test-key" });
+  });
+});
+
+describe("restorePaper", () => {
+  it("POSTs to /api/paper/{key}/restore", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ key: "test-key" }),
+    });
+
+    const result = await restorePaper("test-key");
+    expect(mockFetch).toHaveBeenCalledWith("/api/trash/test-key/restore", {
+      method: "POST",
+    });
+    expect(result).toEqual({ key: "test-key" });
+  });
+});
