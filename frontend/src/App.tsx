@@ -48,77 +48,24 @@ import LabelSearchDialog from "./components/LabelSearchDialog";
 import BatchProjectSelect from "./components/BatchProjectSelect";
 import ProjectBanner from "./components/ProjectBanner";
 import ProjectChatPanel from "./components/ProjectChatPanel";
+import {
+  loadTheme,
+  applyTheme,
+  THEME_LABELS,
+  THEME_ICONS,
+  THEME_OPTIONS,
+  loadNumber,
+  loadOpenTabs,
+  saveOpenTabs,
+} from "./appUtils";
+import type { Theme } from "./appUtils";
+import FilterChip from "./components/FilterChip";
 import "./App.css";
-
-/* ── Active filter chip component ───────────────────────────── */
-
-interface FilterChipProps {
-  label: string;
-  onRemove: () => void;
-}
-
-function FilterChip({ label, onRemove }: FilterChipProps) {
-  return (
-    <span className="filter-chip">
-      <span>{label}</span>
-      <button
-        className="filter-chip-remove"
-        onClick={onRemove}
-        title={`Remove filter: ${label}`}
-      >
-        &times;
-      </button>
-    </span>
-  );
-}
 
 const MIN_SIDEBAR = 140;
 const MAX_SIDEBAR = 400;
 
 const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
-const LS_KEY_OPEN_TABS = "paper-vault:openTabs";
-const LS_KEY_THEME = "paper-vault:theme";
-
-/* ── Theme helpers ──────────────────────────────────────────────── */
-type Theme = "light" | "dark" | "system";
-
-function loadTheme(): Theme {
-  try {
-    const v = localStorage.getItem(LS_KEY_THEME);
-    if (v === "light" || v === "dark" || v === "system") return v;
-  } catch {}
-  return "system";
-}
-
-function applyTheme(theme: Theme) {
-  const root = document.documentElement;
-  if (theme === "dark") {
-    root.setAttribute("data-theme", "dark");
-  } else if (theme === "light") {
-    root.setAttribute("data-theme", "light");
-  } else {
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)",
-    ).matches;
-    root.setAttribute("data-theme", prefersDark ? "dark" : "light");
-  }
-}
-
-const THEME_LABELS: Record<Theme, string> = {
-  system: "System theme",
-  light: "Light mode",
-  dark: "Dark mode",
-};
-
-const THEME_ICONS: Record<Theme, string> = {
-  system:
-    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
-  light:
-    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
-  dark: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
-};
-
-const THEME_OPTIONS: Theme[] = ["system", "light", "dark"];
 
 interface OpenTabInfo {
   key: string;
@@ -126,32 +73,6 @@ interface OpenTabInfo {
   /** Cached paper object, set when the tab is opened so PaperDetail has
    *  data even if the paper is not yet indexed or outside the first 2000. */
   paper?: Paper;
-}
-
-function loadNumber(key: string, fallback: number): number {
-  try {
-    const v = localStorage.getItem(key);
-    return v !== null ? Number(v) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function loadOpenTabs(): OpenTabInfo[] {
-  try {
-    const v = localStorage.getItem(LS_KEY_OPEN_TABS);
-    return v ? JSON.parse(v) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveOpenTabs(tabs: OpenTabInfo[]) {
-  try {
-    localStorage.setItem(LS_KEY_OPEN_TABS, JSON.stringify(tabs));
-  } catch {
-    // ignore
-  }
 }
 
 /* ── Initialise state from URL hash ─────────────────────────────── */
@@ -316,7 +237,7 @@ export default function App() {
 
   /* ── Tab management ───────────────────────────────────────────── */
   const [openTabs, setOpenTabs] = useState<OpenTabInfo[]>(() => {
-    const saved = loadOpenTabs();
+    const saved = loadOpenTabs() as OpenTabInfo[];
     return saved;
   });
   const [activeTabId, setActiveTabId] = useState<string>(
@@ -566,7 +487,7 @@ export default function App() {
   useEffect(() => {
     applyTheme(theme);
     try {
-      localStorage.setItem(LS_KEY_THEME, theme);
+      localStorage.setItem("paper-vault:theme", theme);
     } catch {}
   }, [theme]);
 

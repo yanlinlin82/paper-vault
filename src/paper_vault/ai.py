@@ -118,7 +118,8 @@ def translate_text(text: str, *, target_lang: str = "Chinese") -> str:
         {
             "role": "system",
             "content": (
-                f"You are a translation assistant. Translate the following text into {target_lang}. "
+                "You are a translation assistant. "
+                f"Translate the following text into {target_lang}. "
                 f"Respond with ONLY the translated text, no explanations or notes."
             ),
         },
