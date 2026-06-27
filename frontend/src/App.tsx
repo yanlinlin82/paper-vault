@@ -216,6 +216,9 @@ export default function App() {
   const [paperSidebarWidth, setPaperSidebarWidth] = useState(() =>
     loadNumber("paper-vault:paperSidebarWidth", 380),
   );
+  const lastPaperSidebarWidth = useRef(
+    loadNumber("paper-vault:lastPaperSidebarWidth", 380),
+  );
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showCreateLabel, setShowCreateLabel] = useState(false);
@@ -826,6 +829,21 @@ export default function App() {
       const next = w - delta;
       const maxW = Math.round(window.innerWidth * 0.5);
       return Math.max(300, Math.min(next, maxW));
+    });
+  }, []);
+
+  const handlePaperSidebarToggle = useCallback(() => {
+    setPaperSidebarWidth((w) => {
+      if (w > 0) {
+        lastPaperSidebarWidth.current = w;
+        localStorage.setItem("paper-vault:lastPaperSidebarWidth", String(w));
+        return 0;
+      }
+      const restoreWidth = lastPaperSidebarWidth.current;
+      return Math.max(
+        300,
+        Math.min(restoreWidth, Math.round(window.innerWidth * 0.5)),
+      );
     });
   }, []);
 
@@ -2760,6 +2778,7 @@ export default function App() {
                     ? {
                         sidebarWidth: paperSidebarWidth,
                         onSidebarResize: handlePaperSidebarResize,
+                        onSidebarToggle: handlePaperSidebarToggle,
                       }
                     : {})}
                 />
