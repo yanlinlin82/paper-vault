@@ -32,17 +32,26 @@ uv run paper-vault list
 ## Lint and test
 
 ```bash
-uv run ruff check src tests
-cd frontend && npx tsc --noEmit && cd ..
-uv run pytest
-```
-
-Or run the combined check script:
-
-```bash
+# Full check: Python lint + TypeScript type-check
 npm run check
-npm run test
+
+# Python backend tests
+npm test
+
+# Frontend unit tests (vitest)
+cd frontend && npm test
+cd frontend && npm run test:watch   # watch mode
+
+# Or run both backends sequentially
+npm run check && npm test && cd frontend && npm test
 ```
+
+### Coverage tracking
+
+See [`docs/test-coverage.md`](test-coverage.md) for:
+- Current frontend/backend/E2E coverage status
+- Detailed module-by-module coverage
+- Remaining work with checkboxes to track progress
 
 ## Project structure
 
