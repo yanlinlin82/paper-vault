@@ -59,6 +59,7 @@ interface Props {
   onClose?: () => void;
   sidebarWidth?: number;
   onSidebarResize?: (delta: number) => void;
+  onSidebarToggle?: () => void;
   initialSidebarTab?: string;
 }
 
@@ -73,6 +74,7 @@ export default function PaperDetail({
   onClose,
   sidebarWidth = 380,
   onSidebarResize,
+  onSidebarToggle,
   initialSidebarTab,
 }: Props) {
   const [dlState, setDlState] = useState<DownloadResult | null>(null);
@@ -1603,7 +1605,12 @@ export default function PaperDetail({
       {/* Main content: left viewer + right sidebar */}
       <div className="paper-tab-body">
         <div className="paper-tab-left">{renderLeftContent()}</div>
-        {onSidebarResize && <ResizableHandle onResize={onSidebarResize} />}
+        {onSidebarResize && (
+          <ResizableHandle
+            onResize={onSidebarResize}
+            onDblClick={onSidebarToggle}
+          />
+        )}
         <div className="paper-tab-sidebar" style={{ width: sidebarWidth }}>
           <Tabs
             tabs={sidebarTabs}
