@@ -92,7 +92,7 @@ Current Playwright E2E covers only basic smoke tests. Add these scenarios:
 - [x] **`PaperList.tsx`**: Extract `ContextMenu` to separate file (`src/components/PaperListContextMenu.tsx`)
 - [x] **`Inbox.tsx`**: Extract `inboxUtils.ts` with `loadStatusFilter`, `saveStatusFilter`, `computePaginationInfo` (17 tests)
 - [x] **`Inbox.tsx`**: Add component-level tests (9 tests)
-- [ ] **Test speed**: Consider `--pool=forks` for vitest if tests slow down with more component tests
+- [x] **Test speed**: Configured `pool: "forks"` in `vitest.config.ts`. Current runtime: ~3.3s for 268 tests across 22 files.
 
 ---
 
