@@ -2282,6 +2282,26 @@ body,
     transform: scale(1.15);
 }
 
+.pdf-popup-color-btn--remove {
+    position: relative;
+    border-color: #ccc;
+    background: #fff;
+}
+
+.pdf-popup-color-btn--remove::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    background: linear-gradient(
+        to top right,
+        transparent 45%,
+        #e00 45%,
+        #e00 55%,
+        transparent 55%
+    );
+    border-radius: 50%;
+}
+
 .pdf-popup-body {
     display: flex;
     flex-direction: column;
@@ -2405,6 +2425,76 @@ body,
 
 .pdf-popup-notes-btn:hover {
     opacity: 0.85;
+}
+
+.pdf-popup-tab-bar {
+    display: flex;
+    gap: 0;
+    margin-bottom: 6px;
+    border-bottom: 1px solid #ddd;
+    align-items: stretch;
+}
+
+.pdf-popup-tab {
+    font-size: 11px;
+    padding: 3px 10px;
+    border: none;
+    background: transparent;
+    color: #888;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition:
+        color 0.1s,
+        border-color 0.1s;
+    font-weight: 500;
+}
+
+.pdf-popup-tab:hover {
+    color: #555;
+}
+
+.pdf-popup-tab--active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+}
+
+.pdf-popup-tab-content {
+    margin-bottom: 6px;
+}
+
+.pdf-popup-pin-btn {
+    font-size: 13px;
+    padding: 1px 4px;
+    border: none;
+    background: transparent;
+    color: #999;
+    cursor: pointer;
+    border-radius: 3px;
+    transition:
+        color 0.1s,
+        background 0.1s;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.pdf-popup-pin-btn:hover {
+    color: var(--accent);
+    background: #f0f0f0;
+}
+
+.pdf-popup-pin-btn--active {
+    color: var(--accent);
+}
+
+.pdf-popup--pinned {
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+    cursor: grab;
+    user-select: none;
+}
+
+.pdf-popup--pinned:active {
+    cursor: grabbing;
 }
 
 .pdf-highlight-overlay {
