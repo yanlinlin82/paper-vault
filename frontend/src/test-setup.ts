@@ -5,3 +5,6 @@ Object.defineProperty(window, "electronAPI", {
   value: { apiUrl: "/api" },
   writable: true,
 });
+
+// Polyfill scrollIntoView for JSDOM (used in LabelSearchDialog)
+Element.prototype.scrollIntoView = vi.fn();

@@ -48,7 +48,7 @@ describe("EditLabelDialog", () => {
 
   it("calls onClose when clicking overlay", () => {
     const onClose = vi.fn();
-    render(
+    const { container } = render(
       <EditLabelDialog
         label={mockLabel}
         allLabels={allLabels}
@@ -58,7 +58,9 @@ describe("EditLabelDialog", () => {
     );
 
     // Click the dialog overlay (not the inner dialog)
-    fireEvent.click(screen.getByClassName("dialog-overlay"));
+    const overlay = container.querySelector(".dialog-overlay");
+    expect(overlay).toBeInTheDocument();
+    fireEvent.click(overlay!);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
