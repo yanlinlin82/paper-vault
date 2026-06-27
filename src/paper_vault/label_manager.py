@@ -244,13 +244,13 @@ class LabelManager:
 
         # Build new labels list
         renamed = {o: n for o, n in to_rename}
-        new_labels = [renamed.get(l, l) for l in labels]
+        new_labels = [renamed.get(lab, lab) for lab in labels]
         data["labels"] = sorted(new_labels, key=str.lower)
 
         # Update paper-label associations
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         for key in list(paper_labels):
-            paper_labels[key] = [renamed.get(l, l) for l in paper_labels[key]]
+            paper_labels[key] = [renamed.get(lab, lab) for lab in paper_labels[key]]
 
         # Update color mapping
         label_colors: dict[str, str] = data.get("label_colors", {})
@@ -274,9 +274,9 @@ class LabelManager:
 
         # Collect this label and all sub-labels
         prefix = name + "/"
-        to_delete = {name} | {l for l in labels if l.startswith(prefix)}
+        to_delete = {name} | {lab for lab in labels if lab.startswith(prefix)}
 
-        remaining = [l for l in labels if l not in to_delete]
+        remaining = [lab for lab in labels if lab not in to_delete]
         data["labels"] = sorted(remaining)
 
         # Remove the deleted labels from all paper associations
@@ -284,7 +284,7 @@ class LabelManager:
         affected_keys: list[str] = []
         for key in list(paper_labels):
             original = paper_labels[key]
-            filtered = [l for l in original if l not in to_delete]
+            filtered = [lab for lab in original if lab not in to_delete]
             if len(filtered) != len(original):
                 affected_keys.append(key)
             if filtered:

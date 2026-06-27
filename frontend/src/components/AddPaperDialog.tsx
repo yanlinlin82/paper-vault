@@ -151,6 +151,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           raw_bib: rawBib,
           files: [],
           labels: [],
+          projects: [],
         };
         setPreview(fallbackPreview);
         setIsFallback(true);
@@ -176,6 +177,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           raw_bib: rawBib,
           files: [],
           labels: [],
+          projects: [],
           url_fallback: true,
           url_suggestion: result.url_suggestion,
         };
@@ -237,6 +239,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         raw_bib: rawBib,
         files: [],
         labels: [],
+        projects: [],
       };
       setPreview(extractedPreview);
       setError("");
@@ -267,6 +270,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
       raw_bib: rawBib,
       files: [],
       labels: [],
+      projects: [],
     };
     setPreview(fallbackPreview);
     setError("");
