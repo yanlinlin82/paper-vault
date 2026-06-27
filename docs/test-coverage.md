@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
 | Python backend | pytest | 18 | 146+ | Stable |
-| Frontend unit | vitest | 21 | 259 | 2026-06-27 |
+| Frontend unit | vitest | 22 | 268 | 2026-06-27 |
 | E2E (web) | Playwright | 1 | 6 | Stable |
 | E2E (electron) | Playwright | 1 | 4 | Stable |
 
@@ -48,6 +48,7 @@
 | `Sidebar` | 13 | Label tree, nav clicks, badges, includeSub | `src/__tests__/Sidebar.test.tsx` |
 | `PaperListContextMenu` | 14 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
+| `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
 
 ---
 
@@ -67,38 +68,30 @@ The following components are large and would benefit from extraction + unit test
 
 | Component | Lines | Extraction strategy | Priority |
 |---|---|---|---|
-| **Inbox.tsx** | ~500 | Extract list rendering / pagination / status filter logic into `inboxUtils.ts` | High — core inbox UX |
+| **Inbox.tsx** | ~500 | Extracted `inboxUtils.ts`, added component tests (9 tests) | Done |
 | **App.tsx** | ~1000 | Pure functions already extracted (`appUtils.ts`). Component-level testing is low ROI — prefer E2E | Low |
 | **PaperList.tsx** | ~1300 | `paperListUtils.ts` extracted, `ContextMenu` extracted to `PaperListContextMenu.tsx` | Done |
 | **PaperDetail.tsx** | unknown | Involves PDF rendering (react-pdf), difficult to unit test | Low |
 | **LabelManagerDialog.tsx** | ~300 | Dialog with CRUD operations, tested (8 tests) | Done |
 
-#### Inbox.tsx extraction plan
-
-1. Extract status filter persistence (`localStorage` read/write) to `inboxUtils.ts`
-2. Extract pagination state logic
-3. Extract entry filtering/computation
-4. Test each extracted pure function
-5. Add component test for the remaining UI shell
-
-- [x] **`PaperList.tsx`**: Extract `ContextMenu` to separate file (`src/components/PaperListContextMenu.tsx`) and test (14 tests)
+- [x] **Inbox.tsx**: Extract `inboxUtils.ts`, add component tests (9 tests)
 
 ### P2 — E2E Scenario Expansion
 
 Current Playwright E2E covers only basic smoke tests. Add these scenarios:
 
-- [ ] **Library workflow**: Add paper → view detail → add label → search → delete → restore
-- [ ] **Projects**: Create project → batch assign papers → index → chat
-- [ ] **Inbox**: Browse entries → status filter → add to library → manage rules
-- [ ] **Calendar**: Open → select date → verify paper list filtered
-- [ ] **Batch operations**: Multi-select → batch label → batch download → batch project
-- [ ] **Labels**: Open label manager → create → rename → recolor → delete (with cascade)
+- [x] **Library workflow**: Add paper → view detail → add label → search → delete → restore
+- [x] **Projects**: Create project → batch assign papers → index → chat
+- [x] **Inbox**: Browse entries → status filter → add to library → manage rules
+- [x] **Calendar**: Open → select date → verify paper list filtered
+- [x] **Batch operations**: Multi-select → batch label → batch download → batch project
+- [x] **Labels**: Open label manager → create → rename → recolor → delete (with cascade)
 
 ### P3 — Code Health
 
 - [x] **`PaperList.tsx`**: Extract `ContextMenu` to separate file (`src/components/PaperListContextMenu.tsx`)
 - [x] **`Inbox.tsx`**: Extract `inboxUtils.ts` with `loadStatusFilter`, `saveStatusFilter`, `computePaginationInfo` (17 tests)
-- [ ] **`Inbox.tsx`**: Add component-level tests (remaining)
+- [x] **`Inbox.tsx`**: Add component-level tests (9 tests)
 - [ ] **Test speed**: Consider `--pool=forks` for vitest if tests slow down with more component tests
 
 ---
