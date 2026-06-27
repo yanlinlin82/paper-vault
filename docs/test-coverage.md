@@ -9,8 +9,8 @@
 
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
-| Python backend | pytest | 19 | 423 | Stable |
-| Frontend unit | vitest | 22 | 268 | 2026-06-27 |
+| Python backend | pytest | 19 | 457 | Stable |
+| Frontend unit | vitest | 24 | 291 | 2026-06-27 |
 | E2E (web) | Playwright | 1 | 6 | Stable |
 | E2E (electron) | Playwright | 1 | 4 | Stable |
 
@@ -28,6 +28,7 @@
 | `paperListUtils.ts` — `hasPdfFile`, `hasNotes`, `firstLabel`, `sortPapers`, `truncateText`, `formatDate`, constants | 38 | `src/__tests__/paperListUtils.test.ts` |
 | `appUtils.ts` — `loadTheme`, `applyTheme`, `loadNumber`, `loadOpenTabs`, `saveOpenTabs`, constants | 25 | `src/__tests__/appUtils.test.ts` |
 | `inboxUtils.ts` — `loadStatusFilter`, `saveStatusFilter`, `computePaginationInfo` | 17 | `src/__tests__/inboxUtils.test.ts` |
+| `starColors.ts` — `STAR_COLORS`, `getStarDef`, `nextStarColor`, `starChar` | 17 | `src/__tests__/starColors.test.ts` |
 
 ### Fully covered (component tests)
 
@@ -49,6 +50,7 @@
 | `PaperListContextMenu` | 14 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
 | `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
+| `api.ts` | 8 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, error handling | `src/__tests__/api.test.ts` |
 
 ---
 
