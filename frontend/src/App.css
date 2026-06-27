@@ -2539,6 +2539,73 @@ body,
     text-align: center;
 }
 
+/* ===== PDF Search ===== */
+.pdf-search-toggle {
+    display: flex;
+    align-items: center;
+}
+
+.pdf-search-toggle .btn-active {
+    background: var(--accent) !important;
+    color: #fff !important;
+    border-color: var(--accent) !important;
+}
+
+.pdf-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: #444;
+    border-radius: 4px;
+    padding: 2px 6px;
+    white-space: nowrap;
+}
+
+.pdf-search-input {
+    width: 130px;
+    padding: 2px 6px;
+    border: 1px solid #666;
+    border-radius: 3px;
+    font-size: 11px;
+    background: #555;
+    color: #eee;
+    outline: none;
+}
+
+.pdf-search-input:focus {
+    border-color: var(--accent);
+}
+
+.pdf-search-input::placeholder {
+    color: #888;
+    font-style: italic;
+}
+
+.pdf-search-count {
+    font-size: 10px;
+    color: #aaa;
+    min-width: 36px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Search highlights on text layer */
+.pdf-search-mark {
+    background: #ffee58;
+    color: #222;
+    border-radius: 2px;
+    padding: 0 1px;
+    mix-blend-mode: multiply;
+}
+
+.pdf-search-current {
+    background: #ff9100;
+    color: #fff;
+    border-radius: 2px;
+    padding: 0 1px;
+    mix-blend-mode: normal;
+}
+
 /* ===== Info / BibTeX tab content ===== */
 .detail-info {
     height: 100%;

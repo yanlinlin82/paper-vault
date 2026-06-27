@@ -112,6 +112,16 @@ export default function PdfViewer({
   const [containerWidth, setContainerWidth] = useState(0);
   const [showAnnotations, setShowAnnotations] = useState(true);
 
+  // Search state
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [matchCount, setMatchCount] = useState(0);
+  const [currentMatchIdx, setCurrentMatchIdx] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchMatchDataRef = useRef<
+    { pageNumber: number; rects: AnnotationRect[] }[]
+  >([]);
+
   // Annotation state
   const [store, setStore] = useState<AnnotationStore>({
     formatVersion: 1,
@@ -693,6 +703,217 @@ export default function PdfViewer({
     }
   }, [popup]);
 
+  /* ---- Search ---- */
+  const clearSearchHighlights = useCallback(() => {
+    searchMatchDataRef.current = [];
+    setMatchCount(0);
+    setCurrentMatchIdx(0);
+  }, []);
+
+  const performSearch = useCallback(
+    (query: string) => {
+      // Reset previous data (no DOM modification needed)
+      searchMatchDataRef.current = [];
+
+      if (!query.trim()) {
+        setMatchCount(0);
+        setCurrentMatchIdx(0);
+        return;
+      }
+
+      const lowerQuery = query.toLowerCase();
+      const allData: { pageNumber: number; rects: AnnotationRect[] }[] = [];
+
+      for (const [pageNumber, wrapper] of pageRefs.current) {
+        const textLayer = wrapper.querySelector<HTMLElement>(".textLayer");
+        if (!textLayer) continue;
+
+        // Collect text nodes and build full page text
+        const walker = document.createTreeWalker(
+          textLayer,
+          NodeFilter.SHOW_TEXT,
+          null,
+        );
+        const textNodes: Text[] = [];
+        let n: Text | null;
+        while ((n = walker.nextNode() as Text | null)) {
+          textNodes.push(n);
+        }
+
+        let fullText = "";
+        const offsets: { node: Text; start: number }[] = [];
+        for (const node of textNodes) {
+          offsets.push({ node, start: fullText.length });
+          fullText += node.textContent || "";
+        }
+
+        // Find all matches in the full page text
+        const lowerText = fullText.toLowerCase();
+        let searchPos = 0;
+        const pageMatches: { startIdx: number; endIdx: number }[] = [];
+        while (true) {
+          const idx = lowerText.indexOf(lowerQuery, searchPos);
+          if (idx === -1) break;
+          pageMatches.push({
+            startIdx: idx,
+            endIdx: idx + query.length,
+          });
+          searchPos = idx + query.length;
+        }
+
+        if (pageMatches.length === 0) continue;
+
+        // Reference element for normalising rects (the text layer itself)
+        const refEl = getRefEl(pageNumber);
+        if (!refEl) continue;
+        const refRect = refEl.getBoundingClientRect();
+
+        // Build rects for each match.  Process backwards so the Range
+        // setStart/setEnd always receive nodes whose text content has not
+        // been truncated by surroundContents from a later match.
+        const pageResults: {
+          pageNumber: number;
+          rects: AnnotationRect[];
+        }[] = [];
+
+        for (let r = pageMatches.length - 1; r >= 0; r--) {
+          const { startIdx, endIdx } = pageMatches[r];
+
+          // Resolve start node & offset
+          let startNode: Text | null = null;
+          let startOffset = 0;
+          for (const entry of offsets) {
+            const end = entry.start + (entry.node.textContent?.length || 0);
+            if (entry.start <= startIdx && end > startIdx) {
+              startNode = entry.node;
+              startOffset = startIdx - entry.start;
+              break;
+            }
+          }
+          if (!startNode) continue;
+
+          // Resolve end node & offset
+          let endNode: Text | null = null;
+          let endOffset = 0;
+          for (const entry of offsets) {
+            const end = entry.start + (entry.node.textContent?.length || 0);
+            if (entry.start <= endIdx && end >= endIdx) {
+              endNode = entry.node;
+              endOffset = endIdx - entry.start;
+              break;
+            }
+          }
+          if (!endNode) continue;
+
+          const range = document.createRange();
+          range.setStart(startNode, startOffset);
+          range.setEnd(endNode, endOffset);
+
+          // Get client rects and normalise relative to the text layer
+          const crs = range.getClientRects();
+          const rects: AnnotationRect[] = [];
+          for (let i = 0; i < crs.length; i++) {
+            const cr = crs[i];
+            rects.push({
+              left: (cr.left - refRect.left) / refRect.width,
+              top: (cr.top - refRect.top) / refRect.height,
+              width: cr.width / refRect.width,
+              height: cr.height / refRect.height,
+            });
+          }
+
+          pageResults.push({ pageNumber, rects });
+        }
+
+        pageResults.reverse();
+        allData.push(...pageResults);
+      }
+
+      searchMatchDataRef.current = allData;
+      setMatchCount(allData.length);
+
+      if (allData.length > 0) {
+        setCurrentMatchIdx(0);
+        scrollToMatchPage(allData[0].pageNumber);
+      } else {
+        setCurrentMatchIdx(0);
+      }
+    },
+    [getRefEl],
+  );
+
+  const scrollToMatchPage = useCallback((pageNumber: number) => {
+    const wrapper = pageRefs.current.get(pageNumber);
+    if (wrapper) {
+      wrapper.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, []);
+
+  const goToMatch = useCallback(
+    (idx: number) => {
+      const data = searchMatchDataRef.current;
+      if (data.length === 0) return;
+      const clamped = Math.max(0, Math.min(idx, data.length - 1));
+      setCurrentMatchIdx(clamped);
+      scrollToMatchPage(data[clamped].pageNumber);
+    },
+    [scrollToMatchPage],
+  );
+
+  const nextMatch = useCallback(() => {
+    goToMatch(currentMatchIdx + 1);
+  }, [currentMatchIdx, goToMatch]);
+
+  const prevMatch = useCallback(() => {
+    goToMatch(currentMatchIdx - 1);
+  }, [currentMatchIdx, goToMatch]);
+
+  const handleSearchKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          prevMatch();
+        } else {
+          nextMatch();
+        }
+      }
+      if (e.key === "Escape") {
+        setSearchQuery("");
+        setShowSearch(false);
+        clearSearchHighlights();
+      }
+    },
+    [nextMatch, prevMatch, clearSearchHighlights],
+  );
+
+  /* ---- Keyboard shortcuts ---- */
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "f") {
+        e.preventDefault();
+        setShowSearch((v) => !v);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  /* ---- Focus search input when opened ---- */
+  useEffect(() => {
+    if (showSearch) {
+      // Small delay to let the DOM render the search bar
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    } else {
+      clearSearchHighlights();
+    }
+  }, [showSearch, clearSearchHighlights]);
+
+  /* ---- Re-run search when query or layout changes ---- */
+  useEffect(() => {
+    performSearch(searchQuery);
+  }, [searchQuery, performSearch, numPages, layoutTick, zoom]);
+
   /* ---- Keyboard handlers ---- */
   const handlePopupKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -1098,6 +1319,75 @@ export default function PdfViewer({
         <span className="pdf-filename" title={filename}>
           {filename}
         </span>
+        <div className="pdf-search-toggle">
+          <button
+            className={`btn btn-small ${showSearch ? "btn-active" : ""}`}
+            onClick={() =>
+              setShowSearch((v) => {
+                if (!v) {
+                  setTimeout(() => searchInputRef.current?.focus(), 0);
+                } else {
+                  setSearchQuery("");
+                  clearSearchHighlights();
+                }
+                return !v;
+              })
+            }
+            title="Find in PDF (Ctrl+F)"
+          >
+            🔍
+          </button>
+        </div>
+        {showSearch && (
+          <div className="pdf-search-bar">
+            <input
+              ref={searchInputRef}
+              className="pdf-search-input"
+              type="text"
+              placeholder="Find in PDF…"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentMatchIdx(0);
+              }}
+              onKeyDown={handleSearchKeyDown}
+            />
+            <span className="pdf-search-count">
+              {matchCount > 0
+                ? `${currentMatchIdx + 1} / ${matchCount}`
+                : searchQuery.trim()
+                  ? "0 / 0"
+                  : ""}
+            </span>
+            <button
+              className="btn btn-small"
+              onClick={prevMatch}
+              disabled={matchCount === 0}
+              title="Previous match (Shift+Enter)"
+            >
+              ▲
+            </button>
+            <button
+              className="btn btn-small"
+              onClick={nextMatch}
+              disabled={matchCount === 0}
+              title="Next match (Enter)"
+            >
+              ▼
+            </button>
+            <button
+              className="btn btn-small"
+              onClick={() => {
+                setSearchQuery("");
+                setShowSearch(false);
+                clearSearchHighlights();
+              }}
+              title="Close search (Esc)"
+            >
+              ✕
+            </button>
+          </div>
+        )}
         <div className="pdf-nav">
           <button
             className="btn btn-small"
