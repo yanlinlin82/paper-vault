@@ -12,23 +12,17 @@ import {
 } from "../api";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { computeListNavAction } from "../listNav";
-
-type SortColumn =
-  | "title"
-  | "author"
-  | "year"
-  | "journal"
-  | "added_at"
-  | "deleted_at"
-  | "star"
-  | "pdf"
-  | "notes"
-  | "labels";
-
-interface SortConfig {
-  column: SortColumn;
-  direction: "asc" | "desc";
-}
+import {
+  hasPdfFile,
+  hasNotes,
+  firstLabel,
+  sortPapers,
+  truncateText,
+  formatDate,
+  COLUMNS,
+  STAR_CYCLE_WINDOW,
+} from "../paperListUtils";
+import type { SortColumn, SortConfig } from "../paperListUtils";
 
 interface Props {
   papers: Paper[];
@@ -63,66 +57,6 @@ interface Props {
   onLabelClick?: (label: string, e?: React.MouseEvent) => void;
   /** Current active label filter – hide these labels from badges */
   activeLabelFilter?: string[];
-}
-
-/** Rapid-click window for cycling star colors (ms). */
-const STAR_CYCLE_WINDOW = 1000;
-
-const COLUMNS: { key: SortColumn; label: string; sortable: boolean }[] = [
-  { key: "title", label: "Title", sortable: true },
-  { key: "author", label: "Authors", sortable: true },
-  { key: "year", label: "Year", sortable: true },
-  { key: "journal", label: "Journal", sortable: true },
-  { key: "added_at", label: "Added", sortable: true },
-];
-
-function hasPdfFile(p: Paper): boolean {
-  return p.files.some((a) => a.name.toLowerCase().endsWith(".pdf"));
-}
-
-function hasNotes(p: Paper): boolean {
-  return p.has_notes ?? false;
-}
-
-function firstLabel(p: Paper): string {
-  return p.labels.filter((l) => l !== "starred")[0] || "";
-}
-
-function sortPapers(
-  papers: Paper[],
-  column: SortColumn,
-  direction: "asc" | "desc",
-): Paper[] {
-  return [...papers].sort((a, b) => {
-    const getVal = (p: Paper): string => {
-      switch (column) {
-        case "title":
-          return p.title || "";
-        case "author":
-          return p.author || "";
-        case "year":
-          return p.year || "";
-        case "journal":
-          return p.journal || "";
-        case "added_at":
-          return p.added_at || "";
-        case "deleted_at":
-          return p.deleted_at || "";
-        case "star":
-          return p.star || "";
-        case "pdf":
-          return hasPdfFile(p) ? "1" : "0";
-        case "notes":
-          return hasNotes(p) ? "1" : "0";
-        case "labels":
-          return firstLabel(p);
-      }
-    };
-    const aVal = getVal(a);
-    const bVal = getVal(b);
-    const cmp = aVal.localeCompare(bVal);
-    return direction === "asc" ? cmp : -cmp;
-  });
 }
 
 export default function PaperList({
@@ -1300,11 +1234,6 @@ export default function PaperList({
   );
 }
 
-function truncateText(text: string, maxLen: number): string {
-  if (text.length <= maxLen) return text;
-  return text.slice(0, maxLen) + "...";
-}
-
 /* ── Context menu sub-component ─────────────────────────────── */
 
 interface ContextMenuProps {
@@ -1439,18 +1368,4 @@ function ContextMenu({
       )}
     </div>
   );
-}
-
-function formatDate(iso: string): string {
-  try {
-    const d = new Date(iso);
-    const y = d.getFullYear();
-    const mo = String(d.getMonth() + 1).padStart(2, "0");
-    const da = String(d.getDate()).padStart(2, "0");
-    const h = String(d.getHours()).padStart(2, "0");
-    const mi = String(d.getMinutes()).padStart(2, "0");
-    return `${y}-${mo}-${da} ${h}:${mi}`;
-  } catch {
-    return iso;
-  }
 }
