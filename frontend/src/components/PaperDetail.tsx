@@ -15,12 +15,11 @@ import {
   setStar,
   removeStar,
   fetchConfig,
-  translatePaper,
-  fetchAiData,
   fetchNotes,
   saveNotes,
   updatePaper,
 } from "../api";
+import PaperAbstract from "./PaperAbstract";
 import type { DownloadResult } from "../api";
 import type { LabelInfo, FileInfo } from "../types";
 import { labelColorClass } from "../labelColors";
@@ -60,7 +59,6 @@ interface Props {
   onClose?: () => void;
   sidebarWidth?: number;
   onSidebarResize?: (delta: number) => void;
-  initialLeftTab?: string;
   initialSidebarTab?: string;
 }
 
@@ -75,7 +73,6 @@ export default function PaperDetail({
   onClose,
   sidebarWidth = 380,
   onSidebarResize,
-  initialLeftTab,
   initialSidebarTab,
 }: Props) {
   const [dlState, setDlState] = useState<DownloadResult | null>(null);
@@ -102,14 +99,6 @@ export default function PaperDetail({
   const [editingDescription, setEditingDescription] = useState("");
   const [confirmDeleteAtt, setConfirmDeleteAtt] = useState<string | null>(null);
 
-  /* ---- AI translation state ---- */
-  const [transResult, setTransResult] = useState<{
-    title: string;
-    abstract: string;
-  } | null>(null);
-  const [transLoading, setTransLoading] = useState(false);
-  const [transError, setTransError] = useState("");
-
   /* ---- Notes state ---- */
   const [notesContent, setNotesContent] = useState("");
   const [notesLoading, setNotesLoading] = useState(false);
@@ -122,15 +111,8 @@ export default function PaperDetail({
   const labelPopoverRef = useRef<HTMLDivElement>(null);
   const pathCodeRef = useRef<HTMLElement>(null);
   const lastStarClickRef = useRef<Record<string, number>>({});
-  const [leftTab, setLeftTab] = useState("abstract");
+  const [activeLeftFile, setActiveLeftFile] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState("info");
-  // File tabs opened on the left panel
-  interface FileTab {
-    id: string;
-    label: string;
-    type: "pdf" | "image" | "text" | "other";
-  }
-  const [openFileTabs, setOpenFileTabs] = useState<FileTab[]>([]);
   const [editing, setEditing] = useState(false);
   const [editFields, setEditFields] = useState<Record<string, string>>({});
   const [editSaving, setEditSaving] = useState(false);
@@ -163,28 +145,12 @@ export default function PaperDetail({
     }
   }, [editing, paper?.key]);
 
-  // Reset tabs when paper changes
+  // Reset state when paper changes
   useEffect(() => {
-    setSidebarTab(initialSidebarTab || "info");
-    setOpenFileTabs([]);
-    setLeftTab("abstract");
+    setSidebarTab(initialSidebarTab || "abstract");
+    const bf = getBodyFile(paper?.files);
+    setActiveLeftFile(bf?.name ?? null);
   }, [paper?.key, initialSidebarTab]);
-
-  // Auto-open body PDF as a tab when paper loads
-  useEffect(() => {
-    if (paper) {
-      const bf = getBodyFile(paper.files);
-      if (bf) {
-        const tab = {
-          id: bf.name,
-          label: bf.display_name || bf.name,
-          type: "pdf" as const,
-        };
-        setOpenFileTabs([tab]);
-        setLeftTab(initialLeftTab === "fulltext" ? bf.name : "abstract");
-      }
-    }
-  }, [paper?.key]);
 
   // Load available labels and init pending state when popover opens
   useEffect(() => {
@@ -246,9 +212,6 @@ export default function PaperDetail({
       popupRef.current.close();
     }
     popupRef.current = null;
-    setTransResult(null);
-    setTransLoading(false);
-    setTransError("");
   }, [paper?.key]);
 
   /* ---- label popover: pending-changes model ---- */
@@ -348,13 +311,9 @@ export default function PaperDetail({
       setUploadDisplayName("");
       setUploadDescription("");
 
-      // Auto-open the uploaded file if it is a PDF
+      // Show the uploaded file on the left if it is a PDF
       if (fileName.toLowerCase().endsWith(".pdf")) {
-        setOpenFileTabs((prev) => {
-          if (prev.find((t) => t.id === fileName)) return prev;
-          return [...prev, { id: fileName, label: displayName, type: "pdf" }];
-        });
-        setLeftTab(fileName);
+        setActiveLeftFile(fileName);
       }
     } catch (err: unknown) {
       alert(
@@ -454,40 +413,6 @@ export default function PaperDetail({
     }
   }, [paper, pendingLabels, onRefresh, handleClosePopover]);
 
-  /* ---- AI translate ---- */
-
-  useEffect(() => {
-    if (!paper) return;
-    fetchAiData(paper.key)
-      .then((data) => {
-        const t = data.translate as
-          | { result: { title: string; abstract: string } }
-          | undefined;
-        if (t?.result) {
-          setTransResult(t.result);
-        }
-      })
-      .catch(() => {});
-  }, [paper?.key]);
-
-  const handleTranslate = useCallback(async () => {
-    if (!paper) return;
-    setTransLoading(true);
-    setTransError("");
-    try {
-      const data = await translatePaper({
-        key: paper.key,
-        title: paper.title || "",
-        abstract: paper.abstract || "",
-      });
-      setTransResult(data);
-    } catch (e: unknown) {
-      setTransError(e instanceof Error ? e.message : "Translation failed");
-    } finally {
-      setTransLoading(false);
-    }
-  }, [paper]);
-
   /* ---- Notes load ---- */
   useEffect(() => {
     if (!paper) return;
@@ -536,16 +461,6 @@ export default function PaperDetail({
   /* ---- body file detection (before early return for hooks) ---- */
   const bodyFile = paper ? getBodyFile(paper.files) : undefined;
   const hasPdf = !!bodyFile;
-
-  const handleCloseFileTab = useCallback(
-    (id: string) => {
-      setOpenFileTabs((prev) => prev.filter((t) => t.id !== id));
-      if (leftTab === id) {
-        setLeftTab("abstract");
-      }
-    },
-    [leftTab],
-  );
 
   /* ---- early return for null paper ---- */
   if (!paper) {
@@ -861,121 +776,96 @@ export default function PaperDetail({
     ...extraFields,
   ];
 
-  const summaryContent = (
-    <div className="detail-info">
-      <div className="detail-info-header">
-        <div className="detail-info-title">{paper.title || "(no title)"}</div>
-        {paper.author && (
-          <div className="detail-info-authors">{paper.author}</div>
-        )}
-      </div>
-
-      {paper.abstract && (
-        <div className="detail-section">
-          <div className="detail-section-title">Abstract</div>
-          <div className="detail-abstract">{paper.abstract}</div>
+  const renderMetaFields = () =>
+    metaFields
+      .filter(([, v]) => v)
+      .map(([label, value]) => (
+        <div className="detail-field" key={label}>
+          <span className="field-label">{label}</span>
+          <span className="field-value">
+            {label === "DOI" && value ? (
+              <a
+                href={`https://doi.org/${value}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {value}
+              </a>
+            ) : label === "URL" && value ? (
+              <a href={value} target="_blank" rel="noopener noreferrer">
+                {value}
+              </a>
+            ) : (
+              value
+            )}
+          </span>
         </div>
-      )}
+      ));
 
-      <div className="detail-section">
-        <div className="detail-section-title">
-          Translation (Chinese)
-          {!transResult && !transLoading && (
-            <button className="btn btn-small" onClick={handleTranslate}>
-              Translate
-            </button>
-          )}
-          {transLoading && (
-            <span className="ai-panel-muted">Translating...</span>
-          )}
+  /* ── Left panel content ────────────────────────────────────── */
+  const activeFileTab = activeLeftFile;
+
+  const renderLeftContent = () => {
+    const fileToShow = activeLeftFile || (hasPdf ? bodyFile!.name : null);
+
+    if (!fileToShow) {
+      // No PDF or file selected — show placeholder: Title + Abstract + Translation
+      return (
+        <div className="paper-tab-left-content">
+          <div style={{ overflow: "auto", padding: "16px" }}>
+            <PaperAbstract paper={paper!} />
+          </div>
         </div>
-        {transError && <div className="ai-panel-error">{transError}</div>}
-        {transResult && (
-          <div className="detail-translation">
-            <div className="detail-translate-field">
-              <div className="detail-translate-label">Title</div>
-              <div
-                className="detail-translate-text"
-                dangerouslySetInnerHTML={md(transResult.title)}
-              />
-              <div className="detail-translate-label">Abstract</div>
-              <div
-                className="detail-translate-text"
-                dangerouslySetInnerHTML={md(transResult.abstract)}
-              />
-            </div>
-            <button
-              className="btn btn-small"
-              onClick={handleTranslate}
-              disabled={transLoading}
+      );
+    }
+
+    const ft = getFileType(fileToShow);
+    const className =
+      ft === "pdf"
+        ? "paper-tab-left-content paper-tab-left-content--pdf"
+        : ft === "text"
+          ? "paper-tab-left-content paper-tab-left-content--text"
+          : "paper-tab-left-content";
+
+    return (
+      <div className={className}>
+        {ft === "pdf" ? (
+          <PdfViewer
+            url={fileUrl(paper!.key, fileToShow)}
+            filename={fileToShow}
+            paperKey={paper!.key}
+          />
+        ) : ft === "image" ? (
+          <div className="file-viewer-image">
+            <img
+              src={fileUrl(paper!.key, fileToShow)}
+              alt={fileToShow}
+              className="file-viewer-image-img"
+            />
+          </div>
+        ) : ft === "text" ? (
+          <TextViewer
+            url={fileUrl(paper!.key, fileToShow)}
+            filename={fileToShow}
+          />
+        ) : (
+          <div className="file-viewer-other">
+            <p className="file-viewer-other-text">
+              This file type cannot be previewed.
+            </p>
+            <a
+              href={fileUrl(paper!.key, fileToShow)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary"
             >
-              {transLoading ? "Translating..." : "Re-translate"}
-            </button>
+              Open file
+            </a>
           </div>
         )}
       </div>
-    </div>
-  );
-
-  /* ── Left panel tabs ───────────────────────────────────────── */
-  const activeFileTab = leftTab !== "abstract" ? leftTab : null;
-
-  const leftTabs = [
-    {
-      id: "abstract",
-      label: "Abstract",
-      content: summaryContent,
-      closable: false,
-    },
-    ...openFileTabs.map((ft) => ({
-      id: ft.id,
-      label: ft.label,
-      content: (
-        <div
-          className={
-            ft.type === "pdf"
-              ? "paper-tab-left-content paper-tab-left-content--pdf"
-              : ft.type === "text"
-                ? "paper-tab-left-content paper-tab-left-content--text"
-                : "paper-tab-left-content"
-          }
-        >
-          {ft.type === "pdf" ? (
-            <PdfViewer
-              url={fileUrl(paper!.key, ft.id)}
-              filename={ft.id}
-              paperKey={paper!.key}
-            />
-          ) : ft.type === "image" ? (
-            <div className="file-viewer-image">
-              <img
-                src={fileUrl(paper!.key, ft.id)}
-                alt={ft.label}
-                className="file-viewer-image-img"
-              />
-            </div>
-          ) : ft.type === "text" ? (
-            <TextViewer url={fileUrl(paper!.key, ft.id)} filename={ft.id} />
-          ) : (
-            <div className="file-viewer-other">
-              <p className="file-viewer-other-text">
-                This file type cannot be previewed.
-              </p>
-              <a
-                href={fileUrl(paper!.key, ft.id)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-primary"
-              >
-                Open file
-              </a>
-            </div>
-          )}
-        </div>
-      ),
-      closable: true,
-    })),
-  ];
+    );
+  };
 
   /* ── Sidebar tabs ──────────────────────────────────────────── */
   const infoContent = (
@@ -1155,30 +1045,7 @@ export default function PaperDetail({
             </div>
           </>
         ) : (
-          metaFields
-            .filter(([, v]) => v)
-            .map(([label, value]) => (
-              <div className="detail-field" key={label}>
-                <span className="field-label">{label}</span>
-                <span className="field-value">
-                  {label === "DOI" && value ? (
-                    <a
-                      href={`https://doi.org/${value}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {value}
-                    </a>
-                  ) : label === "URL" && value ? (
-                    <a href={value} target="_blank" rel="noopener noreferrer">
-                      {value}
-                    </a>
-                  ) : (
-                    value
-                  )}
-                </span>
-              </div>
-            ))
+          renderMetaFields()
         )}
       </div>
 
@@ -1304,17 +1171,7 @@ export default function PaperDetail({
                             className="detail-file-link"
                             onClick={(e) => {
                               e.preventDefault();
-                              const tab = {
-                                id: a.name,
-                                label: a.display_name || a.name,
-                                type: getFileType(a.name),
-                              };
-                              setOpenFileTabs((prev) => {
-                                if (prev.find((t) => t.id === a.name))
-                                  return prev;
-                                return [...prev, tab];
-                              });
-                              setLeftTab(a.name);
+                              setActiveLeftFile(a.name);
                             }}
                           >
                             <span className="detail-file-name">
@@ -1362,6 +1219,15 @@ export default function PaperDetail({
                         onClick={() => handleShowFile(a.name)}
                       >
                         Show file
+                      </button>
+                      <button
+                        className="btn btn-small"
+                        title="Open in new tab"
+                        onClick={() =>
+                          window.open(fileUrl(paper!.key, a.name), "_blank")
+                        }
+                      >
+                        Open
                       </button>
                       {a.name.toLowerCase().endsWith(".pdf") && index !== 0 && (
                         <button
@@ -1620,6 +1486,11 @@ export default function PaperDetail({
   );
 
   const sidebarTabs = [
+    {
+      id: "abstract",
+      label: "Abstract",
+      content: <PaperAbstract paper={paper} />,
+    },
     { id: "info", label: "Info", content: infoContent },
     { id: "edit", label: "Edit", content: editContent },
     { id: "files", label: "Files", content: filesContent },
@@ -1729,17 +1600,9 @@ export default function PaperDetail({
 
       {uploadDialog}
 
-      {/* Main content: left tabs + right sidebar */}
+      {/* Main content: left viewer + right sidebar */}
       <div className="paper-tab-body">
-        <div className="paper-tab-left">
-          <Tabs
-            tabs={leftTabs}
-            activeTab={leftTab}
-            onTabChange={setLeftTab}
-            onClose={handleCloseFileTab}
-            keepMounted
-          />
-        </div>
+        <div className="paper-tab-left">{renderLeftContent()}</div>
         {onSidebarResize && <ResizableHandle onResize={onSidebarResize} />}
         <div className="paper-tab-sidebar" style={{ width: sidebarWidth }}>
           <Tabs
