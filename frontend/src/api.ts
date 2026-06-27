@@ -659,6 +659,22 @@ export async function translatePaper(data: {
   return res.json();
 }
 
+export async function translateText(data: {
+  text: string;
+  target_lang?: string;
+}): Promise<{ translated_text: string }> {
+  const res = await fetch(`${BASE}/ai/translate-text`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function summarizePaper(data: {
   key: string;
   title: string;
@@ -721,6 +737,55 @@ export async function fetchAiData(
   const res = await fetch(`${BASE}/ai/data/${encodeURIComponent(key)}`);
   if (!res.ok) return {};
   return res.json();
+}
+
+export async function savePdfNote(data: {
+  key: string;
+  pageNumber: number;
+  selectedText: string;
+  translatedText: string;
+}): Promise<{ id: string }> {
+  const res = await fetch(`${BASE}/ai/pdf-note`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function deletePdfNote(data: {
+  key: string;
+  noteId: string;
+}): Promise<void> {
+  const res = await fetch(`${BASE}/ai/pdf-note/delete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function updatePdfNote(data: {
+  key: string;
+  noteId: string;
+  translatedText: string;
+}): Promise<void> {
+  const res = await fetch(`${BASE}/ai/pdf-note/update`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
 }
 
 /* ===== Notes API ===== */

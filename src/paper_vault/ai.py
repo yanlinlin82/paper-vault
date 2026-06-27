@@ -112,6 +112,24 @@ def check_config() -> dict:
         return {"configured": False, "source": None, "error": str(exc)}
 
 
+def translate_text(text: str, *, target_lang: str = "Chinese") -> str:
+    """Translate arbitrary text to the target language."""
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                f"You are a translation assistant. Translate the following text into {target_lang}. "
+                f"Respond with ONLY the translated text, no explanations or notes."
+            ),
+        },
+        {
+            "role": "user",
+            "content": text,
+        },
+    ]
+    return _call_deepseek(messages, temperature=0.1)
+
+
 def translate_title_abstract(
     title: str,
     abstract: str,
