@@ -291,19 +291,13 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
 
       const selectedText = sel.toString().trim();
 
-      // Compute the average position for the popup
-      const avgX =
-        rawRects.reduce((s, r) => s + r.left + r.width / 2, 0) /
-        rawRects.length;
-      const minY = Math.min(...rawRects.map((r) => r.top));
-
       setSelectedColor(ANNOTATION_COLORS[0]);
       setNoteText("");
       setPopup({
         mode: "new-highlight",
         pageNumber,
-        x: avgX,
-        y: minY - 8,
+        x: e.clientX,
+        y: e.clientY,
         rawRects,
         selectedText,
       });
@@ -367,6 +361,29 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     addAnnotation,
     closePopup,
   ]);
+
+  /* ---- Create highlight directly with a chosen color (no extra click) ---- */
+  const confirmHighlightWithColor = useCallback(
+    (color: string) => {
+      if (!popup || popup.mode !== "new-highlight" || !popup.rawRects) return;
+      const rects = normalizeRects(popup.rawRects, popup.pageNumber);
+      if (rects.length === 0) return;
+      const ann: TextHighlight = {
+        id: uid(),
+        type: "highlight",
+        pageNumber: popup.pageNumber,
+        rects,
+        text: popup.selectedText || "",
+        color,
+        note: noteText || undefined,
+        created: nowISO(),
+        updated: nowISO(),
+      };
+      addAnnotation(ann);
+      closePopup();
+    },
+    [popup, normalizeRects, noteText, addAnnotation, closePopup],
+  );
 
   /* ---- Confirm new free annotation ---- */
   const confirmFree = useCallback(() => {
@@ -954,7 +971,13 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
                   key={c}
                   className={`pdf-popup-color-btn ${selectedColor === c ? "selected" : ""}`}
                   style={{ backgroundColor: c }}
-                  onClick={() => setSelectedColor(c)}
+                  onClick={() => {
+                    if (popup.mode === "new-highlight") {
+                      confirmHighlightWithColor(c);
+                    } else {
+                      setSelectedColor(c);
+                    }
+                  }}
                   title={c}
                 />
               ))}
