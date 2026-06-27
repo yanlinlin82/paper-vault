@@ -87,6 +87,14 @@ export interface AnnotationStore {
   annotations: Annotation[];
 }
 
+export interface PdfNote {
+  id: string;
+  pageNumber: number;
+  selectedText: string;
+  translatedText: string;
+  createdAt: string;
+}
+
 export interface LabelInfo {
   name: string;
   count: number;

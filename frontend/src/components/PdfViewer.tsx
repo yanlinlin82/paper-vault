@@ -18,8 +18,9 @@ import type {
   TextHighlight,
   FreeAnnotation,
   AnnotationRect,
+  PdfNote,
 } from "../types";
-import { fetchAnnotations, saveAnnotations } from "../api";
+import { fetchAnnotations, saveAnnotations, translateText } from "../api";
 
 // Use the worker file from the public directory.
 // In dev mode Vite serves public/ at the root; in production it is
@@ -30,6 +31,16 @@ interface Props {
   url: string;
   filename: string;
   paperKey: string;
+  onSaveNote?: (
+    note: {
+      pageNumber: number;
+      selectedText: string;
+      translatedText: string;
+    },
+    switchTab?: boolean,
+  ) => void;
+  selectTarget?: { pageNumber: number; text: string } | null;
+  pdfNotes?: PdfNote[];
 }
 
 const ANNOTATION_COLORS = [
@@ -74,7 +85,14 @@ interface PopupState {
    Component
    ================================================================ */
 
-export default function PdfViewer({ url, filename, paperKey }: Props) {
+export default function PdfViewer({
+  url,
+  filename,
+  paperKey,
+  onSaveNote,
+  selectTarget,
+  pdfNotes,
+}: Props) {
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState("1");
@@ -98,6 +116,8 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
   const [noteText, setNoteText] = useState("");
   const [freeText, setFreeText] = useState("");
   const [selectedColor, setSelectedColor] = useState(ANNOTATION_COLORS[0]);
+  const [translating, setTranslating] = useState(false);
+  const [translation, setTranslation] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -293,6 +313,7 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
 
       setSelectedColor(ANNOTATION_COLORS[0]);
       setNoteText("");
+      setTranslation(null);
       setPopup({
         mode: "new-highlight",
         pageNumber,
@@ -362,6 +383,20 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     closePopup,
   ]);
 
+  /* ---- Translate selected text ---- */
+  const handleTranslate = useCallback(async () => {
+    if (!popup || popup.mode !== "new-highlight" || !popup.selectedText) return;
+    setTranslating(true);
+    try {
+      const result = await translateText({ text: popup.selectedText });
+      setTranslation(result.translated_text);
+    } catch {
+      setTranslation("[Translation failed]");
+    } finally {
+      setTranslating(false);
+    }
+  }, [popup]);
+
   /* ---- Create highlight directly with a chosen color (no extra click) ---- */
   const confirmHighlightWithColor = useCallback(
     (color: string) => {
@@ -375,14 +410,21 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
         rects,
         text: popup.selectedText || "",
         color,
-        note: noteText || undefined,
         created: nowISO(),
         updated: nowISO(),
       };
       addAnnotation(ann);
+      // If translation is available, auto-save as note
+      if (translation && onSaveNote) {
+        onSaveNote({
+          pageNumber: popup.pageNumber,
+          selectedText: popup.selectedText || "",
+          translatedText: translation,
+        });
+      }
       closePopup();
     },
-    [popup, normalizeRects, noteText, addAnnotation, closePopup],
+    [popup, normalizeRects, addAnnotation, translation, onSaveNote, closePopup],
   );
 
   /* ---- Confirm new free annotation ---- */
@@ -670,6 +712,89 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
     setPageInput("1");
   }, [url]);
 
+  /* ---- Jump to page and select text (from external note click) ---- */
+  useEffect(() => {
+    if (!selectTarget) return;
+    goToPage(selectTarget.pageNumber);
+    const timer = setTimeout(() => {
+      selectTextOnPage(selectTarget.pageNumber, selectTarget.text);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [selectTarget, goToPage]);
+
+  /* ---- Select text on a page by content ---- */
+  const selectTextOnPage = useCallback((pageNumber: number, text: string) => {
+    const pageEl = pageRefs.current.get(pageNumber);
+    if (!pageEl) return;
+    const textLayer = pageEl.querySelector<HTMLElement>(".textLayer");
+    if (!textLayer) return;
+
+    // Collect all text nodes and build full text
+    const walker = document.createTreeWalker(
+      textLayer,
+      NodeFilter.SHOW_TEXT,
+      null,
+    );
+    const textNodes: Node[] = [];
+    let node = walker.nextNode();
+    while (node) {
+      textNodes.push(node);
+      node = walker.nextNode();
+    }
+
+    let fullText = "";
+    const offsets: { node: Node; start: number }[] = [];
+    for (const n of textNodes) {
+      offsets.push({ node: n, start: fullText.length });
+      fullText += n.textContent || "";
+    }
+
+    const idx = fullText.indexOf(text);
+    if (idx === -1) return;
+
+    // Find start node
+    let startNode: Node | null = null;
+    let startOffset = 0;
+    for (const entry of offsets) {
+      const end = entry.start + (entry.node.textContent?.length || 0);
+      if (entry.start <= idx && end > idx) {
+        startNode = entry.node;
+        startOffset = idx - entry.start;
+        break;
+      }
+    }
+    if (!startNode) return;
+
+    // Find end node
+    const endIdx = idx + text.length;
+    let endNode: Node | null = null;
+    let endOffset = 0;
+    for (const entry of offsets) {
+      const end = entry.start + (entry.node.textContent?.length || 0);
+      if (entry.start <= endIdx && end >= endIdx) {
+        endNode = entry.node;
+        endOffset = endIdx - entry.start;
+        break;
+      }
+    }
+    if (!endNode) return;
+
+    const range = document.createRange();
+    range.setStart(startNode, startOffset);
+    range.setEnd(endNode, endOffset);
+
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+
+    // Scroll the selected text into view
+    const textEl =
+      startNode.nodeType === Node.TEXT_NODE
+        ? startNode.parentElement
+        : (startNode as Element);
+    textEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, []);
+
   /* ---- Zoom / Rotate ---- */
   const zoomIn = () => setZoom((z) => Math.min(z + 0.25, 4.0));
   const zoomOut = () => setZoom((z) => Math.max(z - 0.25, 0.25));
@@ -955,11 +1080,17 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
         >
           <div
             ref={popupRef}
-            className="pdf-popup"
+            className={`pdf-popup${translation ? " pdf-popup--wide" : ""}`}
             style={{
               position: "fixed",
-              left: Math.max(8, Math.min(popup.x, window.innerWidth - 280)),
-              top: Math.max(8, popup.y - 220),
+              left: Math.max(
+                8,
+                Math.min(
+                  popup.x,
+                  window.innerWidth - (translation ? 400 : 280),
+                ),
+              ),
+              top: Math.max(8, popup.y - 100),
               zIndex: 1000,
             }}
             onClick={(e) => e.stopPropagation()}
@@ -986,30 +1117,40 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
             {/* New highlight */}
             {popup.mode === "new-highlight" && (
               <div className="pdf-popup-body">
-                {popup.selectedText && (
-                  <div className="pdf-popup-text-preview">
-                    "{popup.selectedText.slice(0, 120)}
-                    {popup.selectedText.length > 120 ? "..." : ""}"
-                  </div>
-                )}
-                <textarea
-                  ref={noteInputRef}
-                  className="pdf-popup-textarea"
-                  placeholder="Add a note (optional)..."
-                  value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  rows={2}
-                />
-                <div className="pdf-popup-actions">
-                  <button className="btn btn-small" onClick={closePopup}>
-                    Cancel
-                  </button>
-                  <button
-                    className="btn btn-primary btn-small"
-                    onClick={confirmHighlight}
-                  >
-                    Highlight
-                  </button>
+                <div className="pdf-popup-translate">
+                  {!translation && (
+                    <button
+                      className={`pdf-popup-translate-btn${translating ? " pdf-popup-translate-btn--loading" : ""}`}
+                      onClick={handleTranslate}
+                      disabled={translating}
+                    >
+                      {translating
+                        ? "Translating"
+                        : "Translate \u2192 \u4e2d\u6587"}
+                    </button>
+                  )}
+                  {translation && (
+                    <div className="pdf-popup-translate-result">
+                      {translation}
+                    </div>
+                  )}
+                  {translation && onSaveNote && (
+                    <button
+                      className="pdf-popup-notes-btn"
+                      onClick={() =>
+                        onSaveNote(
+                          {
+                            pageNumber: popup.pageNumber,
+                            selectedText: popup.selectedText || "",
+                            translatedText: translation,
+                          },
+                          true,
+                        )
+                      }
+                    >
+                      + Add as notes
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -1057,6 +1198,25 @@ export default function PdfViewer({ url, filename, paperKey }: Props) {
                   onChange={(e) => setNoteText(e.target.value)}
                   rows={2}
                 />
+                {pdfNotes &&
+                  popup.selectedText &&
+                  (() => {
+                    const linked = pdfNotes.find(
+                      (n) =>
+                        n.pageNumber === popup.pageNumber &&
+                        n.selectedText === popup.selectedText,
+                    );
+                    return linked ? (
+                      <div className="pdf-popup-translate">
+                        <div
+                          className="pdf-popup-translate-result"
+                          style={{ marginTop: 0 }}
+                        >
+                          {linked.translatedText}
+                        </div>
+                      </div>
+                    ) : null;
+                  })()}
                 <div className="pdf-popup-actions">
                   <button
                     className="btn btn-danger btn-small"

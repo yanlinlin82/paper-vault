@@ -21,7 +21,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from paper_vault import __version__
-from paper_vault.ai import chat_about_paper, summarize_paper, translate_title_abstract
+from paper_vault.ai import (
+    chat_about_paper,
+    summarize_paper,
+    translate_text,
+    translate_title_abstract,
+)
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf
@@ -1306,6 +1311,17 @@ class BatchTranslateRequest(BaseModel):
     target_lang: str = "zh"
 
 
+class TranslateTextRequest(BaseModel):
+    text: str
+    target_lang: str = "Chinese"
+
+
+@app.post("/api/ai/translate-text")
+def ai_translate_text(req: TranslateTextRequest):
+    result = translate_text(text=req.text, target_lang=req.target_lang)
+    return {"translated_text": result}
+
+
 @app.post("/api/ai/translate-batch")
 def ai_translate_batch(req: BatchTranslateRequest):
     repo = get_repo()
@@ -1363,6 +1379,64 @@ def ai_chat(req: ChatRequest):
 def ai_data(key: str):
     repo = get_repo()
     return repo.load_ai_data(key)
+
+
+class PdfNoteRequest(BaseModel):
+    key: str
+    pageNumber: int
+    selectedText: str
+    translatedText: str
+
+
+@app.post("/api/ai/pdf-note")
+def ai_pdf_note(req: PdfNoteRequest):
+    repo = get_repo()
+    ai_data = repo.load_ai_data(req.key)
+    notes = ai_data.get("pdfNotes", [])
+    note = {
+        "id": f"pdf_note_{int(time.time() * 1000)}_{len(notes)}",
+        "pageNumber": req.pageNumber,
+        "selectedText": req.selectedText,
+        "translatedText": req.translatedText,
+        "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+    }
+    notes.append(note)
+    repo.save_ai_data(req.key, {"pdfNotes": notes})
+    return note
+
+
+class PdfNoteDeleteRequest(BaseModel):
+    key: str
+    noteId: str
+
+
+@app.post("/api/ai/pdf-note/delete")
+def ai_pdf_note_delete(req: PdfNoteDeleteRequest):
+    repo = get_repo()
+    ai_data = repo.load_ai_data(req.key)
+    notes = ai_data.get("pdfNotes", [])
+    notes = [n for n in notes if n.get("id") != req.noteId]
+    repo.save_ai_data(req.key, {"pdfNotes": notes})
+    return {"status": "ok"}
+
+
+class PdfNoteUpdateRequest(BaseModel):
+    key: str
+    noteId: str
+    translatedText: str
+
+
+@app.post("/api/ai/pdf-note/update")
+def ai_pdf_note_update(req: PdfNoteUpdateRequest):
+    repo = get_repo()
+    ai_data = repo.load_ai_data(req.key)
+    notes = ai_data.get("pdfNotes", [])
+    for n in notes:
+        if n.get("id") == req.noteId:
+            n["translatedText"] = req.translatedText
+            break
+    repo.save_ai_data(req.key, {"pdfNotes": notes})
+    return {"status": "ok"}
 
 
 # ── Reindex ────────────────────────────────────────────────────

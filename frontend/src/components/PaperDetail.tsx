@@ -18,10 +18,14 @@ import {
   fetchNotes,
   saveNotes,
   updatePaper,
+  savePdfNote,
+  deletePdfNote,
+  updatePdfNote,
+  fetchAiData,
 } from "../api";
 import PaperAbstract from "./PaperAbstract";
 import type { DownloadResult } from "../api";
-import type { LabelInfo, FileInfo } from "../types";
+import type { LabelInfo, FileInfo, PdfNote } from "../types";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import AiPanel from "./AiPanel";
@@ -120,6 +124,13 @@ export default function PaperDetail({
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
   const [infoEditing, setInfoEditing] = useState(false);
+  const [pdfNotes, setPdfNotes] = useState<PdfNote[]>([]);
+  const [selectTarget, setSelectTarget] = useState<{
+    pageNumber: number;
+    text: string;
+  } | null>(null);
+  const [editingPdfNoteId, setEditingPdfNoteId] = useState<string | null>(null);
+  const [editingPdfNoteText, setEditingPdfNoteText] = useState("");
 
   // Populate editFields when entering edit mode
   useEffect(() => {
@@ -427,6 +438,46 @@ export default function PaperDetail({
       .catch(() => {})
       .finally(() => setNotesLoading(false));
   }, [paper?.key]);
+
+  /* ---- Load PDF notes ---- */
+  useEffect(() => {
+    if (!paper) return;
+    fetchAiData(paper.key).then((data) => {
+      const notes = (data.pdfNotes as PdfNote[]) || [];
+      setPdfNotes(notes);
+    });
+  }, [paper?.key]);
+
+  const handleSavePdfNote = useCallback(
+    async (
+      note: {
+        pageNumber: number;
+        selectedText: string;
+        translatedText: string;
+      },
+      switchTab?: boolean,
+    ) => {
+      if (!paper) return;
+      try {
+        const saved = await savePdfNote({
+          key: paper.key,
+          pageNumber: note.pageNumber,
+          selectedText: note.selectedText,
+          translatedText: note.translatedText,
+        });
+        // Refresh PDF notes from server
+        const data = await fetchAiData(paper.key);
+        const notes = (data.pdfNotes as PdfNote[]) || [];
+        setPdfNotes(notes);
+        if (switchTab) {
+          setSidebarTab("notes");
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [paper],
+  );
 
   const handleSaveNotes = useCallback(async () => {
     if (!paper) return;
@@ -836,6 +887,9 @@ export default function PaperDetail({
             url={fileUrl(paper!.key, fileToShow)}
             filename={fileToShow}
             paperKey={paper!.key}
+            onSaveNote={handleSavePdfNote}
+            selectTarget={selectTarget}
+            pdfNotes={pdfNotes}
           />
         ) : ft === "image" ? (
           <div className="file-viewer-image">
@@ -1390,6 +1444,116 @@ export default function PaperDetail({
           }}
           placeholder="Write your notes in Markdown..."
         />
+      )}
+      {pdfNotes.length > 0 && (
+        <div className="pdf-notes-section">
+          <div className="pdf-notes-section-title">
+            PDF Notes ({pdfNotes.length})
+          </div>
+          {pdfNotes
+            .slice()
+            .reverse()
+            .map((note: PdfNote) => (
+              <div key={note.id} className="pdf-note-item">
+                <div
+                  className="pdf-note-item-body"
+                  onClick={() =>
+                    setSelectTarget({
+                      pageNumber: note.pageNumber,
+                      text: note.selectedText,
+                    })
+                  }
+                >
+                  <div className="pdf-note-item-header">
+                    <span className="pdf-note-item-page">
+                      Page {note.pageNumber}
+                    </span>
+                  </div>
+                  <div className="pdf-note-item-text">
+                    "{note.selectedText.slice(0, 80)}
+                    {note.selectedText.length > 80 ? "..." : ""}"
+                  </div>
+                  {editingPdfNoteId === note.id ? (
+                    <textarea
+                      className="pdf-note-edit-textarea"
+                      value={editingPdfNoteText}
+                      onChange={(e) => setEditingPdfNoteText(e.target.value)}
+                      rows={3}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  ) : (
+                    <div className="pdf-note-item-trans">
+                      {note.translatedText}
+                    </div>
+                  )}
+                </div>
+                <div className="pdf-note-item-actions">
+                  {editingPdfNoteId === note.id ? (
+                    <>
+                      <button
+                        className="btn btn-small btn-primary"
+                        onClick={async () => {
+                          if (!paper) return;
+                          try {
+                            await updatePdfNote({
+                              key: paper.key,
+                              noteId: note.id,
+                              translatedText: editingPdfNoteText,
+                            });
+                            const data = await fetchAiData(paper.key);
+                            const notes = (data.pdfNotes as PdfNote[]) || [];
+                            setPdfNotes(notes);
+                            setEditingPdfNoteId(null);
+                          } catch {}
+                        }}
+                      >
+                        Save
+                      </button>
+                      <button
+                        className="btn btn-small"
+                        onClick={() => setEditingPdfNoteId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        className="pdf-note-icon-btn"
+                        title="Edit"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingPdfNoteId(note.id);
+                          setEditingPdfNoteText(note.translatedText);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="pdf-note-icon-btn pdf-note-icon-btn--danger"
+                        title="Delete"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          if (!paper) return;
+                          try {
+                            await deletePdfNote({
+                              key: paper.key,
+                              noteId: note.id,
+                            });
+                            const data = await fetchAiData(paper.key);
+                            const notes = (data.pdfNotes as PdfNote[]) || [];
+                            setPdfNotes(notes);
+                          } catch {}
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+        </div>
       )}
     </div>
   );
