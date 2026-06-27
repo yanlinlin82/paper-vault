@@ -75,6 +75,29 @@ def _call_deepseek(
     return choices[0]["message"]["content"].strip()
 
 
+def _extract_json(text: str) -> str | None:
+    """Extract a JSON object from text, stripping markdown code fences if needed."""
+    # Strip markdown code fences (```json ... ```)
+    text = text.strip()
+    if text.startswith("```"):
+        # Remove opening fence
+        first_newline = text.find("\n")
+        if first_newline != -1:
+            text = text[first_newline + 1 :]
+        # Remove closing fence
+        closing = text.rfind("```")
+        if closing != -1:
+            text = text[:closing]
+        text = text.strip()
+
+    # Find the first '{' and last '}'
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return text[start : end + 1]
+    return None
+
+
 # ── Public helpers ────────────────────────────────────────────────
 
 
@@ -114,14 +137,17 @@ def translate_title_abstract(
     raw = _call_deepseek(messages, temperature=0.1)
 
     # Try to parse JSON; fall back to wrapping the raw text
-    try:
-        data = json.loads(raw)
-        return {
-            "title": data.get("title", ""),
-            "abstract": data.get("abstract", ""),
-        }
-    except json.JSONDecodeError:
-        return {"title": "", "abstract": raw}
+    json_str = _extract_json(raw)
+    if json_str:
+        try:
+            data = json.loads(json_str)
+            return {
+                "title": data.get("title", ""),
+                "abstract": data.get("abstract", ""),
+            }
+        except json.JSONDecodeError:
+            pass
+    return {"title": "", "abstract": raw}
 
 
 def summarize_paper(
