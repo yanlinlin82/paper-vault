@@ -1862,7 +1862,15 @@ export default function Inbox({
       {showRulesDialog && (
         <div className="dialog-overlay" onClick={onCloseRulesDialog}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <RulesEditor onBack={onCloseRulesDialog!} />
+            <div className="dialog-header">
+              <h2>Inbox Rules</h2>
+              <button className="dialog-close" onClick={onCloseRulesDialog}>
+                &times;
+              </button>
+            </div>
+            <div className="dialog-body" style={{ padding: 0 }}>
+              <RulesEditor />
+            </div>
           </div>
         </div>
       )}
