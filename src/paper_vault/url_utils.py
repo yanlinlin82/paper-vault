@@ -210,10 +210,15 @@ _PUBLISHER_URL_PATTERNS: dict[str, str] = {
 # Some prefixes (e.g. 10.64898/) are used by both bioRxiv and medRxiv,
 # so we list all candidate URLs for each prefix.
 _DOI_PREFIX_URLS: dict[str, list[str]] = {
-    "10.1101/": ["https://www.biorxiv.org/content/{doi}"],
+    "10.1101/": [
+        "https://www.biorxiv.org/content/{doi}",
+        "https://www.biorxiv.org/cgi/content/abstract/{suffix}",
+    ],
     "10.64898/": [
         "https://www.biorxiv.org/content/{doi}",
+        "https://www.biorxiv.org/cgi/content/abstract/{suffix}",
         "https://www.medrxiv.org/content/{doi}",
+        "https://www.medrxiv.org/cgi/content/abstract/{suffix}",
     ],
 }
 
@@ -246,7 +251,8 @@ def doi_to_article_urls(doi: str) -> list[str]:
             return [template.format(suffix=urllib.request.quote(suffix, safe=""))]
     for prefix, templates in _DOI_PREFIX_URLS.items():
         if doi.startswith(prefix):
-            return [t.format(doi=doi) for t in templates]
+            suffix = doi.split("/", 1)[-1]
+            return [t.format(doi=doi, suffix=suffix) for t in templates]
     return []
 
 

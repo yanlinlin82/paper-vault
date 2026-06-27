@@ -296,18 +296,21 @@ class TestDoiToArticleUrls:
     """DOI → all possible article page URLs."""
 
     def test_biorxiv_1101(self) -> None:
-        """10.1101/ DOIs return only biorxiv.org."""
+        """10.1101/ DOIs return biorxiv.org content + CGI URLs."""
         urls = doi_to_article_urls("10.1101/2023.01.01.522456v1")
         assert urls == [
             "https://www.biorxiv.org/content/10.1101/2023.01.01.522456v1",
+            "https://www.biorxiv.org/cgi/content/abstract/2023.01.01.522456v1",
         ]
 
     def test_biorxiv_64898(self) -> None:
-        """10.64898/ DOIs return both biorxiv.org and medrxiv.org."""
+        """10.64898/ DOIs return biorxiv.org + medrxiv.org content + CGI URLs."""
         urls = doi_to_article_urls("10.64898/2026.05.30.728980v2")
         assert urls == [
             "https://www.biorxiv.org/content/10.64898/2026.05.30.728980v2",
+            "https://www.biorxiv.org/cgi/content/abstract/2026.05.30.728980v2",
             "https://www.medrxiv.org/content/10.64898/2026.05.30.728980v2",
+            "https://www.medrxiv.org/cgi/content/abstract/2026.05.30.728980v2",
         ]
 
     def test_unknown_doi(self) -> None:
