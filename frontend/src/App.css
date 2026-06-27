@@ -2487,14 +2487,40 @@ body,
     color: var(--accent);
 }
 
-.pdf-popup--pinned {
+.pdf-pinned-popup {
+    background: #fff;
+    border-radius: 8px;
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+    padding: 0;
+    width: 320px;
+    max-width: min(90vw, 400px);
+    overflow: hidden;
     cursor: grab;
     user-select: none;
 }
 
-.pdf-popup--pinned:active {
+.pdf-pinned-popup:active {
     cursor: grabbing;
+}
+
+.pdf-pinned-popup .pdf-popup-colors {
+    margin-bottom: 0;
+    padding: 8px 8px 6px;
+    border-bottom: 1px solid #eee;
+}
+
+.pdf-pinned-popup .pdf-popup-tab-bar {
+    padding: 0 8px;
+}
+
+.pdf-pinned-popup-body {
+    padding: 8px;
+    overflow-y: auto;
+    max-height: 300px;
+}
+
+.pdf-pinned-popup-body .pdf-popup-translate-result {
+    margin-top: 0;
 }
 
 .pdf-highlight-overlay {

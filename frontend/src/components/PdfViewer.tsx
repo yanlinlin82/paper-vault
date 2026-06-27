@@ -81,6 +81,16 @@ interface PopupState {
   annotationId?: string;
 }
 
+interface PinnedPopupData {
+  id: string;
+  pageNumber: number;
+  selectedText: string;
+  translatedText: string;
+  x: number;
+  y: number;
+  tab: "original" | "translation";
+}
+
 /* ================================================================
    Component
    ================================================================ */
@@ -135,18 +145,19 @@ export default function PdfViewer({
     new Map(),
   );
   const [layoutTick, setLayoutTick] = useState(0);
-  const [isPinned, setIsPinned] = useState(false);
-  const [popupFixedPos, setPopupFixedPos] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-  const dragState = useRef<{
-    dragging: boolean;
-    startX: number;
-    startY: number;
-    startLeft: number;
-    startTop: number;
-  }>({ dragging: false, startX: 0, startY: 0, startLeft: 0, startTop: 0 });
+  const [pinnedPopups, setPinnedPopups] = useState<PinnedPopupData[]>([]);
+  const dragState = useRef<
+    Record<
+      string,
+      {
+        dragging: boolean;
+        startX: number;
+        startY: number;
+        startLeft: number;
+        startTop: number;
+      }
+    >
+  >({});
 
   // Persistence keys
   const scrollKey = useMemo(
@@ -290,8 +301,8 @@ export default function PdfViewer({
   /* ---- Handle mouseup → selection detection ---- */
   const handleMouseUp = useCallback(
     (e: MouseEvent) => {
-      // Ignore if popup is open and not pinned
-      if (popup && !isPinned) return;
+      // Ignore if a non-pinned popup is open
+      if (popup) return;
 
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.toString().trim()) {
@@ -342,7 +353,7 @@ export default function PdfViewer({
         selectedText,
       });
     },
-    [popup, isPinned, getPageNumberFromEl],
+    [popup, getPageNumberFromEl],
   );
 
   /* ---- Handle double-click → free annotation ---- */
@@ -371,12 +382,11 @@ export default function PdfViewer({
 
   /* ---- Close popup ---- */
   const closePopup = useCallback(() => {
-    if (isPinned) return;
     setPopup(null);
     setTranslation(null);
     setPopupTab("translation");
     window.getSelection()?.removeAllRanges();
-  }, [isPinned]);
+  }, []);
 
   /* ---- Confirm new highlight ---- */
   const confirmHighlight = useCallback(() => {
@@ -571,41 +581,22 @@ export default function PdfViewer({
 
   /* ---- Reset when URL changes ---- */
   useEffect(() => {
-    // Restore saved zoom or default to 1.0
     const savedZoom = localStorage.getItem(zoomKey);
     setZoom(savedZoom ? Number(savedZoom) : 1.0);
     setRotation(0);
     setLoading(true);
     setPopup(null);
-    setIsPinned(false);
-    setPopupFixedPos(null);
     setTranslation(null);
     setPopupTab("translation");
   }, [url, zoomKey]);
 
-  /* ---- Restore pinned popup from localStorage ---- */
+  /* ---- Restore pinned popups from localStorage ---- */
   useEffect(() => {
     if (!pinnedKey) return;
     try {
-      const saved = JSON.parse(localStorage.getItem(pinnedKey) || "");
-      if (
-        saved &&
-        saved.pageNumber &&
-        saved.selectedText &&
-        saved.translatedText
-      ) {
-        const restoredPopup: PopupState = {
-          mode: "new-highlight",
-          pageNumber: saved.pageNumber,
-          x: saved.x || 200,
-          y: saved.y || 200,
-          selectedText: saved.selectedText,
-        };
-        setPopup(restoredPopup);
-        setTranslation(saved.translatedText);
-        setPopupTab(saved.tab || "translation");
-        setIsPinned(true);
-        setPopupFixedPos({ x: saved.x || 200, y: saved.y || 200 });
+      const saved = JSON.parse(localStorage.getItem(pinnedKey) || "[]");
+      if (Array.isArray(saved) && saved.length > 0) {
+        setPinnedPopups(saved);
       }
     } catch {
       // Invalid or missing data
@@ -812,21 +803,26 @@ export default function PdfViewer({
     return () => clearTimeout(timer);
   }, [selectTarget, goToPage]);
 
-  /* ---- Drag pinned popup ---- */
+  /* ---- Drag pinned popups ---- */
   useEffect(() => {
     const handleMouseMove = (e: globalThis.MouseEvent) => {
-      const d = dragState.current;
-      if (!d.dragging) return;
-      const dx = e.clientX - d.startX;
-      const dy = e.clientY - d.startY;
-      setPopupFixedPos((prev) => {
-        if (!prev) return prev;
-        return { x: d.startLeft + dx, y: d.startTop + dy };
-      });
+      for (const id of Object.keys(dragState.current)) {
+        const d = dragState.current[id];
+        if (!d || !d.dragging) continue;
+        const dx = e.clientX - d.startX;
+        const dy = e.clientY - d.startY;
+        setPinnedPopups((prev) =>
+          prev.map((p) =>
+            p.id === id ? { ...p, x: d.startLeft + dx, y: d.startTop + dy } : p,
+          ),
+        );
+      }
     };
 
     const handleMouseUp = () => {
-      dragState.current.dragging = false;
+      for (const id of Object.keys(dragState.current)) {
+        dragState.current[id].dragging = false;
+      }
     };
 
     document.addEventListener("mousemove", handleMouseMove);
@@ -837,70 +833,62 @@ export default function PdfViewer({
     };
   }, []);
 
-  const handleDragStart = useCallback(
-    (e: React.MouseEvent) => {
-      if (!isPinned || !popupFixedPos) return;
-      dragState.current = {
+  const handlePinnedDragStart = useCallback(
+    (id: string) => (e: React.MouseEvent) => {
+      const popup = pinnedPopups.find((p) => p.id === id);
+      if (!popup) return;
+      dragState.current[id] = {
         dragging: true,
         startX: e.clientX,
         startY: e.clientY,
-        startLeft: popupFixedPos.x,
-        startTop: popupFixedPos.y,
+        startLeft: popup.x,
+        startTop: popup.y,
       };
       e.preventDefault();
     },
-    [isPinned, popupFixedPos],
+    [pinnedPopups],
   );
 
   const togglePin = useCallback(() => {
-    if (!translation) return;
-    setIsPinned((p) => {
-      if (!p) {
-        // Pin: fix current position
-        setPopupFixedPos((prev) => {
-          if (prev) return prev;
-          const el = popupRef.current;
-          if (el) {
-            const rect = el.getBoundingClientRect();
-            const pos = { x: rect.left, y: rect.top };
-            // Save position to localStorage
-            try {
-              const stored = JSON.parse(
-                localStorage.getItem(pinnedKey) || "{}",
-              );
-              localStorage.setItem(
-                pinnedKey,
-                JSON.stringify({ ...stored, x: pos.x, y: pos.y }),
-              );
-            } catch {}
-            return pos;
-          }
-          return null;
-        });
-        // Save content to localStorage
-        if (popup) {
-          try {
-            const stored = JSON.parse(localStorage.getItem(pinnedKey) || "{}");
-            localStorage.setItem(
-              pinnedKey,
-              JSON.stringify({
-                ...stored,
-                pageNumber: popup.pageNumber,
-                selectedText: popup.selectedText || "",
-                translatedText: translation,
-                tab: popupTab,
-              }),
-            );
-          } catch {}
-        }
-        return true;
-      }
-      // Unpin: restore normal behavior
-      setPopupFixedPos(null);
-      localStorage.removeItem(pinnedKey);
-      return false;
+    if (!popup || !translation) return;
+    // Check if this popup is already pinned (by matching selectedText + pageNumber)
+    const alreadyPinned = pinnedPopups.find(
+      (p) =>
+        p.pageNumber === popup.pageNumber &&
+        p.selectedText === popup.selectedText,
+    );
+    if (alreadyPinned) {
+      // Unpin this one
+      setPinnedPopups((prev) => prev.filter((p) => p.id !== alreadyPinned.id));
+      setPopup(null);
+      setTranslation(null);
+      setPopupTab("translation");
+      // Update localStorage
+      const rest = pinnedPopups.filter((p) => p.id !== alreadyPinned.id);
+      localStorage.setItem(pinnedKey, JSON.stringify(rest));
+      return;
+    }
+    // Pin: move current popup to pinnedPopups
+    const el = popupRef.current;
+    const rect = el?.getBoundingClientRect();
+    const newPinned: PinnedPopupData = {
+      id: `pin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      pageNumber: popup.pageNumber,
+      selectedText: popup.selectedText || "",
+      translatedText: translation,
+      x: rect ? rect.left : popup.x + 20,
+      y: rect ? rect.top : popup.y,
+      tab: popupTab,
+    };
+    setPinnedPopups((prev) => {
+      const next = [...prev, newPinned];
+      localStorage.setItem(pinnedKey, JSON.stringify(next));
+      return next;
     });
-  }, [translation, popup, pinnedKey, popupTab]);
+    setPopup(null);
+    setTranslation(null);
+    setPopupTab("translation");
+  }, [popup, translation, popupTab, pinnedPopups, pinnedKey]);
 
   /* ---- Select text on a page by content ---- */
   const selectTextOnPage = useCallback((pageNumber: number, text: string) => {
@@ -1255,48 +1243,25 @@ export default function PdfViewer({
       {popup && (
         <div
           className="pdf-popup-overlay"
-          onClick={isPinned ? undefined : closePopup}
+          onClick={closePopup}
           onKeyDown={handlePopupKeyDown}
-          style={
-            isPinned
-              ? {
-                  position: "fixed",
-                  inset: 0,
-                  pointerEvents: "none",
-                  zIndex: 999,
-                }
-              : undefined
-          }
         >
           <div
             ref={popupRef}
-            className={`pdf-popup${translation ? " pdf-popup--wide" : ""}${isPinned ? " pdf-popup--pinned" : ""}`}
+            className={`pdf-popup${translation ? " pdf-popup--wide" : ""}`}
             style={{
               position: "fixed",
-              left: isPinned
-                ? (popupFixedPos?.x ??
-                  Math.max(
-                    8,
-                    Math.min(
-                      popup.x,
-                      window.innerWidth - (translation ? 400 : 280),
-                    ),
-                  ))
-                : Math.max(
-                    8,
-                    Math.min(
-                      popup.x,
-                      window.innerWidth - (translation ? 400 : 280),
-                    ),
-                  ),
-              top: isPinned
-                ? (popupFixedPos?.y ?? Math.max(8, popup.y - 100))
-                : Math.max(8, popup.y - 100),
-              pointerEvents: "auto",
+              left: Math.max(
+                8,
+                Math.min(
+                  popup.x,
+                  window.innerWidth - (translation ? 400 : 280),
+                ),
+              ),
+              top: Math.max(8, popup.y - 100),
               zIndex: 1000,
             }}
             onClick={(e) => e.stopPropagation()}
-            onMouseDown={isPinned ? handleDragStart : undefined}
           >
             {/* Color picker */}
             <div className="pdf-popup-colors">
@@ -1329,58 +1294,34 @@ export default function PdfViewer({
               <span style={{ flex: 1 }} />
               {translation && (
                 <button
-                  className={`pdf-popup-pin-btn${isPinned ? " pdf-popup-pin-btn--active" : ""}`}
+                  className="pdf-popup-pin-btn"
                   onClick={(e) => {
                     e.stopPropagation();
                     togglePin();
                   }}
-                  title={isPinned ? "Unpin" : "Pin"}
+                  title="Pin"
                 >
-                  {isPinned ? (
-                    <svg
-                      viewBox="0 0 16 16"
-                      width="12"
-                      height="12"
-                      style={{ display: "block" }}
-                    >
-                      <path
-                        d="M8 1C5.8 1 4 2.8 4 5c0 2.2 2 5 4 7 2-2 4-4.8 4-7 0-2.2-1.8-4-4-4z"
-                        fill="currentColor"
-                        stroke="currentColor"
-                        strokeWidth="1.2"
-                      />
-                      <circle
-                        cx="8"
-                        cy="5.3"
-                        r="1.3"
-                        fill="#fff"
-                        stroke="currentColor"
-                        strokeWidth="0.8"
-                      />
-                    </svg>
-                  ) : (
-                    <svg
-                      viewBox="0 0 16 16"
-                      width="12"
-                      height="12"
-                      style={{ display: "block" }}
-                    >
-                      <path
-                        d="M8 1C5.8 1 4 2.8 4 5c0 2.2 2 5 4 7 2-2 4-4.8 4-7 0-2.2-1.8-4-4-4z"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.2"
-                      />
-                      <circle
-                        cx="8"
-                        cy="5.3"
-                        r="1.3"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1"
-                      />
-                    </svg>
-                  )}
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="12"
+                    height="12"
+                    style={{ display: "block" }}
+                  >
+                    <path
+                      d="M8 1C5.8 1 4 2.8 4 5c0 2.2 2 5 4 7 2-2 4-4.8 4-7 0-2.2-1.8-4-4-4z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                    />
+                    <circle
+                      cx="8"
+                      cy="5.3"
+                      r="1.3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1"
+                    />
+                  </svg>
                 </button>
               )}
             </div>
@@ -1535,6 +1476,134 @@ export default function PdfViewer({
           </div>
         </div>
       )}
+
+      {/* Pinned popups */}
+      {pinnedPopups.map((pp) => (
+        <div
+          key={pp.id}
+          className="pdf-pinned-popup"
+          style={{
+            position: "fixed",
+            left: pp.x,
+            top: pp.y,
+            zIndex: 1001,
+          }}
+          onMouseDown={handlePinnedDragStart(pp.id)}
+        >
+          <div className="pdf-popup-colors">
+            <span style={{ flex: 1 }} />
+            {ANNOTATION_COLORS.map((c) => (
+              <button
+                key={c}
+                className="pdf-popup-color-btn"
+                style={{ backgroundColor: c }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const existing = store.annotations.find(
+                    (a) =>
+                      a.type === "highlight" &&
+                      a.pageNumber === pp.pageNumber &&
+                      a.text === pp.selectedText,
+                  );
+                  if (existing) {
+                    updateAnnotation(existing.id, {
+                      color: c,
+                    } as Partial<TextHighlight>);
+                  }
+                }}
+                title={c}
+              />
+            ))}
+            <button
+              className="pdf-popup-color-btn pdf-popup-color-btn--remove"
+              onClick={(e) => {
+                e.stopPropagation();
+                const existing = store.annotations.find(
+                  (a) =>
+                    a.type === "highlight" &&
+                    a.pageNumber === pp.pageNumber &&
+                    a.text === pp.selectedText,
+                );
+                if (existing) {
+                  deleteAnnotation(existing.id);
+                }
+                setPinnedPopups((prev) => prev.filter((p) => p.id !== pp.id));
+              }}
+              title="Remove highlight"
+            />
+            <span style={{ flex: 1 }} />
+            <button
+              className="pdf-popup-pin-btn pdf-popup-pin-btn--active"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPinnedPopups((prev) => {
+                  const next = prev.filter((p) => p.id !== pp.id);
+                  localStorage.setItem(pinnedKey, JSON.stringify(next));
+                  return next;
+                });
+              }}
+              title="Unpin"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="12"
+                height="12"
+                style={{ display: "block" }}
+              >
+                <path
+                  d="M8 1C5.8 1 4 2.8 4 5c0 2.2 2 5 4 7 2-2 4-4.8 4-7 0-2.2-1.8-4-4-4z"
+                  fill="currentColor"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+                <circle
+                  cx="8"
+                  cy="5.3"
+                  r="1.3"
+                  fill="#fff"
+                  stroke="currentColor"
+                  strokeWidth="0.8"
+                />
+              </svg>
+            </button>
+          </div>
+          <div className="pdf-popup-tab-bar">
+            <button
+              className={`pdf-popup-tab${pp.tab === "original" ? " pdf-popup-tab--active" : ""}`}
+              onClick={() => {
+                setPinnedPopups((prev) =>
+                  prev.map((p) =>
+                    p.id === pp.id ? { ...p, tab: "original" as const } : p,
+                  ),
+                );
+              }}
+            >
+              Original
+            </button>
+            <button
+              className={`pdf-popup-tab${pp.tab === "translation" ? " pdf-popup-tab--active" : ""}`}
+              onClick={() => {
+                setPinnedPopups((prev) =>
+                  prev.map((p) =>
+                    p.id === pp.id ? { ...p, tab: "translation" as const } : p,
+                  ),
+                );
+              }}
+            >
+              {"\u4e2d\u6587"}
+            </button>
+            <span style={{ flex: 1 }} />
+          </div>
+          <div className="pdf-pinned-popup-body">
+            <div
+              className="pdf-popup-translate-result"
+              style={{ marginTop: 0 }}
+            >
+              {pp.tab === "original" ? pp.selectedText : pp.translatedText}
+            </div>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
