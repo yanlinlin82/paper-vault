@@ -68,7 +68,7 @@ const TYPE_HELP: Record<string, TypeHelp> = {
   },
 };
 
-export default function RulesEditor({ onBack }: { onBack: () => void }) {
+export default function RulesEditor({ onBack }: { onBack?: () => void }) {
   const [rules, setRules] = useState<InboxRule[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -194,9 +194,13 @@ export default function RulesEditor({ onBack }: { onBack: () => void }) {
     <div className="rules-page">
       {/* Header */}
       <div className="rules-header">
-        <button className="btn btn-outline rules-back-btn" onClick={onBack}>
-          &larr; Back to Inbox
-        </button>
+        {onBack ? (
+          <button className="btn btn-outline rules-back-btn" onClick={onBack}>
+            &larr; Back to Inbox
+          </button>
+        ) : (
+          <div />
+        )}
         <h2 className="rules-title">Inbox Rules</h2>
         <div className="rules-header-actions">
           <span className="rules-count">{filteredRules.length} rules</span>

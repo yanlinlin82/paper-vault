@@ -1765,6 +1765,15 @@ export default function App() {
                   className="gear-menu-item"
                   onClick={() => {
                     setShowGearMenu(false);
+                    setShowRulesDialog(true);
+                  }}
+                >
+                  Manage Rules
+                </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
                     setShowAboutDialog(true);
                   }}
                 >
@@ -1813,15 +1822,6 @@ export default function App() {
                     <polyline points="15 18 9 12 15 6" />
                   </svg>
                   Back
-                </button>
-                <button
-                  className="gear-menu-item"
-                  onClick={() => {
-                    setShowGearMenu(false);
-                    setShowRulesDialog(true);
-                  }}
-                >
-                  Manage Rules
                 </button>
                 <div className="gear-menu-divider" />
                 <label className="gear-menu-item gear-menu-checkbox-label">
