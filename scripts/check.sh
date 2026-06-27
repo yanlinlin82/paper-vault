@@ -1,6 +1,6 @@
 #!/bin/sh
-# Run linting and type-checking.
+# Run linting, type-checking, and frontend unit tests.
 set -e
 
 uv run ruff check src tests
-cd frontend && npx tsc --noEmit
+cd frontend && npx tsc --noEmit && npx vitest run

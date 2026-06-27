@@ -1,0 +1,184 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import PaperListContextMenu from "../components/PaperListContextMenu";
+import type { Paper } from "../types";
+
+const basePaper = (overrides: Partial<Paper> = {}): Paper => ({
+  key: "paper-1",
+  entry_type: "article",
+  raw_bib: "",
+  files: [],
+  labels: [],
+  projects: [],
+  ...overrides,
+});
+
+const defaultProps = {
+  x: 100,
+  y: 100,
+  paperKeys: ["paper-1"],
+  papers: [basePaper()],
+  onStar: vi.fn(),
+  onDownload: vi.fn(),
+  onOpenDoi: vi.fn(),
+  onOpenPdf: vi.fn(),
+  onShowInFolder: vi.fn(),
+  onAttachFiles: vi.fn(),
+};
+
+describe("PaperListContextMenu", () => {
+  it("renders 'Star' when no papers are starred", () => {
+    render(<PaperListContextMenu {...defaultProps} />);
+    expect(screen.getByText("Star")).toBeInTheDocument();
+  });
+
+  it("renders 'Unstar' when all papers are starred", () => {
+    const props = {
+      ...defaultProps,
+      papers: [basePaper({ star: "yellow" })],
+    };
+    render(<PaperListContextMenu {...props} />);
+    expect(screen.getByText("Unstar")).toBeInTheDocument();
+  });
+
+  it("renders both 'Star' and 'Unstar' when mixed", () => {
+    const props = {
+      ...defaultProps,
+      paperKeys: ["paper-1", "paper-2"],
+      papers: [
+        basePaper({ key: "paper-1", star: "yellow" }),
+        basePaper({ key: "paper-2", star: null }),
+      ],
+    };
+    render(<PaperListContextMenu {...props} />);
+    expect(screen.getByText("Star")).toBeInTheDocument();
+    expect(screen.getByText("Unstar")).toBeInTheDocument();
+  });
+
+  it("shows paper count hint '(2)' for multi-select", () => {
+    const props = {
+      ...defaultProps,
+      paperKeys: ["paper-1", "paper-2"],
+      papers: [basePaper({ key: "paper-1" }), basePaper({ key: "paper-2" })],
+    };
+    render(<PaperListContextMenu {...props} />);
+    // Count hint should appear on both Star and Fetch full text
+    const hints = screen.getAllByText("(2)");
+    expect(hints).toHaveLength(2);
+  });
+
+  it("shows 'Open DOI webpage' disabled when no DOI", () => {
+    render(<PaperListContextMenu {...defaultProps} />);
+    const item = screen.getByText("Open DOI webpage").closest("div");
+    expect(item?.className).toContain("context-menu-item-disabled");
+  });
+
+  it("shows 'Open DOI webpage' enabled when paper has DOI", () => {
+    const props = {
+      ...defaultProps,
+      papers: [basePaper({ doi: "10.1234/example" })],
+    };
+    render(<PaperListContextMenu {...props} />);
+    const item = screen.getByText("Open DOI webpage").closest("div");
+    expect(item?.className).not.toContain("context-menu-item-disabled");
+  });
+
+  it("shows 'Open with default app' disabled when no PDF", () => {
+    render(<PaperListContextMenu {...defaultProps} />);
+    const item = screen.getByText("Open with default app").closest("div");
+    expect(item?.className).toContain("context-menu-item-disabled");
+  });
+
+  it("shows 'Open with default app' enabled when paper has PDF", () => {
+    const props = {
+      ...defaultProps,
+      papers: [basePaper({ files: [{ name: "paper.pdf", size: 100 }] })],
+    };
+    render(<PaperListContextMenu {...props} />);
+    const item = screen.getByText("Open with default app").closest("div");
+    expect(item?.className).not.toContain("context-menu-item-disabled");
+  });
+
+  it("single-selection shows single-paper items (Open DOI, Open PDF, Show in folder, Attach files)", () => {
+    const props = {
+      ...defaultProps,
+      papers: [
+        basePaper({
+          doi: "10.1234/example",
+          files: [{ name: "paper.pdf", size: 100 }],
+        }),
+      ],
+    };
+    render(<PaperListContextMenu {...props} />);
+    expect(screen.getByText("Open DOI webpage")).toBeInTheDocument();
+    expect(screen.getByText("Open with default app")).toBeInTheDocument();
+    expect(screen.getByText("Show in folder")).toBeInTheDocument();
+    expect(screen.getByText("Attach file(s)")).toBeInTheDocument();
+  });
+
+  it("multi-selection hides single-paper items", () => {
+    const props = {
+      ...defaultProps,
+      paperKeys: ["paper-1", "paper-2"],
+      papers: [
+        basePaper({
+          key: "paper-1",
+          doi: "10.1234/example",
+          files: [{ name: "paper.pdf", size: 100 }],
+        }),
+        basePaper({
+          key: "paper-2",
+          doi: "10.5678/example",
+          files: [{ name: "doc.pdf", size: 200 }],
+        }),
+      ],
+    };
+    render(<PaperListContextMenu {...props} />);
+    expect(screen.queryByText("Open DOI webpage")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open with default app")).not.toBeInTheDocument();
+    expect(screen.queryByText("Show in folder")).not.toBeInTheDocument();
+    expect(screen.queryByText("Attach file(s)")).not.toBeInTheDocument();
+  });
+
+  it("clicking star calls onStar('yellow')", async () => {
+    const onStar = vi.fn();
+    const user = userEvent.setup();
+    render(<PaperListContextMenu {...defaultProps} onStar={onStar} />);
+    await user.click(screen.getByText("Star"));
+    expect(onStar).toHaveBeenCalledWith("yellow");
+  });
+
+  it("clicking unstar calls onStar(null)", async () => {
+    const onStar = vi.fn();
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      papers: [basePaper({ star: "yellow" })],
+      onStar,
+    };
+    render(<PaperListContextMenu {...props} />);
+    await user.click(screen.getByText("Unstar"));
+    expect(onStar).toHaveBeenCalledWith(null);
+  });
+
+  it("clicking download calls onDownload", async () => {
+    const onDownload = vi.fn();
+    const user = userEvent.setup();
+    render(<PaperListContextMenu {...defaultProps} onDownload={onDownload} />);
+    await user.click(screen.getByText("Fetch full text"));
+    expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it("click event stops propagation", async () => {
+    const parentOnClick = vi.fn();
+    const user = userEvent.setup();
+    const { container } = render(
+      <div onClick={parentOnClick}>
+        <PaperListContextMenu {...defaultProps} />
+      </div>,
+    );
+    await user.click(screen.getByText("Star"));
+    expect(parentOnClick).not.toHaveBeenCalled();
+  });
+});
