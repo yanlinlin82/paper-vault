@@ -96,9 +96,17 @@ echo "[test-web] Running Playwright tests..."
 CHROMIUM_PATH="$(command -v chromium || true)"
 E2E_BASE_URL="http://127.0.0.1:${FE_PORT}" \
 E2E_DATA_DIR="$DATA_DIR" \
+# Filter out flags consumed by this script (not playwright)
+FILTERED_ARGS=
+for arg in "$@"; do
+  case "$arg" in
+    --keep-data) ;;
+    *) FILTERED_ARGS="$FILTERED_ARGS $arg" ;;
+  esac
+done
+
 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="${CHROMIUM_PATH}" \
-  npx playwright test --config=tests/e2e/playwright.config.ts tests/e2e/web/ \
-    "$@"
+  npx playwright test --config=tests/e2e/playwright.config.ts tests/e2e/web/ $FILTERED_ARGS
 EXIT_CODE=$?
 
 # ── Cleanup ─────────────────────────────────────────────────────────
