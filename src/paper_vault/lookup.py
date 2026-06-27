@@ -18,6 +18,14 @@ USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 
 DOI_PATTERN = re.compile(r"^(10\.\d{4,}/.+)$")
 
+# arXiv DOI prefix — CrossRef does not index 10.48550/ DOIs
+# (see https://www.crossref.org/blog/arxiv-now-generates-dois/)
+# Detect these early so they are routed to the arXiv API instead.
+ARXIV_DOI_PATTERN = re.compile(
+    r"^10\.48550/arXiv\.(.+)$",
+    re.IGNORECASE,
+)
+
 # arXiv ID patterns (see https://info.arxiv.org/help/api/user-manual.html)
 # New-style: YYYY.NNNNN (e.g. 2105.12345)
 # Old-style: archive/YYMMNNN (e.g. physics/0004057, astro-ph/9901001)
@@ -35,6 +43,12 @@ def detect_id_type(raw: str) -> tuple[str, str] | None:
     Types: ``doi``, ``arxiv``, ``pmid``, ``pmcid``.
     """
     s = raw.strip()
+
+    # Check arXiv DOI (10.48550/arXiv.XXXXX) before generic DOI,
+    # because CrossRef does not index 10.48550/ DOIs.
+    m = ARXIV_DOI_PATTERN.match(s)
+    if m:
+        return ("arxiv", m.group(1))
 
     m = DOI_PATTERN.match(s)
     if m:

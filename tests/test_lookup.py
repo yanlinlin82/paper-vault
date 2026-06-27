@@ -45,6 +45,24 @@ class TestDetectIdType:
     def test_detect_short_pmid_is_not_pmid(self) -> None:
         assert detect_id_type("12345") is None  # < 6 digits
 
+    def test_detect_arxiv_doi(self) -> None:
+        assert detect_id_type("10.48550/arXiv.2606.20677") == (
+            "arxiv",
+            "2606.20677",
+        )
+
+    def test_detect_arxiv_doi_with_version(self) -> None:
+        assert detect_id_type("10.48550/arXiv.2606.20677v1") == (
+            "arxiv",
+            "2606.20677v1",
+        )
+
+    def test_detect_arxiv_doi_old_style(self) -> None:
+        assert detect_id_type("10.48550/arXiv.physics/0004057") == (
+            "arxiv",
+            "physics/0004057",
+        )
+
     def test_detect_invalid(self) -> None:
         assert detect_id_type("") is None
         assert detect_id_type("not-an-id") is None
