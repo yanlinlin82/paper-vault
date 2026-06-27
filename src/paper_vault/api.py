@@ -689,11 +689,29 @@ def lookup_paper(data: dict):
     except urllib.error.HTTPError as exc:
         if clean_id.startswith("10."):
             article_urls = doi_to_article_urls(clean_id)
+            all_blocked = True
             for article_url in article_urls:
-                meta = fetch_page_metadata(article_url)
+                meta, captcha = fetch_page_metadata_detailed(article_url)
+                if not captcha:
+                    all_blocked = False
                 if meta.title:
                     return _article_metadata_to_paper_dict(meta, clean_id, article_url)
             if article_urls:
+                if all_blocked:
+                    return {
+                        "requires_browser": True,
+                        "browser_url": raw,
+                        "browser_message": (
+                            "The publisher site is not accessible from here."
+                            if not is_url
+                            else "Cannot access this site."
+                        )
+                        + (
+                            " Open the link in your browser, find the DOI, "
+                            "then paste it into the input field above and "
+                            'click "Look up".'
+                        ),
+                    }
                 return {
                     "url_fallback": True,
                     "url": article_urls[0],
