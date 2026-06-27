@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
+import PaperListContextMenu from "./PaperListContextMenu";
 import { labelColorClass } from "../labelColors";
 import {
   setStar,
@@ -1217,7 +1218,7 @@ export default function PaperList({
       )}
 
       {contextMenu && (
-        <ContextMenu
+        <PaperListContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
           paperKeys={contextMenu.paperKeys}
@@ -1231,141 +1232,5 @@ export default function PaperList({
         />
       )}
     </>
-  );
-}
-
-/* ── Context menu sub-component ─────────────────────────────── */
-
-interface ContextMenuProps {
-  x: number;
-  y: number;
-  paperKeys: string[];
-  papers: Paper[];
-  onStar: (color: string | null) => void;
-  onDownload: () => void;
-  onOpenDoi: () => void;
-  onOpenPdf: () => void;
-  onShowInFolder: () => void;
-  onAttachFiles: () => void;
-}
-
-function ContextMenu({
-  x,
-  y,
-  paperKeys,
-  papers,
-  onStar,
-  onDownload,
-  onOpenDoi,
-  onOpenPdf,
-  onShowInFolder,
-  onAttachFiles,
-}: ContextMenuProps) {
-  const isSingle = paperKeys.length === 1;
-  const targetPapers = papers.filter((p) => paperKeys.includes(p.key));
-  const hasPdf = targetPapers.some((p) =>
-    p.files.some((f) => f.name.toLowerCase().endsWith(".pdf")),
-  );
-  const hasDoi = targetPapers.some((p) => p.doi);
-  const allStarred = targetPapers.every((p) => p.star);
-  const anyStarred = targetPapers.some((p) => p.star);
-
-  // Adjust position to avoid going off-screen
-  const menuX = Math.min(x, window.innerWidth - 220);
-  const menuY = Math.min(y, window.innerHeight - 300);
-
-  return (
-    <div
-      className="context-menu"
-      style={{ left: menuX, top: menuY }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* Star / Unstar */}
-      {allStarred ? (
-        <div
-          className="context-menu-item context-menu-item-active"
-          onClick={() => onStar(null)}
-        >
-          <span className="context-menu-icon">&#9733;</span>
-          Unstar
-          <span className="context-menu-hint">
-            {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
-          </span>
-        </div>
-      ) : (
-        <div className="context-menu-item" onClick={() => onStar("yellow")}>
-          <span className="context-menu-icon">&#9734;</span>
-          Star
-          <span className="context-menu-hint">
-            {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
-          </span>
-        </div>
-      )}
-      {/* If mixed, show the opposite action as a second option */}
-      {!allStarred &&
-        !targetPapers.every((p) => !p.star) &&
-        targetPapers.some((p) => p.star) && (
-          <div className="context-menu-item" onClick={() => onStar(null)}>
-            <span className="context-menu-icon">&#9733;</span>
-            Unstar
-            <span className="context-menu-hint">
-              {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
-            </span>
-          </div>
-        )}
-
-      <div className="context-menu-divider" />
-
-      {/* Fetch full text — always shown */}
-      <div className="context-menu-item" onClick={onDownload}>
-        <span className="context-menu-icon">&#8681;</span>
-        Fetch full text
-        <span className="context-menu-hint">
-          {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
-        </span>
-      </div>
-
-      {/* ── Single-paper-only items ── */}
-      {isSingle && <div className="context-menu-divider" />}
-
-      {isSingle && (
-        <>
-          {/* Open DOI webpage */}
-          <div
-            className={`context-menu-item ${!hasDoi ? "context-menu-item-disabled" : ""}`}
-            onClick={hasDoi ? onOpenDoi : undefined}
-          >
-            <span className="context-menu-icon">&#8599;</span>
-            Open DOI webpage
-          </div>
-
-          {/* Open PDF */}
-          <div
-            className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
-            onClick={hasPdf ? onOpenPdf : undefined}
-          >
-            <span className="context-menu-icon">&#128196;</span>
-            Open with default app
-          </div>
-
-          {/* Show in folder */}
-          <div
-            className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
-            onClick={hasPdf ? onShowInFolder : undefined}
-          >
-            <span className="context-menu-icon">&#128193;</span>
-            Show in folder
-          </div>
-
-          <div className="context-menu-divider" />
-
-          {/* Attach file(s) */}
-          <div className="context-menu-item" onClick={onAttachFiles}>
-            <span className="context-menu-icon">&#128206;</span>
-            Attach file(s)
-          </div>
-        </>
-      )}
-    </div>
   );
 }
