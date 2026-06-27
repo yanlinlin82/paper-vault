@@ -242,6 +242,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [showReindexDialog, setShowReindexDialog] = useState(false);
   const [showAboutDialog, setShowAboutDialog] = useState(false);
+  const [showRulesDialog, setShowRulesDialog] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [previewPanelPos, setPreviewPanelPos] = useState<"right" | "bottom">(
     () => {
@@ -1813,6 +1814,15 @@ export default function App() {
                   </svg>
                   Back
                 </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setShowRulesDialog(true);
+                  }}
+                >
+                  Manage Rules
+                </button>
                 <div className="gear-menu-divider" />
                 <label className="gear-menu-item gear-menu-checkbox-label">
                   <input
@@ -1951,6 +1961,8 @@ export default function App() {
                   setPageSize(s as PageSize);
                   localStorage.setItem("page-size", String(s));
                 }}
+                showRulesDialog={showRulesDialog}
+                onCloseRulesDialog={() => setShowRulesDialog(false)}
               />
             </div>
           </>

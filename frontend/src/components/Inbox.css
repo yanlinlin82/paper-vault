@@ -41,8 +41,7 @@
 .inbox-search-form {
     display: flex;
     align-items: center;
-    flex: 1;
-    justify-content: center;
+    margin-left: auto;
 }
 
 .inbox-search-bar {
@@ -202,22 +201,8 @@
     text-align: center;
 }
 
-.inbox-table .library-table-th-labels {
-    width: 90px;
-    min-width: 60px;
-}
-
-.inbox-table .library-table-th-actions {
-    width: 120px;
-    min-width: 100px;
-    text-align: right;
-}
-
 .inbox-table .library-table-td-title {
-    max-width: 180px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: 240px;
     line-height: 1.5;
 }
 
@@ -234,20 +219,6 @@
     white-space: nowrap;
     width: 55px;
     min-width: 48px;
-}
-
-.inbox-table .library-table-td-labels {
-    max-width: 90px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.inbox-table .library-table-td-actions {
-    white-space: nowrap;
-    width: 120px;
-    min-width: 100px;
-    text-align: right;
 }
 
 .inbox-table .library-table-row:hover td {
@@ -466,6 +437,21 @@
 }
 
 /* ── Detail overlay ──────────────────────────────────────────── */
+
+.inbox-detail-lib-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.inbox-detail-lib-status {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-style: italic;
+}
 
 .inbox-detail-title-section {
     margin-bottom: 0.5rem;

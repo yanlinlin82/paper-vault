@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxEntry, InboxRule } from "../types";
 import { computeListNavAction } from "../listNav";
+import { labelColorClass } from "../labelColors";
 import {
   addInboxEntryToLibrary,
   fetchConfig,
@@ -28,6 +29,8 @@ interface InboxProps {
   onPreviewPanelSizeChange?: (size: number) => void;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
+  showRulesDialog?: boolean;
+  onCloseRulesDialog?: () => void;
 }
 
 export default function Inbox({
@@ -37,6 +40,8 @@ export default function Inbox({
   onPreviewPanelSizeChange,
   pageSize,
   onPageSizeChange,
+  showRulesDialog,
+  onCloseRulesDialog,
 }: InboxProps) {
   // Sub-page: inbox list or rules editor
   const [page, setPage] = useState<InboxPage>("inbox");
@@ -87,6 +92,8 @@ export default function Inbox({
   const pendingGKeyRef = useRef(false);
   const pendingStarKeyRef = useRef(false);
   const detailEntryRef = useRef<InboxEntry | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
 
   // Keyboard shortcut: / to focus search, Escape to blur
   useEffect(() => {
@@ -171,6 +178,21 @@ export default function Inbox({
     }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  // Close More menu on outside click
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const handler = (e: MouseEvent) => {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowMoreMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showMoreMenu]);
 
   // Persist status filter in localStorage
   useEffect(() => {
@@ -510,7 +532,9 @@ export default function Inbox({
 
       if (e.key === "a" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        if (selectedIds.size > 0) {
+        if (detailEntry && !detailEntry.added_to_library) {
+          handleAddToLibrary(detailEntry.id);
+        } else if (selectedIds.size > 0) {
           handleBatchAddToLibrary();
         } else if (focusedId) {
           const entry = entries.find((en) => en.id === focusedId);
@@ -866,6 +890,38 @@ export default function Inbox({
 
     return (
       <div className="inbox-detail-content">
+        {/* Library status bar */}
+        <div className="inbox-detail-lib-bar">
+          {e.added_to_library ? (
+            <>
+              <span className="inbox-detail-lib-status">
+                Already in Library
+              </span>
+              {e.library_key && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  onClick={() => {
+                    if (onLocateInLibrary && e.library_key) {
+                      onLocateInLibrary(e.library_key);
+                    }
+                  }}
+                  title="Locate in library"
+                >
+                  Locate
+                </button>
+              )}
+            </>
+          ) : (
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => handleAddToLibrary(e.id)}
+              disabled={addingToLibraryId === e.id}
+              title="Add to library"
+            >
+              {addingToLibraryId === e.id ? "Adding..." : "+ Library"}
+            </button>
+          )}
+        </div>
         {/* Title with inline translate */}
         <div className="inbox-detail-title-section">
           <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
@@ -1107,61 +1163,33 @@ export default function Inbox({
   const allSelected = entries.length > 0 && selectedIds.size === entries.length;
   const someSelected =
     selectedIds.size > 0 && selectedIds.size < entries.length;
+  const allSelectedNotInLibrary =
+    selectedIds.size > 0 &&
+    entries
+      .filter((e) => selectedIds.has(e.id))
+      .every((e) => !e.added_to_library);
 
   return (
     <div className="inbox-page">
       {/* Toolbar */}
       <div className="inbox-toolbar">
         <div className="inbox-toolbar-left">
-          <label className="select-all-checkbox">
-            <input
-              type="checkbox"
-              checked={allSelected}
-              ref={(el) => {
-                if (el) el.indeterminate = someSelected;
-              }}
-              onChange={toggleSelectAll}
-            />
-            <span className="checkbox-custom" />
-          </label>
-          <div className="status-filter-group">
-            {(["all", "unread", "read"] as StatusFilter[]).map((s) => (
-              <button
-                key={s}
-                className={`status-chip ${statusFilter === s ? "status-chip-active" : ""}`}
-                onClick={() => handleStatusChange(s)}
-              >
-                {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
-                <span className="status-count">
-                  {s === "all"
-                    ? allTotal
-                    : s === "unread"
-                      ? unreadTotal
-                      : readTotal}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <form
-          className="inbox-search-form"
-          onSubmit={(e) => e.preventDefault()}
-        >
-          <div className="inbox-search-bar">
-            <input
-              ref={searchInputRef}
-              type="search"
-              placeholder="Search inbox..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-          </div>
-        </form>
-        <div className="inbox-toolbar-right">
-          {selectedIds.size > 0 && (
-            <span className="inbox-selected-count">
-              {selectedIds.size} selected
-            </span>
+          <button
+            className="btn btn-secondary"
+            onClick={() => setRefreshTick((t) => t + 1)}
+            title="Refresh the inbox list"
+          >
+            Refresh
+          </button>
+          {allSelectedNotInLibrary && (
+            <button
+              className="btn btn-primary"
+              onClick={handleBatchAddToLibrary}
+              disabled={batchAdding}
+              title="Add selected entries to library"
+            >
+              {batchAdding ? "Adding..." : "+ Library"}
+            </button>
           )}
           {selectedIds.size > 0 && (
             <button
@@ -1171,13 +1199,10 @@ export default function Inbox({
                   (e) => selectedIds.has(e.id) && !e.translated_title,
                 );
                 if (toTranslate.length === 0) return;
-                // Mark all as pending immediately
                 setPendingTranslateIds(new Set(toTranslate.map((e) => e.id)));
-                // Process in chunks of 3 to limit concurrency
                 const CHUNK = 3;
                 for (let i = 0; i < toTranslate.length; i += CHUNK) {
                   const chunk = toTranslate.slice(i, i + CHUNK);
-                  // Remove this chunk from pending (they become actively translating)
                   setPendingTranslateIds((prev) => {
                     const next = new Set(prev);
                     for (const e of chunk) next.delete(e.id);
@@ -1193,20 +1218,68 @@ export default function Inbox({
               Translate
             </button>
           )}
+          {selectedIds.size > 0 && (
+            <div className="more-menu-wrap" ref={moreMenuRef}>
+              <button
+                className="btn btn-outline"
+                onClick={() => setShowMoreMenu((v) => !v)}
+                title="More actions"
+                aria-label="More actions"
+              >
+                More
+              </button>
+              {showMoreMenu && (
+                <div className="more-menu-popup">
+                  <button
+                    className="more-menu-item"
+                    onClick={async () => {
+                      setShowMoreMenu(false);
+                      for (const id of selectedIds) {
+                        const entry = entries.find((e) => e.id === id);
+                        if (entry && !entry.is_read) {
+                          await handleMarkRead(id);
+                        }
+                      }
+                    }}
+                  >
+                    Mark as Read
+                  </button>
+                  <button
+                    className="more-menu-item"
+                    onClick={async () => {
+                      setShowMoreMenu(false);
+                      for (const id of selectedIds) {
+                        const entry = entries.find((e) => e.id === id);
+                        if (entry && entry.is_read) {
+                          await handleRestore(id);
+                        }
+                      }
+                    }}
+                  >
+                    Mark as Unread
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <button className="btn btn-primary" onClick={handleOpenFetchDialog}>
             Fetch
           </button>
-          <button
-            className={`btn btn-outline ${showTranslation ? "active" : ""}`}
-            onClick={() => setShowTranslation((v) => !v)}
-            title="Toggle translation display"
-          >
-            CN
-          </button>
-          <button className="btn btn-outline" onClick={handleOpenRules}>
-            Manage Rules
-          </button>
         </div>
+        <form
+          className="inbox-search-form"
+          onSubmit={(e) => e.preventDefault()}
+        >
+          <div className="inbox-search-bar">
+            <input
+              ref={searchInputRef}
+              type="search"
+              placeholder="Search inbox..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
+        </form>
       </div>
 
       <SplitDetailLayout
@@ -1220,13 +1293,26 @@ export default function Inbox({
             {/* Pagination (top) */}
             {!loading && total > 0 && (
               <div className="inbox-pagination-bar">
-                <button
-                  className="btn btn-small"
-                  onClick={() => setRefreshTick((t) => t + 1)}
-                  title="Refresh the inbox list"
-                >
-                  Refresh
-                </button>
+                <div className="status-filter-group">
+                  {(["all", "unread", "read"] as StatusFilter[]).map((s) => (
+                    <button
+                      key={s}
+                      className={`status-chip ${statusFilter === s ? "status-chip-active" : ""}`}
+                      onClick={() => handleStatusChange(s)}
+                    >
+                      {s === "all"
+                        ? "All"
+                        : s.charAt(0).toUpperCase() + s.slice(1)}
+                      <span className="status-count">
+                        {s === "all"
+                          ? allTotal
+                          : s === "unread"
+                            ? unreadTotal
+                            : readTotal}
+                      </span>
+                    </button>
+                  ))}
+                </div>
                 <div className="inbox-page-size-selector">
                   <span className="inbox-page-size-label">Show</span>
                   <select
@@ -1244,6 +1330,7 @@ export default function Inbox({
                       </option>
                     ))}
                   </select>
+                  <span className="inbox-page-size-label">per page</span>
                 </div>
                 <span className="inbox-status-count">
                   {currentPage * pageSize + 1}–
@@ -1399,11 +1486,9 @@ export default function Inbox({
                         <th className="library-table-th">Authors</th>
                         <th className="library-table-th">Journal</th>
                         <th className="library-table-th-numeric">Year</th>
-                        <th className="library-table-th-labels">Labels</th>
-                        <th className="library-table-th-numeric">Added</th>
                         <th className="library-table-th">Source</th>
                         <th className="library-table-th-numeric">#</th>
-                        <th className="library-table-th-actions">Actions</th>
+                        <th className="library-table-th-numeric">Added</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1578,6 +1663,19 @@ export default function Inbox({
                                   </button>
                                 </span>
                               )}
+                              {/* Labels row inside title cell */}
+                              {matchedLabels.length > 0 && (
+                                <div className="lib-labels-row">
+                                  {matchedLabels.map((lb) => (
+                                    <span
+                                      key={lb}
+                                      className={`item-label-badge ${labelColorClass(lb)}`}
+                                    >
+                                      {lb}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </td>
 
                             {/* Authors */}
@@ -1602,20 +1700,6 @@ export default function Inbox({
                               {entry.pub_year || ""}
                             </td>
 
-                            {/* Labels */}
-                            <td className="library-table-td-labels">
-                              {matchedLabels.slice(0, 3).map((lb) => (
-                                <span key={lb} className="item-label-badge">
-                                  {lb}
-                                </span>
-                              ))}
-                            </td>
-
-                            {/* Added time */}
-                            <td className="library-table-td library-table-td-numeric">
-                              {formatDate(entry.created_at)}
-                            </td>
-
                             {/* Source file */}
                             <td className="library-table-td">
                               {entry.source || ""}
@@ -1626,63 +1710,9 @@ export default function Inbox({
                               {entry.source_seq || ""}
                             </td>
 
-                            {/* Actions */}
-                            <td
-                              className="library-table-td-actions"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {entry.is_read ? (
-                                <button
-                                  className="btn btn-sm btn-outline"
-                                  onClick={() => handleRestore(entry.id)}
-                                  disabled={isActLoading}
-                                  title="Mark as unread"
-                                >
-                                  Unread
-                                </button>
-                              ) : (
-                                <button
-                                  className="btn btn-sm btn-outline"
-                                  onClick={() => handleMarkRead(entry.id)}
-                                  disabled={isActLoading}
-                                  title="Mark as read"
-                                >
-                                  Read
-                                </button>
-                              )}
-                              {!entry.added_to_library ? (
-                                <button
-                                  className="btn btn-sm btn-primary"
-                                  onClick={() => handleAddToLibrary(entry.id)}
-                                  disabled={addingToLibraryId === entry.id}
-                                  title="Add to library"
-                                >
-                                  {addingToLibraryId === entry.id ? (
-                                    <>
-                                      {" "}
-                                      <span className="inbox-add-spinner" />{" "}
-                                      Adding
-                                    </>
-                                  ) : (
-                                    "+ Library"
-                                  )}
-                                </button>
-                              ) : (
-                                <button
-                                  className="btn btn-sm btn-outline"
-                                  onClick={() => {
-                                    if (
-                                      onLocateInLibrary &&
-                                      entry.library_key
-                                    ) {
-                                      onLocateInLibrary(entry.library_key);
-                                    }
-                                  }}
-                                  title="Locate in library"
-                                >
-                                  Locate
-                                </button>
-                              )}
+                            {/* Added time */}
+                            <td className="library-table-td library-table-td-numeric">
+                              {formatDate(entry.created_at)}
                             </td>
                           </tr>
                         );
@@ -1827,6 +1857,14 @@ export default function Inbox({
           onClose={() => setShowFetchDialog(false)}
           onDone={() => handleFetchDialogDone()}
         />
+      )}
+
+      {showRulesDialog && (
+        <div className="dialog-overlay" onClick={onCloseRulesDialog}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <RulesEditor onBack={onCloseRulesDialog!} />
+          </div>
+        </div>
       )}
     </div>
   );
