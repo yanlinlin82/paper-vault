@@ -531,13 +531,14 @@ Structure:
 
 ## 9. Testing
 
-- **Framework**: pytest
+Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
+
+### Python backend — pytest
+
 - **Location**: `tests/` (18 test files, 146+ tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
-
-### Unit tests (`tests/`)
 
 | Test file | What it covers |
 |---|---|
@@ -559,6 +560,14 @@ Structure:
 | `test_star_state.py` | Star set/remove/cycle |
 | `test_trash_manager.py` | Trash/restore/permanent-delete lifecycle |
 | `test_url_utils.py` | URL pattern matching, ID extraction |
+
+### Frontend unit — vitest
+
+- **Framework**: vitest + @testing-library/react + jsdom
+- **Location**: `frontend/src/__tests__/` (18 test files, 220 tests)
+- **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
+- **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
+- **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
 
 ### E2E tests (`tests/e2e/`)
 
