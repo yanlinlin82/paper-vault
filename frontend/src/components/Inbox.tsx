@@ -121,6 +121,10 @@ export default function Inbox({
   const [showHelp, setShowHelp] = useState(false);
 
   // Detail view
+  const [detailVisible, setDetailVisible] = useState(() => {
+    const saved = localStorage.getItem("inbox-detail-visible");
+    return saved === "true";
+  });
   const [detailEntry, setDetailEntry] = useState<InboxEntry | null>(null);
   const [detailNavEntries, setDetailNavEntries] = useState<InboxEntry[]>([]);
   const [detailTab, setDetailTab] = useState<"en" | "zh">("en");
@@ -237,8 +241,8 @@ export default function Inbox({
           if (focusId !== null) {
             setFocusedId(focusId);
             requestAnimationFrame(() => scrollToEntryId(focusId));
-            // If the detail panel is open, update it to the focused entry
-            if (detailEntryRef.current) {
+            // If the detail panel is visible, update it to the focused entry
+            if (detailVisible && detailEntryRef.current) {
               const found = data.items.find((en) => en.id === focusId);
               if (found) {
                 setDetailEntry(found);
@@ -284,11 +288,17 @@ export default function Inbox({
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape" && detailEntry) {
         setDetailEntry(null);
+        setDetailVisible(false);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [detailEntry]);
+
+  // Persist detail visibility
+  useEffect(() => {
+    localStorage.setItem("inbox-detail-visible", String(detailVisible));
+  }, [detailVisible]);
 
   // Keep ref in sync with detailEntry for use in async callbacks
   useEffect(() => {
@@ -457,11 +467,13 @@ export default function Inbox({
           if (!target) break;
           setFocusedId(target.id);
           scrollToEntryId(target.id);
-          if (!detailEntry) {
-            loadDetailNav();
+          if (detailVisible) {
+            if (!detailEntry) {
+              loadDetailNav();
+            }
+            setDetailEntry(target);
+            setDetailTab("en");
           }
-          setDetailEntry(target);
-          setDetailTab("en");
           if (!target.is_read) {
             markInboxEntryRead(target.id).catch(() => {});
             setEntries((prev) =>
@@ -497,6 +509,7 @@ export default function Inbox({
             setDetailEntry(entry);
             setDetailTab("en");
             loadDetailNav();
+            setDetailVisible(true);
           }
           return;
         }
@@ -612,10 +625,11 @@ export default function Inbox({
   }, []);
 
   const handleToggleDetail = useCallback(() => {
-    if (detailEntry || selectedIds.size > 1) {
+    if (detailVisible) {
       // Panel open → close
       setDetailEntry(null);
       setSelectedIds(new Set());
+      setDetailVisible(false);
     } else {
       // Panel closed → open with focused entry or first entry
       const target = focusedId
@@ -629,10 +643,11 @@ export default function Inbox({
         setFocusedId(target.id);
         setDetailTab("en");
         loadDetailNav();
+        setDetailVisible(true);
       }
     }
   }, [
-    detailEntry,
+    detailVisible,
     selectedIds,
     focusedId,
     entries,
@@ -1181,6 +1196,18 @@ export default function Inbox({
           >
             Refresh
           </button>
+          <button
+            className="btn btn-secondary"
+            onClick={handleToggleDetail}
+            title={detailVisible ? "Hide detail panel" : "Show detail panel"}
+            style={
+              detailVisible
+                ? { background: "var(--accent)", color: "#fff" }
+                : undefined
+            }
+          >
+            {detailVisible ? "Hide" : "Detail"}
+          </button>
           {allSelectedNotInLibrary && (
             <button
               className="btn btn-primary"
@@ -1286,7 +1313,7 @@ export default function Inbox({
         panelPos={previewPanelPos}
         panelSize={previewPanelSize}
         onPanelSizeChange={onPreviewPanelSizeChange!}
-        detailVisible={!!detailEntry || selectedIds.size > 1}
+        detailVisible={detailVisible && (!!detailEntry || selectedIds.size > 1)}
         onToggleDetail={handleToggleDetail}
         list={
           <>
@@ -1529,10 +1556,12 @@ export default function Inbox({
                               if (!entry.is_read) {
                                 handleMarkRead(entry.id);
                               }
-                              setDetailEntry(entry);
                               setFocusedId(entry.id);
-                              setDetailTab("en");
-                              loadDetailNav();
+                              if (detailVisible) {
+                                setDetailEntry(entry);
+                                setDetailTab("en");
+                                loadDetailNav();
+                              }
                             }}
                           >
                             {/* Number column */}
