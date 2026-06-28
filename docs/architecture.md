@@ -394,6 +394,7 @@ All state lives in `App.tsx` via `useState`. No Redux/Zustand.
 - **Search**: `fullTextQuery` (Enter to trigger backend FTS5), `localFilter` (instant client-side title filter)
 - **Papers**: `papers` (filtered), `allPapers` (unfiltered cache), `trashPapers`
 - **UI**: `sidebarWidth` (persisted in localStorage), `showAddDialog`, `showLabelManager`
+- **Preview panel**: `previewVisible` (persisted in localStorage, manually toggled via toolbar button — NOT auto-triggered by selecting a paper), `previewPaper`, `previewPanelPos`, `previewPanelSize`
 - **Multi-tab**: `openTabs` (persisted in localStorage), `activeTabId`
 - **URL sync**: `parseHash()` / `buildHash()` in `urlState.ts` — bi-directional sync with `window.location.hash`
 

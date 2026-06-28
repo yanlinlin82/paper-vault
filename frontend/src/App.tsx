@@ -175,6 +175,10 @@ export default function App() {
       return "right";
     },
   );
+  const [previewVisible, setPreviewVisible] = useState(() => {
+    const saved = localStorage.getItem("preview-visible");
+    return saved === "true";
+  });
   const [previewPaper, setPreviewPaper] = useState<Paper | null>(null);
   const [showLabelSearch, setShowLabelSearch] = useState(false);
   const [expandLabelPath, setExpandLabelPath] = useState<string | null>(null);
@@ -231,6 +235,17 @@ export default function App() {
       if (n >= 20 && n <= 80) {
         setPreviewPanelSize(n);
         localStorage.setItem("preview-panel-size", String(n));
+      }
+    });
+  }, []);
+
+  // Restore preview visibility from Electron persistent storage
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    window.electronAPI.loadUiState("preview-visible").then((saved) => {
+      if (saved === "true") {
+        setPreviewVisible(true);
+        localStorage.setItem("preview-visible", "true");
       }
     });
   }, []);
@@ -797,11 +812,9 @@ export default function App() {
     }
   }, [view, papers, trashPapers, selectedKey]);
 
-  // Sync selectedKey to previewPaper for the library preview panel
+  // Sync selectedKey to previewPaper when the preview panel is visible
   useEffect(() => {
-    if (view !== "trash" && selectedKey) {
-      // Clicking a paper always restores the preview panel
-      previewDismissedRef.current = false;
+    if (previewVisible && view !== "trash" && selectedKey) {
       const paper =
         allPapers.find((p) => p.key === selectedKey) ||
         papers.find((p) => p.key === selectedKey);
@@ -811,7 +824,7 @@ export default function App() {
     } else if (!selectedKey) {
       setPreviewPaper(null);
     }
-  }, [view, selectedKey, allPapers, papers]);
+  }, [view, selectedKey, allPapers, papers, previewVisible]);
 
   // ── Persist panel widths ────────────────────────────────────────
 
@@ -832,6 +845,12 @@ export default function App() {
     localStorage.setItem("preview-panel-size", val);
     window.electronAPI?.saveUiState("preview-panel-size", previewPanelSize);
   }, [previewPanelSize]);
+
+  // Persist preview visibility
+  useEffect(() => {
+    localStorage.setItem("preview-visible", String(previewVisible));
+    window.electronAPI?.saveUiState("preview-visible", previewVisible);
+  }, [previewVisible]);
 
   // ── Sync URL hash → state (browser back/forward) ───────────────
 
@@ -1055,18 +1074,20 @@ export default function App() {
   }, [checkedKeys, handleDeleteForever]);
 
   const handleLibToggleDetail = useCallback(() => {
-    if (previewPaper) {
-      previewDismissedRef.current = true;
+    if (previewVisible) {
       setPreviewPaper(null);
+      setPreviewVisible(false);
     } else {
-      previewDismissedRef.current = false;
       const key = selectedKey;
       if (key) {
         const paper = allPapers.find((p) => p.key === key);
-        if (paper) setPreviewPaper(paper);
+        if (paper) {
+          setPreviewPaper(paper);
+          setPreviewVisible(true);
+        }
       }
     }
-  }, [previewPaper, selectedKey, allPapers]);
+  }, [previewVisible, selectedKey, allPapers]);
 
   const handleViewChange = useCallback((v: View) => {
     setView(v);
@@ -1915,7 +1936,8 @@ export default function App() {
                 panelSize={previewPanelSize}
                 onPanelSizeChange={setPreviewPanelSize}
                 detailVisible={
-                  !!filterProject || !!previewPaper || checkedKeys.size > 1
+                  !!filterProject ||
+                  (previewVisible && (!!previewPaper || checkedKeys.size > 1))
                 }
                 onToggleDetail={handleLibToggleDetail}
                 list={
@@ -1967,6 +1989,25 @@ export default function App() {
                                 onClick={() => setShowAddDialog(true)}
                               >
                                 + Add
+                              </button>
+                              <button
+                                className="btn btn-secondary"
+                                onClick={handleLibToggleDetail}
+                                title={
+                                  previewVisible
+                                    ? "Hide preview panel"
+                                    : "Show preview panel"
+                                }
+                                style={
+                                  previewVisible
+                                    ? {
+                                        background: "var(--accent)",
+                                        color: "#fff",
+                                      }
+                                    : undefined
+                                }
+                              >
+                                {previewVisible ? "Hide" : "Preview"}
                               </button>
                             </>
                           )}
