@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxEntry, InboxRule } from "../types";
 import { computeListNavAction } from "../listNav";
 import { labelColorClass } from "../labelColors";
+import { getStarDef, nextStarColor, starChar } from "../starColors";
+import { STAR_CYCLE_WINDOW } from "../paperListUtils";
 import {
   addInboxEntryToLibrary,
   fetchConfig,
@@ -73,6 +75,23 @@ export default function Inbox({
     null,
   );
   const [batchAdding, setBatchAdding] = useState(false);
+
+  // Star state (client-side only, persisted to localStorage)
+  const STARS_KEY = "inbox-entry-stars";
+  const [entryStars, setEntryStars] = useState<Record<number, string>>(() => {
+    try {
+      const saved = localStorage.getItem(STARS_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const lastStarClickRef = useRef<Record<number, number>>({});
+
+  // Persist entry stars on change
+  useEffect(() => {
+    localStorage.setItem(STARS_KEY, JSON.stringify(entryStars));
+  }, [entryStars]);
 
   // Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -581,6 +600,12 @@ export default function Inbox({
         return;
       }
 
+      if (e.key === "s" && !e.ctrlKey && !e.metaKey && !e.altKey && focusedId) {
+        e.preventDefault();
+        handleStarToggle(focusedId);
+        return;
+      }
+
       if (e.key === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setFocusedId(null);
@@ -629,6 +654,7 @@ export default function Inbox({
       handleMarkRead,
       handleAddToLibrary,
       handleBatchAddToLibrary,
+      handleStarToggle,
     ],
   );
 
@@ -669,6 +695,40 @@ export default function Inbox({
       if (pollTimer) clearInterval(pollTimer);
     };
   }, []);
+
+  const handleStarToggle = useCallback(
+    (entryId: number) => {
+      const now = Date.now();
+      const lastClick = lastStarClickRef.current[entryId] || 0;
+      lastStarClickRef.current[entryId] = now;
+
+      const currentStar = entryStars[entryId];
+      if (!currentStar) {
+        // No star → set to yellow
+        setEntryStars((prev) => ({ ...prev, [entryId]: "yellow" }));
+      } else if (now - lastClick < STAR_CYCLE_WINDOW) {
+        // Quick double-click → cycle to next color
+        const next = nextStarColor(currentStar);
+        setEntryStars((prev) => ({ ...prev, [entryId]: next }));
+      } else {
+        // Single click with star → remove star
+        setEntryStars((prev) => {
+          const next = { ...prev };
+          delete next[entryId];
+          return next;
+        });
+      }
+    },
+    [entryStars],
+  );
+
+  const handleStarClick = useCallback(
+    (entryId: number, e: React.MouseEvent) => {
+      e.stopPropagation();
+      handleStarToggle(entryId);
+    },
+    [handleStarToggle],
+  );
 
   const handleToggleDetail = useCallback(() => {
     if (detailVisible) {
@@ -897,6 +957,9 @@ export default function Inbox({
               </span>
               <span>
                 <kbd>Enter</kbd>/<kbd>o</kbd> Open detail
+              </span>
+              <span>
+                <kbd>s</kbd> Star
               </span>
               <span>
                 <kbd>r</kbd> Refresh
@@ -1621,6 +1684,20 @@ export default function Inbox({
                           />
                         </th>
                         <th
+                          className="library-table-th-star"
+                          style={{
+                            width: colWidths.star
+                              ? `${colWidths.star}px`
+                              : undefined,
+                          }}
+                          aria-label="Star"
+                        >
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) => handleColResizeStart("star", e)}
+                          />
+                        </th>
+                        <th
                           className="library-table-th-title"
                           style={{
                             width: colWidths.title
@@ -1804,6 +1881,40 @@ export default function Inbox({
                                   (e.target as HTMLElement).blur();
                                 }}
                               />
+                            </td>
+
+                            {/* Star */}
+                            <td
+                              className="library-table-td-star"
+                              onClick={(e) => e.stopPropagation()}
+                              style={{
+                                width: colWidths.star
+                                  ? `${colWidths.star}px`
+                                  : undefined,
+                              }}
+                            >
+                              <button
+                                className={`star-btn ${entryStars[entry.id] ? "starred" : ""}`}
+                                tabIndex={-1}
+                                style={
+                                  entryStars[entry.id]
+                                    ? {
+                                        color: getStarDef(entryStars[entry.id])
+                                          .color,
+                                      }
+                                    : undefined
+                                }
+                                title={
+                                  entryStars[entry.id]
+                                    ? `${
+                                        getStarDef(entryStars[entry.id]).label
+                                      } (click to unstar, quick double-click to change)`
+                                    : "Star"
+                                }
+                                onClick={(e) => handleStarClick(entry.id, e)}
+                              >
+                                {starChar(entryStars[entry.id] || null)}
+                              </button>
                             </td>
 
                             {/* Title */}
