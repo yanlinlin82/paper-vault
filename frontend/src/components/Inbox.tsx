@@ -306,6 +306,9 @@ export default function Inbox({
               }
             }
           }
+        } else {
+          // Plain refresh / filter change: clear focus so no entry is auto-selected
+          setFocusedId(null);
         }
       } catch {
         setEntries([]);
@@ -580,15 +583,9 @@ export default function Inbox({
 
       if (e.key === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        const targetId = focusedId;
-        if (!targetId) return;
-        const entry = entries.find((en) => en.id === targetId);
-        if (!entry) return;
-        if (entry.is_read) {
-          handleRestore(targetId);
-        } else {
-          handleMarkRead(targetId);
-        }
+        setFocusedId(null);
+        setDetailEntry(null);
+        setRefreshTick((t) => t + 1);
         return;
       }
 
@@ -881,6 +878,34 @@ export default function Inbox({
 
   const renderDetailView = () => {
     const isMulti = selectedIds.size > 1;
+
+    // Centered prompt when no entry is focused
+    if (!detailEntry && selectedIds.size <= 1) {
+      return (
+        <div className="inbox-detail-empty">
+          <div className="inbox-detail-empty-content">
+            <span className="inbox-detail-empty-icon">&#8593;</span>
+            <p className="inbox-detail-empty-text">
+              Press <kbd>j</kbd> or <kbd>&darr;</kbd> to select a paper
+            </p>
+            <div className="inbox-detail-empty-shortcuts">
+              <span>
+                <kbd>j</kbd>/<kbd>k</kbd> Navigate
+              </span>
+              <span>
+                <kbd>x</kbd> Select
+              </span>
+              <span>
+                <kbd>Enter</kbd>/<kbd>o</kbd> Open detail
+              </span>
+              <span>
+                <kbd>r</kbd> Refresh
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     // Multi-select summary
     if (isMulti) {
@@ -1251,7 +1276,11 @@ export default function Inbox({
         <div className="inbox-toolbar-left">
           <button
             className="btn btn-secondary"
-            onClick={() => setRefreshTick((t) => t + 1)}
+            onClick={() => {
+              setFocusedId(null);
+              setDetailEntry(null);
+              setRefreshTick((t) => t + 1);
+            }}
             title="Refresh the inbox list"
           >
             Refresh
@@ -1373,7 +1402,7 @@ export default function Inbox({
         panelPos={previewPanelPos}
         panelSize={previewPanelSize}
         onPanelSizeChange={onPreviewPanelSizeChange!}
-        detailVisible={detailVisible && (!!detailEntry || selectedIds.size > 1)}
+        detailVisible={detailVisible}
         onToggleDetail={handleToggleDetail}
         list={
           <>
