@@ -151,6 +151,7 @@ export interface Stats {
 export interface ProjectInfo {
   name: string;
   description: string;
+  color?: string;
   count: number;
   created_at: string;
 }

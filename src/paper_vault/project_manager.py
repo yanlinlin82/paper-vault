@@ -62,13 +62,14 @@ class ProjectManager:
                 {
                     "name": name,
                     "description": proj.get("description", ""),
+                    "color": proj.get("color", ""),
                     "count": counts.get(name, 0),
                     "created_at": proj.get("created_at", ""),
                 }
             )
         return result
 
-    def create_project(self, name: str, description: str = "") -> bool:
+    def create_project(self, name: str, description: str = "", color: str = "orange") -> bool:
         """Create a new project.  Returns False if name exists or is empty."""
         name = name.strip()
         if not name:
@@ -82,6 +83,7 @@ class ProjectManager:
             {
                 "name": name,
                 "description": description,
+                "color": color,
                 "created_at": datetime.now(UTC).isoformat(),
             }
         )
@@ -126,6 +128,36 @@ class ProjectManager:
         for p in projects:
             if p["name"] == name:
                 p["description"] = description
+                self._save_projects_data(data)
+                return True
+        return False
+
+    def update_project(
+        self,
+        name: str,
+        new_name: str | None = None,
+        description: str | None = None,
+        color: str | None = None,
+    ) -> bool:
+        name = name.strip()
+        data = self.load_projects_data()
+        projects: list[dict] = data.get("projects", [])
+        for p in projects:
+            if p["name"] == name:
+                if new_name is not None:
+                    p["name"] = new_name.strip()
+                if description is not None:
+                    p["description"] = description
+                if color is not None:
+                    p["color"] = color
+                data["projects"] = sorted(projects, key=lambda p: p["name"].lower())
+                # Update paper_projects references if renamed
+                if new_name is not None and new_name.strip() != name:
+                    paper_projects: dict[str, list[str]] = data.get("paper_projects", {})
+                    for key in list(paper_projects):
+                        paper_projects[key] = [
+                            new_name.strip() if n == name else n for n in paper_projects[key]
+                        ]
                 self._save_projects_data(data)
                 return True
         return False

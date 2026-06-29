@@ -11,7 +11,7 @@ import {
   addPaperProject,
   addPaperLabel,
 } from "../api";
-import { labelColorClass } from "../labelColors";
+import { labelColorClass, projectColorClass } from "../labelColors";
 import LabelContextMenu from "./LabelContextMenu";
 import EditLabelDialog from "./EditLabelDialog";
 import ProjectChatDialog from "./ProjectChatDialog";
@@ -795,7 +795,9 @@ export default function Sidebar({
                       onFilterProject?.(proj.name);
                     }}
                   >
-                    <span className="sidebar-label-dot sidebar-label-dot--project" />
+                    <span
+                      className={`sidebar-label-dot sidebar-label-dot--project ${projectColorClass(proj.color)}`}
+                    />
                     <span className="sidebar-label-name">{proj.name}</span>
                     <span className="count">{proj.count}</span>
                   </button>
