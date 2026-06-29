@@ -11,6 +11,8 @@ interface Props {
   onOpenPdf: () => void;
   onShowInFolder: () => void;
   onAttachFiles: () => void;
+  onOpen?: () => void;
+  onPreview?: () => void;
 }
 
 export default function PaperListContextMenu({
@@ -24,6 +26,8 @@ export default function PaperListContextMenu({
   onOpenPdf,
   onShowInFolder,
   onAttachFiles,
+  onOpen,
+  onPreview,
 }: Props) {
   const isSingle = paperKeys.length === 1;
   const targetPapers = papers.filter((p) => paperKeys.includes(p.key));
@@ -44,13 +48,32 @@ export default function PaperListContextMenu({
       style={{ left: menuX, top: menuY }}
       onClick={(e) => e.stopPropagation()}
     >
+      {/* Open in tab — only for single paper */}
+      {isSingle && (
+        <div className="context-menu-item" onClick={onOpen}>
+          <span className="context-menu-icon">{"\u2197"}</span>
+          Open
+        </div>
+      )}
+
+      {/* Preview in panel — only for single paper */}
+      {isSingle && (
+        <div className="context-menu-item" onClick={onPreview}>
+          <span className="context-menu-icon">{"\u25B6"}</span>
+          Preview
+        </div>
+      )}
+
+      {/* Divider after Open/Preview */}
+      {isSingle && <div className="context-menu-divider" />}
+
       {/* Star / Unstar */}
       {allStarred ? (
         <div
           className="context-menu-item context-menu-item-active"
           onClick={() => onStar(null)}
         >
-          <span className="context-menu-icon">{'\u2605'}</span>
+          <span className="context-menu-icon">{"\u2605"}</span>
           Unstar
           <span className="context-menu-hint">
             {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
@@ -58,7 +81,7 @@ export default function PaperListContextMenu({
         </div>
       ) : (
         <div className="context-menu-item" onClick={() => onStar("yellow")}>
-          <span className="context-menu-icon">{'\u2606'}</span>
+          <span className="context-menu-icon">{"\u2606"}</span>
           Star
           <span className="context-menu-hint">
             {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
@@ -70,7 +93,7 @@ export default function PaperListContextMenu({
         !targetPapers.every((p) => !p.star) &&
         targetPapers.some((p) => p.star) && (
           <div className="context-menu-item" onClick={() => onStar(null)}>
-            <span className="context-menu-icon">{'\u2605'}</span>
+            <span className="context-menu-icon">{"\u2605"}</span>
             Unstar
             <span className="context-menu-hint">
               {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
@@ -82,7 +105,7 @@ export default function PaperListContextMenu({
 
       {/* Fetch full text — always shown */}
       <div className="context-menu-item" onClick={onDownload}>
-        <span className="context-menu-icon">{'\u2913'}</span>
+        <span className="context-menu-icon">{"\u2913"}</span>
         Fetch full text
         <span className="context-menu-hint">
           {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
@@ -99,7 +122,7 @@ export default function PaperListContextMenu({
             className={`context-menu-item ${!hasDoi ? "context-menu-item-disabled" : ""}`}
             onClick={hasDoi ? onOpenDoi : undefined}
           >
-            <span className="context-menu-icon">{'\u2199'}</span>
+            <span className="context-menu-icon">{"\u2199"}</span>
             Open DOI webpage
           </div>
 
@@ -108,7 +131,7 @@ export default function PaperListContextMenu({
             className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
             onClick={hasPdf ? onOpenPdf : undefined}
           >
-            <span className="context-menu-icon">{'\uD83D\uDCC4'}</span>
+            <span className="context-menu-icon">{"\uD83D\uDCC4"}</span>
             Open with default app
           </div>
 
@@ -117,7 +140,7 @@ export default function PaperListContextMenu({
             className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
             onClick={hasPdf ? onShowInFolder : undefined}
           >
-            <span className="context-menu-icon">{'\uD83D\uDCC1'}</span>
+            <span className="context-menu-icon">{"\uD83D\uDCC1"}</span>
             Show in folder
           </div>
 
@@ -125,7 +148,7 @@ export default function PaperListContextMenu({
 
           {/* Attach file(s) */}
           <div className="context-menu-item" onClick={onAttachFiles}>
-            <span className="context-menu-icon">{'\uD83D\uDCCE'}</span>
+            <span className="context-menu-icon">{"\uD83D\uDCCE"}</span>
             Attach file(s)
           </div>
         </>

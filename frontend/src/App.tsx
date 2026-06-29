@@ -2030,25 +2030,6 @@ export default function App() {
                               >
                                 + Add
                               </button>
-                              <button
-                                className="btn btn-secondary"
-                                onClick={handleLibToggleDetail}
-                                title={
-                                  previewVisible
-                                    ? "Hide preview panel"
-                                    : "Show preview panel"
-                                }
-                                style={
-                                  previewVisible
-                                    ? {
-                                        background: "var(--accent)",
-                                        color: "#fff",
-                                      }
-                                    : undefined
-                                }
-                              >
-                                {previewVisible ? "Hide" : "Preview"}
-                              </button>
                             </>
                           )}
                           {view !== "trash" && checkedKeys.size > 0 && (
@@ -2445,6 +2426,11 @@ export default function App() {
                           view !== "trash" ? handleBatchStar : undefined
                         }
                         onFilesAttached={handleRefreshAll}
+                        onOpen={handleOpenPaper}
+                        onPreview={(paper) => {
+                          setPreviewPaper(paper);
+                          setPreviewVisible(true);
+                        }}
                         page={currentPage}
                         pageSize={pageSize}
                         onPageChange={view !== "trash" ? goToPage : undefined}
