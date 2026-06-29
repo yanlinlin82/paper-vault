@@ -844,41 +844,6 @@ export default function PaperList({
                       <span className="library-table-title-text">
                         {paper.title || paper.key}
                       </span>
-                      {(() => {
-                        const isTranslating = translatingIds.has(paper.key);
-                        const isPending = pendingTranslateIds.has(paper.key);
-                        const isBatchActive =
-                          batchActiveKeys?.has(paper.key) ?? false;
-                        const isBatchPending =
-                          batchPendingKeys?.has(paper.key) ?? false;
-                        const transError = translatingError[paper.key];
-                        const effectiveTranslated =
-                          localTranslatedTitles[paper.key] ||
-                          paper.translated_title ||
-                          "";
-                        if (
-                          !effectiveTranslated &&
-                          !isTranslating &&
-                          !isPending &&
-                          !isBatchActive &&
-                          !isBatchPending &&
-                          !transError
-                        ) {
-                          return (
-                            <button
-                              className="lib-title-translate-btn"
-                              title="Translate title"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleTranslateTitle(paper);
-                              }}
-                            >
-                              Translate
-                            </button>
-                          );
-                        }
-                        return null;
-                      })()}
                     </span>
                     {(() => {
                       const isTranslating = translatingIds.has(paper.key);
@@ -947,16 +912,6 @@ export default function PaperList({
                                   {effectiveTranslated}
                                 </span>
                               </span>
-                              <button
-                                className="lib-title-translate-btn"
-                                title="Re-translate title"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleReTranslate(paper);
-                                }}
-                              >
-                                Re-translate
-                              </button>
                             </span>
                           )}
                         </>
