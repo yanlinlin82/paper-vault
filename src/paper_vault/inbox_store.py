@@ -407,7 +407,7 @@ class InboxStore:
             page_params = params + [limit, offset]
             rows = conn.execute(
                 f"SELECT * FROM entries WHERE {where_sql} "
-                "ORDER BY source DESC, source_seq DESC, id DESC LIMIT ? OFFSET ?",
+                "ORDER BY source DESC, source_seq ASC, id DESC LIMIT ? OFFSET ?",
                 page_params,
             ).fetchall()
 
