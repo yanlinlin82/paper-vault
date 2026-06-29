@@ -95,11 +95,28 @@ export default function Inbox({
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
-  // Column resize state
-  const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  // Column resize state (persisted to localStorage)
+  const COL_WIDTHS_KEY = "inbox-col-widths";
+  const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
+    try {
+      const saved = localStorage.getItem(COL_WIDTHS_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
   const dragColKey = useRef<string | null>(null);
   const dragStartX = useRef(0);
   const dragStartW = useRef(0);
+
+  // Persist column widths on change
+  useEffect(() => {
+    localStorage.setItem(COL_WIDTHS_KEY, JSON.stringify(colWidths));
+  }, [colWidths]);
+
+  const handleResetColumnWidths = () => {
+    setColWidths({});
+  };
 
   const handleColResizeStart = (colKey: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -1468,6 +1485,15 @@ export default function Inbox({
                     Next &rarr;
                   </button>
                 </div>
+                {Object.keys(colWidths).length > 0 && (
+                  <button
+                    className="inbox-col-reset-btn"
+                    onClick={handleResetColumnWidths}
+                    title="Reset column widths to default"
+                  >
+                    Reset widths
+                  </button>
+                )}
               </div>
             )}
 
