@@ -95,6 +95,38 @@ export default function Inbox({
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
+  // Column resize state
+  const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  const dragColKey = useRef<string | null>(null);
+  const dragStartX = useRef(0);
+  const dragStartW = useRef(0);
+
+  const handleColResizeStart = (colKey: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragColKey.current = colKey;
+    dragStartX.current = e.clientX;
+    const th = (e.target as HTMLElement).closest("th");
+    dragStartW.current = th?.getBoundingClientRect().width ?? 100;
+    const onMove = (ev: MouseEvent) => {
+      if (!dragColKey.current) return;
+      const delta = ev.clientX - dragStartX.current;
+      const w = Math.max(40, dragStartW.current + delta);
+      setColWidths((prev) => ({ ...prev, [dragColKey.current!]: w }));
+    };
+    const onUp = () => {
+      dragColKey.current = null;
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
+
   // Keyboard shortcut: / to focus search, Escape to blur
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -905,36 +937,71 @@ export default function Inbox({
 
     return (
       <div className="inbox-detail-content">
-        {/* Library status bar */}
-        <div className="inbox-detail-lib-bar">
-          {e.added_to_library ? (
-            <>
-              <span className="inbox-detail-lib-status">
-                Already in Library
-              </span>
-              {e.library_key && (
-                <button
-                  className="btn btn-sm btn-outline"
-                  onClick={() => {
-                    if (onLocateInLibrary && e.library_key) {
-                      onLocateInLibrary(e.library_key);
-                    }
-                  }}
-                  title="Locate in library"
-                >
-                  Locate
-                </button>
-              )}
-            </>
-          ) : (
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => handleAddToLibrary(e.id)}
-              disabled={addingToLibraryId === e.id}
-              title="Add to library"
+        {/* Top bar: +Library left, source+index right */}
+        <div className="inbox-detail-top-bar">
+          <div className="inbox-detail-lib-bar">
+            {e.added_to_library ? (
+              <>
+                <span className="inbox-detail-lib-status">
+                  Already in Library
+                </span>
+                {e.library_key && (
+                  <button
+                    className="btn btn-sm btn-outline"
+                    onClick={() => {
+                      if (onLocateInLibrary && e.library_key) {
+                        onLocateInLibrary(e.library_key);
+                      }
+                    }}
+                    title="Locate in library"
+                  >
+                    Locate
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={() => handleAddToLibrary(e.id)}
+                disabled={addingToLibraryId === e.id}
+                title="Add to library"
+              >
+                {addingToLibraryId === e.id ? "Adding..." : "+ Library"}
+              </button>
+            )}
+          </div>
+          <div className="inbox-detail-source-info">
+            {e.source && (
+              <span className="inbox-detail-source-name">{e.source}</span>
+            )}
+            {e.source_seq != null && (
+              <span className="inbox-detail-source-seq">#{e.source_seq}</span>
+            )}
+          </div>
+        </div>
+        {/* PubMed-style citation line: journal, year, DOI, PMID */}
+        <div className="inbox-detail-pubmed-line">
+          {e.journal && <span className="pubmed-journal">{e.journal}</span>}
+          {e.pub_year && <span className="pubmed-year">{e.pub_year}.</span>}
+          {e.doi && (
+            <a
+              className="pubmed-doi"
+              href={`https://doi.org/${e.doi}`}
+              target="_blank"
+              rel="noopener noreferrer"
             >
-              {addingToLibraryId === e.id ? "Adding..." : "+ Library"}
-            </button>
+              doi:{e.doi}
+            </a>
+          )}
+          {e.pmid && (
+            <a
+              className="pubmed-pmid"
+              href={`https://pubmed.ncbi.nlm.nih.gov/${e.pmid}/`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              PMID: {e.pmid}
+            </a>
           )}
         </div>
         {/* Title with inline translate */}
@@ -1019,30 +1086,6 @@ export default function Inbox({
             {e.authors.replace(/\n/g, "; ")}
           </p>
         )}
-        <div className="inbox-detail-meta">
-          {e.journal && <span>{e.journal}</span>}
-          {e.pub_year && <span>({e.pub_year})</span>}
-          {e.doi && (
-            <a
-              href={`https://doi.org/${e.doi}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inbox-detail-link"
-            >
-              DOI: {e.doi}
-            </a>
-          )}
-          {e.pmid && (
-            <a
-              href={`https://pubmed.ncbi.nlm.nih.gov/${e.pmid}/`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inbox-detail-link"
-            >
-              PMID: {e.pmid}
-            </a>
-          )}
-        </div>
         {detailMatchedLabels.length > 0 && (
           <div
             className="inbox-detail-keywords"
@@ -1496,7 +1539,20 @@ export default function Inbox({
                   <table className="library-table inbox-table">
                     <thead>
                       <tr>
-                        <th className="library-table-th-num">#</th>
+                        <th
+                          className="library-table-th-num"
+                          style={{
+                            width: colWidths.num
+                              ? `${colWidths.num}px`
+                              : undefined,
+                          }}
+                        >
+                          #
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) => handleColResizeStart("num", e)}
+                          />
+                        </th>
                         <th className="library-table-th-check">
                           <input
                             type="checkbox"
@@ -1509,13 +1565,116 @@ export default function Inbox({
                             onClick={(e) => (e.target as HTMLElement).blur()}
                           />
                         </th>
-                        <th className="library-table-th-title">Title</th>
-                        <th className="library-table-th">Authors</th>
-                        <th className="library-table-th">Journal</th>
-                        <th className="library-table-th-numeric">Year</th>
-                        <th className="library-table-th">Source</th>
-                        <th className="library-table-th-numeric">#</th>
-                        <th className="library-table-th-numeric">Added</th>
+                        <th
+                          className="library-table-th-title"
+                          style={{
+                            width: colWidths.title
+                              ? `${colWidths.title}px`
+                              : undefined,
+                          }}
+                        >
+                          Title
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) =>
+                              handleColResizeStart("title", e)
+                            }
+                          />
+                        </th>
+                        <th
+                          className="library-table-th"
+                          style={{
+                            width: colWidths.authors
+                              ? `${colWidths.authors}px`
+                              : undefined,
+                          }}
+                        >
+                          Authors
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) =>
+                              handleColResizeStart("authors", e)
+                            }
+                          />
+                        </th>
+                        <th
+                          className="library-table-th"
+                          style={{
+                            width: colWidths.journal
+                              ? `${colWidths.journal}px`
+                              : undefined,
+                          }}
+                        >
+                          Journal
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) =>
+                              handleColResizeStart("journal", e)
+                            }
+                          />
+                        </th>
+                        <th
+                          className="library-table-th-numeric"
+                          style={{
+                            width: colWidths.year
+                              ? `${colWidths.year}px`
+                              : undefined,
+                          }}
+                        >
+                          Year
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) => handleColResizeStart("year", e)}
+                          />
+                        </th>
+                        <th
+                          className="library-table-th"
+                          style={{
+                            width: colWidths.source
+                              ? `${colWidths.source}px`
+                              : undefined,
+                          }}
+                        >
+                          Source
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) =>
+                              handleColResizeStart("source", e)
+                            }
+                          />
+                        </th>
+                        <th
+                          className="library-table-th-numeric"
+                          style={{
+                            width: colWidths.source_seq
+                              ? `${colWidths.source_seq}px`
+                              : undefined,
+                          }}
+                        >
+                          #
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) =>
+                              handleColResizeStart("source_seq", e)
+                            }
+                          />
+                        </th>
+                        <th
+                          className="library-table-th-numeric"
+                          style={{
+                            width: colWidths.added
+                              ? `${colWidths.added}px`
+                              : undefined,
+                          }}
+                        >
+                          Added
+                          <div
+                            className="col-resize-handle"
+                            onMouseDown={(e) =>
+                              handleColResizeStart("added", e)
+                            }
+                          />
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1565,7 +1724,14 @@ export default function Inbox({
                             }}
                           >
                             {/* Number column */}
-                            <td className="library-table-td-num library-table-td-numeric">
+                            <td
+                              className="library-table-td-num library-table-td-numeric"
+                              style={{
+                                width: colWidths.num
+                                  ? `${colWidths.num}px`
+                                  : undefined,
+                              }}
+                            >
                               {currentPage * pageSize + index + 1}
                             </td>
                             {/* Checkbox */}
@@ -1586,7 +1752,14 @@ export default function Inbox({
                             </td>
 
                             {/* Title */}
-                            <td className="library-table-td-title">
+                            <td
+                              className="library-table-td-title"
+                              style={{
+                                width: colWidths.title
+                                  ? `${colWidths.title}px`
+                                  : undefined,
+                              }}
+                            >
                               <span className="inbox-title-row">
                                 {isUnread && (
                                   <span
@@ -1708,7 +1881,14 @@ export default function Inbox({
                             </td>
 
                             {/* Authors */}
-                            <td className="library-table-td">
+                            <td
+                              className="library-table-td"
+                              style={{
+                                width: colWidths.authors
+                                  ? `${colWidths.authors}px`
+                                  : undefined,
+                              }}
+                            >
                               {entry.authors
                                 ? highlightMatch(
                                     entry.authors.split("\n")[0],
@@ -1718,29 +1898,64 @@ export default function Inbox({
                             </td>
 
                             {/* Journal */}
-                            <td className="library-table-td">
+                            <td
+                              className="library-table-td"
+                              style={{
+                                width: colWidths.journal
+                                  ? `${colWidths.journal}px`
+                                  : undefined,
+                              }}
+                            >
                               {entry.journal
                                 ? highlightMatch(entry.journal, searchQuery)
                                 : ""}
                             </td>
 
                             {/* Year */}
-                            <td className="library-table-td library-table-td-numeric">
+                            <td
+                              className="library-table-td library-table-td-numeric"
+                              style={{
+                                width: colWidths.year
+                                  ? `${colWidths.year}px`
+                                  : undefined,
+                              }}
+                            >
                               {entry.pub_year || ""}
                             </td>
 
                             {/* Source file */}
-                            <td className="library-table-td">
+                            <td
+                              className="library-table-td"
+                              style={{
+                                width: colWidths.source
+                                  ? `${colWidths.source}px`
+                                  : undefined,
+                              }}
+                            >
                               {entry.source || ""}
                             </td>
 
                             {/* Article index within source */}
-                            <td className="library-table-td library-table-td-numeric">
+                            <td
+                              className="library-table-td library-table-td-numeric"
+                              style={{
+                                width: colWidths.source_seq
+                                  ? `${colWidths.source_seq}px`
+                                  : undefined,
+                              }}
+                            >
                               {entry.source_seq || ""}
                             </td>
 
                             {/* Added time */}
-                            <td className="library-table-td library-table-td-numeric">
+                            <td
+                              className="library-table-td library-table-td-numeric"
+                              style={{
+                                width: colWidths.added
+                                  ? `${colWidths.added}px`
+                                  : undefined,
+                              }}
+                            >
                               {formatDate(entry.created_at)}
                             </td>
                           </tr>

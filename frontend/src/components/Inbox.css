@@ -163,6 +163,26 @@
     white-space: nowrap;
     text-align: left;
     user-select: none;
+    position: relative;
+}
+
+/* Column resize handle */
+.col-resize-handle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 5px;
+    height: 100%;
+    cursor: col-resize;
+    z-index: 2;
+    background: transparent;
+    transition: background 0.15s;
+}
+
+.col-resize-handle:hover,
+.col-resize-handle:active {
+    background: var(--accent);
+    opacity: 0.6;
 }
 
 .inbox-table td {
@@ -438,13 +458,74 @@
 
 /* ── Detail overlay ──────────────────────────────────────────── */
 
+.inbox-detail-top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
 .inbox-detail-lib-bar {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin-bottom: 0.75rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--border);
+}
+
+.inbox-detail-source-info {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.inbox-detail-source-name {
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.inbox-detail-source-seq {
+    font-weight: 500;
+}
+
+.inbox-detail-pubmed-line {
+    display: block;
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 0.5rem;
+    line-height: 1.7;
+}
+
+.inbox-detail-pubmed-line > * + * {
+    margin-left: 0.25rem;
+}
+
+.pubmed-journal {
+    font-style: italic;
+}
+
+.pubmed-year {
+    font-weight: 500;
+}
+
+.pubmed-doi {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.pubmed-doi:hover {
+    text-decoration: underline;
+}
+
+.pubmed-pmid {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.pubmed-pmid:hover {
+    text-decoration: underline;
 }
 
 .inbox-detail-lib-status {
