@@ -1999,21 +1999,6 @@ export default function Inbox({
                                     searchQuery,
                                   )}
                                 </span>
-                                {!entry.translated_title &&
-                                  !isTranslating &&
-                                  !isPending &&
-                                  !transError && (
-                                    <button
-                                      className="inbox-title-translate-btn"
-                                      title="Translate title"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleTranslateTitle(entry);
-                                      }}
-                                    >
-                                      Translate
-                                    </button>
-                                  )}
                               </span>
 
                               {/* Translation: waiting */}
@@ -2075,16 +2060,6 @@ export default function Inbox({
                                       )}
                                     </span>
                                   </span>
-                                  <button
-                                    className="inbox-title-translate-btn"
-                                    title="Re-translate title"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleReTranslate(entry);
-                                    }}
-                                  >
-                                    Re-translate
-                                  </button>
                                 </span>
                               )}
                               {/* Labels row inside title cell */}
