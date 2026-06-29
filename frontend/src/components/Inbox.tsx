@@ -450,6 +450,40 @@ export default function Inbox({
     }
   };
 
+  const handleStarToggle = useCallback(
+    (entryId: number) => {
+      const now = Date.now();
+      const lastClick = lastStarClickRef.current[entryId] || 0;
+      lastStarClickRef.current[entryId] = now;
+
+      const currentStar = entryStars[entryId];
+      if (!currentStar) {
+        // No star → set to yellow
+        setEntryStars((prev) => ({ ...prev, [entryId]: "yellow" }));
+      } else if (now - lastClick < STAR_CYCLE_WINDOW) {
+        // Quick double-click → cycle to next color
+        const next = nextStarColor(currentStar);
+        setEntryStars((prev) => ({ ...prev, [entryId]: next }));
+      } else {
+        // Single click with star → remove star
+        setEntryStars((prev) => {
+          const next = { ...prev };
+          delete next[entryId];
+          return next;
+        });
+      }
+    },
+    [entryStars],
+  );
+
+  const handleStarClick = useCallback(
+    (entryId: number, e: React.MouseEvent) => {
+      e.stopPropagation();
+      handleStarToggle(entryId);
+    },
+    [handleStarToggle],
+  );
+
   // Keyboard navigation: j/k/u2191/u2193 to move focus, Enter/o to open detail
   const handleListKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -696,39 +730,6 @@ export default function Inbox({
     };
   }, []);
 
-  const handleStarToggle = useCallback(
-    (entryId: number) => {
-      const now = Date.now();
-      const lastClick = lastStarClickRef.current[entryId] || 0;
-      lastStarClickRef.current[entryId] = now;
-
-      const currentStar = entryStars[entryId];
-      if (!currentStar) {
-        // No star → set to yellow
-        setEntryStars((prev) => ({ ...prev, [entryId]: "yellow" }));
-      } else if (now - lastClick < STAR_CYCLE_WINDOW) {
-        // Quick double-click → cycle to next color
-        const next = nextStarColor(currentStar);
-        setEntryStars((prev) => ({ ...prev, [entryId]: next }));
-      } else {
-        // Single click with star → remove star
-        setEntryStars((prev) => {
-          const next = { ...prev };
-          delete next[entryId];
-          return next;
-        });
-      }
-    },
-    [entryStars],
-  );
-
-  const handleStarClick = useCallback(
-    (entryId: number, e: React.MouseEvent) => {
-      e.stopPropagation();
-      handleStarToggle(entryId);
-    },
-    [handleStarToggle],
-  );
 
   const handleToggleDetail = useCallback(() => {
     if (detailVisible) {
