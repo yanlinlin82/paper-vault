@@ -40,6 +40,8 @@ interface Props {
   onBatchDownload?: () => void;
   onBatchStar?: (keys: string[], star: string | null) => void;
   onFilesAttached?: () => void;
+  onOpen?: (paper: Paper) => void;
+  onPreview?: (paper: Paper) => void;
   loading: boolean;
   style?: CSSProperties;
   showTrashActions?: boolean;
@@ -77,6 +79,8 @@ export default function PaperList({
   onBatchDownload,
   onBatchStar,
   onFilesAttached,
+  onOpen,
+  onPreview,
   loading,
   style,
   showTrashActions,
@@ -344,6 +348,24 @@ export default function PaperList({
     { file: File; displayName: string }[]
   >([]);
   const [uploading, setUploading] = useState(false);
+
+  const handleContextOpen = () => {
+    setContextMenu(null);
+    const keys = contextMenu?.paperKeys;
+    if (!keys || keys.length !== 1) return;
+    const paper = sortedPapers.find((p) => p.key === keys[0]);
+    if (!paper) return;
+    onOpen?.(paper);
+  };
+
+  const handleContextPreview = () => {
+    setContextMenu(null);
+    const keys = contextMenu?.paperKeys;
+    if (!keys || keys.length !== 1) return;
+    const paper = sortedPapers.find((p) => p.key === keys[0]);
+    if (!paper) return;
+    onPreview?.(paper);
+  };
 
   const handleContextAttachFiles = async () => {
     setContextMenu(null);
@@ -1262,6 +1284,8 @@ export default function PaperList({
           onOpenDoi={handleContextOpenDoi}
           onOpenPdf={handleContextOpenPdf}
           onShowInFolder={handleContextShowInFolder}
+          onOpen={handleContextOpen}
+          onPreview={handleContextPreview}
           onAttachFiles={handleContextAttachFiles}
         />
       )}

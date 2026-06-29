@@ -117,6 +117,11 @@ export default function Inbox({
   const detailEntryRef = useRef<InboxEntry | null>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    entry: InboxEntry;
+  } | null>(null);
 
   // Column resize state (persisted to localStorage)
   const COL_WIDTHS_KEY = "inbox-col-widths";
@@ -774,6 +779,21 @@ export default function Inbox({
       row.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, []);
+
+  // Close context menu on outside click or Escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [contextMenu]);
 
   if (page === "rules") {
     return <RulesEditor onBack={() => setPage("inbox")} />;
@@ -1871,6 +1891,14 @@ export default function Inbox({
                             key={entry.id}
                             data-entry-id={entry.id}
                             className={`library-table-row ${isSelected ? "checked" : ""} ${focusedId === entry.id ? "inbox-row-focused" : ""}`}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              setContextMenu({
+                                x: e.clientX,
+                                y: e.clientY,
+                                entry,
+                              });
+                            }}
                             onClick={() => {
                               if (!entry.is_read) {
                                 handleMarkRead(entry.id);
@@ -2164,6 +2192,88 @@ export default function Inbox({
         }
         detail={renderDetailView()}
       />
+
+      {/* Right-click context menu */}
+      {contextMenu && (
+        <div
+          className="context-menu"
+          style={{
+            left: Math.min(contextMenu.x, window.innerWidth - 180),
+            top: Math.min(contextMenu.y, window.innerHeight - 120),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Preview */}
+          <div
+            className="context-menu-item"
+            onClick={() => {
+              setContextMenu(null);
+              const entry = contextMenu.entry;
+              if (!entry.is_read) {
+                handleMarkRead(entry.id);
+              }
+              setFocusedId(entry.id);
+              setDetailEntry(entry);
+              setDetailTab("en");
+              loadDetailNav();
+              setDetailVisible(true);
+            }}
+          >
+            <span className="context-menu-icon">{"\u25B6"}</span>
+            Preview
+          </div>
+
+          {/* Divider before library actions */}
+          <div className="context-menu-divider" />
+
+          {(() => {
+            const entry = contextMenu.entry;
+            if (!entry.added_to_library) {
+              return (
+                <div
+                  className="context-menu-item"
+                  onClick={() => {
+                    const id = entry.id;
+                    setContextMenu(null);
+                    handleAddToLibrary(id);
+                  }}
+                >
+                  <span className="context-menu-icon">{"\u2795"}</span>
+                  Add to library
+                </div>
+              );
+            }
+            return (
+              <>
+                {onLabelsClick && entry.library_key && (
+                  <div
+                    className="context-menu-item"
+                    onClick={() => {
+                      setContextMenu(null);
+                      onLabelsClick(entry.library_key!);
+                    }}
+                  >
+                    <span className="context-menu-icon">{"\uD83C\uDFF7"}</span>
+                    Set label
+                  </div>
+                )}
+                {onProjectsClick && entry.library_key && (
+                  <div
+                    className="context-menu-item"
+                    onClick={() => {
+                      setContextMenu(null);
+                      onProjectsClick(entry.library_key!);
+                    }}
+                  >
+                    <span className="context-menu-icon">{"\uD83D\uDCC1"}</span>
+                    Set project
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      )}
 
       {/* Help overlay */}
       {showHelp && (
