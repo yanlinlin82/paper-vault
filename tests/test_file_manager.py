@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from paper_vault.file_manager import FileManager
 
 
@@ -37,14 +39,21 @@ class TestSaveFile:
 
     def test_save_new_file(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
-        target = fm.save_file("paper1", "doc.pdf", b"%PDF-1.4 content")
-        assert target.exists()
-        assert target.read_bytes() == b"%PDF-1.4 content"
+        result = fm.save_file("paper1", "doc.pdf", b"%PDF-1.4 content")
+        target_path = tmp_path / "data" / "papers" / "paper1" / "files" / "doc.pdf"
+        assert result["name"] == "doc.pdf"
+        assert result["original_name"] == "doc.pdf"
+        assert result["was_renamed"] is False
+        assert len(result["md5"]) == 32
+        assert target_path.exists()
+        assert target_path.read_bytes() == b"%PDF-1.4 content"
 
     def test_save_creates_files_dir(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
-        target = fm.save_file("p1", "test.txt", b"hello")
-        assert target.parent.exists()
+        result = fm.save_file("p1", "test.txt", b"hello")
+        target_path = tmp_path / "data" / "papers" / "p1" / "files" / "test.txt"
+        assert target_path.parent.exists()
+        assert result["name"] == "test.txt"
 
     def test_save_with_display_name(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
@@ -60,12 +69,70 @@ class TestSaveFile:
 
     def test_save_multiple_files_auto_sort(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
-        fm.save_file("p1", "a.pdf", b"%PDF")
-        fm.save_file("p1", "b.pdf", b"%PDF")
+        fm.save_file("p1", "a.pdf", b"%PDF-A")
+        fm.save_file("p1", "b.pdf", b"%PDF-B")
         files = fm.list_files("p1")
         assert len(files) == 2
         assert files[0]["sort_order"] == 0
         assert files[1]["sort_order"] == 1
+
+    def test_save_md5_duplicate_raises(self, tmp_path: Path) -> None:
+        """Uploading the same content twice raises FileConflictError."""
+        from paper_vault.file_manager import FileConflictError
+
+        fm = _make_fm(tmp_path)
+        fm.save_file("p1", "original.pdf", b"same content")
+        with pytest.raises(FileConflictError) as exc:
+            fm.save_file("p1", "copy.pdf", b"same content")
+        assert exc.value.existing_file == "original.pdf"
+        assert len(exc.value.md5) == 32
+
+    def test_save_filename_collision_renames(self, tmp_path: Path) -> None:
+        """When filename exists but content differs, the new file gets a unique name."""
+        fm = _make_fm(tmp_path)
+        r1 = fm.save_file("p1", "report.pdf", b"%PDF-first")
+        assert r1["name"] == "report.pdf"
+        assert r1["was_renamed"] is False
+
+        r2 = fm.save_file("p1", "report.pdf", b"%PDF-second")
+        assert r2["name"] == "report (1).pdf"
+        assert r2["was_renamed"] is True
+
+        r3 = fm.save_file("p1", "report.pdf", b"%PDF-third")
+        assert r3["name"] == "report (2).pdf"
+        assert r3["was_renamed"] is True
+
+    def test_save_after_collision_files_meta_consistent(self, tmp_path: Path) -> None:
+        """After renaming, metadata correctly tracks both files."""
+        fm = _make_fm(tmp_path)
+        fm.save_file("p1", "paper.pdf", b"%PDF-A")
+        fm.save_file("p1", "paper.pdf", b"%PDF-B")
+        files = fm.list_files("p1")
+        names = [f["name"] for f in files]
+        assert "paper.pdf" in names
+        assert "paper (1).pdf" in names
+        assert len(files) == 2
+
+    def test_save_md5_stored_in_meta(self, tmp_path: Path) -> None:
+        """MD5 hash is persisted in files.json."""
+        fm = _make_fm(tmp_path)
+        result = fm.save_file("p1", "doc.pdf", b"content")
+        meta = fm.load_files_meta("p1")
+        assert meta["doc.pdf"]["md5"] == result["md5"]
+
+    def test_md5_duplicate_untracked_file(self, tmp_path: Path) -> None:
+        """MD5 check also finds duplicates among files on disk not yet in metadata."""
+        from paper_vault.file_manager import FileConflictError
+
+        fm = _make_fm(tmp_path)
+        # Manually write a file outside of save_file so it's not in meta
+        files_dir = tmp_path / "data" / "papers" / "p1" / "files"
+        files_dir.mkdir(parents=True, exist_ok=True)
+        (files_dir / "legacy.pdf").write_bytes(b"same content")
+
+        with pytest.raises(FileConflictError) as exc:
+            fm.save_file("p1", "new.pdf", b"same content")
+        assert exc.value.existing_file == "legacy.pdf"
 
 
 class TestUpdateFileMeta:
@@ -106,8 +173,8 @@ class TestDeleteFile:
 
     def test_delete_removes_from_meta(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
-        fm.save_file("p1", "keep.pdf", b"%PDF")
-        fm.save_file("p1", "remove.pdf", b"%PDF")
+        fm.save_file("p1", "keep.pdf", b"%PDF-keep")
+        fm.save_file("p1", "remove.pdf", b"%PDF-remove")
         fm.delete_file("p1", "remove.pdf")
         names = [f["name"] for f in fm.list_files("p1")]
         assert "remove.pdf" not in names
@@ -123,8 +190,8 @@ class TestListFiles:
 
     def test_files_sorted_by_sort_order(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
-        fm.save_file("p1", "z.pdf", b"%PDF")
-        fm.save_file("p1", "a.pdf", b"%PDF")
+        fm.save_file("p1", "z.pdf", b"%PDF-Z")
+        fm.save_file("p1", "a.pdf", b"%PDF-A")
         # First saved = sort_order 0, second = 1
         files = fm.list_files("p1")
         assert files[0]["name"] == "z.pdf"
@@ -136,15 +203,15 @@ class TestReorderFiles:
 
     def test_reorder_basic(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
-        fm.save_file("p1", "a.pdf", b"%PDF")
-        fm.save_file("p1", "b.pdf", b"%PDF")
+        fm.save_file("p1", "a.pdf", b"%PDF-A")
+        fm.save_file("p1", "b.pdf", b"%PDF-B")
         files = fm.reorder_files("p1", ["b.pdf", "a.pdf"])
         assert [f["name"] for f in files] == ["b.pdf", "a.pdf"]
 
     def test_reorder_unknown_names_appended(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)
-        fm.save_file("p1", "a.pdf", b"%PDF")
-        fm.save_file("p1", "b.pdf", b"%PDF")
+        fm.save_file("p1", "a.pdf", b"%PDF-A")
+        fm.save_file("p1", "b.pdf", b"%PDF-B")
         files = fm.reorder_files("p1", ["b.pdf", "unknown.pdf", "a.pdf"])
         assert [f["name"] for f in files] == ["b.pdf", "a.pdf"]
 
@@ -209,8 +276,8 @@ class TestPersistence:
 
     def test_reorder_persists(self, tmp_path: Path) -> None:
         fm1 = _make_fm(tmp_path)
-        fm1.save_file("p1", "a.pdf", b"%PDF")
-        fm1.save_file("p1", "b.pdf", b"%PDF")
+        fm1.save_file("p1", "a.pdf", b"%PDF-A")
+        fm1.save_file("p1", "b.pdf", b"%PDF-B")
         fm1.reorder_files("p1", ["b.pdf", "a.pdf"])
 
         fm2 = _make_fm(tmp_path)

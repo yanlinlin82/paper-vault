@@ -15,9 +15,25 @@ Usage::
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 from pathlib import Path
+
+
+class FileConflictError(ValueError):
+    """Raised when an uploaded file duplicates an existing file by content.
+
+    Attributes:
+        existing_file: The name of the file already on disk with the same MD5.
+        md5: The MD5 hash of the duplicate content.
+    """
+
+    def __init__(self, existing_file: str, md5: str) -> None:
+        self.existing_file = existing_file
+        self.md5 = md5
+        super().__init__(f"Duplicate content: '{existing_file}' already exists (MD5: {md5})")
 
 
 class FileManager:
@@ -57,6 +73,11 @@ class FileManager:
         except PermissionError:
             pass
 
+    @staticmethod
+    def _md5_hash(data: bytes) -> str:
+        """Compute the MD5 hex digest of *data*."""
+        return hashlib.md5(data).hexdigest()
+
     # ── CRUD ──────────────────────────────────────────────────────
 
     def save_file(
@@ -66,19 +87,57 @@ class FileManager:
         data: bytes,
         display_name: str | None = None,
         description: str | None = None,
-    ) -> Path:
-        """Save a file for a paper."""
+    ) -> dict:
+        """Save a file for a paper.
+
+        Returns a dict with keys:
+
+        - ``name`` — actual filename on disk (may differ from *filename*)
+        - ``original_name`` — the *filename* originally passed in
+        - ``md5`` — MD5 hex digest of the file content
+        - ``was_renamed`` — ``True`` if *name* differs from *original_name*
+
+        Raises :class:`FileConflictError` when the content already exists
+        among the paper's files (MD5 match).
+        """
+        md5 = self._md5_hash(data)
+
+        # Check for MD5 duplicate against files already tracked in metadata
+        meta = self.load_files_meta(key)
+        for existing_name, existing_meta in meta.items():
+            if existing_meta.get("md5") == md5:
+                raise FileConflictError(existing_name, md5)
+
         files_dir = self._repo.files_dir(key)
         files_dir.mkdir(parents=True, exist_ok=True)
+
+        # Check for MD5 duplicate against files on disk not yet in metadata
+        if files_dir.exists():
+            for f in files_dir.iterdir():
+                if f.is_file() and f.name not in meta:
+                    if self._md5_hash(f.read_bytes()) == md5:
+                        raise FileConflictError(f.name, md5)
+
+        # Handle filename collision — rename to avoid overwrite
+        original_name = filename
         target = files_dir / filename
+        if target.exists():
+            base, ext = os.path.splitext(filename)
+            counter = 1
+            while (files_dir / f"{base} ({counter}){ext}").exists():
+                counter += 1
+            filename = f"{base} ({counter}){ext}"
+            target = files_dir / filename
+
         target.write_bytes(data)
+
         # Update metadata
-        meta = self.load_files_meta(key)
         if filename not in meta:
             max_order = max((v.get("sort_order", 0) for v in meta.values()), default=-1)
             meta[filename] = {
                 "display_name": display_name or filename,
                 "sort_order": max_order + 1,
+                "md5": md5,
             }
         if display_name:
             meta[filename]["display_name"] = display_name
@@ -86,7 +145,13 @@ class FileManager:
             meta[filename]["description"] = description
         self._save_files_meta(key, meta)
         self._repo.db_index.sync_file_info(key, self._repo)
-        return target
+
+        return {
+            "name": filename,
+            "original_name": original_name,
+            "md5": md5,
+            "was_renamed": filename != original_name,
+        }
 
     def update_file_meta(
         self,

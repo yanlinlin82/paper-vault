@@ -10,6 +10,7 @@ import {
   fileUrl,
   uploadFile,
   translatePaper,
+  UploadConflictError,
 } from "../api";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { computeListNavAction } from "../listNav";
@@ -407,18 +408,29 @@ export default function PaperList({
   const handleAttachUpload = async () => {
     if (!attachTargetKey || attachFiles.length === 0) return;
     setUploading(true);
-    try {
-      await Promise.allSettled(
-        attachFiles.map((af) =>
-          uploadFile(attachTargetKey, af.file, af.displayName),
-        ),
-      );
-      setAttachFiles([]);
-      setAttachTargetKey(null);
-      onFilesAttached?.();
-    } finally {
-      setUploading(false);
+    const errors: string[] = [];
+    for (const af of attachFiles) {
+      try {
+        await uploadFile(attachTargetKey, af.file, af.displayName);
+      } catch (err: unknown) {
+        if (err instanceof UploadConflictError) {
+          errors.push(
+            `'${af.file.name}' — duplicate of '${err.existing_file}'`,
+          );
+        } else {
+          errors.push(
+            `'${af.file.name}' — ${err instanceof Error ? err.message : "Unknown error"}`,
+          );
+        }
+      }
     }
+    if (errors.length > 0) {
+      alert(`Upload completed with errors:\n${errors.join("\n")}`);
+    }
+    setAttachFiles([]);
+    setAttachTargetKey(null);
+    onFilesAttached?.();
+    setUploading(false);
   };
 
   const handleAttachCancel = () => {
