@@ -17,6 +17,7 @@ import {
 } from "../api";
 import FetchDialog from "./FetchDialog";
 import SplitDetailLayout from "./SplitDetailLayout";
+import PreviewToggle from "./PreviewToggle";
 import RulesEditor from "./RulesEditor";
 import "./Inbox.css";
 
@@ -31,6 +32,7 @@ interface InboxProps {
   previewPanelPos?: "right" | "bottom";
   previewPanelSize?: number;
   onPreviewPanelSizeChange?: (size: number) => void;
+  onPreviewPanelPosChange?: (pos: "right" | "bottom") => void;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
   showRulesDialog?: boolean;
@@ -44,6 +46,7 @@ export default function Inbox({
   previewPanelPos = "right",
   previewPanelSize = 50,
   onPreviewPanelSizeChange,
+  onPreviewPanelPosChange,
   pageSize,
   onPageSizeChange,
   showRulesDialog,
@@ -117,6 +120,7 @@ export default function Inbox({
   const detailEntryRef = useRef<InboxEntry | null>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showSplitMenuInbox, setShowSplitMenuInbox] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -1396,18 +1400,6 @@ export default function Inbox({
           >
             Refresh
           </button>
-          <button
-            className="btn btn-secondary"
-            onClick={handleToggleDetail}
-            title={detailVisible ? "Hide detail panel" : "Show detail panel"}
-            style={
-              detailVisible
-                ? { background: "var(--accent)", color: "#fff" }
-                : undefined
-            }
-          >
-            {detailVisible ? "Hide" : "Detail"}
-          </button>
           {allSelectedNotInLibrary && (
             <button
               className="btn btn-primary"
@@ -1509,6 +1501,129 @@ export default function Inbox({
         </form>
       </div>
 
+      {/* Pagination bar (full width, outside SplitDetailLayout) */}
+      {!loading && total > 0 && (
+        <div className="inbox-pagination-bar">
+          <div className="inbox-page-size-selector">
+            <span className="inbox-page-size-label">Show</span>
+            <select
+              className="form-input inbox-page-size-select"
+              value={String(pageSize)}
+              onChange={(e) => {
+                const newSize = Number(e.target.value);
+                onPageSizeChange(newSize);
+                setCurrentPage(0);
+              }}
+            >
+              {PAGE_SIZE_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <span className="inbox-page-size-label">per page</span>
+          </div>
+          <div className="inbox-page-filter-group">
+            {(["all", "unread", "read"] as StatusFilter[]).map((s) => (
+              <button
+                key={s}
+                className={`status-chip ${statusFilter === s ? "status-chip-active" : ""}`}
+                onClick={() => handleStatusChange(s)}
+              >
+                {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
+                <span className="status-count">
+                  {s === "all"
+                    ? allTotal
+                    : s === "unread"
+                      ? unreadTotal
+                      : readTotal}
+                </span>
+              </button>
+            ))}
+          </div>
+          <span className="inbox-status-count">
+            {currentPage * pageSize + 1}–
+            {Math.min((currentPage + 1) * pageSize, total)} of {total}
+          </span>
+          <div className="inbox-page-right-group">
+            <div className="inbox-pagination">
+              <button
+                className="btn btn-small"
+                disabled={currentPage <= 0}
+                onClick={() => {
+                  pendingPageNavRef.current = -2;
+                  setCurrentPage((p) => Math.max(0, p - 1));
+                }}
+              >
+                &lt;
+              </button>
+              {pageInput !== null ? (
+                <input
+                  className="library-table-page-input"
+                  type="text"
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  onBlur={(e) => {
+                    const p = parseInt(e.target.value, 10);
+                    const maxPage = Math.max(1, Math.ceil(total / pageSize));
+                    if (!isNaN(p) && p >= 1 && p <= maxPage) {
+                      pendingPageNavRef.current = -2;
+                      setCurrentPage(p - 1);
+                    }
+                    setPageInput(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      (e.target as HTMLInputElement).blur();
+                    }
+                    if (e.key === "Escape") {
+                      setPageInput(null);
+                    }
+                  }}
+                  autoFocus
+                />
+              ) : (
+                <span
+                  className="library-table-page-text"
+                  onClick={() => setPageInput(String(currentPage + 1))}
+                  title="Click to jump to page"
+                >
+                  {currentPage + 1}
+                </span>
+              )}
+              <span className="library-table-page-info">
+                / {Math.max(1, Math.ceil(total / pageSize))}
+              </span>
+              <button
+                className="btn btn-small"
+                disabled={currentPage >= Math.ceil(total / pageSize) - 1}
+                onClick={() => {
+                  pendingPageNavRef.current = -2;
+                  setCurrentPage((p) => p + 1);
+                }}
+              >
+                &gt;
+              </button>
+            </div>
+            {Object.keys(colWidths).length > 0 && (
+              <button
+                className="inbox-col-reset-btn"
+                onClick={handleResetColumnWidths}
+                title="Reset column widths to default"
+              >
+                Reset widths
+              </button>
+            )}
+            <PreviewToggle
+              detailVisible={detailVisible}
+              panelPos={previewPanelPos}
+              onToggle={handleToggleDetail}
+              onPanelPosChange={(pos) => onPreviewPanelPosChange?.(pos)}
+            />
+          </div>
+        </div>
+      )}
+
       <SplitDetailLayout
         panelPos={previewPanelPos}
         panelSize={previewPanelSize}
@@ -1517,126 +1632,6 @@ export default function Inbox({
         onToggleDetail={handleToggleDetail}
         list={
           <>
-            {/* Pagination (top) */}
-            {!loading && total > 0 && (
-              <div className="inbox-pagination-bar">
-                <div className="status-filter-group">
-                  {(["all", "unread", "read"] as StatusFilter[]).map((s) => (
-                    <button
-                      key={s}
-                      className={`status-chip ${statusFilter === s ? "status-chip-active" : ""}`}
-                      onClick={() => handleStatusChange(s)}
-                    >
-                      {s === "all"
-                        ? "All"
-                        : s.charAt(0).toUpperCase() + s.slice(1)}
-                      <span className="status-count">
-                        {s === "all"
-                          ? allTotal
-                          : s === "unread"
-                            ? unreadTotal
-                            : readTotal}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <div className="inbox-page-size-selector">
-                  <span className="inbox-page-size-label">Show</span>
-                  <select
-                    className="form-input inbox-page-size-select"
-                    value={String(pageSize)}
-                    onChange={(e) => {
-                      const newSize = Number(e.target.value);
-                      onPageSizeChange(newSize);
-                      setCurrentPage(0);
-                    }}
-                  >
-                    {PAGE_SIZE_OPTIONS.map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="inbox-page-size-label">per page</span>
-                </div>
-                <span className="inbox-status-count">
-                  {currentPage * pageSize + 1}–
-                  {Math.min((currentPage + 1) * pageSize, total)} of {total}
-                </span>
-                <div className="inbox-pagination">
-                  <button
-                    className="btn btn-small"
-                    disabled={currentPage <= 0}
-                    onClick={() => {
-                      pendingPageNavRef.current = -2;
-                      setCurrentPage((p) => Math.max(0, p - 1));
-                    }}
-                  >
-                    &larr; Prev
-                  </button>
-                  {pageInput !== null ? (
-                    <input
-                      className="library-table-page-input"
-                      type="text"
-                      value={pageInput}
-                      onChange={(e) => setPageInput(e.target.value)}
-                      onBlur={(e) => {
-                        const p = parseInt(e.target.value, 10);
-                        const maxPage = Math.max(
-                          1,
-                          Math.ceil(total / pageSize),
-                        );
-                        if (!isNaN(p) && p >= 1 && p <= maxPage) {
-                          pendingPageNavRef.current = -2;
-                          setCurrentPage(p - 1);
-                        }
-                        setPageInput(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          (e.target as HTMLInputElement).blur();
-                        }
-                        if (e.key === "Escape") {
-                          setPageInput(null);
-                        }
-                      }}
-                      autoFocus
-                    />
-                  ) : (
-                    <span
-                      className="library-table-page-text"
-                      onClick={() => setPageInput(String(currentPage + 1))}
-                      title="Click to jump to page"
-                    >
-                      {currentPage + 1}
-                    </span>
-                  )}
-                  <span className="library-table-page-info">
-                    / {Math.max(1, Math.ceil(total / pageSize))}
-                  </span>
-                  <button
-                    className="btn btn-small"
-                    disabled={currentPage >= Math.ceil(total / pageSize) - 1}
-                    onClick={() => {
-                      pendingPageNavRef.current = -2;
-                      setCurrentPage((p) => p + 1);
-                    }}
-                  >
-                    Next &rarr;
-                  </button>
-                </div>
-                {Object.keys(colWidths).length > 0 && (
-                  <button
-                    className="inbox-col-reset-btn"
-                    onClick={handleResetColumnWidths}
-                    title="Reset column widths to default"
-                  >
-                    Reset widths
-                  </button>
-                )}
-              </div>
-            )}
-
             {/* Loading state: spinner while backend warms up or entries are fetched */}
             {(loading || !storeLoaded) && (
               <div className="inbox-loading-container">
