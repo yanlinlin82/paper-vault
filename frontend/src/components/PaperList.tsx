@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import type { CSSProperties } from "react";
 import type { Paper } from "../types";
 import PaperListContextMenu from "./PaperListContextMenu";
-import { labelColorClass } from "../labelColors";
+import { labelColorClass, projectColorClass } from "../labelColors";
 import {
   setStar,
   removeStar,
@@ -57,8 +57,10 @@ interface Props {
   batchPendingKeys?: Set<string>;
   /** Callback when a label badge is clicked */
   onLabelClick?: (label: string, e?: React.MouseEvent) => void;
-  /** Current active label filter – hide these labels from badges */
+  /** Current active label filter — hide these labels from badges */
   activeLabelFilter?: string[];
+  /** Mapping from project name to color */
+  projectColors?: Record<string, string>;
 }
 
 export default function PaperList({
@@ -90,6 +92,7 @@ export default function PaperList({
   batchPendingKeys,
   onLabelClick,
   activeLabelFilter,
+  projectColors,
 }: Props) {
   const lastStarClickRef = useRef<Record<string, number>>({});
   const tableRef = useRef<HTMLDivElement>(null);
@@ -966,6 +969,25 @@ export default function PaperList({
                             ))}
                         </div>
                       )}
+                    {/* Projects row inside title cell */}
+                    {paper.projects && paper.projects.length > 0 && (
+                      <div className="lib-projects-row">
+                        {paper.projects.map((proj) => {
+                          const projColor = projectColors
+                            ? projectColors[proj]
+                            : undefined;
+                          return (
+                            <span
+                              key={proj}
+                              className={`item-project-badge ${projectColorClass(projColor)}`}
+                              title={`Project: ${proj}`}
+                            >
+                              {proj}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </td>
                   <td className="library-table-td">
                     {paper.author ? truncateText(paper.author, 50) : ""}

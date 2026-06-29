@@ -402,8 +402,7 @@ body,
     border-radius: 2px;
     margin-right: 6px;
     flex-shrink: 0;
-    background: var(--accent);
-    opacity: 0.7;
+    opacity: 0.85;
 }
 
 /* ===== Library Main Area (sidebar + table) ===== */
@@ -1063,6 +1062,28 @@ body,
 .lib-labels-row .item-label-badge {
     max-width: 120px;
     direction: rtl;
+}
+
+.lib-projects-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 3px;
+    margin-top: 2px;
+    overflow: hidden;
+}
+
+.item-project-badge {
+    display: inline-block;
+    font-size: 10px;
+    line-height: 1.4;
+    padding: 1px 6px;
+    border-radius: 3px;
+    white-space: nowrap;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #fff;
+    background: #f97316;
 }
 
 /* Offset for sticky header when scrolling rows into view */

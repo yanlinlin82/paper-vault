@@ -992,9 +992,10 @@ def create_project(data: dict):
     repo = get_repo()
     name = (data.get("name") or "").strip()
     description = (data.get("description") or "").strip()
+    color = (data.get("color") or "orange").strip()
     if not name:
         return JSONResponse({"error": "name is required"}, status_code=400)
-    ok = repo.projects.create_project(name, description)
+    ok = repo.projects.create_project(name, description, color)
     if not ok:
         return JSONResponse({"error": "Project already exists or invalid"}, status_code=409)
     return {"status": "ok"}
@@ -1022,6 +1023,21 @@ def delete_project(data: dict):
     if not name:
         return JSONResponse({"error": "name is required"}, status_code=400)
     ok = repo.projects.delete_project(name)
+    if not ok:
+        return JSONResponse({"error": "Project not found"}, status_code=404)
+    return {"status": "ok"}
+
+
+@app.post("/api/projects/update")
+def update_project(data: dict):
+    repo = get_repo()
+    name = (data.get("name") or "").strip()
+    if not name:
+        return JSONResponse({"error": "name is required"}, status_code=400)
+    new_name = data.get("new_name")
+    description = data.get("description")
+    color = data.get("color")
+    ok = repo.projects.update_project(name, new_name=new_name, description=description, color=color)
     if not ok:
         return JSONResponse({"error": "Project not found"}, status_code=404)
     return {"status": "ok"}

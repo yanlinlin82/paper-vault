@@ -26,6 +26,8 @@ type InboxPage = "inbox" | "rules";
 
 interface InboxProps {
   onLocateInLibrary?: (libraryKey: string) => void;
+  onLabelsClick?: (libraryKey: string) => void;
+  onProjectsClick?: (libraryKey: string) => void;
   previewPanelPos?: "right" | "bottom";
   previewPanelSize?: number;
   onPreviewPanelSizeChange?: (size: number) => void;
@@ -37,6 +39,8 @@ interface InboxProps {
 
 export default function Inbox({
   onLocateInLibrary,
+  onLabelsClick,
+  onProjectsClick,
   previewPanelPos = "right",
   previewPanelSize = 50,
   onPreviewPanelSizeChange,
@@ -730,7 +734,6 @@ export default function Inbox({
     };
   }, []);
 
-
   const handleToggleDetail = useCallback(() => {
     if (detailVisible) {
       // Panel open → close
@@ -1062,6 +1065,30 @@ export default function Inbox({
                     title="Locate in library"
                   >
                     Locate
+                  </button>
+                )}
+                {e.library_key && onLabelsClick && (
+                  <button
+                    className="btn btn-sm btn-outline"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      onLabelsClick(e.library_key!);
+                    }}
+                    title="Manage labels"
+                  >
+                    Labels
+                  </button>
+                )}
+                {e.library_key && onProjectsClick && (
+                  <button
+                    className="btn btn-sm btn-outline"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      onProjectsClick(e.library_key!);
+                    }}
+                    title="Manage projects"
+                  >
+                    Project
                   </button>
                 )}
               </>

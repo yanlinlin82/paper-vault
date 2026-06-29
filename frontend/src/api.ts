@@ -470,11 +470,16 @@ export async function fetchProjects(): Promise<ProjectInfo[]> {
 export async function createProject(
   name: string,
   description?: string,
+  color?: string,
 ): Promise<void> {
   const res = await fetch(`${BASE}/projects`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, description: description || "" }),
+    body: JSON.stringify({
+      name,
+      description: description || "",
+      color: color || "orange",
+    }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -502,6 +507,21 @@ export async function deleteProject(name: string): Promise<void> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
+export async function updateProject(
+  name: string,
+  updates: { new_name?: string; description?: string; color?: string },
+): Promise<void> {
+  const res = await fetch(`${BASE}/projects/update`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, ...updates }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

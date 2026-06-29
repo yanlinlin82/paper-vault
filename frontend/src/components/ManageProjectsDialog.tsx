@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { fetchProjects, renameProject, deleteProject } from "../api";
+import { fetchProjects, deleteProject } from "../api";
 import type { ProjectInfo } from "../types";
+import EditProjectDialog from "./EditProjectDialog";
 
 interface Props {
   onClose: () => void;
@@ -12,8 +13,7 @@ export default function ManageProjectsDialog({ onClose, onChanged }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filterText, setFilterText] = useState("");
-  const [editingName, setEditingName] = useState<string | null>(null);
-  const [editValue, setEditValue] = useState("");
+  const [editProject, setEditProject] = useState<ProjectInfo | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -42,21 +42,6 @@ export default function ManageProjectsDialog({ onClose, onChanged }: Props) {
       onChanged();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Delete failed");
-    }
-  };
-
-  const handleRename = async (oldName: string, newName: string) => {
-    if (!newName.trim() || newName.trim() === oldName) {
-      setEditingName(null);
-      return;
-    }
-    try {
-      await renameProject(oldName, newName.trim());
-      setEditingName(null);
-      load();
-      onChanged();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Rename failed");
     }
   };
 
@@ -178,60 +163,33 @@ export default function ManageProjectsDialog({ onClose, onChanged }: Props) {
                       width: 8,
                       height: 8,
                       borderRadius: 2,
-                      background: "var(--accent)",
-                      opacity: 0.7,
+                      background: proj.color || "#f97316",
+                      opacity: 0.85,
                       flexShrink: 0,
                     }}
                   />
 
-                  {editingName === proj.name ? (
-                    <input
-                      type="text"
-                      value={editValue}
-                      onChange={(e) => setEditValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          handleRename(proj.name, editValue);
-                        }
-                        if (e.key === "Escape") {
-                          setEditingName(null);
-                        }
-                      }}
-                      autoFocus
-                      style={{
-                        flex: 1,
-                        padding: "0.15rem 0.3rem",
-                        fontSize: "0.85rem",
-                        border: "1px solid var(--border-color)",
-                        borderRadius: "3px",
-                        background: "var(--input-bg)",
-                        color: "var(--text-primary)",
-                        outline: "none",
-                      }}
-                    />
-                  ) : (
-                    <span
-                      style={{
-                        flex: 1,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {proj.name}
-                      {proj.description && (
-                        <span
-                          style={{
-                            color: "var(--text-muted)",
-                            fontSize: "0.78rem",
-                            marginLeft: "0.5rem",
-                          }}
-                        >
-                          &mdash; {proj.description}
-                        </span>
-                      )}
-                    </span>
-                  )}
+                  <span
+                    style={{
+                      flex: 1,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {proj.name}
+                    {proj.description && (
+                      <span
+                        style={{
+                          color: "var(--text-muted)",
+                          fontSize: "0.78rem",
+                          marginLeft: "0.5rem",
+                        }}
+                      >
+                        &mdash; {proj.description}
+                      </span>
+                    )}
+                  </span>
 
                   <span
                     style={{
@@ -247,11 +205,8 @@ export default function ManageProjectsDialog({ onClose, onChanged }: Props) {
 
                   <button
                     className="btn btn-small"
-                    onClick={() => {
-                      setEditingName(proj.name);
-                      setEditValue(proj.name);
-                    }}
-                    title="Rename project"
+                    onClick={() => setEditProject(proj)}
+                    title="Edit project"
                     style={{ fontSize: "0.75rem", padding: "0.1rem 0.4rem" }}
                   >
                     &#9998;
@@ -279,6 +234,22 @@ export default function ManageProjectsDialog({ onClose, onChanged }: Props) {
           )}
         </div>
       </div>
+
+      {editProject && (
+        <EditProjectDialog
+          project={{
+            name: editProject.name,
+            description: editProject.description,
+            color: editProject.color,
+          }}
+          onClose={() => setEditProject(null)}
+          onSaved={() => {
+            setEditProject(null);
+            load();
+            onChanged();
+          }}
+        />
+      )}
     </div>
   );
 }

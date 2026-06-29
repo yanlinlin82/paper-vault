@@ -35,3 +35,14 @@ export function colorIndex(name: string): number {
   const idx = LABEL_COLOR_NAMES.indexOf(name as LabelColorName);
   return idx;
 }
+
+/**
+ * Return a CSS class for a project's color badge.
+ * Defaults to "orange" if no color is specified.
+ */
+export function projectColorClass(color?: string | null): string {
+  if (color && LABEL_COLOR_NAMES.includes(color as any)) {
+    return `label-color-${color}`;
+  }
+  return "label-color-orange";
+}

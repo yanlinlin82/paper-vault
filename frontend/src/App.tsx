@@ -147,7 +147,12 @@ export default function App() {
   const [showManageProjects, setShowManageProjects] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
   const [showBatchProject, setShowBatchProject] = useState(false);
+  const [inboxLabelKey, setInboxLabelKey] = useState<string | null>(null);
+  const [inboxProjectKey, setInboxProjectKey] = useState<string | null>(null);
   const [translating, setTranslating] = useState(false);
+  const [projectColors, setProjectColors] = useState<Record<string, string>>(
+    {},
+  );
   const [batchActiveKeys, setBatchActiveKeys] = useState<Set<string>>(
     new Set(),
   );
@@ -452,13 +457,29 @@ export default function App() {
     }
   }, []);
 
+  // ── Load project colors ────────────────────────────────────────
+
+  const loadProjectColors = useCallback(async () => {
+    try {
+      const data = await fetchProjects();
+      const map: Record<string, string> = {};
+      for (const p of data) {
+        if (p.color) map[p.name] = p.color;
+      }
+      setProjectColors(map);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   // ── Initial loads ───────────────────────────────────────────────
 
   useEffect(() => {
     loadPapers();
     loadAllPapers();
     loadStats();
-  }, [loadPapers, loadAllPapers, loadStats]);
+    loadProjectColors();
+  }, [loadPapers, loadAllPapers, loadStats, loadProjectColors]);
 
   // Refresh data when switching views
   useEffect(() => {
@@ -470,8 +491,9 @@ export default function App() {
       loadPapers();
       loadAllPapers();
       loadStats();
+      loadProjectColors();
     }
-  }, [view, loadPapers, loadAllPapers, loadStats]);
+  }, [view, loadPapers, loadAllPapers, loadStats, loadProjectColors]);
 
   // Reload papers when filterProject changes
   useEffect(() => {
@@ -479,8 +501,16 @@ export default function App() {
       loadPapers();
       loadAllPapers();
       loadStats();
+      loadProjectColors();
     }
-  }, [filterProject, view, loadPapers, loadAllPapers, loadStats]);
+  }, [
+    filterProject,
+    view,
+    loadPapers,
+    loadAllPapers,
+    loadStats,
+    loadProjectColors,
+  ]);
 
   useEffect(() => {
     fetchConfig()
@@ -933,7 +963,15 @@ export default function App() {
     }
     await loadAllPapers();
     await loadStats();
-  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats]);
+    await loadProjectColors();
+  }, [
+    view,
+    loadPapers,
+    loadTrash,
+    loadAllPapers,
+    loadStats,
+    loadProjectColors,
+  ]);
 
   const handleTrash = useCallback(
     async (key: string) => {
@@ -1889,6 +1927,8 @@ export default function App() {
                 }}
                 showRulesDialog={showRulesDialog}
                 onCloseRulesDialog={() => setShowRulesDialog(false)}
+                onLabelsClick={(key) => setInboxLabelKey(key)}
+                onProjectsClick={(key) => setInboxProjectKey(key)}
               />
             </div>
           </>
@@ -2438,6 +2478,7 @@ export default function App() {
                         activeLabelFilter={filterLabel}
                         batchActiveKeys={batchActiveKeys}
                         batchPendingKeys={batchPendingKeys}
+                        projectColors={projectColors}
                       />
                     </div>
                   </>
@@ -2867,6 +2908,36 @@ export default function App() {
             setExpandLabelPath(label);
           }}
           onClose={() => setShowLabelSearch(false)}
+        />
+      )}
+
+      {inboxLabelKey && (
+        <BatchLabelDialog
+          paperKeys={[inboxLabelKey]}
+          currentLabels={
+            new Map(
+              [inboxLabelKey].map((k) => [
+                k,
+                allPapers.find((p) => p.key === k)?.labels ?? [],
+              ]),
+            )
+          }
+          onDone={() => {
+            setInboxLabelKey(null);
+            handleRefreshAll();
+          }}
+          onClose={() => setInboxLabelKey(null)}
+        />
+      )}
+
+      {inboxProjectKey && (
+        <BatchProjectSelect
+          paperKeys={[inboxProjectKey]}
+          onDone={() => {
+            setInboxProjectKey(null);
+            handleRefreshAll();
+          }}
+          onClose={() => setInboxProjectKey(null)}
         />
       )}
     </div>
