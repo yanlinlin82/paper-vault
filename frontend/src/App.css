@@ -3066,6 +3066,66 @@ body,
     padding: 4px 16px 12px;
 }
 
+/* Multi-file upload dialog */
+.upload-dialog-files {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.upload-dialog-file-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.upload-dialog-display-name {
+    font-size: 11px;
+    padding: 2px 4px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.upload-result-msg {
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.upload-dialog-file.upload-result-ok {
+    border-color: #2e7d32;
+    background: color-mix(in srgb, #2e7d32 8%, var(--bg-secondary));
+}
+
+.upload-dialog-file.upload-result-duplicate {
+    border-color: #f57c00;
+    background: color-mix(in srgb, #f57c00 8%, var(--bg-secondary));
+}
+
+.upload-dialog-file.upload-result-error {
+    border-color: #c62828;
+    background: color-mix(in srgb, #c62828 8%, var(--bg-secondary));
+}
+
+.upload-dialog-file.upload-result-ok .upload-dialog-file-icon {
+    background: #2e7d32;
+}
+
+.upload-dialog-file.upload-result-duplicate .upload-dialog-file-icon {
+    background: #f57c00;
+}
+
+.upload-dialog-file.upload-result-error .upload-dialog-file-icon {
+    background: #c62828;
+}
+
 .detail-bibtex {
     font-family: var(--font-mono);
     font-size: 11px;

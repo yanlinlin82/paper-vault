@@ -30,6 +30,7 @@ from paper_vault.ai import (
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf
+from paper_vault.file_manager import FileConflictError
 from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
@@ -475,8 +476,20 @@ async def upload_file(
     if not repo.exists(key):
         return JSONResponse({"error": "Paper not found"}, status_code=404)
     data = await file.read()
-    target = repo.save_file(key, file.filename or "file", data, display_name, description)
-    return {"status": "ok", "name": target.name, "size": len(data)}
+    try:
+        result = repo.save_file(key, file.filename or "file", data, display_name, description)
+        return {
+            "status": "ok",
+            "name": result["name"],
+            "md5": result["md5"],
+            "was_renamed": result["was_renamed"],
+            "size": len(data),
+        }
+    except FileConflictError as e:
+        return JSONResponse(
+            {"status": "duplicate", "existing_file": e.existing_file, "md5": e.md5},
+            status_code=409,
+        )
 
 
 @app.get("/api/papers/{key}/resources")

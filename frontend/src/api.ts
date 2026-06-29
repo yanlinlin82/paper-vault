@@ -100,12 +100,38 @@ export async function batchDownloadPdfs(
   return res.json();
 }
 
+export interface UploadResult {
+  status: "ok";
+  name: string;
+  md5: string;
+  was_renamed: boolean;
+  size: number;
+}
+
+export interface UploadDuplicate {
+  status: "duplicate";
+  existing_file: string;
+  md5: string;
+}
+
+export class UploadConflictError extends Error {
+  existing_file: string;
+  md5: string;
+
+  constructor(data: UploadDuplicate) {
+    super(`Duplicate content: '${data.existing_file}' already exists`);
+    this.name = "UploadConflictError";
+    this.existing_file = data.existing_file;
+    this.md5 = data.md5;
+  }
+}
+
 export async function uploadFile(
   key: string,
   file: File,
   displayName?: string,
   description?: string,
-): Promise<{ status: string; name: string; size: number }> {
+): Promise<UploadResult> {
   const form = new FormData();
   form.append("file", file);
   if (displayName) form.append("display_name", displayName);
@@ -114,8 +140,12 @@ export async function uploadFile(
     method: "POST",
     body: form,
   });
+  const body = await res.json();
+  if (body.status === "duplicate") {
+    throw new UploadConflictError(body as UploadDuplicate);
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return body as UploadResult;
 }
 
 export async function updateFileMeta(

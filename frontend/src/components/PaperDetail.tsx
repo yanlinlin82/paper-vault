@@ -25,6 +25,7 @@ import {
 } from "../api";
 import PaperAbstract from "./PaperAbstract";
 import type { DownloadResult } from "../api";
+import { UploadConflictError } from "../api";
 import type { LabelInfo, FileInfo, PdfNote } from "../types";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
@@ -95,9 +96,18 @@ export default function PaperDetail({
 
   /* ---- Attachment upload dialog ---- */
   const [showUploadDialog, setShowUploadDialog] = useState(false);
-  const [uploadDisplayName, setUploadDisplayName] = useState("");
+  const [pendingUploadFiles, setPendingUploadFiles] = useState<File[]>([]);
+  const [uploadDisplayNames, setUploadDisplayNames] = useState<
+    Record<string, string>
+  >({});
   const [uploadDescription, setUploadDescription] = useState("");
-  const [pendingUploadFile, setPendingUploadFile] = useState<File | null>(null);
+  const [uploadResults, setUploadResults] = useState<
+    {
+      name: string;
+      status: "pending" | "ok" | "duplicate" | "error";
+      message?: string;
+    }[]
+  >([]);
 
   /* ---- File editing ---- */
   const [editingAttName, setEditingAttName] = useState<string | null>(null);
@@ -300,41 +310,82 @@ export default function PaperDetail({
 
   /* ---- upload dialog ---- */
   const handleOpenUploadDialog = () => {
-    // Trigger the hidden file input; after the user picks a file,
-    // the onChange handler will open the dialog with the file populated.
+    // Trigger the hidden file input; after the user picks files,
+    // the onChange handler will open the dialog with the files populated.
+    setPendingUploadFiles([]);
+    setUploadResults([]);
     fileInputRef.current?.click();
   };
 
   const handleUploadFileSubmit = async () => {
-    if (!pendingUploadFile) return;
-    const fileName = pendingUploadFile.name;
-    const displayName = uploadDisplayName || fileName;
+    if (pendingUploadFiles.length === 0) return;
     setUploading(true);
-    try {
-      await uploadFile(
-        paper!.key,
-        pendingUploadFile,
-        displayName,
-        uploadDescription || undefined,
-      );
-      onRefresh();
-      setDlState(null);
-      setShowUploadDialog(false);
-      setPendingUploadFile(null);
-      setUploadDisplayName("");
-      setUploadDescription("");
 
-      // Show the uploaded file on the left if it is a PDF
-      if (fileName.toLowerCase().endsWith(".pdf")) {
-        setActiveLeftFile(fileName);
+    const results: {
+      name: string;
+      status: "pending" | "ok" | "duplicate" | "error";
+      message?: string;
+    }[] = pendingUploadFiles.map((f) => ({ name: f.name, status: "pending" }));
+    setUploadResults(results);
+
+    let lastPdfName: string | null = null;
+
+    for (let i = 0; i < pendingUploadFiles.length; i++) {
+      const file = pendingUploadFiles[i];
+      const displayName = uploadDisplayNames[file.name] || file.name;
+      try {
+        const result = await uploadFile(
+          paper!.key,
+          file,
+          displayName,
+          uploadDescription || undefined,
+        );
+        results[i] = {
+          name: result.name,
+          status: "ok",
+          message: result.was_renamed
+            ? `Renamed to '${result.name}'`
+            : undefined,
+        };
+        if (result.name.toLowerCase().endsWith(".pdf")) {
+          lastPdfName = result.name;
+        }
+      } catch (err: unknown) {
+        if (err instanceof UploadConflictError) {
+          results[i] = {
+            name: file.name,
+            status: "duplicate",
+            message: `Duplicate of '${err.existing_file}'`,
+          };
+        } else {
+          results[i] = {
+            name: file.name,
+            status: "error",
+            message: err instanceof Error ? err.message : "Unknown error",
+          };
+        }
       }
-    } catch (err: unknown) {
-      alert(
-        `Upload failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-      );
-    } finally {
-      setUploading(false);
+      setUploadResults([...results]);
     }
+
+    onRefresh();
+    setDlState(null);
+
+    // If any succeeded and was a PDF, show it
+    if (lastPdfName) {
+      setActiveLeftFile(lastPdfName);
+    }
+
+    const hasErrors = results.some((r) => r.status !== "ok");
+    if (!hasErrors) {
+      // All succeeded — close the dialog
+      setShowUploadDialog(false);
+      setPendingUploadFiles([]);
+      setUploadDisplayNames({});
+      setUploadDescription("");
+      setUploadResults([]);
+    }
+    setUploading(false);
   };
 
   /* ---- file editing ---- */
@@ -657,79 +708,121 @@ export default function PaperDetail({
   const uploadDialog = showUploadDialog ? (
     <div
       className="upload-dialog-overlay"
-      onClick={() => setShowUploadDialog(false)}
+      onClick={() => {
+        if (!uploading) setShowUploadDialog(false);
+      }}
     >
       <div className="upload-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="upload-dialog-header">
-          <span>Upload file</span>
+          <span>Upload files ({pendingUploadFiles.length} selected)</span>
           <button
             className="btn btn-small btn-cancel"
-            onClick={() => setShowUploadDialog(false)}
+            onClick={() => {
+              if (!uploading) setShowUploadDialog(false);
+            }}
+            disabled={uploading}
           >
             X
           </button>
         </div>
         <div className="upload-dialog-body">
-          {pendingUploadFile && (
-            <div className="upload-dialog-file">
-              <span className="upload-dialog-file-icon">FILE</span>
-              <span className="upload-dialog-file-name">
-                {pendingUploadFile.name}
-              </span>
-            </div>
-          )}
-          <div className="upload-dialog-field">
-            <label>
-              Display name
-              <span className="upload-dialog-presets">
-                {["Full Text", "Supplementary Information"].map((preset) => (
-                  <span
-                    key={preset}
-                    className="upload-dialog-preset"
-                    onClick={() => setUploadDisplayName(preset)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        setUploadDisplayName(preset);
-                      }
-                    }}
-                    tabIndex={0}
-                    role="button"
-                  >
-                    {preset}
+          {/* File list */}
+          <div className="upload-dialog-files">
+            {pendingUploadFiles.map((f, idx) => {
+              const result = uploadResults[idx];
+              const statusClass =
+                result?.status === "ok"
+                  ? "upload-result-ok"
+                  : result?.status === "duplicate"
+                    ? "upload-result-duplicate"
+                    : result?.status === "error"
+                      ? "upload-result-error"
+                      : "";
+              return (
+                <div
+                  key={f.name}
+                  className={`upload-dialog-file ${statusClass}`}
+                >
+                  <span className="upload-dialog-file-icon">
+                    {result?.status === "ok"
+                      ? "OK"
+                      : result?.status === "duplicate"
+                        ? "!"
+                        : result?.status === "error"
+                          ? "ERR"
+                          : "FILE"}
                   </span>
-                ))}
-              </span>
-            </label>
-            <input
-              type="text"
-              value={uploadDisplayName}
-              onChange={(e) => setUploadDisplayName(e.target.value)}
-              placeholder="Display name (optional)"
-            />
+                  <div className="upload-dialog-file-info">
+                    <span className="upload-dialog-file-name">{f.name}</span>
+                    {result?.status === "pending" && (
+                      <input
+                        type="text"
+                        className="upload-dialog-display-name"
+                        value={
+                          uploadDisplayNames[f.name] ??
+                          f.name.replace(/\.[^\.]+$/, "")
+                        }
+                        onChange={(e) =>
+                          setUploadDisplayNames((prev) => ({
+                            ...prev,
+                            [f.name]: e.target.value,
+                          }))
+                        }
+                        placeholder="Display name"
+                        disabled={uploading}
+                      />
+                    )}
+                    {result?.status === "ok" && result.message && (
+                      <span className="upload-result-msg">
+                        {result.message}
+                      </span>
+                    )}
+                    {result?.status === "duplicate" && (
+                      <span className="upload-result-msg">
+                        {result.message}
+                      </span>
+                    )}
+                    {result?.status === "error" && (
+                      <span className="upload-result-msg">
+                        {result.message}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
           <div className="upload-dialog-field">
-            <label>Description</label>
+            <label>Description (applies to all files)</label>
             <textarea
               value={uploadDescription}
               onChange={(e) => setUploadDescription(e.target.value)}
               placeholder="Brief description (optional)"
               rows={2}
+              disabled={uploading}
             />
           </div>
         </div>
         <div className="upload-dialog-actions">
           <button
             className="btn btn-cancel"
-            onClick={() => setShowUploadDialog(false)}
+            onClick={() => {
+              if (!uploading) setShowUploadDialog(false);
+            }}
+            disabled={uploading}
           >
             Cancel
           </button>
           <button
             className="btn btn-primary"
-            disabled={!pendingUploadFile}
+            disabled={pendingUploadFiles.length === 0 || uploading}
             onClick={handleUploadFileSubmit}
           >
-            {uploading ? "Uploading..." : "Upload"}
+            {uploading
+              ? `Uploading... (${uploadResults.filter((r) => r.status !== "pending").length}/${pendingUploadFiles.length})`
+              : uploadResults.some((r) => r.status !== "pending")
+                ? "Done"
+                : "Upload"}
           </button>
         </div>
       </div>
@@ -1371,12 +1464,21 @@ export default function PaperDetail({
               ref={fileInputRef}
               type="file"
               accept=".pdf,.png,.jpg,.jpeg,.gif,.zip"
+              multiple
               style={{ display: "none" }}
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  setPendingUploadFile(file);
-                  setUploadDisplayName(file.name.replace(/\.[^\.]+$/, ""));
+                const files = Array.from(e.target.files || []);
+                if (files.length > 0) {
+                  setPendingUploadFiles(files);
+                  const names: Record<string, string> = {};
+                  for (const f of files) {
+                    names[f.name] = f.name.replace(/\.[^\.]+$/, "");
+                  }
+                  setUploadDisplayNames(names);
+                  setUploadDescription("");
+                  setUploadResults(
+                    files.map(() => ({ name: "", status: "pending" })),
+                  );
                   setShowUploadDialog(true);
                 }
                 if (fileInputRef.current) fileInputRef.current.value = "";

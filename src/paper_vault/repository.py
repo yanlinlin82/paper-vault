@@ -382,7 +382,7 @@ class PaperRepository:
         data: bytes,
         display_name: str | None = None,
         description: str | None = None,
-    ) -> Path:
+    ) -> dict:
         return self.files.save_file(key, filename, data, display_name, description)
 
     def update_file_meta(
