@@ -651,7 +651,6 @@
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
-    flex: 1;
 }
 
 .inbox-split-right .inbox-detail-panel {
@@ -900,7 +899,6 @@
 .inbox-pagination-bar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     padding: 8px 16px;
     border-top: 1px solid var(--border-color);
     border-bottom: 1px solid var(--border-color);
@@ -908,10 +906,38 @@
     background: var(--bg-secondary);
 }
 
+.inbox-status-count {
+    flex: 1;
+    text-align: center;
+}
+
+.inbox-page-right-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.inbox-pagination {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.inbox-pagination .btn:disabled {
+    cursor: default;
+}
+
 .inbox-page-size-selector {
     display: flex;
     align-items: center;
     gap: 0.35rem;
+}
+
+.inbox-page-filter-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 16px;
 }
 
 .inbox-page-size-label {
@@ -934,20 +960,7 @@
     border-color: var(--accent);
 }
 
-.inbox-status-count {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-secondary);
-}
-
-.inbox-pagination {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-}
-
 .inbox-col-reset-btn {
-    margin-left: auto;
     background: none;
     border: none;
     color: var(--text-muted);

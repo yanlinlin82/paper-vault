@@ -1129,20 +1129,8 @@ export default function App() {
   }, [checkedKeys, handleDeleteForever]);
 
   const handleLibToggleDetail = useCallback(() => {
-    if (previewVisible) {
-      setPreviewPaper(null);
-      setPreviewVisible(false);
-    } else {
-      const key = selectedKey;
-      if (key) {
-        const paper = allPapers.find((p) => p.key === key);
-        if (paper) {
-          setPreviewPaper(paper);
-          setPreviewVisible(true);
-        }
-      }
-    }
-  }, [previewVisible, selectedKey, allPapers]);
+    setPreviewVisible((v) => !v);
+  }, []);
 
   const handleViewChange = useCallback((v: View) => {
     setView(v);
@@ -1937,6 +1925,7 @@ export default function App() {
                 previewPanelPos={previewPanelPos}
                 previewPanelSize={previewPanelSize}
                 onPreviewPanelSizeChange={setPreviewPanelSize}
+                onPreviewPanelPosChange={setPreviewPanelPos}
                 pageSize={pageSize}
                 onPageSizeChange={(s: number) => {
                   setPageSize(s as PageSize);
@@ -2283,6 +2272,7 @@ export default function App() {
                         </option>
                       ))}
                     </select>
+                    <span className="inbox-page-size-label">per page</span>
                   </div>
                   {paperTotal > 0 && (
                     <span className="library-table-status-count">
@@ -2360,10 +2350,7 @@ export default function App() {
                     <div className="preview-toggle-group" ref={splitMenuRef}>
                       <button
                         className="btn btn-small preview-toggle-btn"
-                        onClick={() => {
-                          setShowSplitMenu(false);
-                          handleLibToggleDetail();
-                        }}
+                        onClick={() => setPreviewVisible((v) => !v)}
                         title={
                           previewVisible
                             ? "Hide preview panel"
@@ -2371,10 +2358,7 @@ export default function App() {
                         }
                         style={
                           previewVisible
-                            ? {
-                                background: "var(--accent)",
-                                color: "#fff",
-                              }
+                            ? { background: "var(--accent)", color: "#fff" }
                             : undefined
                         }
                       >
@@ -2439,10 +2423,7 @@ export default function App() {
                               className={`context-menu-item ${!previewVisible ? "context-menu-item-active" : ""}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (previewVisible) {
-                                  setPreviewPaper(null);
-                                  setPreviewVisible(false);
-                                }
+                                if (previewVisible) setPreviewVisible(false);
                                 setShowSplitMenu(false);
                               }}
                             >
@@ -2453,18 +2434,7 @@ export default function App() {
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setPreviewPanelPos("right");
-                                if (!previewVisible) {
-                                  const key = selectedKey;
-                                  if (key) {
-                                    const paper = allPapers.find(
-                                      (p) => p.key === key,
-                                    );
-                                    if (paper) {
-                                      setPreviewPaper(paper);
-                                      setPreviewVisible(true);
-                                    }
-                                  }
-                                }
+                                if (!previewVisible) setPreviewVisible(true);
                                 setShowSplitMenu(false);
                               }}
                             >
@@ -2475,18 +2445,7 @@ export default function App() {
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setPreviewPanelPos("bottom");
-                                if (!previewVisible) {
-                                  const key = selectedKey;
-                                  if (key) {
-                                    const paper = allPapers.find(
-                                      (p) => p.key === key,
-                                    );
-                                    if (paper) {
-                                      setPreviewPaper(paper);
-                                      setPreviewVisible(true);
-                                    }
-                                  }
-                                }
+                                if (!previewVisible) setPreviewVisible(true);
                                 setShowSplitMenu(false);
                               }}
                             >
@@ -2504,10 +2463,7 @@ export default function App() {
                 panelPos={previewPanelPos}
                 panelSize={previewPanelSize}
                 onPanelSizeChange={setPreviewPanelSize}
-                detailVisible={
-                  !!filterProject ||
-                  (previewVisible && (!!previewPaper || checkedKeys.size > 1))
-                }
+                detailVisible={!!filterProject || previewVisible}
                 onToggleDetail={handleLibToggleDetail}
                 list={
                   <>
@@ -2695,169 +2651,183 @@ export default function App() {
                         </div>
                       ) : null}
 
-                      {!isMulti && p && (
-                        <>
-                          {/* Edit button at top-right */}
-                          {!previewEditing && (
-                            <div
-                              style={{
-                                textAlign: "right",
-                                marginBottom: "0.5rem",
-                              }}
-                            >
-                              <button
-                                className="btn btn-small"
-                                onClick={() => {
-                                  const fields: Record<string, string> = {};
-                                  const keyNames = [
-                                    "title",
-                                    "author",
-                                    "year",
-                                    "journal",
-                                    "doi",
-                                    "url",
-                                    "volume",
-                                    "number",
-                                    "pages",
-                                    "publisher",
-                                    "abstract",
-                                  ];
-                                  for (const k of keyNames) {
-                                    const v = (p as any)[k];
-                                    if (v) fields[k] = String(v);
-                                  }
-                                  setPreviewEditFields(fields);
-                                  setPreviewEditError("");
-                                  setPreviewEditing(true);
+                      {!isMulti &&
+                        (p ? (
+                          <>
+                            {/* Edit button at top-right */}
+                            {!previewEditing && (
+                              <div
+                                style={{
+                                  textAlign: "right",
+                                  marginBottom: "0.5rem",
                                 }}
                               >
-                                Edit
-                              </button>
-                            </div>
-                          )}
-
-                          {previewEditing ? (
-                            <div className="inbox-detail-edit-form">
-                              {previewEditError && (
-                                <div
-                                  className="dialog-error"
-                                  style={{ marginBottom: "0.5rem" }}
+                                <button
+                                  className="btn btn-small"
+                                  onClick={() => {
+                                    const fields: Record<string, string> = {};
+                                    const keyNames = [
+                                      "title",
+                                      "author",
+                                      "year",
+                                      "journal",
+                                      "doi",
+                                      "url",
+                                      "volume",
+                                      "number",
+                                      "pages",
+                                      "publisher",
+                                      "abstract",
+                                    ];
+                                    for (const k of keyNames) {
+                                      const v = (p as any)[k];
+                                      if (v) fields[k] = String(v);
+                                    }
+                                    setPreviewEditFields(fields);
+                                    setPreviewEditError("");
+                                    setPreviewEditing(true);
+                                  }}
                                 >
-                                  {previewEditError}
-                                </div>
-                              )}
-                              {[
-                                ["title", "Title"],
-                                ["author", "Author"],
-                                ["year", "Year"],
-                                ["journal", "Journal"],
-                                ["doi", "DOI"],
-                                ["url", "URL"],
-                                ["volume", "Volume"],
-                                ["number", "Number"],
-                                ["pages", "Pages"],
-                                ["publisher", "Publisher"],
-                              ].map(([field, label]) => (
-                                <div className="detail-field" key={field}>
-                                  <span className="field-label">{label}</span>
-                                  <input
+                                  Edit
+                                </button>
+                              </div>
+                            )}
+
+                            {previewEditing ? (
+                              <div className="inbox-detail-edit-form">
+                                {previewEditError && (
+                                  <div
+                                    className="dialog-error"
+                                    style={{ marginBottom: "0.5rem" }}
+                                  >
+                                    {previewEditError}
+                                  </div>
+                                )}
+                                {[
+                                  ["title", "Title"],
+                                  ["author", "Author"],
+                                  ["year", "Year"],
+                                  ["journal", "Journal"],
+                                  ["doi", "DOI"],
+                                  ["url", "URL"],
+                                  ["volume", "Volume"],
+                                  ["number", "Number"],
+                                  ["pages", "Pages"],
+                                  ["publisher", "Publisher"],
+                                ].map(([field, label]) => (
+                                  <div className="detail-field" key={field}>
+                                    <span className="field-label">{label}</span>
+                                    <input
+                                      className="dialog-input"
+                                      type="text"
+                                      value={previewEditFields[field] || ""}
+                                      onChange={(e) =>
+                                        setPreviewEditFields((prev) => ({
+                                          ...prev,
+                                          [field]: e.target.value,
+                                        }))
+                                      }
+                                      disabled={previewEditSaving}
+                                      style={{ width: "100%" }}
+                                    />
+                                  </div>
+                                ))}
+                                <div className="detail-field" key="abstract">
+                                  <span className="field-label">Abstract</span>
+                                  <textarea
                                     className="dialog-input"
-                                    type="text"
-                                    value={previewEditFields[field] || ""}
+                                    value={previewEditFields["abstract"] || ""}
                                     onChange={(e) =>
                                       setPreviewEditFields((prev) => ({
                                         ...prev,
-                                        [field]: e.target.value,
+                                        abstract: e.target.value,
                                       }))
                                     }
                                     disabled={previewEditSaving}
-                                    style={{ width: "100%" }}
+                                    style={{
+                                      width: "100%",
+                                      minHeight: "80px",
+                                      resize: "vertical",
+                                    }}
                                   />
                                 </div>
-                              ))}
-                              <div className="detail-field" key="abstract">
-                                <span className="field-label">Abstract</span>
-                                <textarea
-                                  className="dialog-input"
-                                  value={previewEditFields["abstract"] || ""}
-                                  onChange={(e) =>
-                                    setPreviewEditFields((prev) => ({
-                                      ...prev,
-                                      abstract: e.target.value,
-                                    }))
-                                  }
-                                  disabled={previewEditSaving}
+                                <div
                                   style={{
-                                    width: "100%",
-                                    minHeight: "80px",
-                                    resize: "vertical",
+                                    display: "flex",
+                                    gap: "8px",
+                                    marginTop: "0.75rem",
                                   }}
-                                />
-                              </div>
-                              <div
-                                style={{
-                                  display: "flex",
-                                  gap: "8px",
-                                  marginTop: "0.75rem",
-                                }}
-                              >
-                                <button
-                                  className="btn btn-primary"
-                                  onClick={async () => {
-                                    setPreviewEditSaving(true);
-                                    setPreviewEditError("");
-                                    try {
-                                      const updated = await updatePaper(p.key, {
-                                        fields: previewEditFields,
-                                      });
-                                      setPreviewPaper(updated);
+                                >
+                                  <button
+                                    className="btn btn-primary"
+                                    onClick={async () => {
+                                      setPreviewEditSaving(true);
+                                      setPreviewEditError("");
+                                      try {
+                                        const updated = await updatePaper(
+                                          p.key,
+                                          {
+                                            fields: previewEditFields,
+                                          },
+                                        );
+                                        setPreviewPaper(updated);
+                                        setPreviewEditing(false);
+                                        setAllPapers((prev) =>
+                                          prev.map((pp) =>
+                                            pp.key === p.key ? updated : pp,
+                                          ),
+                                        );
+                                        setPapers((prev) =>
+                                          prev.map((pp) =>
+                                            pp.key === p.key ? updated : pp,
+                                          ),
+                                        );
+                                      } catch (e: unknown) {
+                                        setPreviewEditError(
+                                          e instanceof Error
+                                            ? e.message
+                                            : "Failed to save",
+                                        );
+                                      } finally {
+                                        setPreviewEditSaving(false);
+                                      }
+                                    }}
+                                    disabled={previewEditSaving}
+                                    style={{ flex: 1 }}
+                                  >
+                                    {previewEditSaving && (
+                                      <span className="spinner" />
+                                    )}
+                                    {previewEditSaving ? "Saving..." : "Save"}
+                                  </button>
+                                  <button
+                                    className="btn"
+                                    onClick={() => {
                                       setPreviewEditing(false);
-                                      setAllPapers((prev) =>
-                                        prev.map((pp) =>
-                                          pp.key === p.key ? updated : pp,
-                                        ),
-                                      );
-                                      setPapers((prev) =>
-                                        prev.map((pp) =>
-                                          pp.key === p.key ? updated : pp,
-                                        ),
-                                      );
-                                    } catch (e: unknown) {
-                                      setPreviewEditError(
-                                        e instanceof Error
-                                          ? e.message
-                                          : "Failed to save",
-                                      );
-                                    } finally {
-                                      setPreviewEditSaving(false);
-                                    }
-                                  }}
-                                  disabled={previewEditSaving}
-                                  style={{ flex: 1 }}
-                                >
-                                  {previewEditSaving && (
-                                    <span className="spinner" />
-                                  )}
-                                  {previewEditSaving ? "Saving..." : "Save"}
-                                </button>
-                                <button
-                                  className="btn"
-                                  onClick={() => {
-                                    setPreviewEditing(false);
-                                    setPreviewEditError("");
-                                  }}
-                                  disabled={previewEditSaving}
-                                  style={{ flex: 1 }}
-                                >
-                                  Cancel
-                                </button>
+                                      setPreviewEditError("");
+                                    }}
+                                    disabled={previewEditSaving}
+                                    style={{ flex: 1 }}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                          ) : (
-                            <PaperAbstract paper={p} />
-                          )}
-                        </>
-                      )}
+                            ) : (
+                              <PaperAbstract paper={p} />
+                            )}
+                          </>
+                        ) : (
+                          <div
+                            style={{
+                              padding: "1rem",
+                              color: "var(--text-muted)",
+                              fontSize: "13px",
+                            }}
+                          >
+                            Select a paper to preview
+                          </div>
+                        ))}
                     </div>
                   );
                 })()}
