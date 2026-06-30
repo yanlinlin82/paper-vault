@@ -12,3 +12,32 @@
 
 - Never commit `data/` directory contents, `config.json` with real keys, or compiled artifacts.
 - When changing file I/O or data layout, verify backward compatibility with existing `data/` structures.
+
+### Data Protection Rules
+
+These rules are derived from the 2026 Q2 code review and must be followed for all data-modifying code:
+
+1. **Index consistency**: Any operation that removes or moves paper data (trash, permanent delete, label removal) MUST update the SQLite FTS5 index (`db_index.delete()` or `db_index.upsert()`). The index must always reflect the filesystem state. Tests must verify this.
+2. **Pre-operation backup for destructive API endpoints**: Before `empty_trash()`, `delete_paper_permanently()`, or any batch-delete operation, consider whether a timestamped tar.gz snapshot of the affected data should be created. The CLI already has `_auto_backup()` — the API should offer equivalent protection.
+3. **Never ignore `_save_meta()` return value**: If meta.json write fails (disk full, permissions), the caller must handle it — at minimum log a warning, and consider whether the primary operation (save_entry, set_star) should be rolled back.
+4. **Concurrent write awareness**: `labels.json`, `projects.json`, and per-paper `files.json` are read-then-written without locking. When adding new shared-state files or modifying existing ones, be aware that concurrent API requests or CLI+API coexistence can lose writes. Consider advisory file locking for critical shared state.
+5. **Filesystem safety**: `shutil.rmtree()` must only be called on paths under the data/trash directory after validation. Never construct rmtree targets from unsanitized user input.
+
+## Code Quality
+
+### Module size limits
+
+- `api.py` is ~1800 lines and should be decomposed. New endpoints should be added to existing service modules (`lookup.py`, `inbox_store.py`, etc.) or new service modules, not to `api.py`.
+- `db_index.py` is 1042 lines. Consider extracting `RebuildProgress` into its own module if it grows further.
+- `electron/main.ts` is 570 lines. Extract Python process management and Vite process management into separate modules before adding more logic.
+
+### Deduplication
+
+- Do NOT add logic to `doi.py` — it is deprecated and will be removed. All DOI lookup must go through `lookup.py`.
+- When adding HTTP calls for external APIs, use the shared `http_client.py` (or extend it with a new fetch method) rather than bare `urllib.request`.
+- When writing JSON files, prefer a shared helper over inline `json.dumps(...).write_text(...)` — this ensures consistent formatting and chmod handling across all data files.
+
+### Error handling
+
+- Avoid bare `except Exception` — catch specific exceptions or at minimum exclude `KeyboardInterrupt` and `SystemExit`.
+- When an operation has multiple steps (write file → update metadata → sync index), consider atomicity: if a later step fails, is the earlier step rolled back? Document the trade-off if full atomicity is impractical.
