@@ -6,11 +6,11 @@ import type { ProjectInfo } from "../types";
 
 vi.mock("../api", () => ({
   fetchProjects: vi.fn(),
-  renameProject: vi.fn(),
+  updateProject: vi.fn(),
   deleteProject: vi.fn(),
 }));
 
-import { fetchProjects, renameProject, deleteProject } from "../api";
+import { fetchProjects, updateProject, deleteProject } from "../api";
 
 const mockProjects: ProjectInfo[] = [
   {
@@ -86,38 +86,40 @@ describe("ManageProjectsDialog", () => {
     confirmSpy.mockRestore();
   });
 
-  it("rename button shows input field, Enter saves", async () => {
+  it("edit button opens EditProjectDialog, Enter saves via updateProject", async () => {
     const user = userEvent.setup();
     const onChanged = vi.fn();
     vi.mocked(fetchProjects).mockResolvedValue(mockProjects);
-    vi.mocked(renameProject).mockResolvedValue(undefined);
+    vi.mocked(updateProject).mockResolvedValue(undefined);
 
     render(<ManageProjectsDialog onClose={() => {}} onChanged={onChanged} />);
 
     await screen.findByText("Project Alpha");
 
-    // Click rename button (✎)
-    const renameButtons = screen.getAllByTitle("Rename project");
-    await user.click(renameButtons[0]);
+    // Click edit button (✎)
+    const editButtons = screen.getAllByTitle("Edit project");
+    await user.click(editButtons[0]);
 
-    // Input should appear with current name pre-filled
-    const renameInput = screen.getByDisplayValue("Project Alpha");
-    expect(renameInput).toBeInTheDocument();
+    // EditProjectDialog should appear with current name pre-filled
+    expect(screen.getByText("Edit Project")).toBeInTheDocument();
+    const nameInput = screen.getByDisplayValue("Project Alpha");
+    expect(nameInput).toBeInTheDocument();
 
     // Clear and type new name, then press Enter
-    await user.clear(renameInput);
-    await user.type(renameInput, "Project Alpha Renamed{Enter}");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Project Alpha Renamed{Enter}");
 
     await waitFor(() => {
-      expect(renameProject).toHaveBeenCalledWith(
-        "Project Alpha",
-        "Project Alpha Renamed",
-      );
+      expect(updateProject).toHaveBeenCalledWith("Project Alpha", {
+        new_name: "Project Alpha Renamed",
+        description: undefined,
+        color: undefined,
+      });
     });
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
-  it("rename Escape cancels editing", async () => {
+  it("edit button opens EditProjectDialog, Escape cancels editing", async () => {
     const user = userEvent.setup();
     vi.mocked(fetchProjects).mockResolvedValue(mockProjects);
 
@@ -125,18 +127,19 @@ describe("ManageProjectsDialog", () => {
 
     await screen.findByText("Project Alpha");
 
-    // Click rename button
-    const renameButtons = screen.getAllByTitle("Rename project");
-    await user.click(renameButtons[0]);
+    // Click edit button
+    const editButtons = screen.getAllByTitle("Edit project");
+    await user.click(editButtons[0]);
 
-    // Input should appear
+    // EditProjectDialog should be visible
+    expect(screen.getByText("Edit Project")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Project Alpha")).toBeInTheDocument();
 
-    // Press Escape
+    // Press Escape to close the dialog
     await user.keyboard("{Escape}");
 
-    // Input should be gone, original name displayed
-    expect(screen.queryByDisplayValue("Project Alpha")).not.toBeInTheDocument();
+    // EditProjectDialog should be gone, original manage dialog still visible
+    expect(screen.queryByText("Edit Project")).not.toBeInTheDocument();
     expect(screen.getByText("Project Alpha")).toBeInTheDocument();
   });
 
