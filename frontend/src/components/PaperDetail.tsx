@@ -24,6 +24,7 @@ import {
   fetchAiData,
 } from "../api";
 import PaperAbstract from "./PaperAbstract";
+import TranslatableTitle from "./TranslatableTitle";
 import type { DownloadResult } from "../api";
 import { UploadConflictError } from "../api";
 import type { LabelInfo, FileInfo, PdfNote } from "../types";
@@ -141,6 +142,30 @@ export default function PaperDetail({
   } | null>(null);
   const [editingPdfNoteId, setEditingPdfNoteId] = useState<string | null>(null);
   const [editingPdfNoteText, setEditingPdfNoteText] = useState("");
+
+  /* ---- Translation data for info tab ---- */
+  const [transData, setTransData] = useState<{
+    title: string;
+    abstract: string;
+  } | null>(null);
+
+  // Load cached translation from ai-data.json directly, so it works even
+  // when allPapers hasn't been refreshed after an inline/batch translation.
+  useEffect(() => {
+    setTransData(null);
+    if (paper) {
+      fetchAiData(paper.key)
+        .then((data) => {
+          const t = data.translate as
+            | { result: { title: string; abstract: string } }
+            | undefined;
+          if (t?.result) {
+            setTransData(t.result);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [paper?.key]);
 
   // Populate editFields when entering edit mode
   useEffect(() => {
@@ -1057,9 +1082,11 @@ export default function PaperDetail({
             {starChar(paper.star)}
           </button>
           <div className="detail-info-title-text">
-            <div className="detail-info-title">
-              {paper.title || "(no title)"}
-            </div>
+            <TranslatableTitle
+              title={paper.title || "(no title)"}
+              translatedTitle={transData?.title}
+              translating={false}
+            />
             {paper.author && (
               <div className="detail-info-authors">{paper.author}</div>
             )}

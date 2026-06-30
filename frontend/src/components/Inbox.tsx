@@ -15,6 +15,7 @@ import {
   translateInboxTitle,
   translateInboxAbstract,
 } from "../api";
+import TranslatableTitle from "./TranslatableTitle";
 import FetchDialog from "./FetchDialog";
 import SplitDetailLayout from "./SplitDetailLayout";
 import PreviewToggle from "./PreviewToggle";
@@ -1163,80 +1164,19 @@ export default function Inbox({
         </div>
         {/* Title with inline translate */}
         <div className="inbox-detail-title-section">
-          <h2 className="inbox-detail-title">{e.title || "Untitled"}</h2>
-          {(() => {
-            const isTranslating = translatingIds.has(e.id);
-            const transError = translatingError[e.id];
-            if (!e.translated_title && !isTranslating && !transError) {
-              return (
-                <button
-                  className="inbox-detail-translate-btn"
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    handleTranslateTitle(e);
-                  }}
-                >
-                  Translate
-                </button>
-              );
+          <TranslatableTitle
+            title={e.title || "Untitled"}
+            translatedTitle={e.translated_title}
+            translating={translatingIds.has(e.id)}
+            error={translatingError[e.id]}
+            onTranslate={
+              e.translated_title
+                ? () => handleReTranslate(e)
+                : () => handleTranslateTitle(e)
             }
-            return null;
-          })()}
-          {(() => {
-            const isTranslating = translatingIds.has(e.id);
-            const transError = translatingError[e.id];
-            return (
-              <>
-                {isTranslating && (
-                  <div className="inbox-detail-translate-status">
-                    <span className="inbox-translate-spinner" />
-                    <span className="inbox-translate-label">
-                      Translating...
-                    </span>
-                  </div>
-                )}
-                {transError && !isTranslating && (
-                  <div className="inbox-detail-translate-status inbox-translate-error">
-                    <span className="inbox-translate-label">{transError}</span>
-                    <button
-                      className="inbox-translate-retry-btn"
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        handleTranslateTitle(e);
-                      }}
-                    >
-                      Retry
-                    </button>
-                    <button
-                      className="inbox-translate-dismiss-btn"
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        handleDismissTranslateError(e.id);
-                      }}
-                    >
-                      &times;
-                    </button>
-                  </div>
-                )}
-                {e.translated_title && !isTranslating && (
-                  <div className="inbox-detail-translate-status">
-                    <span className="inbox-detail-translated-title">
-                      {e.translated_title}
-                    </span>
-                    <button
-                      className="inbox-detail-translate-btn"
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        handleReTranslate(e);
-                      }}
-                    >
-                      Re-translate
-                    </button>
-                  </div>
-                )}
-              </>
-            );
-          })()}
+            onRetry={() => handleTranslateTitle(e)}
+            onDismissError={() => handleDismissTranslateError(e.id)}
+          />
         </div>
         {e.authors && (
           <p className="inbox-detail-authors">

@@ -1920,12 +1920,67 @@ body,
     text-decoration: underline;
 }
 
-.detail-info-title {
-    font-size: 18px;
-    font-weight: 700;
+.translatable-title-row {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+    max-width: 100%;
+}
+
+.translatable-title-text {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.translatable-title-btn {
+    flex-shrink: 0;
+    font-size: 10px;
+    padding: 1px 5px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: opacity 0.15s;
+}
+
+.translatable-title-btn:hover {
+    background: var(--bg-hover);
+}
+
+.translatable-title-btn--dismiss {
+    padding: 1px 4px;
+    line-height: 1;
+}
+
+.translatable-title-spinner {
+    flex-shrink: 0;
+}
+
+.translatable-title-translated {
+    font-size: 14px;
+    font-weight: 600;
     line-height: 1.4;
-    color: var(--text-primary);
-    margin-bottom: 4px;
+    color: var(--text-secondary);
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.translatable-title-error {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--error-color, #e53e3e);
+}
+
+.translatable-title-error .translatable-title-btn {
+    color: var(--error-color, #e53e3e);
+    border-color: var(--error-color, #e53e3e);
 }
 
 .detail-info-authors {
@@ -2719,22 +2774,6 @@ body,
     align-items: center;
     gap: 8px;
     margin-top: 2px;
-}
-
-.detail-info-trans-title-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 4px;
-}
-
-.detail-info-trans-title {
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text-secondary);
-    flex: 1;
-    min-width: 0;
 }
 
 .abstract-lang-tabs {
