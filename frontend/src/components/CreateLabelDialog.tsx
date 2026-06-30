@@ -6,11 +6,17 @@ import type { LabelInfo } from "../types";
 interface Props {
   onClose: () => void;
   onCreated: () => void;
+  /** Pre-select this parent label. */
+  initialParent?: string;
 }
 
-export default function CreateLabelDialog({ onClose, onCreated }: Props) {
+export default function CreateLabelDialog({
+  onClose,
+  onCreated,
+  initialParent,
+}: Props) {
   const [name, setName] = useState("");
-  const [parent, setParent] = useState("");
+  const [parent, setParent] = useState(initialParent || "");
   const [color, setColor] = useState("blue");
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [saving, setSaving] = useState(false);
