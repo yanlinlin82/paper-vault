@@ -38,10 +38,10 @@ paper-vault/
 │   ├── preload.js            # Context bridge
 │   ├── dev.js                # Dev entry (runs main.ts via tsx)
 │   └── electron-wrapper.sh   # .desktop file launcher
-├── tests/                    # pytest tests (18 files)
+├── tests/                    # pytest tests (19 files, 428 tests)
+│   ├── test_ai.py
 │   ├── test_api.py
 │   ├── test_api_serializers.py
-│   ├── test_ai.py
 │   ├── test_bibtex.py
 │   ├── test_cli.py
 │   ├── test_config.py
@@ -52,6 +52,7 @@ paper-vault/
 │   ├── test_label_manager.py
 │   ├── test_lookup.py
 │   ├── test_pdf_util.py
+│   ├── test_project_manager.py
 │   ├── test_repository.py
 │   ├── test_search_service.py
 │   ├── test_star_state.py
@@ -60,9 +61,15 @@ paper-vault/
 ├── scripts/                  # Utility scripts
 │   ├── backup.sh
 │   ├── bashrc.sh             # Bash shortcuts (paper-xxx functions)
+│   ├── build-electron.sh
+│   ├── check.sh              # Lint + tsc CI check
+│   ├── clean.sh
+│   ├── dev-web.sh            # Development web server
+│   ├── explore-zotero.py
 │   ├── generate-icon.py      # App icon generation
 │   ├── import-zotero.py
 │   ├── import_paper_tracker.py
+│   ├── install-icon.sh
 │   ├── merge-duplicate-labels.py
 │   ├── start-electron.js
 │   └── sync-version.js
@@ -70,12 +77,19 @@ paper-vault/
 ├── data/
 │   ├── papers/               # One subdirectory per paper
 │   ├── trash/                # Trashed papers
-│   └── labels.json           # Global label definitions
+│   ├── labels.json           # Global label definitions
+│   ├── projects.json         # Project definitions
+│   ├── index.db              # SQLite FTS5 search index
+│   └── inbox.db              # Inbox rules, entries, scan records
 ├── docs/
 │   ├── overview.md
 │   ├── architecture.md       # This file
 │   ├── cli.md
-│   └── development.md
+│   ├── development.md
+│   ├── build-and-deploy.md
+│   ├── test-coverage.md
+│   ├── search-redesign.md
+│   └── code-review-2026Q2.md
 ├── Dockerfile                # Python backend container
 ├── docker-compose.yml        # Backend + frontend services
 ├── pyproject.toml            # Python dependencies
@@ -95,11 +109,10 @@ data/papers/<citekey>/
 ├── meta.bib                  # BibTeX entry (single entry per file)
 ├── meta.json                 # Runtime metadata (timestamps, star)
 ├── files.json                # File metadata (display_name, sort_order, description)
-├── ai-data.json              # Persisted AI results (translations, summaries, chat)
+├── ai-data.json              # Persisted AI results + PDF annotations
+├── notes.md                  # Markdown notes
 └── files/
     ├── fulltext.pdf
-    ├── <filename>.annotations.json  # PDF annotations per file
-    ├── notes.md
     └── any-other-file.ext
 ```
 
@@ -112,7 +125,7 @@ data/papers/<citekey>/
 | `files.json` | Per-file display names, descriptions, sort_order. | JSON |
 | `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`. | JSON |
 | `labels.json` | Global label store: list of label names + paper-key-to-labels mapping. | JSON |
-| `*.annotations.json` | Per-PDF annotation data (highlights, free-text markers). | JSON |
+| `ai-data.json` | Cached AI results: `translate.result`, `summary.result`. Also stores PDF annotations under `annotations` key. | JSON |
 
 ### 2.3 Records layer (`models.py`)
 
@@ -128,11 +141,12 @@ class PaperRecord:
     star: str | None      # "yellow" | "orange" | "red" | "purple" | "blue" | "green"
     added_at: str | None
     last_read_at: str | None
+    deleted_at: str | None  # ISO-8601 timestamp when moved to trash
 ```
 
 ### 2.4 Trash system
 
-When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. If the same key already exists in trash (e.g. trash+restore cycle), a numeric suffix is appended (e.g. `key-1`). Restore moves it back, adjusting the key if a paper with the same key already exists in the library.
+When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. If the same key already exists in trash (e.g. trash+restore cycle), a letter suffix is appended (e.g. `keya`, `keyb`, ..., `keyz`, `keyaa`). Restore moves it back, adjusting the key if a paper with the same key already exists in the library.
 
 ---
 
@@ -143,7 +157,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | Module | Responsibility |
 |---|---|
 | `cli.py` | Typer-based CLI entry point. Entry: `main()` → `cli.app()` |
-| `api.py` | FastAPI REST API server (~1600 loc). Entry: `app` |
+| `api.py` | FastAPI REST API server (~1800 loc). Entry: `app` |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `bibtex.py` | BibTeX parser and text builder |
@@ -162,6 +176,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429 |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
+| `project_manager.py` | `ProjectManager` — project CRUD, paper-project associations, vector DB RAG |
 | `_version.py` | Dynamic version computation from git tags |
 | `doi.py` | **Deprecated** — use `lookup.lookup_doi()` instead |
 
@@ -367,23 +382,39 @@ AddPaperDialog.tsx
 AiPanel.tsx
 BatchDownloadDialog.tsx
 BatchLabelDialog.tsx
+BatchProjectSelect.tsx
 CalendarView.tsx
+CreateLabelDialog.tsx
+CreateProjectDialog.tsx
+EditLabelDialog.tsx
+EditProjectDialog.tsx
 FetchDialog.tsx
+FilterChip.tsx
 Inbox.tsx
 LabelContextMenu.tsx
+LabelFormDialog.tsx
 LabelManagerDialog.tsx
 LabelSearchDialog.tsx
+ManageProjectsDialog.tsx
+PaperAbstract.tsx
 PaperDetail.tsx
 PaperList.tsx
+PaperListContextMenu.tsx
 PdfViewer.tsx
+PreviewToggle.tsx
+ProjectBanner.tsx
+ProjectChatDialog.tsx
+ProjectChatPanel.tsx
+ProjectPanel.tsx
 RebuildIndexDialog.tsx
 ResizableHandle.tsx
 RulesEditor.tsx
-SearchBar.tsx
 Sidebar.tsx
+SplitDetailLayout.tsx
 Tabs.tsx
 TextViewer.tsx
 ThemeToggle.tsx
+TranslatableTitle.tsx
 ```
 
 ### 4.3 State management

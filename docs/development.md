@@ -58,9 +58,9 @@ See [`docs/test-coverage.md`](test-coverage.md) for:
 ```
 paper-vault/
 ├── src/paper_vault/      # Python backend (22 modules)
-├── frontend/src/         # React + TypeScript SPA (35 source files)
+├── frontend/src/         # React + TypeScript SPA (51 source files: 38 components + 13 utils)
 ├── electron/             # Electron desktop shell
-├── tests/                # pytest test suite (18 files, 146+ tests)
+├── tests/                # pytest test suite (19 files, 428 tests)
 ├── docs/                 # Documentation
 ├── scripts/              # Utility scripts
 └── assets/               # App icons

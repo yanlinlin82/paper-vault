@@ -9,7 +9,7 @@
 
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
-| Python backend | pytest | 19 | 457 | Stable |
+| Python backend | pytest | 19 | 428 | 2026-06-30 |
 | Frontend unit | vitest | 24 | 291 | 2026-06-27 |
 | E2E (web) | Playwright | 1 | 6 | Stable |
 | E2E (electron) | Playwright | 1 | 4 | Stable |
