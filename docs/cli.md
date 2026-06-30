@@ -24,13 +24,12 @@ uv run paper-vault --help
 
 | Command | Description |
 |---------|-------------|
-| `label list` | List all labels with paper counts |
-| `label create <name>` | Create a new label |
-| `label rename <old> <new>` | Rename a label |
-| `label delete <name>` | Delete a label and remove from all papers |
-| `label add <key> <label>` | Add a label to a paper |
-| `label remove <key> <label>` | Remove a label from a paper |
-| `label keys <label>` | List all paper keys with a given label |
+| `labels list` | List all labels with paper counts |
+| `labels create <name>` | Create a new label |
+| `labels rename <old> <new>` | Rename a label |
+| `labels delete <name>` | Delete a label and remove from all papers |
+| `labels add <key> <label>` | Add a label to a paper |
+| `labels remove <key> <label>` | Remove a label from a paper |
 
 ## Maintenance commands
 

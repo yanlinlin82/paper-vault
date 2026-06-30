@@ -14,15 +14,17 @@ A file-based research paper manager with CLI, Web UI, and Desktop app.
 ```text
 data/
 ├── papers/<citekey>/
-│   ├── meta.bib              # BibTeX metadata
-│   ├── files/                # PDFs and attachments
+│   ├── meta.bib              # BibTeX metadata (authoritative source)
+│   ├── meta.json             # Runtime metadata (star, timestamps)
+│   ├── files.json            # File display names, descriptions, sort order
+│   ├── ai-data.json           # Cached AI results + PDF annotations
 │   ├── notes.md              # User notes
-│   ├── annotations.json      # PDF annotations
-│   └── ai_data.json          # Cached AI results
+│   └── files/                # PDFs and attachments
 ├── trash/                    # Soft-deleted papers
-├── labels.json               # Label definitions
+├── labels.json               # Label definitions & paper-label mapping
+├── projects.json             # Project definitions & paper-project mapping
 ├── index.db                  # SQLite FTS5 search index
-└── backups/                  # Backup archives
+└── inbox.db                  # Inbox rules, entries, scan records
 ```
 
 ## Quick Start
@@ -180,6 +182,7 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - [CLI Reference](docs/cli.md)
 - [Development](docs/development.md)
 - [Build & Deploy](docs/build-and-deploy.md)
+- [Code Review (2026 Q2)](docs/code-review-2026Q2.md)
 
 ## Note
 

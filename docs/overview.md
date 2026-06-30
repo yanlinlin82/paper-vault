@@ -20,13 +20,14 @@ data/
 │       ├── meta.bib                 # BibTeX entry (authoritative metadata source)
 │       ├── meta.json                # Runtime metadata (star, timestamps)
 │       ├── files.json               # File display names, descriptions, sort order
-│       ├── ai-data.json             # Cached AI results (translations, summaries)
+│       ├── ai-data.json             # Cached AI results + PDF annotations
 │       ├── notes.md                 # Markdown notes
 │       └── files/                   # Attached files (PDFs, images, etc.)
-│           └── *.annotations.json   # Per-file PDF annotations
 ├── trash/                           # Trashed papers (moved here, not flagged)
 ├── labels.json                      # Global label definitions & paper-label mapping
-└── index.db                         # SQLite FTS5 search index (auto-rebuildable)
+├── projects.json                    # Project definitions & paper-project mapping
+├── index.db                         # SQLite FTS5 search index (auto-rebuildable)
+└── inbox.db                         # Inbox rules, entries, scan records
 ```
 
 ## Technology stack
