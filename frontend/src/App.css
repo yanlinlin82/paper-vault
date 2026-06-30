@@ -1921,7 +1921,7 @@ body,
 }
 
 .translatable-title-row {
-    display: inline-flex;
+    display: flex;
     align-items: baseline;
     gap: 6px;
     flex-wrap: wrap;
@@ -1929,6 +1929,10 @@ body,
 }
 
 .translatable-title-text {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text-primary);
     min-width: 0;
     overflow-wrap: break-word;
 }
@@ -1960,7 +1964,7 @@ body,
 }
 
 .translatable-title-translated {
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
     line-height: 1.4;
     color: var(--text-secondary);
