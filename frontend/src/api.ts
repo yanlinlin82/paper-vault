@@ -431,10 +431,11 @@ export async function addPaperLabel(
   key: string,
   label: string,
 ): Promise<string[]> {
-  const res = await fetch(
-    `${BASE}/papers/${encodeURIComponent(key)}/labels/${encodeURIComponent(label)}`,
-    { method: "POST" },
-  );
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/labels`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label }),
+  });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || `HTTP ${res.status}`);
@@ -447,10 +448,11 @@ export async function removePaperLabel(
   key: string,
   label: string,
 ): Promise<string[]> {
-  const res = await fetch(
-    `${BASE}/papers/${encodeURIComponent(key)}/labels/${encodeURIComponent(label)}`,
-    { method: "DELETE" },
-  );
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/labels`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label }),
+  });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || `HTTP ${res.status}`);

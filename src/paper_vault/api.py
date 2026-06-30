@@ -439,6 +439,10 @@ class BatchDownloadRequest(BaseModel):
     keys: list[str]
 
 
+class LabelRequest(BaseModel):
+    label: str
+
+
 @app.post("/api/papers/batch-download")
 def batch_download_pdfs(body: BatchDownloadRequest):
     repo = get_repo()
@@ -948,33 +952,26 @@ def delete_label(data: dict):
 
 
 @app.post("/api/papers/{key}/labels")
-def set_paper_labels(key: str, data: dict):
+def add_paper_label(key: str, data: LabelRequest):
     repo = get_repo()
-    labels = data.get("labels", [])
-    existing = set(repo.get_paper_labels(key))
-    requested = set(labels)
-    for lbl in requested - existing:
-        repo.add_paper_label(key, lbl)
-    for lbl in existing - requested:
-        repo.remove_paper_label(key, lbl)
-    return {"labels": list(requested)}
-
-
-@app.post("/api/papers/{key}/labels/{label}")
-def add_paper_label(key: str, label: str):
-    repo = get_repo()
-    ok = repo.add_paper_label(key, label)
+    logging.info("add_paper_label key=%s label=%s", key, data.label)
+    ok = repo.add_paper_label(key, data.label)
     if not ok:
+        logging.warning("add_paper_label FAILED key=%s label=%s", key, data.label)
         return JSONResponse({"error": "Label not found or already applied"}, status_code=409)
+    logging.info("add_paper_label SUCCESS key=%s label=%s", key, data.label)
     return {"labels": repo.get_paper_labels(key)}
 
 
-@app.delete("/api/papers/{key}/labels/{label}")
-def remove_paper_label(key: str, label: str):
+@app.delete("/api/papers/{key}/labels")
+def remove_paper_label(key: str, data: LabelRequest):
     repo = get_repo()
-    ok = repo.remove_paper_label(key, label)
+    logging.info("remove_paper_label key=%s label=%s", key, data.label)
+    ok = repo.remove_paper_label(key, data.label)
     if not ok:
+        logging.warning("remove_paper_label FAILED key=%s label=%s", key, data.label)
         return JSONResponse({"error": "Label not applied"}, status_code=409)
+    logging.info("remove_paper_label SUCCESS key=%s label=%s", key, data.label)
     return {"labels": repo.get_paper_labels(key)}
 
 
