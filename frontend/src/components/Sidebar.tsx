@@ -13,7 +13,7 @@ import {
 } from "../api";
 import { labelColorClass, projectColorClass } from "../labelColors";
 import LabelContextMenu from "./LabelContextMenu";
-import EditLabelDialog from "./EditLabelDialog";
+import LabelFormDialog from "./LabelFormDialog";
 import ProjectChatDialog from "./ProjectChatDialog";
 
 interface Props {
@@ -223,6 +223,9 @@ export default function Sidebar({
   const [editContextLabel, setEditContextLabel] = useState<TreeNode | null>(
     null,
   );
+  const [createLabelParent, setCreateLabelParent] = useState<string | null>(
+    null,
+  );
 
   /* ── Projects state ───────────────────────────────────────────── */
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
@@ -356,6 +359,22 @@ export default function Sidebar({
       }
     },
     [refreshLabels, filterLabel, onFilterLabel, onRefreshPapers],
+  );
+
+  const handleContextCreateSubLabel = useCallback((parent: string) => {
+    setCreateLabelParent(parent);
+  }, []);
+
+  const handleLabelsAreaContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      // Only handle right-click on the labels section background,
+      // not on a specific label item (those have their own handler).
+      if ((e.target as HTMLElement).closest(".sidebar-tree-item")) return;
+      e.preventDefault();
+      setCreateLabelParent(null);
+      onCreateLabel?.();
+    },
+    [onCreateLabel],
   );
 
   /* ── End context menu handlers ───────────────────────────── */
@@ -672,7 +691,7 @@ export default function Sidebar({
           </div>
         </div>
         {!labelsCollapsed && (
-          <>
+          <div onContextMenu={handleLabelsAreaContextMenu}>
             <button
               className={`sidebar-tree-item ${filterPreset === "unlabeled" ? "active" : ""}`}
               onClick={() => {
@@ -701,7 +720,7 @@ export default function Sidebar({
             {labels.length > 0 && (
               <div className="sidebar-tree">{renderTree(tree, 0)}</div>
             )}
-          </>
+          </div>
         )}
       </div>
 
@@ -826,14 +845,18 @@ export default function Sidebar({
           x={contextMenu.x}
           y={contextMenu.y}
           node={contextMenu.node}
+          labelIncludeSub={labelIncludeSub}
           onClose={() => setContextMenu(null)}
           onEdit={handleContextEdit}
           onDelete={handleContextDelete}
+          onCreateSubLabel={handleContextCreateSubLabel}
+          onLabelIncludeSubChange={onLabelIncludeSubChange}
         />
       )}
 
       {editContextLabel && (
-        <EditLabelDialog
+        <LabelFormDialog
+          mode="edit"
           label={{
             name: editContextLabel.name,
             count: editContextLabel.count,
@@ -844,10 +867,23 @@ export default function Sidebar({
             count: l.count,
             color: l.color,
           }))}
-          onSave={() => {
+          onSaved={() => {
             refreshLabels();
           }}
           onClose={() => setEditContextLabel(null)}
+        />
+      )}
+
+      {createLabelParent !== null && (
+        <LabelFormDialog
+          mode="create"
+          initialParent={createLabelParent}
+          onClose={() => setCreateLabelParent(null)}
+          onSaved={() => {
+            setCreateLabelParent(null);
+            refreshLabels();
+            onRefreshPapers?.();
+          }}
         />
       )}
 

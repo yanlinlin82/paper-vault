@@ -13,21 +13,27 @@ interface Props {
   x: number;
   y: number;
   node: TreeNode;
+  labelIncludeSub?: boolean;
   onClose: () => void;
   onEdit: (name: string) => void;
   onDelete: (name: string) => void;
+  onCreateSubLabel: (parent: string) => void;
+  onLabelIncludeSubChange?: (v: boolean) => void;
 }
 
 export default function LabelContextMenu({
   x,
   y,
   node,
+  labelIncludeSub,
   onClose,
   onEdit,
   onDelete,
+  onCreateSubLabel,
+  onLabelIncludeSubChange,
 }: Props) {
   const positionStyle = useMemo(() => {
-    const menuHeight = 140;
+    const menuHeight = 200;
     const left = Math.min(x, Math.max(0, window.innerWidth - 220));
     const top =
       y + menuHeight > window.innerHeight ? Math.max(0, y - menuHeight) : y;
@@ -58,6 +64,17 @@ export default function LabelContextMenu({
       <div
         className="context-menu-item"
         onClick={() => {
+          onCreateSubLabel(node.name);
+          onClose();
+        }}
+      >
+        <span className="context-menu-icon">+</span>
+        Create sub-label
+      </div>
+
+      <div
+        className="context-menu-item"
+        onClick={() => {
           onEdit(node.name);
           onClose();
         }}
@@ -65,6 +82,23 @@ export default function LabelContextMenu({
         <span className="context-menu-icon">&#9998;</span>
         Edit
       </div>
+
+      <div className="context-menu-divider" />
+
+      {onLabelIncludeSubChange !== undefined && (
+        <div
+          className="context-menu-item"
+          onClick={() => {
+            onLabelIncludeSubChange(!labelIncludeSub);
+            onClose();
+          }}
+        >
+          <span className="context-menu-icon">
+            {labelIncludeSub ? "\u2611" : "\u2610"}
+          </span>
+          Include sub-label papers
+        </div>
+      )}
 
       <div className="context-menu-divider" />
 

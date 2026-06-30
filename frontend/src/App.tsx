@@ -37,6 +37,7 @@ import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import CreateLabelDialog from "./components/CreateLabelDialog";
+import LabelFormDialog from "./components/LabelFormDialog";
 import CreateProjectDialog from "./components/CreateProjectDialog";
 import ManageProjectsDialog from "./components/ManageProjectsDialog";
 import ResizableHandle from "./components/ResizableHandle";
@@ -2908,9 +2909,10 @@ export default function App() {
       )}
 
       {showCreateLabel && (
-        <CreateLabelDialog
+        <LabelFormDialog
+          mode="create"
           onClose={() => setShowCreateLabel(false)}
-          onCreated={() => {
+          onSaved={() => {
             handleRefreshAll();
           }}
         />
