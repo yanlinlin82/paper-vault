@@ -58,7 +58,7 @@ describe("CreateProjectDialog", () => {
     await user.keyboard("{Enter}");
 
     await waitFor(() => {
-      expect(createProject).toHaveBeenCalledWith("my-project", "");
+      expect(createProject).toHaveBeenCalledWith("my-project", "", "orange");
     });
   });
 
@@ -80,16 +80,14 @@ describe("CreateProjectDialog", () => {
     const onCreated = vi.fn();
     vi.mocked(createProject).mockResolvedValue(undefined);
 
-    render(
-      <CreateProjectDialog onClose={onClose} onCreated={onCreated} />,
-    );
+    render(<CreateProjectDialog onClose={onClose} onCreated={onCreated} />);
 
     const input = screen.getByPlaceholderText("e.g. deep-learning-survey");
     await user.type(input, "test-project");
     await user.click(screen.getByText("Create"));
 
     await waitFor(() => {
-      expect(createProject).toHaveBeenCalledWith("test-project", "");
+      expect(createProject).toHaveBeenCalledWith("test-project", "", "orange");
     });
     expect(onCreated).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -103,9 +101,7 @@ describe("CreateProjectDialog", () => {
       new Error("Project already exists"),
     );
 
-    render(
-      <CreateProjectDialog onClose={onClose} onCreated={onCreated} />,
-    );
+    render(<CreateProjectDialog onClose={onClose} onCreated={onCreated} />);
 
     const input = screen.getByPlaceholderText("e.g. deep-learning-survey");
     await user.type(input, "duplicate");
