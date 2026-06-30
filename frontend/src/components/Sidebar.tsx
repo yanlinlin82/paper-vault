@@ -294,11 +294,18 @@ export default function Sidebar({
   };
 
   const handleLabelClick = (label: string) => {
+    console.log(
+      "[Sidebar] handleLabelClick",
+      label,
+      "current filterLabel:",
+      filterLabel,
+    );
     if (filterLabel.length === 1 && filterLabel[0] === label) {
-      // Already selected — refresh instead of deselect
+      console.log("[Sidebar] label already active, refreshing");
       onRefreshPapers?.();
       return;
     }
+    console.log("[Sidebar] calling onViewChange('library') and onFilterLabel");
     onViewChange("library");
     onFilterYear(null);
     onFilterType(null);

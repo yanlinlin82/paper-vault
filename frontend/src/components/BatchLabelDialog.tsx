@@ -26,6 +26,7 @@ export default function BatchLabelDialog({
   const [pendingRemove, setPendingRemove] = useState<Set<string>>(new Set());
   const [filterText, setFilterText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [highlightIdx, setHighlightIdx] = useState(0);
   const popoverRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -140,22 +141,61 @@ export default function BatchLabelDialog({
 
   const handleApply = async () => {
     setSaving(true);
+    setError(null);
     try {
+      console.log("[BatchLabel] Apply clicked");
+      console.log("[BatchLabel] paperKeys:", paperKeys);
+      console.log("[BatchLabel] pendingAdd:", [...pendingAdd]);
+      console.log("[BatchLabel] pendingRemove:", [...pendingRemove]);
+      console.log(
+        "[BatchLabel] currentLabels:",
+        Object.fromEntries(currentLabels),
+      );
+
       const ops: Promise<void>[] = [];
+      const opDesc: string[] = [];
       for (const key of paperKeys) {
         for (const label of pendingAdd) {
           if (!(currentLabels.get(key) ?? []).includes(label)) {
             ops.push(addPaperLabel(key, label).then(() => {}));
+            opDesc.push(`ADD ${key} <- ${label}`);
           }
         }
         for (const label of pendingRemove) {
           if ((currentLabels.get(key) ?? []).includes(label)) {
             ops.push(removePaperLabel(key, label).then(() => {}));
+            opDesc.push(`REM ${key} -> ${label}`);
           }
         }
       }
-      await Promise.allSettled(ops);
-      onDone();
+      console.log("[BatchLabel] operations:", opDesc);
+
+      const results = await Promise.allSettled(ops);
+      for (let i = 0; i < results.length; i++) {
+        const r = results[i];
+        if (r.status === "fulfilled") {
+          console.log("[BatchLabel] OK:", opDesc[i]);
+        } else {
+          console.log("[BatchLabel] FAIL:", opDesc[i], r.reason);
+        }
+      }
+
+      const rejected = results.filter(
+        (r) => r.status === "rejected",
+      ) as PromiseRejectedResult[];
+      if (rejected.length > 0) {
+        const msg = rejected[0].reason?.message || "Request failed";
+        console.log("[BatchLabel] Some operations failed, keeping dialog open");
+        setError(
+          `${rejected.length} operation${rejected.length > 1 ? "s" : ""} failed. First error: ${msg}`,
+        );
+      }
+      if (rejected.length < ops.length) {
+        console.log("[BatchLabel] Calling onDone()");
+        onDone();
+      } else {
+        console.log("[BatchLabel] All operations failed, NOT calling onDone()");
+      }
     } finally {
       setSaving(false);
     }
@@ -200,6 +240,19 @@ export default function BatchLabelDialog({
           Labels ({paperKeys.length} papers)
         </span>
       </div>
+      {error && (
+        <div
+          className="label-popover-error"
+          style={{
+            padding: "0.3rem 0.5rem",
+            fontSize: "0.75rem",
+            color: "var(--danger, #e53e3e)",
+            borderBottom: "1px solid var(--border-color)",
+          }}
+        >
+          {error}
+        </div>
+      )}
       <div className="label-popover-search">
         <input
           ref={inputRef}

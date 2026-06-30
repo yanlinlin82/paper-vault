@@ -376,6 +376,7 @@ export default function App() {
           delete filterParams.query;
         }
         const params = { ...filterParams, limit: effectivePageSize, offset };
+        console.log("[App] goToPage fetching with params:", params);
         const result = await fetchPapers(params);
         setPapers(result.items);
         setPaperTotal(result.total);
@@ -516,6 +517,11 @@ export default function App() {
   // Reload papers when filterProject changes
   useEffect(() => {
     if (view === "library") {
+      console.log(
+        "[App] filterProject changed to",
+        filterProject,
+        ", reloading papers",
+      );
       loadPapers();
       loadAllPapers();
       loadStats();
@@ -974,6 +980,12 @@ export default function App() {
   );
 
   const handleRefreshAll = useCallback(async () => {
+    console.log(
+      "[App] handleRefreshAll called, view=",
+      view,
+      "filterProject=",
+      filterProject,
+    );
     if (view === "trash") {
       await loadTrash();
     } else {
@@ -982,6 +994,7 @@ export default function App() {
     await loadAllPapers();
     await loadStats();
     await loadProjectColors();
+    console.log("[App] handleRefreshAll complete");
   }, [
     view,
     loadPapers,
@@ -2035,6 +2048,9 @@ export default function App() {
                               )
                             }
                             onDone={() => {
+                              console.log(
+                                "[BatchLabel] onDone called, calling handleRefreshAll",
+                              );
                               setShowBatchLabel(false);
                               setCheckedKeys(new Set());
                               handleRefreshAll();
