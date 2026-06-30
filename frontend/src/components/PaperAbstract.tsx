@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { marked } from "marked";
 import type { Paper } from "../types";
 import { translatePaper, fetchAiData } from "../api";
+import TranslatableTitle from "./TranslatableTitle";
 
 function md(text: string | null | undefined): { __html: string } {
   return { __html: marked.parse(text ?? "", { async: false }) as string };
@@ -24,7 +25,14 @@ export default function PaperAbstract({ paper }: Props) {
   const [transResult, setTransResult] = useState<{
     title: string;
     abstract: string;
-  } | null>(null);
+  } | null>(
+    paper.translated_title || paper.translated_abstract
+      ? {
+          title: paper.translated_title || "",
+          abstract: paper.translated_abstract || "",
+        }
+      : null,
+  );
   const [transLoading, setTransLoading] = useState(false);
   const [transError, setTransError] = useState("");
   const [abstractLang, setAbstractLang] = useState<"en" | "zh">("en");
@@ -177,23 +185,12 @@ export default function PaperAbstract({ paper }: Props) {
         {citationLine && (
           <div className="detail-citation-line">{citationLine}</div>
         )}
-        <div className="detail-info-title">{paper.title || "(no title)"}</div>
-        {transResult && (
-          <div className="detail-info-trans-title-row">
-            <div
-              className="detail-info-trans-title"
-              dangerouslySetInnerHTML={md(transResult.title)}
-            />
-            <button
-              className="btn btn-small"
-              onClick={handleTranslate}
-              disabled={transLoading}
-              title="Re-translate"
-            >
-              {transLoading ? "..." : "Re-translate"}
-            </button>
-          </div>
-        )}
+        <TranslatableTitle
+          title={paper.title || "(no title)"}
+          translatedTitle={transResult?.title}
+          translating={transLoading}
+          onTranslate={handleTranslate}
+        />
         {authorDisplay}
       </div>
 
@@ -216,13 +213,10 @@ export default function PaperAbstract({ paper }: Props) {
               Chinese
             </button>
           </div>
-          {abstractLang === "zh" && !transResult && !transLoading && (
-            <button className="btn btn-small" onClick={handleTranslate}>
-              Translate
-            </button>
-          )}
-          {transLoading && (
-            <span className="ai-panel-muted">Translating...</span>
+          {abstractLang === "zh" && !transResult && (
+            <span className="ai-panel-muted">
+              Click Translate above to generate a Chinese translation.
+            </span>
           )}
         </div>
 

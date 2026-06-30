@@ -585,44 +585,12 @@
     margin-bottom: 0.5rem;
 }
 
-.inbox-detail-title {
-    color: var(--text);
-    margin: 0 0 0.25rem;
-    font-size: 18px;
-    font-weight: 700;
-    line-height: 1.4;
-    padding-right: 2rem;
-}
-
-.inbox-detail-translate-btn {
-    flex-shrink: 0;
-    font-size: 10px;
-    padding: 1px 5px;
-    border: 1px solid var(--border-color);
-    border-radius: 3px;
-    background: none;
-    color: var(--accent);
-    cursor: pointer;
-    white-space: nowrap;
-    transition: opacity 0.15s;
-}
-
-.inbox-detail-translate-btn:hover {
-    background: var(--bg-hover);
-}
-
 .inbox-detail-translate-status {
     display: flex;
     align-items: center;
     gap: 0.3rem;
     margin-top: 2px;
     font-size: 12px;
-    line-height: 1.4;
-}
-
-.inbox-detail-translated-title {
-    font-size: 14px;
-    color: var(--text-primary);
     line-height: 1.4;
 }
 
@@ -726,14 +694,6 @@
 
 .inbox-detail-pos-toggle:hover {
     background: var(--bg-hover);
-}
-
-.inbox-detail-title {
-    margin: 0 0 0.5rem;
-    font-size: 18px;
-    font-weight: 700;
-    line-height: 1.4;
-    padding-right: 2rem;
 }
 
 .inbox-detail-authors {
