@@ -27,21 +27,72 @@ export default function EditLabelDialog({
   const [error, setError] = useState("");
 
   const prefix = label.name + "/";
-  const candidates = useMemo(
-    () =>
-      allLabels.filter(
-        (l) => l.name !== label.name && !l.name.startsWith(prefix),
-      ),
-    [allLabels, label.name, prefix],
-  );
+  const candidates = useMemo(() => {
+    // Collect all ancestor paths from existing labels
+    const ancestorSet = new Set<string>();
+    for (const l of allLabels) {
+      const parts = l.name.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        ancestorSet.add(parts.slice(0, i).join("/"));
+      }
+    }
+    // Merge ancestors with existing labels, excluding self and descendants
+    const result = new Set<string>();
+    for (const name of ancestorSet) {
+      if (name !== label.name && !name.startsWith(prefix)) {
+        result.add(name);
+      }
+    }
+    for (const l of allLabels) {
+      if (l.name !== label.name && !l.name.startsWith(prefix)) {
+        result.add(l.name);
+      }
+    }
+    return [...result].sort((a, b) => {
+      const aParts = a.split("/");
+      const bParts = b.split("/");
+      for (let i = 0; i < Math.min(aParts.length, bParts.length); i++) {
+        const cmp = aParts[i].localeCompare(bParts[i]);
+        if (cmp !== 0) return cmp;
+      }
+      return aParts.length - bParts.length;
+    });
+  }, [allLabels, label.name, prefix]);
 
   const handleSave = async () => {
     const trimmed = leaf.trim();
     if (!trimmed) return;
+
+    const newName = parent ? `${parent}/${trimmed}` : trimmed;
+
+    // Local conflict check: the new name (and any sub-label renames) must
+    // not collide with an existing label that is NOT being renamed.
+    if (newName !== label.name) {
+      const oldPrefix = label.name + "/";
+      const existingNames = new Set(allLabels.map((l) => l.name));
+      const newNames = new Set<string>();
+      newNames.add(newName);
+      for (const l of allLabels) {
+        if (l.name.startsWith(oldPrefix)) {
+          const suffix = l.name.slice(oldPrefix.length);
+          newNames.add(`${newName}/${suffix}`);
+        }
+      }
+      for (const n of newNames) {
+        if (
+          n !== label.name &&
+          !n.startsWith(oldPrefix) &&
+          existingNames.has(n)
+        ) {
+          setError(`A label with the name "${n}" already exists.`);
+          return;
+        }
+      }
+    }
+
     setSaving(true);
     setError("");
     try {
-      const newName = parent ? `${parent}/${trimmed}` : trimmed;
       if (newName !== label.name) {
         await renameLabel(label.name, newName);
       }
@@ -123,8 +174,8 @@ export default function EditLabelDialog({
             >
               <option value="">(top-level)</option>
               {candidates.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
+                <option key={c} value={c}>
+                  {c}
                 </option>
               ))}
             </select>
