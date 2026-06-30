@@ -217,15 +217,16 @@ class LabelManager:
         Example: renaming "xxx" to "yyy" also renames "xxx/aaa" to
         "yyy/aaa" and "xxx/bbb/ccc" to "yyy/bbb/ccc".
 
-        Returns False if *old_name* doesn't exist or any target name
-        conflicts with an existing label.
+        If *old_name* itself doesn't exist as a label (e.g. it is an
+        implicit group header derived from its children), sub-labels
+        that start with "old_name/" are still renamed to "new_name/…".
+
+        Returns False if there are no labels to rename or any target
+        name conflicts with an existing label.
         """
         data = self.load_labels_data()
         labels: list[str] = data.get("labels", [])
-        if old_name not in labels:
-            return False
 
-        # Collect all labels to rename (the label itself + sub-labels)
         prefix = old_name + "/"
         to_rename: list[tuple[str, str]] = []
         for lbl in labels:
@@ -234,6 +235,9 @@ class LabelManager:
             elif lbl.startswith(prefix):
                 suffix = lbl[len(prefix) :]
                 to_rename.append((lbl, f"{new_name}/{suffix}"))
+
+        if not to_rename:
+            return False
 
         # Check target name conflicts: none of the new names should
         # collide with an existing label that is NOT being renamed.
