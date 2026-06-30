@@ -108,7 +108,7 @@ class InboxStore:
     """
 
     def __init__(self, data_dir: Path) -> None:
-        self._root = data_dir / "inbox"
+        self._root = data_dir
         self._root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._db_path_str = str(_db_path(self._root))
@@ -173,10 +173,22 @@ class InboxStore:
             if done:
                 return
 
+            # Check both standard paths (data/rules.json) and legacy inbox/ subdirectory
             paths = _json_paths(self._root)
+            legacy_root = self._root / "inbox"
+            legacy_paths = _json_paths(legacy_root)
+
             rules_json = paths["rules"]
             entries_json = paths["entries"]
             scan_json = paths["scan_records"]
+
+            # Fall back to legacy inbox/ paths
+            if not rules_json.exists() and legacy_paths["rules"].exists():
+                rules_json = legacy_paths["rules"]
+            if not entries_json.exists() and legacy_paths["entries"].exists():
+                entries_json = legacy_paths["entries"]
+            if not scan_json.exists() and legacy_paths["scan_records"].exists():
+                scan_json = legacy_paths["scan_records"]
 
             any_json = rules_json.exists() or entries_json.exists() or scan_json.exists()
             if not any_json:
