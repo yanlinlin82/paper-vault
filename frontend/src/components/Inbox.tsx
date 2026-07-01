@@ -552,6 +552,7 @@ export default function Inbox({
         }
 
         // Any other key after g cancels the leader sequence
+        return;
       }
 
       // Handle * leader key for selection (Gmail-style: *a = select all, *n = none)
@@ -568,6 +569,7 @@ export default function Inbox({
           return;
         }
         // Any other key after * cancels the leader sequence
+        return;
       }
 
       if (e.key === "*" && !e.ctrlKey && !e.metaKey && !e.altKey) {
