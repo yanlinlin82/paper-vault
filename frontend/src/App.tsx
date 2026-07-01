@@ -20,8 +20,6 @@ import {
   fetchConfig,
   fetchInboxStats,
   addPaperLabel,
-  fetchProjects,
-  setPaperProjects,
 } from "./api";
 import type { ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
@@ -38,17 +36,12 @@ import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import CreateLabelDialog from "./components/CreateLabelDialog";
 import LabelFormDialog from "./components/LabelFormDialog";
-import CreateProjectDialog from "./components/CreateProjectDialog";
-import ManageProjectsDialog from "./components/ManageProjectsDialog";
 import ResizableHandle from "./components/ResizableHandle";
 import SplitDetailLayout from "./components/SplitDetailLayout";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
 import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
-import BatchProjectSelect from "./components/BatchProjectSelect";
-import ProjectBanner from "./components/ProjectBanner";
-import ProjectChatPanel from "./components/ProjectChatPanel";
 import {
   loadTheme,
   applyTheme,
@@ -108,7 +101,6 @@ export default function App() {
         setFilterLabel(label);
       }
       setLabelIncludeSub(true);
-      setFilterProject(null);
     },
     [],
   );
@@ -123,7 +115,6 @@ export default function App() {
   const [filterPreset, setFilterPreset] = useState<string | null>(
     initialURL.filterPreset ?? null,
   );
-  const [filterProject, setFilterProject] = useState<string | null>(null);
   const [sortColumn, setSortColumn] = useState("added_at");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [dateFrom, setDateFrom] = useState<string | null>(null);
@@ -144,16 +135,9 @@ export default function App() {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showCreateLabel, setShowCreateLabel] = useState(false);
-  const [showCreateProject, setShowCreateProject] = useState(false);
-  const [showManageProjects, setShowManageProjects] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
-  const [showBatchProject, setShowBatchProject] = useState(false);
   const [inboxLabelKey, setInboxLabelKey] = useState<string | null>(null);
-  const [inboxProjectKey, setInboxProjectKey] = useState<string | null>(null);
   const [translating, setTranslating] = useState(false);
-  const [projectColors, setProjectColors] = useState<Record<string, string>>(
-    {},
-  );
   const [batchActiveKeys, setBatchActiveKeys] = useState<Set<string>>(
     new Set(),
   );
@@ -340,7 +324,6 @@ export default function App() {
     params.sort_by = sortColumn;
     params.sort_dir = sortDirection;
     if (filterPreset) params.preset = filterPreset;
-    if (filterProject) params.project = filterProject;
     if (dateFrom) params.date_from = dateFrom;
     if (dateTo) params.date_to = dateTo;
     return params;
@@ -349,7 +332,6 @@ export default function App() {
     filterLabel,
     filterYear,
     filterType,
-    filterProject,
     labelIncludeSub,
     sortColumn,
     sortDirection,
@@ -476,29 +458,13 @@ export default function App() {
     }
   }, []);
 
-  // ── Load project colors ────────────────────────────────────────
-
-  const loadProjectColors = useCallback(async () => {
-    try {
-      const data = await fetchProjects();
-      const map: Record<string, string> = {};
-      for (const p of data) {
-        if (p.color) map[p.name] = p.color;
-      }
-      setProjectColors(map);
-    } catch {
-      // ignore
-    }
-  }, []);
-
   // ── Initial loads ───────────────────────────────────────────────
 
   useEffect(() => {
     loadPapers();
     loadAllPapers();
     loadStats();
-    loadProjectColors();
-  }, [loadPapers, loadAllPapers, loadStats, loadProjectColors]);
+  }, [loadPapers, loadAllPapers, loadStats]);
 
   // Refresh data when switching views
   useEffect(() => {
@@ -510,31 +476,8 @@ export default function App() {
       loadPapers();
       loadAllPapers();
       loadStats();
-      loadProjectColors();
     }
-  }, [view, loadPapers, loadAllPapers, loadStats, loadProjectColors]);
-
-  // Reload papers when filterProject changes
-  useEffect(() => {
-    if (view === "library") {
-      console.log(
-        "[App] filterProject changed to",
-        filterProject,
-        ", reloading papers",
-      );
-      loadPapers();
-      loadAllPapers();
-      loadStats();
-      loadProjectColors();
-    }
-  }, [
-    filterProject,
-    view,
-    loadPapers,
-    loadAllPapers,
-    loadStats,
-    loadProjectColors,
-  ]);
+  }, [view, loadPapers, loadAllPapers, loadStats]);
 
   useEffect(() => {
     fetchConfig()
@@ -980,12 +923,6 @@ export default function App() {
   );
 
   const handleRefreshAll = useCallback(async () => {
-    console.log(
-      "[App] handleRefreshAll called, view=",
-      view,
-      "filterProject=",
-      filterProject,
-    );
     if (view === "trash") {
       await loadTrash();
     } else {
@@ -993,16 +930,7 @@ export default function App() {
     }
     await loadAllPapers();
     await loadStats();
-    await loadProjectColors();
-    console.log("[App] handleRefreshAll complete");
-  }, [
-    view,
-    loadPapers,
-    loadTrash,
-    loadAllPapers,
-    loadStats,
-    loadProjectColors,
-  ]);
+  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats]);
 
   const handleTrash = useCallback(
     async (key: string) => {
@@ -1155,7 +1083,6 @@ export default function App() {
     setFilterYear(null);
     setFilterType(null);
     setFilterPreset(null);
-    setFilterProject(null);
     setDateFrom(null);
     setDateTo(null);
   }, []);
@@ -1865,13 +1792,9 @@ export default function App() {
               onFilterType={setFilterType}
               onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
-              filterProject={filterProject}
-              onFilterProject={setFilterProject}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
-              onCreateProject={() => setShowCreateProject(true)}
-              onManageProjects={() => setShowManageProjects(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               onRefreshPapers={handleRefreshAll}
@@ -1907,13 +1830,9 @@ export default function App() {
               onFilterType={setFilterType}
               onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
-              filterProject={filterProject}
-              onFilterProject={setFilterProject}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
-              onCreateProject={() => setShowCreateProject(true)}
-              onManageProjects={() => setShowManageProjects(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               onRefreshPapers={handleRefreshAll}
@@ -1948,7 +1867,6 @@ export default function App() {
                 showRulesDialog={showRulesDialog}
                 onCloseRulesDialog={() => setShowRulesDialog(false)}
                 onLabelsClick={(key) => setInboxLabelKey(key)}
-                onProjectsClick={(key) => setInboxProjectKey(key)}
               />
             </div>
           </>
@@ -1968,13 +1886,9 @@ export default function App() {
               onFilterType={setFilterType}
               onFilterLabel={handleFilterLabelChange}
               onFilterPreset={setFilterPreset}
-              filterProject={filterProject}
-              onFilterProject={setFilterProject}
               onViewChange={handleViewChange}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
-              onCreateProject={() => setShowCreateProject(true)}
-              onManageProjects={() => setShowManageProjects(true)}
               labelIncludeSub={labelIncludeSub}
               onLabelIncludeSubChange={setLabelIncludeSub}
               onRefreshPapers={handleRefreshAll}
@@ -2056,32 +1970,6 @@ export default function App() {
                               handleRefreshAll();
                             }}
                             onClose={() => setShowBatchLabel(false)}
-                          />
-                        )}
-                      </div>
-
-                      <div
-                        style={{
-                          position: "relative",
-                          display: "inline-block",
-                        }}
-                      >
-                        <button
-                          className="btn btn-secondary"
-                          onClick={() => setShowBatchProject((v) => !v)}
-                          onMouseDown={(e) => e.stopPropagation()}
-                        >
-                          Projects
-                        </button>
-                        {showBatchProject && (
-                          <BatchProjectSelect
-                            paperKeys={Array.from(checkedKeys)}
-                            onDone={() => {
-                              setShowBatchProject(false);
-                              setCheckedKeys(new Set());
-                              handleRefreshAll();
-                            }}
-                            onClose={() => setShowBatchProject(false)}
                           />
                         )}
                       </div>
@@ -2480,24 +2368,13 @@ export default function App() {
                 panelPos={previewPanelPos}
                 panelSize={previewPanelSize}
                 onPanelSizeChange={setPreviewPanelSize}
-                detailVisible={!!filterProject || previewVisible}
+                detailVisible={previewVisible}
                 onToggleDetail={handleLibToggleDetail}
                 list={
                   <>
-                    {filterProject && (
-                      <div
-                        style={{
-                          flex: "1 1 50%",
-                          overflow: "auto",
-                          borderBottom: "1px solid var(--border-color)",
-                        }}
-                      >
-                        <ProjectBanner project={filterProject} />
-                      </div>
-                    )}
                     <div
                       style={{
-                        flex: filterProject ? "1 1 50%" : 1,
+                        flex: 1,
                         display: "flex",
                         flexDirection: "column",
                         overflow: "hidden",
@@ -2573,15 +2450,11 @@ export default function App() {
                         activeLabelFilter={filterLabel}
                         batchActiveKeys={batchActiveKeys}
                         batchPendingKeys={batchPendingKeys}
-                        projectColors={projectColors}
                       />
                     </div>
                   </>
                 }
                 detail={(() => {
-                  if (filterProject && !previewPaper && checkedKeys.size <= 1) {
-                    return <ProjectChatPanel project={filterProject} />;
-                  }
                   const isMulti = view !== "trash" && checkedKeys.size > 1;
 
                   // Compute multi-select stats
@@ -2934,24 +2807,6 @@ export default function App() {
         />
       )}
 
-      {showCreateProject && (
-        <CreateProjectDialog
-          onClose={() => setShowCreateProject(false)}
-          onCreated={() => {
-            handleRefreshAll();
-          }}
-        />
-      )}
-
-      {showManageProjects && (
-        <ManageProjectsDialog
-          onClose={() => setShowManageProjects(false)}
-          onChanged={() => {
-            handleRefreshAll();
-          }}
-        />
-      )}
-
       {showLabelManager && (
         <LabelManagerDialog
           onClose={() => setShowLabelManager(false)}
@@ -3037,17 +2892,6 @@ export default function App() {
             handleRefreshAll();
           }}
           onClose={() => setInboxLabelKey(null)}
-        />
-      )}
-
-      {inboxProjectKey && (
-        <BatchProjectSelect
-          paperKeys={[inboxProjectKey]}
-          onDone={() => {
-            setInboxProjectKey(null);
-            handleRefreshAll();
-          }}
-          onClose={() => setInboxProjectKey(null)}
         />
       )}
     </div>

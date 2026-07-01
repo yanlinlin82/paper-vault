@@ -11,7 +11,6 @@ from .db_index import PaperDbIndex
 from .file_manager import FileManager
 from .label_manager import LabelManager
 from .models import ImportResult, LabelInfo, PaperRecord
-from .project_manager import ProjectManager
 from .search_service import SearchService
 from .trash_manager import TrashManager
 
@@ -62,7 +61,6 @@ class PaperRepository:
         self.trash_dir = self.root / "trash"
         self.db_index = PaperDbIndex(self.root)
         self.labels = LabelManager(self)
-        self.projects = ProjectManager(self)
         self.files = FileManager(self)
         self.trash = TrashManager(self)
         self.search_svc = SearchService(self)

@@ -78,7 +78,6 @@ paper-vault/
 │   ├── papers/               # One subdirectory per paper
 │   ├── trash/                # Trashed papers
 │   ├── labels.json           # Global label definitions
-│   ├── projects.json         # Project definitions
 │   ├── index.db              # SQLite FTS5 search index
 │   └── inbox.db              # Inbox rules, entries, scan records
 ├── docs/

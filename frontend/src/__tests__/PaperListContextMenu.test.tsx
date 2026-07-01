@@ -10,7 +10,6 @@ const basePaper = (overrides: Partial<Paper> = {}): Paper => ({
   raw_bib: "",
   files: [],
   labels: [],
-  projects: [],
   ...overrides,
 });
 

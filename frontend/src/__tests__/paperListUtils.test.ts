@@ -17,7 +17,6 @@ function makePaper(overrides: Partial<Paper> = {}): Paper {
     entry_type: "article",
     files: [],
     labels: [],
-    projects: [],
     raw_bib: "",
     ...overrides,
   };
