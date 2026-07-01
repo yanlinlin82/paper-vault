@@ -1547,6 +1547,19 @@ def add_inbox_entry_to_library(entry_id: int):
     repo.save_fields(key, "article", fields, overwrite=True)
     repo.db_index.upsert(key, repo)
 
+    # Carry over labels stored on the inbox entry
+    inbox_labels_str = (entry.get("labels") or "[]").strip()
+    if inbox_labels_str:
+        try:
+            inbox_labels = json.loads(inbox_labels_str)
+            if isinstance(inbox_labels, list):
+                for label in inbox_labels:
+                    if label:
+                        repo.labels.add_paper_label(key, label)
+                repo.db_index.upsert(key, repo)
+        except (json.JSONDecodeError, TypeError):
+            pass
+
     # Carry over translations to library AI data so they don't need re-translation
     translated_title = (entry.get("translated_title") or "").strip()
     translated_abstract = (entry.get("translated_abstract") or "").strip()
@@ -1563,6 +1576,62 @@ def add_inbox_entry_to_library(entry_id: int):
 
     rec = repo.load(key)
     return {"success": True, "key": key, "paper": to_api_dict(rec, repo) if rec else None}
+
+
+# ── Inbox Entry Labels ────────────────────────────────────
+
+
+class InboxEntryLabelsRequest(BaseModel):
+    labels: list[str]
+
+
+@app.get("/api/inbox/entries/{entry_id}/labels")
+def get_inbox_entry_labels(entry_id: int):
+    """Get the labels stored on an inbox entry."""
+    store = get_inbox_store()
+    entry = store.get_entry(entry_id)
+    if entry is None:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+    try:
+        labels = json.loads(entry.get("labels") or "[]")
+        if not isinstance(labels, list):
+            labels = []
+    except (json.JSONDecodeError, TypeError):
+        labels = []
+    return {"labels": labels}
+
+
+@app.put("/api/inbox/entries/{entry_id}/labels")
+def set_inbox_entry_labels(entry_id: int, data: InboxEntryLabelsRequest):
+    """Set the labels on an inbox entry. These will be carried over
+    to the paper when it is added to the library."""
+    store = get_inbox_store()
+    entry = store.get_entry(entry_id)
+    if entry is None:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+    store.set_entry_labels(entry_id, data.labels)
+    return {"status": "ok"}
+
+
+# ── Inbox Note ────────────────────────────────────────────
+
+
+@app.get("/api/papers/{key}/inbox-note")
+def get_inbox_note(key: str):
+    """Get the inbox note for a paper (stored in ai-data.json)."""
+    repo = get_repo()
+    ai_data = repo.load_ai_data(key)
+    note = ai_data.get("inbox_note", "")
+    return {"content": note}
+
+
+@app.put("/api/papers/{key}/inbox-note")
+def save_inbox_note(key: str, data: dict):
+    """Save the inbox note for a paper (stored in ai-data.json)."""
+    repo = get_repo()
+    content = data.get("content", "")
+    repo.save_ai_data(key, {"inbox_note": content})
+    return {"status": "ok"}
 
 
 # ── Inbox Translation ───────────────────────────────────────

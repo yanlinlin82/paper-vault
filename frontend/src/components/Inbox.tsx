@@ -8,10 +8,12 @@ import {
   addInboxEntryToLibrary,
   fetchConfig,
   fetchInboxEntries,
+  fetchInboxNote,
   fetchInboxRules,
   inboxLoadProgress,
   markInboxEntryRead,
   restoreInboxEntry,
+  saveInboxNote,
   translateInboxTitle,
   translateInboxAbstract,
 } from "../api";
@@ -233,6 +235,12 @@ export default function Inbox({
   const [abstractTranslatingError, setAbstractTranslatingError] = useState<
     string | null
   >(null);
+
+  // Inbox note (detail view, shown when entry is already in library)
+  const [noteEditorKey, setNoteEditorKey] = useState<string | null>(null);
+  const [noteContent, setNoteContent] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const noteEditorRef = useRef<HTMLTextAreaElement>(null);
 
   // Fetch dialog
   const [showFetchDialog, setShowFetchDialog] = useState(false);
@@ -1108,6 +1116,34 @@ export default function Inbox({
                     Labels
                   </button>
                 )}
+                {e.library_key && (
+                  <button
+                    className="btn btn-sm btn-outline"
+                    onClick={async (ev) => {
+                      ev.stopPropagation();
+                      if (noteEditorKey === e.library_key) {
+                        // Toggle off
+                        setNoteEditorKey(null);
+                      } else {
+                        // Load existing note and open editor
+                        try {
+                          const content = await fetchInboxNote(e.library_key!);
+                          setNoteContent(content);
+                        } catch {
+                          setNoteContent("");
+                        }
+                        setNoteEditorKey(e.library_key!);
+                        // Focus the textarea after render
+                        requestAnimationFrame(() => {
+                          noteEditorRef.current?.focus();
+                        });
+                      }
+                    }}
+                    title="Add a note about why this paper was added"
+                  >
+                    {noteEditorKey === e.library_key ? "Close" : "Notes"}
+                  </button>
+                )}
               </>
             ) : (
               <button
@@ -1129,10 +1165,60 @@ export default function Inbox({
             )}
           </div>
         </div>
+        {/* Inline note editor for papers already in library */}
+        {e.added_to_library &&
+          e.library_key &&
+          noteEditorKey === e.library_key && (
+            <div className="inbox-detail-note-editor">
+              <textarea
+                ref={noteEditorRef}
+                className="inbox-detail-note-textarea"
+                value={noteContent}
+                onChange={(ev) => setNoteContent(ev.target.value)}
+                placeholder="Why was this paper added to the library? (Markdown supported)"
+                rows={3}
+              />
+              <div className="inbox-detail-note-actions">
+                <button
+                  className="btn btn-sm btn-primary"
+                  disabled={noteSaving}
+                  onClick={async (ev) => {
+                    ev.stopPropagation();
+                    setNoteSaving(true);
+                    try {
+                      await saveInboxNote(e.library_key!, noteContent);
+                      setNoteEditorKey(null);
+                    } catch (err) {
+                      alert(
+                        err instanceof Error
+                          ? err.message
+                          : "Failed to save note",
+                      );
+                    } finally {
+                      setNoteSaving(false);
+                    }
+                  }}
+                >
+                  {noteSaving ? "Saving..." : "Save"}
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    setNoteEditorKey(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
         {/* PubMed-style citation line: journal, year, DOI, PMID */}
         <div className="inbox-detail-pubmed-line">
           {e.journal && <span className="pubmed-journal">{e.journal}</span>}
-          {e.pub_year && <span className="pubmed-year">{e.pub_year}.</span>}
+          {e.pub_year ? (
+            <span className="pubmed-year">{e.pub_year}.</span>
+          ) : null}
           {e.doi && (
             <a
               className="pubmed-doi"
