@@ -37,6 +37,9 @@ interface InboxProps {
   onPageSizeChange: (size: number) => void;
   showRulesDialog?: boolean;
   onCloseRulesDialog?: () => void;
+  /** Called after an inbox entry is successfully added to the library,
+   *  so the parent can refresh stats (sidebar paper counts, etc.). */
+  onAddToLibrary?: () => void;
 }
 
 export default function Inbox({
@@ -50,6 +53,7 @@ export default function Inbox({
   onPageSizeChange,
   showRulesDialog,
   onCloseRulesDialog,
+  onAddToLibrary,
 }: InboxProps) {
   // Sub-page: inbox list or rules editor
   const [page, setPage] = useState<InboxPage>("inbox");
@@ -403,6 +407,7 @@ export default function Inbox({
       setDetailEntry((prev) =>
         prev && prev.id === id ? { ...prev, added_to_library: 1 } : prev,
       );
+      onAddToLibrary?.();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to add to library");
     } finally {
@@ -427,8 +432,9 @@ export default function Inbox({
         break;
       }
     }
+    onAddToLibrary?.();
     setBatchAdding(false);
-  }, [selectedIds, entries]);
+  }, [selectedIds, entries, onAddToLibrary]);
 
   const handleMarkRead = async (id: number) => {
     setActionLoading(id);
