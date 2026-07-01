@@ -1867,6 +1867,7 @@ export default function App() {
                 showRulesDialog={showRulesDialog}
                 onCloseRulesDialog={() => setShowRulesDialog(false)}
                 onLabelsClick={(key) => setInboxLabelKey(key)}
+                onAddToLibrary={loadStats}
               />
             </div>
           </>
