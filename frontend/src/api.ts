@@ -685,6 +685,50 @@ export async function saveNotes(key: string, content: string): Promise<void> {
   });
 }
 
+/* ===== Inbox Entry Labels API ===== */
+
+export async function fetchInboxEntryLabels(
+  entryId: number,
+): Promise<string[]> {
+  const res = await fetch(`${BASE}/inbox/entries/${entryId}/labels`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.labels ?? [];
+}
+
+export async function saveInboxEntryLabels(
+  entryId: number,
+  labels: string[],
+): Promise<void> {
+  await fetch(`${BASE}/inbox/entries/${entryId}/labels`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ labels }),
+  });
+}
+
+/* ===== Inbox Note API ===== */
+
+export async function fetchInboxNote(key: string): Promise<string> {
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/inbox-note`,
+  );
+  if (!res.ok) return "";
+  const data = await res.json();
+  return data.content ?? "";
+}
+
+export async function saveInboxNote(
+  key: string,
+  content: string,
+): Promise<void> {
+  await fetch(`${BASE}/papers/${encodeURIComponent(key)}/inbox-note`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+}
+
 /* ===== Reindex API ===== */
 
 export interface ReindexProgress {

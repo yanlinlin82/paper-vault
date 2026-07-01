@@ -155,6 +155,12 @@ class InboxStore:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}")
                 except sqlite3.OperationalError:
                     pass  # Column already exists
+                conn.commit()
+            # Add labels column to entries table
+            try:
+                conn.execute("ALTER TABLE entries ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'")
+            except sqlite3.OperationalError:
+                pass
             conn.commit()
         finally:
             conn.close()
@@ -614,6 +620,20 @@ class InboxStore:
                 "UPDATE entries SET added_to_library = 1, library_key = ?, "
                 "added_to_library_at = ? WHERE id = ?",
                 (library_key, _now(), entry_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+    def set_entry_labels(self, entry_id: int, labels: list[str]) -> bool:
+        """Store labels on an inbox entry (as JSON array)."""
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "UPDATE entries SET labels = ? WHERE id = ?",
+                (json.dumps(labels), entry_id),
             )
             conn.commit()
             return cur.rowcount > 0
