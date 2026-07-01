@@ -29,7 +29,6 @@ type InboxPage = "inbox" | "rules";
 interface InboxProps {
   onLocateInLibrary?: (libraryKey: string) => void;
   onLabelsClick?: (libraryKey: string) => void;
-  onProjectsClick?: (libraryKey: string) => void;
   previewPanelPos?: "right" | "bottom";
   previewPanelSize?: number;
   onPreviewPanelSizeChange?: (size: number) => void;
@@ -43,7 +42,6 @@ interface InboxProps {
 export default function Inbox({
   onLocateInLibrary,
   onLabelsClick,
-  onProjectsClick,
   previewPanelPos = "right",
   previewPanelSize = 50,
   onPreviewPanelSizeChange,
@@ -1104,18 +1102,6 @@ export default function Inbox({
                     Labels
                   </button>
                 )}
-                {e.library_key && onProjectsClick && (
-                  <button
-                    className="btn btn-sm btn-outline"
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      onProjectsClick(e.library_key!);
-                    }}
-                    title="Manage projects"
-                  >
-                    Project
-                  </button>
-                )}
               </>
             ) : (
               <button
@@ -2165,18 +2151,6 @@ export default function Inbox({
                   >
                     <span className="context-menu-icon">{"\uD83C\uDFF7"}</span>
                     Set label
-                  </div>
-                )}
-                {onProjectsClick && entry.library_key && (
-                  <div
-                    className="context-menu-item"
-                    onClick={() => {
-                      setContextMenu(null);
-                      onProjectsClick(entry.library_key!);
-                    }}
-                  >
-                    <span className="context-menu-icon">{"\uD83D\uDCC1"}</span>
-                    Set project
                   </div>
                 )}
               </>

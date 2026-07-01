@@ -14,8 +14,6 @@ vi.mock("../api", () => ({
   renameLabel: vi.fn(),
   updateLabelColor: vi.fn(),
   deleteLabel: vi.fn(),
-  fetchProjects: vi.fn().mockResolvedValue([]),
-  addPaperProject: vi.fn(),
   addPaperLabel: vi.fn(),
 }));
 
@@ -124,9 +122,6 @@ describe("Sidebar", () => {
     // "3" and "2" appear both as stats and label counts, so use getAllByText
     expect(screen.getAllByText("2").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("3").length).toBeGreaterThanOrEqual(1);
-
-    // Projects section
-    expect(screen.getByText("Projects")).toBeInTheDocument();
   });
 
   it("switches count display when labelIncludeSub changes", async () => {

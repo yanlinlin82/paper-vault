@@ -25,7 +25,6 @@ data/
 │       └── files/                   # Attached files (PDFs, images, etc.)
 ├── trash/                           # Trashed papers (moved here, not flagged)
 ├── labels.json                      # Global label definitions & paper-label mapping
-├── projects.json                    # Project definitions & paper-project mapping
 ├── index.db                         # SQLite FTS5 search index (auto-rebuildable)
 └── inbox.db                         # Inbox rules, entries, scan records
 ```

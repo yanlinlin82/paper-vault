@@ -22,7 +22,6 @@ data/
 │   └── files/                # PDFs and attachments
 ├── trash/                    # Soft-deleted papers
 ├── labels.json               # Label definitions & paper-label mapping
-├── projects.json             # Project definitions & paper-project mapping
 ├── index.db                  # SQLite FTS5 search index
 └── inbox.db                  # Inbox rules, entries, scan records
 ```
