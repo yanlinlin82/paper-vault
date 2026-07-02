@@ -47,6 +47,10 @@ interface InboxProps {
   /** Called after an inbox entry is successfully added to the library,
    *  so the parent can refresh stats (sidebar paper counts, etc.). */
   onAddToLibrary?: () => void;
+  /** Whether the detail panel is visible (controlled by parent for shared preview state). */
+  detailVisible: boolean;
+  /** Called when the detail panel should toggle. */
+  onToggleDetail: () => void;
 }
 
 export default function Inbox({
@@ -62,6 +66,8 @@ export default function Inbox({
   onCloseRulesDialog,
   initialArchivedView = "inbox",
   onAddToLibrary,
+  detailVisible,
+  onToggleDetail,
 }: InboxProps) {
   // Sub-page: inbox list or rules editor
   const [page, setPage] = useState<InboxPage>("inbox");
@@ -213,11 +219,7 @@ export default function Inbox({
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  // Detail view
-  const [detailVisible, setDetailVisible] = useState(() => {
-    const saved = localStorage.getItem("inbox-detail-visible");
-    return saved === "true";
-  });
+  // Detail view (visibility controlled by parent via detailVisible prop)
   const [detailEntry, setDetailEntry] = useState<InboxEntry | null>(null);
   const [detailNavEntries, setDetailNavEntries] = useState<InboxEntry[]>([]);
   const [detailTab, setDetailTab] = useState<"en" | "zh">("en");
@@ -391,19 +393,14 @@ export default function Inbox({
   // ESC to close detail dialog
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && detailEntry) {
+      if (e.key === "Escape" && detailEntry && detailVisible) {
         setDetailEntry(null);
-        setDetailVisible(false);
+        onToggleDetail();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [detailEntry]);
-
-  // Persist detail visibility
-  useEffect(() => {
-    localStorage.setItem("inbox-detail-visible", String(detailVisible));
-  }, [detailVisible]);
+  }, [detailEntry, detailVisible, onToggleDetail]);
 
   // Keep ref in sync with detailEntry for use in async callbacks
   useEffect(() => {
@@ -560,9 +557,10 @@ export default function Inbox({
       )
         return;
 
-      if (e.key === "Escape" && detailEntry) {
+      if (e.key === "Escape" && detailEntry && detailVisible) {
         e.preventDefault();
-        setDetailVisible(false);
+        setDetailEntry(null);
+        onToggleDetail();
         return;
       }
 
@@ -678,7 +676,9 @@ export default function Inbox({
             setDetailEntry(entry);
             setDetailTab("en");
             loadDetailNav();
-            setDetailVisible(true);
+            if (!detailVisible) {
+              onToggleDetail();
+            }
           }
           return;
         }
@@ -760,6 +760,7 @@ export default function Inbox({
       currentPage,
       pageSize,
       detailEntry,
+      detailVisible,
       selectedIds,
       handleRestore,
       handleMarkRead,
@@ -767,6 +768,7 @@ export default function Inbox({
       handleBatchAddToLibrary,
       handleArchive,
       handleStarToggle,
+      onToggleDetail,
     ],
   );
 
@@ -813,7 +815,7 @@ export default function Inbox({
       // Panel open → close
       setDetailEntry(null);
       setSelectedIds(new Set());
-      setDetailVisible(false);
+      onToggleDetail();
     } else {
       // Panel closed → open with focused entry or first entry
       const target = focusedId
@@ -827,7 +829,7 @@ export default function Inbox({
         setFocusedId(target.id);
         setDetailTab("en");
         loadDetailNav();
-        setDetailVisible(true);
+        onToggleDetail();
       }
     }
   }, [
@@ -837,6 +839,7 @@ export default function Inbox({
     entries,
     handleMarkRead,
     loadDetailNav,
+    onToggleDetail,
   ]);
 
   const scrollToEntryId = useCallback((id: number) => {
@@ -2357,7 +2360,9 @@ export default function Inbox({
               setDetailEntry(entry);
               setDetailTab("en");
               loadDetailNav();
-              setDetailVisible(true);
+              if (!detailVisible) {
+                onToggleDetail();
+              }
             }}
           >
             <span className="context-menu-icon">{"\u25B6"}</span>

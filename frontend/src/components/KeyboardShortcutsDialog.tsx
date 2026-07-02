@@ -145,6 +145,12 @@ export default function KeyboardShortcutsDialog({ onClose }: Props) {
                   </td>
                   <td>Add paper dialog</td>
                 </tr>
+                <tr>
+                  <td>
+                    <kbd>v</kbd>
+                  </td>
+                  <td>Toggle preview panel</td>
+                </tr>
               </tbody>
             </table>
           </div>
