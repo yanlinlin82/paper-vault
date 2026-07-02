@@ -1,4 +1,9 @@
-export type View = "library" | "trash" | "calendar" | "inbox";
+export type View =
+  | "library"
+  | "trash"
+  | "calendar"
+  | "inbox"
+  | "inbox-archived";
 
 export interface URLState {
   view: View;
@@ -38,6 +43,8 @@ export function parseHash(): URLState {
 
   if (segment === "calendar") {
     view = "calendar";
+  } else if (segment === "inbox-archived") {
+    view = "inbox-archived";
   } else if (segment === "inbox") {
     view = "inbox";
   } else if (segment === "trash") {
@@ -89,6 +96,9 @@ export function buildHash(state: URLState): string {
 
   if (view === "inbox") {
     return "#inbox";
+  }
+  if (view === "inbox-archived") {
+    return "#inbox-archived";
   }
 
   if (view === "trash") {

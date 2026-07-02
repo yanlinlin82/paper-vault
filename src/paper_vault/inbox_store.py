@@ -161,6 +161,11 @@ class InboxStore:
                 conn.execute("ALTER TABLE entries ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'")
             except sqlite3.OperationalError:
                 pass
+            # Add archived_at column to entries table
+            try:
+                conn.execute("ALTER TABLE entries ADD COLUMN archived_at TEXT")
+            except sqlite3.OperationalError:
+                pass
             conn.commit()
         finally:
             conn.close()
@@ -366,12 +371,19 @@ class InboxStore:
         query: str | None = None,
         limit: int = 200,
         offset: int = 0,
+        archived: bool | None = None,
+        sort_by: str = "default",
     ) -> tuple[list[dict[str, Any]], int]:
         self._ensure_ready()
         conn = self._conn()
         try:
             where_clauses: list[str] = []
             params: list[Any] = []
+
+            if archived is True:
+                where_clauses.append("archived_at IS NOT NULL")
+            elif archived is False:
+                where_clauses.append("archived_at IS NULL")
 
             if is_read is not None:
                 where_clauses.append("is_read = ?")
@@ -415,6 +427,14 @@ class InboxStore:
 
             where_sql = " AND ".join(where_clauses) if where_clauses else "1=1"
 
+            # Determine sort order
+            if sort_by == "archived_at":
+                order_clause = "archived_at DESC, id DESC"
+            elif sort_by == "created_at":
+                order_clause = "created_at DESC, id DESC"
+            else:
+                order_clause = "source DESC, source_seq ASC, id DESC"
+
             # Count
             count_row = conn.execute(
                 f"SELECT COUNT(*) as cnt FROM entries WHERE {where_sql}", params
@@ -424,8 +444,7 @@ class InboxStore:
             # Fetch page
             page_params = params + [limit, offset]
             rows = conn.execute(
-                f"SELECT * FROM entries WHERE {where_sql} "
-                "ORDER BY source DESC, source_seq ASC, id DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM entries WHERE {where_sql} ORDER BY {order_clause} LIMIT ? OFFSET ?",
                 page_params,
             ).fetchall()
 
@@ -553,6 +572,7 @@ class InboxStore:
             "library_key",
             "read_at",
             "created_at",
+            "archived_at",
         }
         updates = {k: v for k, v in entry.items() if k in allowed and v is not None}
         if not updates:
@@ -616,10 +636,39 @@ class InboxStore:
         self._ensure_ready()
         conn = self._conn()
         try:
+            now = _now()
             cur = conn.execute(
                 "UPDATE entries SET added_to_library = 1, library_key = ?, "
-                "added_to_library_at = ? WHERE id = ?",
-                (library_key, _now(), entry_id),
+                "added_to_library_at = ?, archived_at = ? WHERE id = ?",
+                (library_key, now, now, entry_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+    def archive_entry(self, entry_id: int) -> bool:
+        """Mark an inbox entry as archived (processed but not added to library)."""
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "UPDATE entries SET archived_at = ? WHERE id = ? AND archived_at IS NULL",
+                (_now(), entry_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+    def unarchive_entry(self, entry_id: int) -> bool:
+        """Unarchive an inbox entry (move back to inbox)."""
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "UPDATE entries SET archived_at = NULL WHERE id = ?",
+                (entry_id,),
             )
             conn.commit()
             return cur.rowcount > 0
@@ -668,16 +717,27 @@ class InboxStore:
         conn = self._conn()
         try:
             row = conn.execute(
-                "SELECT COUNT(*) as total, "
-                "SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) as unread "
+                "SELECT "
+                "COUNT(*) as total, "
+                "SUM(CASE WHEN archived_at IS NULL AND is_read = 0 THEN 1 ELSE 0 END) as unread, "
+                "SUM(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) as inbox_total, "
+                "SUM(CASE WHEN archived_at IS NOT NULL THEN 1 ELSE 0 END) as archived_total "
                 "FROM entries"
             ).fetchone()
-            return {"total": row["total"], "unread": row["unread"]}
+            return {
+                "total": row["total"],
+                "unread": row["unread"],
+                "inbox_total": row["inbox_total"],
+                "archived_total": row["archived_total"],
+            }
         finally:
             conn.close()
 
     def get_read_counts(
-        self, added_to_library: bool | None = None, query: str | None = None
+        self,
+        added_to_library: bool | None = None,
+        query: str | None = None,
+        archived: bool | None = None,
     ) -> dict[str, int]:
         """Return all_total, unread_total, read_total in one query."""
         self._ensure_ready()
@@ -685,6 +745,11 @@ class InboxStore:
         try:
             where_clauses: list[str] = []
             params: list[Any] = []
+
+            if archived is True:
+                where_clauses.append("archived_at IS NOT NULL")
+            elif archived is False:
+                where_clauses.append("archived_at IS NULL")
 
             if added_to_library is not None:
                 where_clauses.append("added_to_library = ?")
