@@ -472,7 +472,36 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await restoreInboxEntry(id);
-      setRefreshTick((t) => t + 1);
+      // Remove from local entries list and update counts without a full re-fetch
+      let nextFocusId: number | null = null;
+      setEntries((prev) => {
+        const idx = prev.findIndex((e) => e.id === id);
+        if (idx >= 0) {
+          nextFocusId =
+            idx < prev.length - 1
+              ? prev[idx + 1].id
+              : idx > 0
+                ? prev[idx - 1].id
+                : null;
+        }
+        return prev.filter((e) => e.id !== id);
+      });
+      setTotal((prev) => Math.max(0, prev - 1));
+      setAllTotal((prev) => Math.max(0, prev - 1));
+      setDetailEntry((prev) => (prev && prev.id === id ? null : prev));
+      if (nextFocusId !== null) {
+        setFocusedId(nextFocusId);
+        requestAnimationFrame(() => scrollToEntryId(nextFocusId!));
+      } else {
+        setFocusedId(null);
+      }
+      setDetailNavEntries([]);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      onAddToLibrary?.();
     } catch {
       // ignore
     } finally {
@@ -484,13 +513,37 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await archiveInboxEntry(id);
-      setRefreshTick((t) => t + 1);
-      // Update detail entry if it matches
-      setDetailEntry((prev) =>
-        prev && prev.id === id
-          ? { ...prev, archived_at: new Date().toISOString() }
-          : prev,
-      );
+      let nextFocusId: number | null = null;
+      setEntries((prev) => {
+        const idx = prev.findIndex((e) => e.id === id);
+        // Determine next focus before removing
+        if (idx >= 0) {
+          nextFocusId =
+            idx < prev.length - 1
+              ? prev[idx + 1].id
+              : idx > 0
+                ? prev[idx - 1].id
+                : null;
+        }
+        return prev.filter((e) => e.id !== id);
+      });
+      setTotal((prev) => Math.max(0, prev - 1));
+      setAllTotal((prev) => Math.max(0, prev - 1));
+      // Clear detail / move focus / clear selection
+      setDetailEntry((prev) => (prev && prev.id === id ? null : prev));
+      if (nextFocusId !== null) {
+        setFocusedId(nextFocusId);
+        requestAnimationFrame(() => scrollToEntryId(nextFocusId!));
+      } else {
+        setFocusedId(null);
+      }
+      setDetailNavEntries([]);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      onAddToLibrary?.();
     } catch {
       // ignore
     } finally {
@@ -502,10 +555,36 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await unarchiveInboxEntry(id);
-      setRefreshTick((t) => t + 1);
-      setDetailEntry((prev) =>
-        prev && prev.id === id ? { ...prev, archived_at: null } : prev,
-      );
+      // Remove from local entries list and update counts without a full re-fetch
+      let nextFocusId: number | null = null;
+      setEntries((prev) => {
+        const idx = prev.findIndex((e) => e.id === id);
+        if (idx >= 0) {
+          nextFocusId =
+            idx < prev.length - 1
+              ? prev[idx + 1].id
+              : idx > 0
+                ? prev[idx - 1].id
+                : null;
+        }
+        return prev.filter((e) => e.id !== id);
+      });
+      setTotal((prev) => Math.max(0, prev - 1));
+      setAllTotal((prev) => Math.max(0, prev - 1));
+      setDetailEntry((prev) => (prev && prev.id === id ? null : prev));
+      if (nextFocusId !== null) {
+        setFocusedId(nextFocusId);
+        requestAnimationFrame(() => scrollToEntryId(nextFocusId!));
+      } else {
+        setFocusedId(null);
+      }
+      setDetailNavEntries([]);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      onAddToLibrary?.();
     } catch {
       // ignore
     } finally {
