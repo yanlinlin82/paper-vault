@@ -6,6 +6,9 @@ import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { STAR_CYCLE_WINDOW } from "../paperListUtils";
 import {
   addInboxEntryToLibrary,
+  archiveInboxEntry,
+  unarchiveInboxEntry,
+  fetchPaper,
   fetchConfig,
   fetchInboxEntries,
   fetchInboxNote,
@@ -18,14 +21,14 @@ import {
   translateInboxAbstract,
 } from "../api";
 import TranslatableTitle from "./TranslatableTitle";
+import BatchLabelDialog from "./BatchLabelDialog";
 import FetchDialog from "./FetchDialog";
 import SplitDetailLayout from "./SplitDetailLayout";
 import PreviewToggle from "./PreviewToggle";
 import RulesEditor from "./RulesEditor";
 import "./Inbox.css";
 
-type StatusFilter = "all" | "unread" | "read";
-
+type InboxView = "inbox" | "archived";
 type InboxPage = "inbox" | "rules";
 
 interface InboxProps {
@@ -39,6 +42,8 @@ interface InboxProps {
   onPageSizeChange: (size: number) => void;
   showRulesDialog?: boolean;
   onCloseRulesDialog?: () => void;
+  /** Which inbox view to show: inbox (non-archived) or archived. */
+  initialArchivedView?: InboxView;
   /** Called after an inbox entry is successfully added to the library,
    *  so the parent can refresh stats (sidebar paper counts, etc.). */
   onAddToLibrary?: () => void;
@@ -55,6 +60,7 @@ export default function Inbox({
   onPageSizeChange,
   showRulesDialog,
   onCloseRulesDialog,
+  initialArchivedView = "inbox",
   onAddToLibrary,
 }: InboxProps) {
   // Sub-page: inbox list or rules editor
@@ -69,13 +75,17 @@ export default function Inbox({
   const [allTotal, setAllTotal] = useState(0);
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [readTotal, setReadTotal] = useState(0);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
-    (() => {
-      const saved = localStorage.getItem("inbox-status-filter");
-      if (saved === "unread" || saved === "read") return saved;
-      return "all";
-    })(),
-  );
+  const [archivedView, setArchivedView] =
+    useState<InboxView>(initialArchivedView);
+
+  // Sync archivedView when parent changes initialArchivedView
+  useEffect(() => {
+    setArchivedView(initialArchivedView);
+    setCurrentPage(0);
+    setFocusedId(null);
+    setDetailEntry(null);
+  }, [initialArchivedView]);
+
   const [loading, setLoading] = useState(true);
 
   // Selected entries and hovered for mark-read
@@ -236,6 +246,10 @@ export default function Inbox({
     string | null
   >(null);
 
+  // Label popup state (inline popup in detail panel)
+  const [showLabelPopup, setShowLabelPopup] = useState(false);
+  const [labelPopupLabels, setLabelPopupLabels] = useState<string[]>([]);
+
   // Inbox note (detail view, shown when entry is already in library)
   const [noteEditorKey, setNoteEditorKey] = useState<string | null>(null);
   const [noteContent, setNoteContent] = useState("");
@@ -290,18 +304,15 @@ export default function Inbox({
     return () => document.removeEventListener("mousedown", handler);
   }, [showMoreMenu]);
 
-  // Persist status filter in localStorage
-  useEffect(() => {
-    localStorage.setItem("inbox-status-filter", statusFilter);
-  }, [statusFilter]);
-
   // Load entries on mount and when filters/search/page change.
   useEffect(() => {
     const doLoad = async () => {
       setLoading(true);
       try {
         const data = await fetchInboxEntries({
-          status: statusFilter,
+          status: "all",
+          archived: archivedView === "archived" ? "true" : "false",
+          sort_by: archivedView === "archived" ? "archived_at" : "default",
           query: searchQuery || undefined,
           limit: pageSize,
           offset: currentPage * pageSize,
@@ -360,14 +371,16 @@ export default function Inbox({
       }
     };
     doLoad();
-  }, [statusFilter, searchQuery, currentPage, pageSize, refreshTick]);
+  }, [archivedView, searchQuery, currentPage, pageSize, refreshTick]);
 
   // Load all entries for the current filter to support prev/next
   // navigation across the full result set, not just the current page.
   const loadDetailNav = useCallback(async () => {
     try {
       const data = await fetchInboxEntries({
-        status: statusFilter,
+        status: "all",
+        archived: archivedView === "archived" ? "true" : "false",
+        sort_by: archivedView === "archived" ? "archived_at" : "default",
         query: searchQuery || undefined,
         limit: 500,
         offset: 0,
@@ -376,7 +389,7 @@ export default function Inbox({
     } catch {
       // non-fatal
     }
-  }, [statusFilter, searchQuery]);
+  }, [archivedView, searchQuery]);
 
   // ESC to close detail dialog
   useEffect(() => {
@@ -400,6 +413,7 @@ export default function Inbox({
     detailEntryRef.current = detailEntry;
     if (!detailEntry) {
       setDetailNavEntries([]);
+      setShowLabelPopup(false);
     }
   }, [detailEntry]);
 
@@ -448,15 +462,11 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await markInboxEntryRead(id);
-      // When filtering by unread/read, skip refresh to avoid the list jumping.
-      // The change is reflected locally; the list is re-fetched on manual refresh.
-      if (statusFilter !== "all") {
-        setEntries((prev) =>
-          prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
-        );
-      } else {
-        setRefreshTick((t) => t + 1);
-      }
+      // Update locally and refresh to keep counts in sync.
+      setEntries((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
+      );
+      setRefreshTick((t) => t + 1);
     } catch {
       // ignore
     } finally {
@@ -469,6 +479,39 @@ export default function Inbox({
     try {
       await restoreInboxEntry(id);
       setRefreshTick((t) => t + 1);
+    } catch {
+      // ignore
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleArchive = async (id: number) => {
+    setActionLoading(id);
+    try {
+      await archiveInboxEntry(id);
+      setRefreshTick((t) => t + 1);
+      // Update detail entry if it matches
+      setDetailEntry((prev) =>
+        prev && prev.id === id
+          ? { ...prev, archived_at: new Date().toISOString() }
+          : prev,
+      );
+    } catch {
+      // ignore
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleUnarchive = async (id: number) => {
+    setActionLoading(id);
+    try {
+      await unarchiveInboxEntry(id);
+      setRefreshTick((t) => t + 1);
+      setDetailEntry((prev) =>
+        prev && prev.id === id ? { ...prev, archived_at: null } : prev,
+      );
     } catch {
       // ignore
     } finally {
@@ -691,6 +734,26 @@ export default function Inbox({
         return;
       }
 
+      if (e.key === "e" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (detailEntry && !detailEntry.archived_at) {
+          handleArchive(detailEntry.id);
+        } else if (selectedIds.size > 0) {
+          const ids = entries
+            .filter((en) => selectedIds.has(en.id) && !en.archived_at)
+            .map((en) => en.id);
+          for (const id of ids) {
+            handleArchive(id);
+          }
+        } else if (focusedId) {
+          const entry = entries.find((en) => en.id === focusedId);
+          if (entry && !entry.archived_at) {
+            handleArchive(focusedId);
+          }
+        }
+        return;
+      }
+
       if (e.key === "?") {
         e.preventDefault();
         setShowHelp((v) => !v);
@@ -716,6 +779,7 @@ export default function Inbox({
       handleMarkRead,
       handleAddToLibrary,
       handleBatchAddToLibrary,
+      handleArchive,
       handleStarToggle,
     ],
   );
@@ -817,11 +881,6 @@ export default function Inbox({
   if (page === "rules") {
     return <RulesEditor onBack={() => setPage("inbox")} />;
   }
-
-  const handleStatusChange = (s: StatusFilter) => {
-    setStatusFilter(s);
-    setCurrentPage(0);
-  };
 
   const handleOpenRules = () => {
     setPage("rules");
@@ -1090,9 +1149,7 @@ export default function Inbox({
           <div className="inbox-detail-lib-bar">
             {e.added_to_library ? (
               <>
-                <span className="inbox-detail-lib-status">
-                  Already in Library
-                </span>
+                <span className="inbox-detail-lib-status">In Library</span>
                 {e.library_key && (
                   <button
                     className="btn btn-sm btn-outline"
@@ -1106,17 +1163,52 @@ export default function Inbox({
                     Locate
                   </button>
                 )}
-                {e.library_key && onLabelsClick && (
-                  <button
-                    className="btn btn-sm btn-outline"
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      onLabelsClick(e.library_key!);
-                    }}
-                    title="Manage labels"
+                {e.library_key && (
+                  <span
+                    style={{ position: "relative", display: "inline-block" }}
                   >
-                    Labels
-                  </button>
+                    <button
+                      className="btn btn-sm btn-outline"
+                      onClick={async (ev) => {
+                        ev.stopPropagation();
+                        if (!showLabelPopup) {
+                          // Fetch paper labels before opening popup
+                          try {
+                            const paper = await fetchPaper(e.library_key!);
+                            setLabelPopupLabels(paper?.labels ?? []);
+                          } catch {
+                            setLabelPopupLabels([]);
+                          }
+                        }
+                        setShowLabelPopup((v) => !v);
+                      }}
+                      title="Manage labels"
+                    >
+                      Labels
+                    </button>
+                    {showLabelPopup && (
+                      <span
+                        style={{
+                          position: "absolute",
+                          top: "100%",
+                          left: 0,
+                          zIndex: 100,
+                        }}
+                      >
+                        <BatchLabelDialog
+                          paperKeys={[e.library_key!]}
+                          currentLabels={
+                            new Map([[e.library_key!, labelPopupLabels]])
+                          }
+                          onDone={() => {
+                            setShowLabelPopup(false);
+                            setRefreshTick((t) => t + 1);
+                          }}
+                          onClose={() => setShowLabelPopup(false)}
+                        />
+                      </span>
+                    )}
+                  </span>
                 )}
                 {e.library_key && (
                   <button
@@ -1148,15 +1240,49 @@ export default function Inbox({
                 )}
               </>
             ) : (
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => handleAddToLibrary(e.id)}
-                disabled={addingToLibraryId === e.id}
-                title="Add to library"
-              >
-                {addingToLibraryId === e.id ? "Adding..." : "+ Library"}
-              </button>
+              <>
+                <button
+                  className="btn btn-sm btn-primary"
+                  onClick={() => handleAddToLibrary(e.id)}
+                  disabled={addingToLibraryId === e.id}
+                  title="Add to library and archive"
+                >
+                  {addingToLibraryId === e.id ? "Adding..." : "+ Library"}
+                </button>
+                <button
+                  className="btn btn-sm btn-outline"
+                  onClick={() => handleArchive(e.id)}
+                  disabled={actionLoading === e.id}
+                  title="Archive without adding to library"
+                >
+                  {actionLoading === e.id ? "..." : "Archive"}
+                </button>
+              </>
             )}
+            {!e.added_to_library &&
+              e.archived_at &&
+              archivedView === "archived" && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  onClick={() => handleUnarchive(e.id)}
+                  disabled={actionLoading === e.id}
+                  title="Move back to inbox"
+                >
+                  {actionLoading === e.id ? "..." : "Unarchive"}
+                </button>
+              )}
+            {e.archived_at &&
+              archivedView === "archived" &&
+              e.added_to_library && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  onClick={() => handleUnarchive(e.id)}
+                  disabled={actionLoading === e.id}
+                  title="Move back to inbox"
+                >
+                  {actionLoading === e.id ? "..." : "Unarchive"}
+                </button>
+              )}
           </div>
           <div className="inbox-detail-source-info">
             {e.source && (
@@ -1164,6 +1290,11 @@ export default function Inbox({
             )}
             {e.source_seq != null && (
               <span className="inbox-detail-source-seq">#{e.source_seq}</span>
+            )}
+            {e.archived_at && (
+              <span className="inbox-detail-archived-label">
+                Archived: {formatDate(e.archived_at)}
+              </span>
             )}
           </div>
         </div>
@@ -1497,6 +1628,40 @@ export default function Inbox({
                   >
                     Mark as Unread
                   </button>
+                  {archivedView === "inbox" && (
+                    <button
+                      className="more-menu-item"
+                      onClick={async () => {
+                        setShowMoreMenu(false);
+                        const ids = entries
+                          .filter(
+                            (e) => selectedIds.has(e.id) && !e.archived_at,
+                          )
+                          .map((e) => e.id);
+                        for (const id of ids) {
+                          await handleArchive(id);
+                        }
+                      }}
+                    >
+                      Archive Selected
+                    </button>
+                  )}
+                  {archivedView === "archived" && (
+                    <button
+                      className="more-menu-item"
+                      onClick={async () => {
+                        setShowMoreMenu(false);
+                        const ids = entries
+                          .filter((e) => selectedIds.has(e.id) && e.archived_at)
+                          .map((e) => e.id);
+                        for (const id of ids) {
+                          await handleUnarchive(id);
+                        }
+                      }}
+                    >
+                      Unarchive Selected
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1544,22 +1709,10 @@ export default function Inbox({
             <span className="inbox-page-size-label">per page</span>
           </div>
           <div className="inbox-page-filter-group">
-            {(["all", "unread", "read"] as StatusFilter[]).map((s) => (
-              <button
-                key={s}
-                className={`status-chip ${statusFilter === s ? "status-chip-active" : ""}`}
-                onClick={() => handleStatusChange(s)}
-              >
-                {s === "all" ? "All" : s.charAt(0).toUpperCase() + s.slice(1)}
-                <span className="status-count">
-                  {s === "all"
-                    ? allTotal
-                    : s === "unread"
-                      ? unreadTotal
-                      : readTotal}
-                </span>
-              </button>
-            ))}
+            <span className="inbox-page-label">
+              {archivedView === "archived" ? "Archived" : "Inbox"}
+            </span>
+            <span className="status-count">{total}</span>
           </div>
           <span className="inbox-status-count">
             {currentPage * pageSize + 1}–
@@ -1862,7 +2015,7 @@ export default function Inbox({
                               : undefined,
                           }}
                         >
-                          Added
+                          {archivedView === "archived" ? "Archived" : "Added"}
                           <div
                             className="col-resize-handle"
                             onMouseDown={(e) =>
@@ -2006,6 +2159,14 @@ export default function Inbox({
                                     ●
                                   </span>
                                 )}
+                                {entry.added_to_library ? (
+                                  <span
+                                    className="inbox-lib-badge"
+                                    title="In Library"
+                                  >
+                                    L
+                                  </span>
+                                ) : null}
                                 <span
                                   className={`library-table-title-text ${isUnread ? "inbox-title-unread" : ""}`}
                                 >
@@ -2159,7 +2320,7 @@ export default function Inbox({
                               {entry.source_seq || ""}
                             </td>
 
-                            {/* Added time */}
+                            {/* Added / Archived time */}
                             <td
                               className="library-table-td library-table-td-numeric"
                               style={{
@@ -2168,7 +2329,11 @@ export default function Inbox({
                                   : undefined,
                               }}
                             >
-                              {formatDate(entry.created_at)}
+                              {archivedView === "archived"
+                                ? formatDate(
+                                    entry.archived_at || entry.created_at,
+                                  )
+                                : formatDate(entry.created_at)}
                             </td>
                           </tr>
                         );
@@ -2218,33 +2383,42 @@ export default function Inbox({
 
           {(() => {
             const entry = contextMenu.entry;
-            if (!entry.added_to_library) {
-              return (
-                <div
-                  className="context-menu-item"
-                  onClick={() => {
-                    const id = entry.id;
-                    setContextMenu(null);
-                    handleAddToLibrary(id);
-                  }}
-                >
-                  <span className="context-menu-icon">{"\u2795"}</span>
-                  Add to library
-                </div>
-              );
-            }
             return (
               <>
-                {onLabelsClick && entry.library_key && (
+                {!entry.added_to_library && (
+                  <div
+                    className="context-menu-item"
+                    onClick={() => {
+                      const id = entry.id;
+                      setContextMenu(null);
+                      handleAddToLibrary(id);
+                    }}
+                  >
+                    <span className="context-menu-icon">{"\u2795"}</span>
+                    Add to library
+                  </div>
+                )}
+                {entry.archived_at ? (
                   <div
                     className="context-menu-item"
                     onClick={() => {
                       setContextMenu(null);
-                      onLabelsClick(entry.library_key!);
+                      handleUnarchive(entry.id);
                     }}
                   >
-                    <span className="context-menu-icon">{"\uD83C\uDFF7"}</span>
-                    Set label
+                    <span className="context-menu-icon">{"\u21A9"}</span>
+                    Unarchive
+                  </div>
+                ) : (
+                  <div
+                    className="context-menu-item"
+                    onClick={() => {
+                      setContextMenu(null);
+                      handleArchive(entry.id);
+                    }}
+                  >
+                    <span className="context-menu-icon">{"\uD83D\uDCC1"}</span>
+                    Archive
                   </div>
                 )}
               </>
@@ -2292,6 +2466,12 @@ export default function Inbox({
                       <kbd>a</kbd>
                     </td>
                     <td>Add focused/selected to library</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <kbd>e</kbd>
+                    </td>
+                    <td>Archive focused/selected (move to Archived)</td>
                   </tr>
                   <tr>
                     <td>

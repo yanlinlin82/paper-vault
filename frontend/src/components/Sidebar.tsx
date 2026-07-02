@@ -15,8 +15,9 @@ import LabelFormDialog from "./LabelFormDialog";
 
 interface Props {
   stats: Stats | null;
-  view: "library" | "trash" | "calendar" | "inbox";
+  view: "library" | "trash" | "calendar" | "inbox" | "inbox-archived";
   inboxUnreadCount: number;
+  inboxArchivedCount: number;
   trashCount: number;
   filterYear: string | null;
   filterType: string | null;
@@ -26,7 +27,9 @@ interface Props {
   onFilterType: (type: string | null) => void;
   onFilterLabel: (label: string | null) => void;
   onFilterPreset: (preset: string | null) => void;
-  onViewChange: (view: "library" | "trash" | "calendar" | "inbox") => void;
+  onViewChange: (
+    view: "library" | "trash" | "calendar" | "inbox" | "inbox-archived",
+  ) => void;
   onManageLabels?: () => void;
   onCreateLabel?: () => void;
   labelIncludeSub?: boolean;
@@ -164,6 +167,7 @@ export default function Sidebar({
   stats,
   view,
   inboxUnreadCount,
+  inboxArchivedCount,
   trashCount,
   filterYear,
   filterType,
@@ -541,7 +545,7 @@ export default function Sidebar({
 
   return (
     <aside className="sidebar" style={style}>
-      {/* Inbox */}
+      {/* Inbox & Archive */}
       <div className="sidebar-section">
         <button
           className={`sidebar-item ${view === "inbox" ? "active" : ""}`}
@@ -550,6 +554,15 @@ export default function Sidebar({
           <span>Inbox</span>
           {inboxUnreadCount > 0 && (
             <span className="count">{inboxUnreadCount}</span>
+          )}
+        </button>
+        <button
+          className={`sidebar-item ${view === "inbox-archived" ? "active" : ""}`}
+          onClick={() => onViewChange("inbox-archived")}
+        >
+          <span>Archived</span>
+          {inboxArchivedCount > 0 && (
+            <span className="count">{inboxArchivedCount}</span>
           )}
         </button>
       </div>

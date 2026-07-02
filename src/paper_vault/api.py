@@ -1509,19 +1509,35 @@ def list_inbox_entries(
     query: str = "",
     limit: int = 200,
     offset: int = 0,
+    archived: str = "",
+    sort_by: str = "default",
 ):
-    """List inbox entries with optional status filter and search query."""
+    """List inbox entries with optional status filter and search query.
+
+    Parameters:
+    - status: "all", "unread", or "read" filter (applies within archived scope)
+    - archived: "", "true", or "false" — filter by archive status
+    - sort_by: "default", "archived_at", "created_at"
+    """
     store = get_inbox_store()
     is_read = None if status == "all" else (status == "read")
+    # Parse archived parameter
+    archived_filter: bool | None = None
+    if archived == "true":
+        archived_filter = True
+    elif archived == "false":
+        archived_filter = False
     q = query.strip() or None
     items, total = store.list_entries(
         is_read=is_read,
         query=q,
         limit=min(limit, 500),
         offset=offset,
+        archived=archived_filter,
+        sort_by=sort_by,
     )
     # Count totals using dedicated one-pass method (respects search query)
-    counts = store.get_read_counts(query=q)
+    counts = store.get_read_counts(query=q, archived=archived_filter)
     return {
         "items": items,
         "total": total,
@@ -1555,6 +1571,24 @@ def mark_inbox_entry_read(entry_id: int):
 def restore_inbox_entry(entry_id: int):
     """Restore an inbox entry to unread."""
     ok = get_inbox_store().restore_entry(entry_id)
+    if not ok:
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
+    return {"success": True, "id": entry_id}
+
+
+@app.post("/api/inbox/entries/{entry_id}/archive")
+def archive_inbox_entry(entry_id: int):
+    """Archive an inbox entry (move out of inbox without adding to library)."""
+    ok = get_inbox_store().archive_entry(entry_id)
+    if not ok:
+        return JSONResponse({"error": "Entry not found or already archived"}, status_code=404)
+    return {"success": True, "id": entry_id}
+
+
+@app.post("/api/inbox/entries/{entry_id}/unarchive")
+def unarchive_inbox_entry(entry_id: int):
+    """Unarchive an inbox entry (move back to inbox)."""
+    ok = get_inbox_store().unarchive_entry(entry_id)
     if not ok:
         return JSONResponse({"error": "Entry not found"}, status_code=404)
     return {"success": True, "id": entry_id}

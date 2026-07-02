@@ -135,6 +135,7 @@ export interface InboxEntry {
   read_at: string | null;
   translated_title: string;
   translated_abstract: string;
+  archived_at: string | null;
 }
 
 export interface Stats {

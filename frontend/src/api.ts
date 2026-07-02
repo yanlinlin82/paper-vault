@@ -842,13 +842,41 @@ export async function fetchInboxEntries(params?: {
   query?: string;
   limit?: number;
   offset?: number;
+  archived?: string;
+  sort_by?: string;
 }): Promise<InboxEntriesResponse> {
   const qs = new URLSearchParams();
   if (params?.status) qs.set("status", params.status);
   if (params?.query) qs.set("query", params.query);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.offset) qs.set("offset", String(params.offset));
+  if (params?.archived) qs.set("archived", params.archived);
+  if (params?.sort_by) qs.set("sort_by", params.sort_by);
   const res = await fetch(`${BASE}/inbox/entries?${qs}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function archiveInboxEntry(
+  id: number,
+): Promise<{ success: boolean; id: number }> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}/archive`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function unarchiveInboxEntry(
+  id: number,
+): Promise<{ success: boolean; id: number }> {
+  const res = await fetch(`${BASE}/inbox/entries/${id}/unarchive`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -980,6 +1008,8 @@ export async function setPubmedDataDir(
 export async function fetchInboxStats(): Promise<{
   total: number;
   unread: number;
+  inbox_total: number;
+  archived_total: number;
 }> {
   const res = await fetch(`${BASE}/inbox/stats`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

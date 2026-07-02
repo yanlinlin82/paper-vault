@@ -83,6 +83,7 @@ export default function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
   const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
+  const [inboxArchivedCount, setInboxArchivedCount] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
   );
@@ -448,11 +449,17 @@ export default function App() {
       const [s, t, inboxStats] = await Promise.all([
         fetchStats(),
         fetchTrashStats(),
-        fetchInboxStats().catch(() => ({ total: 0, unread: 0 })),
+        fetchInboxStats().catch(() => ({
+          total: 0,
+          unread: 0,
+          inbox_total: 0,
+          archived_total: 0,
+        })),
       ]);
       setStats(s);
       setTrashCount(t.total);
       setInboxUnreadCount(inboxStats.unread);
+      setInboxArchivedCount(inboxStats.archived_total);
     } catch {
       // ignore
     }
@@ -468,9 +475,12 @@ export default function App() {
 
   // Refresh data when switching views
   useEffect(() => {
-    if (view === "inbox") {
+    if (view === "inbox" || view === "inbox-archived") {
       fetchInboxStats()
-        .then((s) => setInboxUnreadCount(s.unread))
+        .then((s) => {
+          setInboxUnreadCount(s.unread);
+          setInboxArchivedCount(s.archived_total);
+        })
         .catch(() => {});
     } else if (view === "library") {
       loadPapers();
@@ -1783,6 +1793,7 @@ export default function App() {
               stats={stats}
               view={view}
               inboxUnreadCount={inboxUnreadCount}
+              inboxArchivedCount={inboxArchivedCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
@@ -1814,13 +1825,14 @@ export default function App() {
               onYearChange={setCalendarYear}
             />
           </>
-        ) : view === "inbox" ? (
+        ) : view === "inbox" || view === "inbox-archived" ? (
           /* 📥📥📥📥📥 Inbox view 📥📥📥📥📥 */
           <>
             <Sidebar
               stats={stats}
               view={view}
               inboxUnreadCount={inboxUnreadCount}
+              inboxArchivedCount={inboxArchivedCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
@@ -1850,6 +1862,9 @@ export default function App() {
             />
             <div className="library-main-area">
               <Inbox
+                initialArchivedView={
+                  view === "inbox-archived" ? "archived" : "inbox"
+                }
                 onLocateInLibrary={(key) => {
                   setView("library");
                   setSelectedKey(key);
@@ -1878,6 +1893,7 @@ export default function App() {
               stats={stats}
               view={view}
               inboxUnreadCount={inboxUnreadCount}
+              inboxArchivedCount={inboxArchivedCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}

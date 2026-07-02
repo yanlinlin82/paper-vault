@@ -130,6 +130,12 @@
     opacity: 0.7;
 }
 
+.inbox-page-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
 /* ── Table layout (matching PaperList) ─────────────────────── */
 
 .inbox-entries-list {
@@ -276,6 +282,22 @@
     color: var(--accent);
     flex-shrink: 0;
     margin-right: 1px;
+}
+
+.inbox-lib-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    font-weight: 700;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    background: var(--primary);
+    color: #fff;
+    flex-shrink: 0;
+    margin-right: 1px;
+    line-height: 1;
 }
 
 .inbox-title-unread {
@@ -488,6 +510,12 @@
 
 .inbox-detail-source-seq {
     font-weight: 500;
+}
+
+.inbox-detail-archived-label {
+    font-style: italic;
+    color: var(--text-muted);
+    font-size: 10px;
 }
 
 .inbox-detail-pubmed-line {
