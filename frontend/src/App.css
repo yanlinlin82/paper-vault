@@ -830,6 +830,7 @@ body,
     text-transform: uppercase;
     letter-spacing: 0.5px;
     color: var(--text-muted);
+    text-align: left;
 }
 
 .library-table td {
@@ -3480,6 +3481,10 @@ body,
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+.shortcuts-dialog {
+    width: 860px;
 }
 
 .dialog-header {

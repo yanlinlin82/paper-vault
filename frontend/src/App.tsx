@@ -40,6 +40,7 @@ import ResizableHandle from "./components/ResizableHandle";
 import SplitDetailLayout from "./components/SplitDetailLayout";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
+import KeyboardShortcutsDialog from "./components/KeyboardShortcutsDialog";
 import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
 import {
@@ -157,6 +158,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [showReindexDialog, setShowReindexDialog] = useState(false);
   const [showAboutDialog, setShowAboutDialog] = useState(false);
+  const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showRulesDialog, setShowRulesDialog] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [previewPanelPos, setPreviewPanelPos] = useState<"right" | "bottom">(
@@ -1213,6 +1215,13 @@ export default function App() {
         return;
       }
 
+      // ? opens keyboard shortcuts help (works even in inputs)
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShowShortcutsHelp(true);
+        return;
+      }
+
       // Non-Ctrl shortcuts
       if (inInput) return;
 
@@ -1262,6 +1271,12 @@ export default function App() {
         if (e.key === "t") {
           e.preventDefault();
           handleViewChange("trash");
+          return;
+        }
+        if (e.key === "h") {
+          e.preventDefault();
+          setView("inbox-archived");
+          setActiveTabId("library");
           return;
         }
         if (e.key === "l") {
@@ -1336,6 +1351,7 @@ export default function App() {
     setActiveTabId,
     view,
     setShowAddDialog,
+    setShowShortcutsHelp,
     handleViewChange,
     setFilterPreset,
     goToPage,
@@ -2863,6 +2879,10 @@ export default function App() {
           version={appVersion}
           onClose={() => setShowAboutDialog(false)}
         />
+      )}
+
+      {showShortcutsHelp && (
+        <KeyboardShortcutsDialog onClose={() => setShowShortcutsHelp(false)} />
       )}
 
       {showBatchDownload && checkedKeys.size > 0 && (
