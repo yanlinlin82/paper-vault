@@ -1168,7 +1168,7 @@ export default function Inbox({
           </div>
         </div>
         {/* Inline note editor for papers already in library */}
-        {e.added_to_library &&
+        {!!e.added_to_library &&
           e.library_key &&
           noteEditorKey === e.library_key && (
             <div className="inbox-detail-note-editor">
