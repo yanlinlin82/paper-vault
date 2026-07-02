@@ -1,10 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import {
-  fetchLabels,
-  addPaperLabel,
-  removePaperLabel,
-  createLabel,
-} from "../api";
+import { fetchLabels, batchLabel, createLabel } from "../api";
 import { labelColorClass } from "../labelColors";
 import type { LabelInfo } from "../types";
 
@@ -152,50 +147,29 @@ export default function BatchLabelDialog({
         Object.fromEntries(currentLabels),
       );
 
-      const ops: Promise<void>[] = [];
-      const opDesc: string[] = [];
+      const operations: {
+        key: string;
+        label: string;
+        action: "add" | "remove";
+      }[] = [];
       for (const key of paperKeys) {
         for (const label of pendingAdd) {
           if (!(currentLabels.get(key) ?? []).includes(label)) {
-            ops.push(addPaperLabel(key, label).then(() => {}));
-            opDesc.push(`ADD ${key} <- ${label}`);
+            operations.push({ key, label, action: "add" });
           }
         }
         for (const label of pendingRemove) {
           if ((currentLabels.get(key) ?? []).includes(label)) {
-            ops.push(removePaperLabel(key, label).then(() => {}));
-            opDesc.push(`REM ${key} -> ${label}`);
+            operations.push({ key, label, action: "remove" });
           }
         }
       }
-      console.log("[BatchLabel] operations:", opDesc);
+      console.log("[BatchLabel] operations:", operations);
 
-      const results = await Promise.allSettled(ops);
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        if (r.status === "fulfilled") {
-          console.log("[BatchLabel] OK:", opDesc[i]);
-        } else {
-          console.log("[BatchLabel] FAIL:", opDesc[i], r.reason);
-        }
+      if (operations.length > 0) {
+        await batchLabel(operations);
       }
-
-      const rejected = results.filter(
-        (r) => r.status === "rejected",
-      ) as PromiseRejectedResult[];
-      if (rejected.length > 0) {
-        const msg = rejected[0].reason?.message || "Request failed";
-        console.log("[BatchLabel] Some operations failed, keeping dialog open");
-        setError(
-          `${rejected.length} operation${rejected.length > 1 ? "s" : ""} failed. First error: ${msg}`,
-        );
-      }
-      if (rejected.length < ops.length) {
-        console.log("[BatchLabel] Calling onDone()");
-        onDone();
-      } else {
-        console.log("[BatchLabel] All operations failed, NOT calling onDone()");
-      }
+      onDone();
     } finally {
       setSaving(false);
     }
