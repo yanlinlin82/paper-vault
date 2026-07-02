@@ -213,9 +213,6 @@ export default function Inbox({
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  // Help overlay
-  const [showHelp, setShowHelp] = useState(false);
-
   // Detail view
   const [detailVisible, setDetailVisible] = useState(() => {
     const saved = localStorage.getItem("inbox-detail-visible");
@@ -563,15 +560,11 @@ export default function Inbox({
       )
         return;
 
-      // Close help on Escape
-      if (e.key === "Escape" && showHelp) {
+      if (e.key === "Escape" && detailEntry) {
         e.preventDefault();
-        setShowHelp(false);
+        setDetailVisible(false);
         return;
       }
-
-      // When help is open, block all other keyboard actions
-      if (showHelp) return;
 
       // Handle g+n / g+p for page navigation (vim-style leader key)
       if (pendingGKeyRef.current) {
@@ -754,12 +747,6 @@ export default function Inbox({
         return;
       }
 
-      if (e.key === "?") {
-        e.preventDefault();
-        setShowHelp((v) => !v);
-        return;
-      }
-
       if (e.key === "/" && !detailEntry) {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -774,7 +761,6 @@ export default function Inbox({
       pageSize,
       detailEntry,
       selectedIds,
-      showHelp,
       handleRestore,
       handleMarkRead,
       handleAddToLibrary,
@@ -2424,134 +2410,6 @@ export default function Inbox({
               </>
             );
           })()}
-        </div>
-      )}
-
-      {/* Help overlay */}
-      {showHelp && (
-        <div className="dialog-overlay" onClick={() => setShowHelp(false)}>
-          <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="dialog-header">
-              <h2>Keyboard shortcuts</h2>
-              <button
-                className="dialog-close"
-                onClick={() => setShowHelp(false)}
-              >
-                &times;
-              </button>
-            </div>
-            <div className="dialog-body">
-              <table className="shortcuts-table">
-                <tbody>
-                  <tr>
-                    <td>
-                      <kbd>j</kbd> or <kbd>&darr;</kbd>
-                    </td>
-                    <td>Move focus down</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>k</kbd> or <kbd>&uarr;</kbd>
-                    </td>
-                    <td>Move focus up</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>Enter</kbd> or <kbd>o</kbd>
-                    </td>
-                    <td>Open entry detail</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>a</kbd>
-                    </td>
-                    <td>Add focused/selected to library</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>e</kbd>
-                    </td>
-                    <td>Archive focused/selected (move to Archived)</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>x</kbd>
-                    </td>
-                    <td>Toggle select focused entry</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>r</kbd>
-                    </td>
-                    <td>Toggle read/unread</td>
-                  </tr>
-                  <tr className="shortcuts-section-row">
-                    <td colSpan={2} className="shortcuts-section">
-                      Selection
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>*</kbd> then <kbd>a</kbd>
-                    </td>
-                    <td>Select all</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>*</kbd> then <kbd>n</kbd>
-                    </td>
-                    <td>Deselect all</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>/</kbd>
-                    </td>
-                    <td>Focus search box</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>?</kbd>
-                    </td>
-                    <td>Toggle this help</td>
-                  </tr>
-                  <tr className="shortcuts-section-row">
-                    <td colSpan={2} className="shortcuts-section">
-                      Multi-select
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>Shift</kbd>+click
-                    </td>
-                    <td>Select range from previous selection</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>Ctrl</kbd>+click
-                    </td>
-                    <td>Toggle individual item selection</td>
-                  </tr>
-                  <tr className="shortcuts-section-row">
-                    <td colSpan={2} className="shortcuts-section">
-                      Page navigation
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>g</kbd> then <kbd>n</kbd>
-                    </td>
-                    <td>Next page</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <kbd>g</kbd> then <kbd>p</kbd>
-                    </td>
-                    <td>Previous page</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
       )}
 
