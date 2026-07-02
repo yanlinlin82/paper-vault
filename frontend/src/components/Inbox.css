@@ -24,18 +24,6 @@
     gap: 0.5rem;
 }
 
-.inbox-toolbar-right {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.inbox-selected-count {
-    font-size: 0.8rem;
-    color: var(--text-secondary);
-    white-space: nowrap;
-}
-
 /* ── Search ─────────────────────────────────────────────────── */
 
 .inbox-search-form {
@@ -96,44 +84,9 @@
 
 /* ── Status chips ────────────────────────────────────────────── */
 
-.status-filter-group {
-    display: flex;
-    gap: 0.25rem;
-}
-
-.status-chip {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.2rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface);
-    color: var(--text);
-    font-size: 0.8rem;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.status-chip:hover {
-    background: var(--hover);
-}
-
-.status-chip-active {
-    background: var(--primary);
-    color: var(--on-primary);
-    border-color: var(--primary);
-}
-
 .status-count {
     font-size: 0.7rem;
     opacity: 0.7;
-}
-
-.inbox-page-label {
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--text);
 }
 
 /* ── Table layout (matching PaperList) ─────────────────────── */
@@ -142,10 +95,6 @@
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-}
-
-.inbox-split-right .inbox-entries-list {
-    overflow-x: auto;
 }
 
 .inbox-table {
@@ -304,28 +253,6 @@
     font-weight: 600;
 }
 
-.inbox-title-translate-btn {
-    flex-shrink: 0;
-    font-size: 10px;
-    padding: 1px 5px;
-    border: 1px solid var(--border-color);
-    border-radius: 3px;
-    background: none;
-    color: var(--accent);
-    cursor: pointer;
-    white-space: nowrap;
-    opacity: 0.6;
-    transition: opacity 0.15s;
-}
-
-.inbox-title-row:hover .inbox-title-translate-btn {
-    opacity: 1;
-}
-
-.inbox-title-translate-btn:hover {
-    background: var(--bg-hover);
-}
-
 /* ── Translation status (loading / error / result) ─────────── */
 
 .inbox-translate-status {
@@ -335,17 +262,6 @@
     margin-top: 2px;
     font-size: 11px;
     line-height: 1.4;
-}
-
-.inbox-translate-spinner {
-    display: inline-block;
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--border);
-    border-top-color: var(--primary);
-    border-radius: 50%;
-    animation: inbox-translate-spin 0.6s linear infinite;
-    flex-shrink: 0;
 }
 
 @keyframes inbox-translate-spin {
@@ -649,52 +565,9 @@
     overflow: hidden;
 }
 
-.inbox-split-right .inbox-detail-panel {
+.inbox-detail-panel {
     border-left: 1px solid var(--border);
     min-width: 300px;
-}
-
-.inbox-split-bottom .inbox-detail-panel {
-    min-height: 200px;
-    border-left: none;
-    border-top: 1px solid var(--border);
-}
-
-/* Split layout container */
-.inbox-split-right {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-}
-
-.inbox-split-right .inbox-list-panel {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-}
-
-.inbox-split-bottom {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-}
-
-.inbox-split-bottom .inbox-list-panel {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-
-.inbox-detail-authors {
-    color: var(--text);
 }
 
 .inbox-detail-abstract p {
@@ -707,37 +580,11 @@
     padding: 1rem;
 }
 
-/* ── Detail toolbar ─────────────────────────────────────────── */
-
-.inbox-detail-pos-toggle {
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    font-size: 0.9rem;
-    color: var(--text-secondary);
-    cursor: pointer;
-    padding: 1px 5px;
-    line-height: 1.2;
-}
-
-.inbox-detail-pos-toggle:hover {
-    background: var(--bg-hover);
-}
-
 .inbox-detail-authors {
     font-size: 13px;
     color: var(--text-secondary);
     margin: 0 0 0.75rem;
     line-height: 1.5;
-}
-
-.inbox-detail-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    font-size: 12px;
-    color: var(--text-secondary);
-    margin-bottom: 0.75rem;
 }
 
 .inbox-detail-keywords {
@@ -783,24 +630,6 @@
 
 .inbox-detail-urls a:hover {
     text-decoration: underline;
-}
-
-.inbox-detail-link {
-    color: var(--accent);
-    text-decoration: none;
-}
-
-.inbox-detail-link:hover {
-    text-decoration: underline;
-}
-
-/* ── Detail tabs ────────────────────────────────────────────── */
-
-.inbox-detail-tabs {
-    display: flex;
-    gap: 0;
-    margin-bottom: 0.75rem;
-    border-bottom: 1px solid var(--border);
 }
 
 .inbox-detail-tab {

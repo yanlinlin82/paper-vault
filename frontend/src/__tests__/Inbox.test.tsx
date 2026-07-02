@@ -146,55 +146,6 @@ describe("Inbox", () => {
   });
 
   // -----------------------------------------------------------------------
-  // 3. Status filter buttons work ("All", "Unread", "Read")
-  // -----------------------------------------------------------------------
-  it("status filter buttons re-fetch entries with the correct status", async () => {
-    vi.mocked(fetchInboxEntries).mockResolvedValue({
-      items: [makeEntry({ id: 1 })],
-      total: 1,
-      all_total: 1,
-      unread_total: 1,
-      read_total: 0,
-      limit: 10,
-      offset: 0,
-    });
-
-    renderInbox();
-
-    // Wait for initial load
-    await waitFor(() => {
-      expect(fetchInboxEntries).toHaveBeenCalled();
-    });
-
-    // Click "Unread"
-    await user.click(screen.getByText("Unread"));
-
-    await waitFor(() => {
-      expect(fetchInboxEntries).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "unread" }),
-      );
-    });
-
-    // Click "Read"
-    await user.click(screen.getByText("Read"));
-
-    await waitFor(() => {
-      expect(fetchInboxEntries).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "read" }),
-      );
-    });
-
-    // Click "All"
-    await user.click(screen.getByText("All"));
-
-    await waitFor(() => {
-      expect(fetchInboxEntries).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "all" }),
-      );
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // 4. Search input exists and accepts text
   // -----------------------------------------------------------------------
   it("search input has the correct placeholder and accepts text", async () => {
