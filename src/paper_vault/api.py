@@ -422,6 +422,67 @@ class LabelRequest(BaseModel):
     label: str
 
 
+class BatchLabelOp(BaseModel):
+    key: str
+    label: str
+    action: str  # "add" or "remove"
+
+
+class BatchLabelRequest(BaseModel):
+    operations: list[BatchLabelOp]
+
+
+@app.post("/api/papers/labels/batch")
+def batch_label(body: BatchLabelRequest):
+    """Apply multiple label add/remove operations atomically.
+
+    Reads ``labels.json`` once, applies all operations, and writes back
+    once, avoiding the concurrent read-modify-write race that can occur
+    when individual label API calls are made in parallel.
+    """
+    repo = get_repo()
+    results: dict[str, str] = {}
+
+    data = repo.labels.load_labels_data()
+    labels_list: list[str] = data.get("labels", [])
+    paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+
+    for op in body.operations:
+        key = op.key
+        label = op.label
+        current = paper_labels.get(key, [])
+
+        if op.action == "add":
+            if label not in labels_list:
+                results[f"{key}/{label}"] = "error: label not found"
+                continue
+            if label not in current:
+                current = list(current)
+                current.append(label)
+                paper_labels[key] = current
+            results[f"{key}/{label}"] = "ok"
+        elif op.action == "remove":
+            if label in current:
+                current = [x for x in current if x != label]
+                if current:
+                    paper_labels[key] = current
+                else:
+                    paper_labels.pop(key, None)
+            results[f"{key}/{label}"] = "ok"
+        else:
+            results[f"{key}/{label}"] = f"error: unknown action '{op.action}'"
+
+    data["paper_labels"] = paper_labels
+    repo.labels._save_labels_data(data)
+
+    # Update index for all affected papers
+    affected_keys = list({op.key for op in body.operations})
+    for key in affected_keys:
+        repo.db_index.upsert(key, repo)
+
+    return {"results": results}
+
+
 @app.post("/api/papers/batch-download")
 def batch_download_pdfs(body: BatchDownloadRequest):
     repo = get_repo()

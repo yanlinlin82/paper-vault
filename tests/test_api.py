@@ -6,8 +6,9 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from paper_vault.api import app
-from paper_vault.bibtex import build_entry_text
+from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.models import PaperRecord
+from paper_vault.repository import PaperRepository
 
 
 def _make_record(key: str, title: str, author: str, year: str) -> PaperRecord:
@@ -474,6 +475,147 @@ class TestLabelsApi:
             json={"label": "nonexistent"},
         )
         assert resp.status_code == 409
+
+
+class TestBatchLabelApi:
+    """Tests for the batch label API endpoint."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_batch_add_labels(self, mock_get_repo: MagicMock, tmp_path: Path) -> None:
+        """Batch add labels to multiple papers."""
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("a")
+        repo.create_label("b")
+        entry1 = BibEntry(
+            entry_type="article",
+            key="k1",
+            fields={"title": "Paper 1", "author": "Smith", "year": "2024"},
+            raw="",
+        )
+        entry2 = BibEntry(
+            entry_type="article",
+            key="k2",
+            fields={"title": "Paper 2", "author": "Lee", "year": "2023"},
+            raw="",
+        )
+        repo.save_entry(entry1)
+        repo.save_entry(entry2)
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/labels/batch",
+            json={
+                "operations": [
+                    {"key": "k1", "label": "a", "action": "add"},
+                    {"key": "k2", "label": "b", "action": "add"},
+                ]
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["results"]["k1/a"] == "ok"
+        assert data["results"]["k2/b"] == "ok"
+        assert repo.get_paper_labels("k1") == ["a"]
+        assert repo.get_paper_labels("k2") == ["b"]
+
+    @patch("paper_vault.api.get_repo")
+    def test_batch_remove_labels(self, mock_get_repo: MagicMock, tmp_path: Path) -> None:
+        """Batch remove labels from multiple papers."""
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("a")
+        entry1 = BibEntry(
+            entry_type="article",
+            key="k1",
+            fields={"title": "Paper 1", "author": "Smith", "year": "2024"},
+            raw="",
+        )
+        repo.save_entry(entry1)
+        repo.add_paper_label("k1", "a")
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/labels/batch",
+            json={
+                "operations": [
+                    {"key": "k1", "label": "a", "action": "remove"},
+                ]
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["results"]["k1/a"] == "ok"
+        assert repo.get_paper_labels("k1") == []
+
+    @patch("paper_vault.api.get_repo")
+    def test_batch_mixed_operations(self, mock_get_repo: MagicMock, tmp_path: Path) -> None:
+        """Batch: add one label, remove another, across multiple papers."""
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("keep")
+        repo.create_label("remove-me")
+        repo.create_label("add-me")
+        entry = BibEntry(
+            entry_type="article",
+            key="p1",
+            fields={"title": "Test", "author": "Smith", "year": "2024"},
+            raw="",
+        )
+        repo.save_entry(entry)
+        repo.add_paper_label("p1", "keep")
+        repo.add_paper_label("p1", "remove-me")
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/labels/batch",
+            json={
+                "operations": [
+                    {"key": "p1", "label": "add-me", "action": "add"},
+                    {"key": "p1", "label": "remove-me", "action": "remove"},
+                ]
+            },
+        )
+        assert resp.status_code == 200
+        labels = repo.get_paper_labels("p1")
+        assert "keep" in labels
+        assert "add-me" in labels
+        assert "remove-me" not in labels
+
+    @patch("paper_vault.api.get_repo")
+    def test_batch_unknown_label_returns_error(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        """Batch operation with a non-existent label returns error for that op."""
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        entry = BibEntry(
+            entry_type="article",
+            key="k1",
+            fields={"title": "Paper 1", "author": "Smith", "year": "2024"},
+            raw="",
+        )
+        repo.save_entry(entry)
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/labels/batch",
+            json={
+                "operations": [
+                    {"key": "k1", "label": "nonexistent", "action": "add"},
+                ]
+            },
+        )
+        assert resp.status_code == 200
+        assert "error" in resp.json()["results"]["k1/nonexistent"]
 
 
 class TestNotesApi:

@@ -463,6 +463,20 @@ export async function removePaperLabel(
   return data.labels;
 }
 
+export async function batchLabel(
+  operations: { key: string; label: string; action: "add" | "remove" }[],
+): Promise<void> {
+  const res = await fetch(`${BASE}/papers/labels/batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ operations }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+}
+
 /* ===== Star API ===== */
 
 export async function setStar(

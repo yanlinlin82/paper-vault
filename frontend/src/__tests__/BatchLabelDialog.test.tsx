@@ -13,17 +13,11 @@ const mockLabels: LabelInfo[] = [
 
 vi.mock("../api", () => ({
   fetchLabels: vi.fn(),
-  addPaperLabel: vi.fn(),
-  removePaperLabel: vi.fn(),
+  batchLabel: vi.fn(),
   createLabel: vi.fn(),
 }));
 
-import {
-  fetchLabels,
-  addPaperLabel,
-  removePaperLabel,
-  createLabel,
-} from "../api";
+import { fetchLabels, batchLabel, createLabel } from "../api";
 
 describe("BatchLabelDialog", () => {
   beforeEach(() => {
@@ -78,8 +72,8 @@ describe("BatchLabelDialog", () => {
     expect(screen.getByText("Apply")).toBeEnabled();
   });
 
-  it("calls addPaperLabel for each paper on Apply", async () => {
-    vi.mocked(addPaperLabel).mockResolvedValue(undefined);
+  it("calls batchLabel with add operations on Apply", async () => {
+    vi.mocked(batchLabel).mockResolvedValue(undefined);
     const onDone = vi.fn();
     const user = userEvent.setup();
 
@@ -98,15 +92,17 @@ describe("BatchLabelDialog", () => {
     await user.click(screen.getByText("Apply"));
 
     await waitFor(() => {
-      expect(addPaperLabel).toHaveBeenCalledTimes(2);
-      expect(addPaperLabel).toHaveBeenCalledWith("key1", "AI");
-      expect(addPaperLabel).toHaveBeenCalledWith("key2", "AI");
+      expect(batchLabel).toHaveBeenCalledTimes(1);
+      expect(batchLabel).toHaveBeenCalledWith([
+        { key: "key1", label: "AI", action: "add" },
+        { key: "key2", label: "AI", action: "add" },
+      ]);
       expect(onDone).toHaveBeenCalledTimes(1);
     });
   });
 
-  it("calls removePaperLabel when removing a label all papers have", async () => {
-    vi.mocked(removePaperLabel).mockResolvedValue(undefined);
+  it("calls batchLabel with remove operations when unchecking", async () => {
+    vi.mocked(batchLabel).mockResolvedValue(undefined);
     const onDone = vi.fn();
     const user = userEvent.setup();
 
@@ -133,9 +129,11 @@ describe("BatchLabelDialog", () => {
     await user.click(screen.getByText("Apply"));
 
     await waitFor(() => {
-      expect(removePaperLabel).toHaveBeenCalledTimes(2);
-      expect(removePaperLabel).toHaveBeenCalledWith("key1", "AI");
-      expect(removePaperLabel).toHaveBeenCalledWith("key2", "AI");
+      expect(batchLabel).toHaveBeenCalledTimes(1);
+      expect(batchLabel).toHaveBeenCalledWith([
+        { key: "key1", label: "AI", action: "remove" },
+        { key: "key2", label: "AI", action: "remove" },
+      ]);
       expect(onDone).toHaveBeenCalledTimes(1);
     });
   });
@@ -266,7 +264,7 @@ describe("BatchLabelDialog", () => {
   });
 
   it("disables buttons while saving and shows Applying...", async () => {
-    vi.mocked(addPaperLabel).mockImplementation(
+    vi.mocked(batchLabel).mockImplementation(
       () => new Promise(() => {}), // never resolves
     );
     const user = userEvent.setup();
