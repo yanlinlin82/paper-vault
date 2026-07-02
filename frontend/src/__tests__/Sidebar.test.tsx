@@ -1,7 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Sidebar from "../components/Sidebar";
+
+/** Render and flush async effects so act() warnings don't appear. */
+async function renderAndSettle(jsx: React.ReactElement) {
+  render(jsx);
+  await waitFor(() => {});
+}
 import type { Stats } from "../types";
 
 vi.mock("../api", () => ({
@@ -174,15 +180,15 @@ describe("Sidebar", () => {
     expect(onViewChange).toHaveBeenCalledWith("inbox");
   });
 
-  it("shows inbox unread count badge when > 0", () => {
+  it("shows inbox unread count badge when > 0", async () => {
     // Use a unique count value to avoid collisions with other stat values
-    render(<Sidebar {...defaultProps} inboxUnreadCount={7} />);
+    await renderAndSettle(<Sidebar {...defaultProps} inboxUnreadCount={7} />);
 
     expect(screen.getByText("7")).toBeInTheDocument();
   });
 
-  it("shows trash count badge when > 0", () => {
-    render(<Sidebar {...defaultProps} trashCount={9} />);
+  it("shows trash count badge when > 0", async () => {
+    await renderAndSettle(<Sidebar {...defaultProps} trashCount={9} />);
 
     expect(screen.getByText("9")).toBeInTheDocument();
   });
