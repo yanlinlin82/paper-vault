@@ -37,6 +37,7 @@ class LabelManager:
 
     def __init__(self, repo) -> None:
         self._repo = repo
+        self._write_lock = threading.Lock()
 
     # ── File I/O ──────────────────────────────────────────────────
 
@@ -59,11 +60,14 @@ class LabelManager:
             return {"labels": [], "paper_labels": {}}
 
     def _save_labels_data(self, data: dict) -> None:
-        """Persist labels data to disk."""
-        self._labels_file().write_text(
+        """Persist labels data to disk atomically."""
+        path = self._labels_file()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
+        tmp.replace(path)
 
     # ── Data normalisation ───────────────────────────────────────
 
@@ -116,17 +120,18 @@ class LabelManager:
         data normalisation occurs, triggers an async index rebuild
         so that stored label names match the normalised versions.
         """
-        data = self.load_labels_data()
-        if self.normalise_labels(data):
-            logging.warning("list_labels: normalised whitespace in label data, saving.")
-            self._save_labels_data(data)
-            if repo is not None:
+        with self._write_lock:
+            data = self.load_labels_data()
+            if self.normalise_labels(data):
+                logging.warning("list_labels: normalised whitespace in label data, saving.")
+                self._save_labels_data(data)
+                if repo is not None:
 
-                def _rebuild_worker():
-                    repo.db_index.rebuild(repo)
+                    def _rebuild_worker():
+                        repo.db_index.rebuild(repo)
 
-                t = threading.Thread(target=_rebuild_worker, daemon=True)
-                t.start()
+                    t = threading.Thread(target=_rebuild_worker, daemon=True)
+                    t.start()
 
         label_names: list[str] = data.get("labels", [])
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
@@ -178,17 +183,18 @@ class LabelManager:
 
         Returns False if the label doesn't exist.
         """
-        data = self.load_labels_data()
-        labels: list[str] = data.get("labels", [])
-        if name not in labels:
-            return False
-        label_colors: dict[str, str] = data.get("label_colors", {})
-        if color:
-            label_colors[name] = color
-        else:
-            label_colors.pop(name, None)
-        data["label_colors"] = label_colors
-        self._save_labels_data(data)
+        with self._write_lock:
+            data = self.load_labels_data()
+            labels: list[str] = data.get("labels", [])
+            if name not in labels:
+                return False
+            label_colors: dict[str, str] = data.get("label_colors", {})
+            if color:
+                label_colors[name] = color
+            else:
+                label_colors.pop(name, None)
+            data["label_colors"] = label_colors
+            self._save_labels_data(data)
         return True
 
     def create_label(self, name: str) -> bool:
@@ -200,15 +206,16 @@ class LabelManager:
         name = name.strip()
         if not name or name == "starred":
             return False
-        data = self.load_labels_data()
-        labels: list[str] = data.get("labels", [])
-        name_lower = name.lower()
-        for existing in labels:
-            if existing.lower() == name_lower:
-                return False
-        labels.append(name)
-        data["labels"] = sorted(labels, key=str.lower)
-        self._save_labels_data(data)
+        with self._write_lock:
+            data = self.load_labels_data()
+            labels: list[str] = data.get("labels", [])
+            name_lower = name.lower()
+            for existing in labels:
+                if existing.lower() == name_lower:
+                    return False
+            labels.append(name)
+            data["labels"] = sorted(labels, key=str.lower)
+            self._save_labels_data(data)
         return True
 
     def rename_label(self, old_name: str, new_name: str) -> bool:
@@ -219,50 +226,51 @@ class LabelManager:
 
         If *old_name* itself doesn't exist as a label (e.g. it is an
         implicit group header derived from its children), sub-labels
-        that start with "old_name/" are still renamed to "new_name/…".
+        that start with "old_name/" are still renamed to "new_name/".
 
         Returns False if there are no labels to rename or any target
         name conflicts with an existing label.
         """
-        data = self.load_labels_data()
-        labels: list[str] = data.get("labels", [])
+        with self._write_lock:
+            data = self.load_labels_data()
+            labels: list[str] = data.get("labels", [])
 
-        prefix = old_name + "/"
-        to_rename: list[tuple[str, str]] = []
-        for lbl in labels:
-            if lbl == old_name:
-                to_rename.append((lbl, new_name))
-            elif lbl.startswith(prefix):
-                suffix = lbl[len(prefix) :]
-                to_rename.append((lbl, f"{new_name}/{suffix}"))
+            prefix = old_name + "/"
+            to_rename: list[tuple[str, str]] = []
+            for lbl in labels:
+                if lbl == old_name:
+                    to_rename.append((lbl, new_name))
+                elif lbl.startswith(prefix):
+                    suffix = lbl[len(prefix) :]
+                    to_rename.append((lbl, f"{new_name}/{suffix}"))
 
-        if not to_rename:
-            return False
+            if not to_rename:
+                return False
 
-        # Check target name conflicts: none of the new names should
-        # collide with an existing label that is NOT being renamed.
-        new_names = {n for _, n in to_rename}
-        existing = set(labels) - {o for o, _ in to_rename}
-        if new_names & existing:
-            return False
+            # Check target name conflicts: none of the new names should
+            # collide with an existing label that is NOT being renamed.
+            new_names = {n for _, n in to_rename}
+            existing = set(labels) - {o for o, _ in to_rename}
+            if new_names & existing:
+                return False
 
-        # Build new labels list
-        renamed = {o: n for o, n in to_rename}
-        new_labels = [renamed.get(lab, lab) for lab in labels]
-        data["labels"] = sorted(new_labels, key=str.lower)
+            # Build new labels list
+            renamed = {o: n for o, n in to_rename}
+            new_labels = [renamed.get(lab, lab) for lab in labels]
+            data["labels"] = sorted(new_labels, key=str.lower)
 
-        # Update paper-label associations
-        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-        for key in list(paper_labels):
-            paper_labels[key] = [renamed.get(lab, lab) for lab in paper_labels[key]]
+            # Update paper-label associations
+            paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+            for key in list(paper_labels):
+                paper_labels[key] = [renamed.get(lab, lab) for lab in paper_labels[key]]
 
-        # Update color mapping
-        label_colors: dict[str, str] = data.get("label_colors", {})
-        for old_lbl, new_lbl in to_rename:
-            if old_lbl in label_colors:
-                label_colors[new_lbl] = label_colors.pop(old_lbl)
+            # Update color mapping
+            label_colors: dict[str, str] = data.get("label_colors", {})
+            for old_lbl, new_lbl in to_rename:
+                if old_lbl in label_colors:
+                    label_colors[new_lbl] = label_colors.pop(old_lbl)
 
-        self._save_labels_data(data)
+            self._save_labels_data(data)
         return True
 
     def delete_label(self, name: str) -> bool:
@@ -271,39 +279,40 @@ class LabelManager:
         Returns False if the label doesn't exist.
         Also updates the DB index for all affected papers.
         """
-        data = self.load_labels_data()
-        labels: list[str] = data.get("labels", [])
-        if name not in labels:
-            return False
+        with self._write_lock:
+            data = self.load_labels_data()
+            labels: list[str] = data.get("labels", [])
+            if name not in labels:
+                return False
 
-        # Collect this label and all sub-labels
-        prefix = name + "/"
-        to_delete = {name} | {lab for lab in labels if lab.startswith(prefix)}
+            # Collect this label and all sub-labels
+            prefix = name + "/"
+            to_delete = {name} | {lab for lab in labels if lab.startswith(prefix)}
 
-        remaining = [lab for lab in labels if lab not in to_delete]
-        data["labels"] = sorted(remaining)
+            remaining = [lab for lab in labels if lab not in to_delete]
+            data["labels"] = sorted(remaining)
 
-        # Remove the deleted labels from all paper associations
-        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-        affected_keys: list[str] = []
-        for key in list(paper_labels):
-            original = paper_labels[key]
-            filtered = [lab for lab in original if lab not in to_delete]
-            if len(filtered) != len(original):
-                affected_keys.append(key)
-            if filtered:
-                paper_labels[key] = filtered
-            else:
-                del paper_labels[key]
+            # Remove the deleted labels from all paper associations
+            paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+            affected_keys: list[str] = []
+            for key in list(paper_labels):
+                original = paper_labels[key]
+                filtered = [lab for lab in original if lab not in to_delete]
+                if len(filtered) != len(original):
+                    affected_keys.append(key)
+                if filtered:
+                    paper_labels[key] = filtered
+                else:
+                    del paper_labels[key]
 
-        # Also clean up stored colors for deleted labels
-        label_colors: dict[str, str] = data.get("label_colors", {})
-        for lbl in to_delete:
-            label_colors.pop(lbl, None)
+            # Also clean up stored colors for deleted labels
+            label_colors: dict[str, str] = data.get("label_colors", {})
+            for lbl in to_delete:
+                label_colors.pop(lbl, None)
 
-        self._save_labels_data(data)
+            self._save_labels_data(data)
 
-        # Sync DB index for all affected papers
+        # Sync DB index for all affected papers (outside lock to avoid deadlock)
         for key in affected_keys:
             try:
                 self._repo.db_index.upsert(key, self._repo)
@@ -326,17 +335,18 @@ class LabelManager:
         Returns False if the label doesn't exist or is already applied.
         Syncs the DB index after modification.
         """
-        data = self.load_labels_data()
-        labels: list[str] = data.get("labels", [])
-        if label not in labels:
-            return False
-        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-        current = paper_labels.get(key, [])
-        if label in current:
-            return False
-        current.append(label)
-        paper_labels[key] = current
-        self._save_labels_data(data)
+        with self._write_lock:
+            data = self.load_labels_data()
+            labels: list[str] = data.get("labels", [])
+            if label not in labels:
+                return False
+            paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+            current = paper_labels.get(key, [])
+            if label in current:
+                return False
+            current.append(label)
+            paper_labels[key] = current
+            self._save_labels_data(data)
         self._repo.db_index.upsert(key, self._repo)
         return True
 
@@ -346,17 +356,18 @@ class LabelManager:
         Returns False if the label is not applied to the paper.
         Syncs the DB index after modification.
         """
-        data = self.load_labels_data()
-        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-        current = paper_labels.get(key, [])
-        if label not in current:
-            return False
-        current.remove(label)
-        if current:
-            paper_labels[key] = current
-        else:
-            paper_labels.pop(key, None)
-        self._save_labels_data(data)
+        with self._write_lock:
+            data = self.load_labels_data()
+            paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+            current = paper_labels.get(key, [])
+            if label not in current:
+                return False
+            current.remove(label)
+            if current:
+                paper_labels[key] = current
+            else:
+                paper_labels.pop(key, None)
+            self._save_labels_data(data)
         self._repo.db_index.upsert(key, self._repo)
         return True
 

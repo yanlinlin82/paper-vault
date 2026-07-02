@@ -168,3 +168,28 @@ class TestPermanentDelete:
         tm.trash_paper("b")
         assert tm.empty_trash() == 2
         assert tm.list_trashed_keys() == []
+
+    def test_delete_trashed_cleans_index(self, tmp_path: Path) -> None:
+        """Permanent delete must remove the paper from the search index."""
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        tm._repo.db_index.reset_mock()
+        tm.delete_paper_permanently("abc")
+        tm._repo.db_index.delete.assert_called_once_with("abc")
+
+    def test_empty_trash_cleans_index(self, tmp_path: Path) -> None:
+        """Empty trash must remove ALL papers from the search index."""
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "a")
+        _create_paper_on_disk(tm._repo, "b")
+        _create_paper_on_disk(tm._repo, "c")
+        tm.trash_paper("a")
+        tm.trash_paper("b")
+        tm.trash_paper("c")
+        tm._repo.db_index.reset_mock()
+        tm.empty_trash()
+        assert tm._repo.db_index.delete.call_count == 3
+        tm._repo.db_index.delete.assert_any_call("a")
+        tm._repo.db_index.delete.assert_any_call("b")
+        tm._repo.db_index.delete.assert_any_call("c")
