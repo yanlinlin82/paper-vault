@@ -150,6 +150,64 @@ class TestFtsSearch:
         assert total == 1
         assert rows[0]["key"] == "k2"
 
+    def test_fts_search_sort_by_title_asc(self, tmp_path: Path) -> None:
+        """
+        FTS search with a query must respect the requested sort order.
+
+        Without the fix, ``_search_locked`` hardcodes
+        ``ORDER BY papers.added_at DESC`` in the FTS query path (line 886)
+        and ignores the ``sort_by`` parameter entirely.
+        """
+        repo = _make_repo(tmp_path)
+        # Insert in non-alphabetical title order, with different added_at
+        # to prove the sort is by title, not by added_at.
+        _add_paper(repo, _make_entry("k1", "C Paper", "Smith", "2024"))
+        _add_paper(repo, _make_entry("k2", "A Paper", "Lee", "2023"))
+        _add_paper(repo, _make_entry("k3", "B Paper", "Jones", "2024"))
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+
+        # Search with a query that matches all papers, sorted by title ASC
+        rows, total = db.search(query="Paper", sort_by="title", sort_dir="asc")
+        assert total == 3, f"Expected 3 results, got {total}"
+        keys = [row["key"] for row in rows]
+        assert keys == ["k2", "k3", "k1"], (
+            f"Expected title order [k2, k3, k1], got {keys}. "
+            "This indicates the FTS query path ignores sort_by."
+        )
+
+    def test_fts_search_sort_by_author_desc(self, tmp_path: Path) -> None:
+        """FTS search with sort_by=author, sort_dir=desc."""
+        repo = _make_repo(tmp_path)
+        # Insert in non-alphabetical author order: Bob (k1), Charlie (k2), Alice (k3)
+        _add_paper(repo, _make_entry("k1", "Paper B", "Bob", "2024"))
+        _add_paper(repo, _make_entry("k2", "Paper C", "Charlie", "2023"))
+        _add_paper(repo, _make_entry("k3", "Paper A", "Alice", "2024"))
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+
+        # author desc: Charlie, Bob, Alice  →  k2, k1, k3
+        rows, total = db.search(query="Paper", sort_by="author", sort_dir="desc")
+        assert total == 3
+        keys = [row["key"] for row in rows]
+        assert keys == ["k2", "k1", "k3"], (
+            f"Expected author desc [k2, k1, k3], got {keys}. "
+            "This indicates the FTS query path ignores sort_by."
+        )
+
+    def test_search_no_query_sort_by_title(self, tmp_path: Path) -> None:
+        """Non-FTS search path should also respect sort_by (regression check)."""
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Z Paper", "Smith", "2024"))
+        _add_paper(repo, _make_entry("k2", "A Paper", "Lee", "2023"))
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+
+        rows, total = db.search(sort_by="title", sort_dir="asc")
+        assert total == 2
+        assert rows[0]["key"] == "k2"
+        assert rows[1]["key"] == "k1"
+
 
 class TestUpsert:
     """Incremental index updates."""

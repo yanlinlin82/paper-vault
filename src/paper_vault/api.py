@@ -942,7 +942,7 @@ def add_paper_label(key: str, data: LabelRequest):
     return {"labels": repo.get_paper_labels(key)}
 
 
-@app.delete("/api/papers/{key}/labels")
+@app.post("/api/papers/{key}/labels/remove")
 def remove_paper_label(key: str, data: LabelRequest):
     repo = get_repo()
     logging.info("remove_paper_label key=%s label=%s", key, data.label)
