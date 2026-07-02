@@ -651,6 +651,32 @@ class TestNotesApi:
         assert resp.status_code == 200
         assert resp.json() == {"content": "My notes content"}
 
+    @patch("paper_vault.api.get_repo")
+    def test_save_notes_oserror_returns_500(self, mock_get_repo: MagicMock) -> None:
+        """
+        When saving notes fails due to a filesystem error, the API must return
+        a 500 with a descriptive error message, not an unhandled exception.
+        """
+        repo = MagicMock()
+
+        def _raise_oserror(_content, **_kw):
+            raise OSError(28, "No space left on device")
+
+        notes_path = MagicMock()
+        notes_path.parent = MagicMock()
+        notes_path.write_text = _raise_oserror
+        repo.notes_file.return_value = notes_path
+        repo.db_index = MagicMock()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.put(
+            "/api/papers/test2024/notes",
+            json={"content": "new note"},
+        )
+        assert resp.status_code == 500
+        assert "No space left on device" in resp.json().get("error", "")
+
 
 class TestConfigApi:
     """Tests for config/status endpoints."""

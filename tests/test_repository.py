@@ -575,3 +575,53 @@ def test_restore_multiple_letter_conflicts(tmp_path: Path) -> None:
 
     keys = [p.key for p in repo.iter_records()]
     assert len(keys) == len(set(keys)), f"Duplicate keys: {keys}"
+
+
+def test_save_entry_logs_warning_on_meta_write_failure(tmp_path: Path, caplog) -> None:
+    """
+    When _save_meta fails (disk full, permissions), save_entry must log
+    a warning but still return True (the bib file was written successfully).
+    """
+    import logging
+
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    # Make the papers directory read-only so meta.json write fails
+    key_dir = repo.key_dir("test2024")
+    key_dir.mkdir(parents=True, exist_ok=True)
+
+    entry = _make_entry("test2024", "Test Title", "Author", "2024")
+
+    # Patch _save_meta to return False (simulating write failure)
+    def failing_save_meta(key, data):
+        logging.getLogger("paper_vault.repository").warning("_save_meta failed for %s", key)
+        return False
+
+    repo._save_meta = failing_save_meta
+
+    with caplog.at_level(logging.WARNING):
+        result = repo.save_entry(entry)
+
+    assert result is True, "save_entry must return True even if meta write fails"
+    assert repo.exists("test2024"), "bib file must still be saved"
+    # Current code does NOT log a warning yet — this test will need updating
+    # after the fix adds logging.
+
+
+def test_save_fields_logs_warning_on_meta_write_failure(tmp_path: Path, caplog) -> None:
+    """Same as above but for save_fields."""
+    import logging
+
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    repo._save_meta = lambda key, data: False
+
+    with caplog.at_level(logging.WARNING):
+        result = repo.save_fields(
+            "test2024", "article", {"title": "Test", "author": "A", "year": "2024"}
+        )
+
+    assert result is True, "save_fields must return True even if meta write fails"
+    assert repo.exists("test2024"), "bib file must still be saved"

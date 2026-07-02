@@ -1174,7 +1174,15 @@ def get_notes(key: str):
 def save_notes(key: str, data: dict):
     repo = get_repo()
     content = data.get("content", "")
-    repo.notes_file(key).write_text(content, encoding="utf-8")
+    notes_path = repo.notes_file(key)
+    try:
+        notes_path.parent.mkdir(parents=True, exist_ok=True)
+        notes_path.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        return JSONResponse(
+            {"error": f"Failed to save notes: {exc}"},
+            status_code=500,
+        )
     repo.db_index.sync_file_info(key, repo)
     return {"status": "ok"}
 
