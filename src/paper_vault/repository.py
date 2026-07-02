@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
 import string
 from datetime import UTC, datetime
 from pathlib import Path
@@ -148,7 +149,8 @@ class PaperRepository:
         # Set added_at timestamp for new papers
         if is_new:
             now = datetime.now(UTC).isoformat()
-            self._save_meta(entry.key, {"added_at": now})
+            if not self._save_meta(entry.key, {"added_at": now}):
+                logging.warning("save_entry: failed to write meta.json for %s", entry.key)
 
         # Sync index
         self.db_index.upsert(entry.key, self)
@@ -181,7 +183,8 @@ class PaperRepository:
 
         if is_new:
             now = datetime.now(UTC).isoformat()
-            self._save_meta(key, {"added_at": now})
+            if not self._save_meta(key, {"added_at": now}):
+                logging.warning("save_fields: failed to write meta.json for %s", key)
 
         # Sync index
         self.db_index.upsert(key, self)
