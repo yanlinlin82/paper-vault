@@ -118,7 +118,7 @@ release/
 │   ├── paper-vault                   # Entry-point executable
 │   ├── resources/
 │   │   ├── app/                      # Packaged application code
-│   │   ├── src/                      # Python backend sources
+│   │   ├── backend/paper_vault/      # Python backend sources
 │   │   ├── frontend/dist/            # Built web frontend
 │   │   ├── pyproject.toml
 │   │   └── uv.lock
@@ -137,7 +137,7 @@ Electron-builder bundles the following into the application resources:
 |---|---|
 | `electron/` (compiled to `electron/dist/`) | `app/` |
 | `frontend/dist/` | `frontend/dist/` |
-| `src/paper_vault/` | `src/` |
+| `backend/paper_vault/` | `backend/paper_vault/` |
 | `pyproject.toml`, `uv.lock` | Root of resources |
 | `assets/` | Application resources |
 | `package.json` | `app/package.json` |
@@ -182,7 +182,7 @@ The version embedded into release artifacts is auto-derived from git tags:
 - Development build: `0.0.<commit-count>-dev` (dirty working tree adds `-dev`)
 - Matches the version shown in the About dialog
 
-See `scripts/sync-version.js` and `src/paper_vault/_version.py` for details.
+See `scripts/sync-version.js` and `backend/paper_vault/_version.py` for details.
 
 ---
 

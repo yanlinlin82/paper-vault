@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 os.environ.setdefault("PAPER_VAULT_DATA_DIR", "data")
 
 from paper_vault.inbox_store import InboxStore  # noqa: E402

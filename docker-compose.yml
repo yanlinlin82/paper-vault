@@ -2,12 +2,13 @@ services:
   backend:
     build:
       context: .
+      dockerfile: backend/Dockerfile
     expose:
       - "8000"
     user: "${MY_UID:-1000}:${MY_GID:-1000}"
     volumes:
       - "${DATA_DIR:-./data}:/data"
-      - ./src:/app/src
+      - ./backend/paper_vault:/app/backend/paper_vault
       - "${CONFIG_FILE:-./config.json}:/app/config.json:ro"
     restart: unless-stopped
     command: uvicorn paper_vault.api:app --host 0.0.0.0 --port 8000 --reload
