@@ -193,6 +193,7 @@ class TrashManager:
         if not src.exists():
             return False
         shutil.rmtree(src)
+        self._repo.db_index.delete(key)
         return True
 
     def empty_trash(self) -> int:
@@ -203,5 +204,6 @@ class TrashManager:
         count = 0
         for key in self.list_trashed_keys():
             shutil.rmtree(self._repo.trash_dir / key)
+            self._repo.db_index.delete(key)
             count += 1
         return count

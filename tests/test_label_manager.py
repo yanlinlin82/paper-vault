@@ -329,3 +329,128 @@ class TestUpdateLabelColor:
     def test_color_nonexistent_label(self, tmp_path: Path) -> None:
         mgr = _make_repo(tmp_path)
         assert not mgr.update_label_color("nonexistent", "#ff0000")
+
+
+class TestConcurrentSafety:
+    """Concurrent write safety for labels.json."""
+
+    def test_concurrent_add_paper_label_no_data_loss(self, tmp_path: Path) -> None:
+        """
+        Many concurrent add_paper_label calls must not lose label data.
+
+        Without a write lock, interleaved read-modify-write cycles can
+        overwrite each other's changes.  With 20 concurrent add operations
+        across multiple threads, the lock must ensure every addition is
+        persisted.
+        """
+        import concurrent.futures
+        import json
+
+        mgr = _make_repo(tmp_path)
+        label_names = [f"label{i}" for i in range(20)]
+        for ln in label_names:
+            mgr.create_label(ln)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+            futs = [pool.submit(mgr.add_paper_label, "p1", ln) for ln in label_names]
+            concurrent.futures.wait(futs)
+            for ln, f in zip(label_names, futs, strict=True):
+                assert f.result() is True, f"add_paper_label('p1', '{ln}') returned False"
+
+        # All 20 labels must be present
+        labels_on_paper = mgr.get_paper_labels("p1")
+        assert len(labels_on_paper) == len(label_names), (
+            f"Expected {len(label_names)} labels, got {len(labels_on_paper)}: {labels_on_paper}"
+        )
+        for ln in label_names:
+            assert ln in labels_on_paper, (
+                f"Label '{ln}' lost in concurrent add (got {labels_on_paper})"
+            )
+
+        # JSON file must remain valid
+        raw = mgr._labels_file().read_text(encoding="utf-8")
+        data = json.loads(raw)
+        assert "paper_labels" in data
+        assert len(data["paper_labels"].get("p1", [])) == len(label_names)
+
+    def test_concurrent_remove_paper_label_no_data_loss(self, tmp_path: Path) -> None:
+        """
+        Concurrent remove_paper_label calls must not leave stale data.
+
+        Same race condition as the add test, but for removal: concurrent
+        readers could both see the label and both try to remove it, with
+        one write overwriting the other.
+        """
+        import concurrent.futures
+        import json
+
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+        mgr.create_label("b")
+
+        # Assign both labels to three papers
+        for key in ("p1", "p2", "p3"):
+            mgr.add_paper_label(key, "a")
+            mgr.add_paper_label(key, "b")
+
+        # Concurrently remove "a" from all three papers
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            futs = [pool.submit(mgr.remove_paper_label, key, "a") for key in ("p1", "p2", "p3")]
+            concurrent.futures.wait(futs)
+            for key, f in zip(("p1", "p2", "p3"), futs, strict=True):
+                assert f.result() is True, f"remove_paper_label('{key}', 'a') returned False"
+
+        # "a" must be gone from all papers; "b" must survive
+        for key in ("p1", "p2", "p3"):
+            labels = mgr.get_paper_labels(key)
+            assert "a" not in labels, f"Label 'a' still present on {key} after concurrent remove"
+            assert "b" in labels, f"Label 'b' was incorrectly removed from {key}"
+
+        # JSON file must remain valid
+        raw = mgr._labels_file().read_text(encoding="utf-8")
+        data = json.loads(raw)
+        assert "paper_labels" in data
+
+    def test_concurrent_add_and_remove_no_data_loss(self, tmp_path: Path) -> None:
+        """
+        Concurrent add and remove on the same paper must not lose labels.
+
+        This is the exact scenario triggered by the frontend BatchLabelDialog:
+        multiple papers being modified simultaneously, with some labels being
+        added and others removed.
+        """
+        import concurrent.futures
+        import json
+
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("keep")
+        mgr.create_label("remove-me")
+        mgr.create_label("add-me")
+
+        # Pre-assign "keep" and "remove-me" to paper p1
+        mgr.add_paper_label("p1", "keep")
+        mgr.add_paper_label("p1", "remove-me")
+
+        def add():
+            return mgr.add_paper_label("p1", "add-me")
+
+        def remove():
+            return mgr.remove_paper_label("p1", "remove-me")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            add_fut = pool.submit(add)
+            remove_fut = pool.submit(remove)
+            concurrent.futures.wait([add_fut, remove_fut])
+            assert add_fut.result() is True
+            assert remove_fut.result() is True
+
+        # Final state: only "keep" and "add-me" remain
+        labels = mgr.get_paper_labels("p1")
+        assert "keep" in labels, f"Label 'keep' lost (got {labels})"
+        assert "add-me" in labels, f"Label 'add-me' lost (got {labels})"
+        assert "remove-me" not in labels, f"Label 'remove-me' still present (got {labels})"
+
+        # JSON file must remain valid
+        raw = mgr._labels_file().read_text(encoding="utf-8")
+        data = json.loads(raw)
+        assert "paper_labels" in data
