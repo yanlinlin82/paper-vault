@@ -1340,6 +1340,12 @@ export default function App() {
         setShowAddDialog(true);
         return;
       }
+
+      if (e.key === "v" && view !== "trash") {
+        e.preventDefault();
+        setPreviewVisible((v) => !v);
+        return;
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -1352,6 +1358,7 @@ export default function App() {
     view,
     setShowAddDialog,
     setShowShortcutsHelp,
+    setPreviewVisible,
     handleViewChange,
     setFilterPreset,
     goToPage,
@@ -1878,6 +1885,8 @@ export default function App() {
             />
             <div className="library-main-area">
               <Inbox
+                detailVisible={previewVisible}
+                onToggleDetail={() => setPreviewVisible((v) => !v)}
                 initialArchivedView={
                   view === "inbox-archived" ? "archived" : "inbox"
                 }
