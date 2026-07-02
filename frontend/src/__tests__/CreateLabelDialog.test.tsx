@@ -2,6 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CreateLabelDialog from "../components/CreateLabelDialog";
+
+/** Render and flush async effects so act() warnings don't appear. */
+async function renderAndSettle(jsx: React.ReactElement) {
+  render(jsx);
+  await waitFor(() => {});
+}
 import type { LabelInfo } from "../types";
 
 vi.mock("../api", () => ({
@@ -26,7 +32,9 @@ describe("CreateLabelDialog", () => {
   it('renders "Create Label" title', async () => {
     vi.mocked(fetchLabels).mockResolvedValue([]);
 
-    render(<CreateLabelDialog onClose={() => {}} onCreated={() => {}} />);
+    await renderAndSettle(
+      <CreateLabelDialog onClose={() => {}} onCreated={() => {}} />,
+    );
 
     expect(screen.getByText("Create Label")).toBeInTheDocument();
   });
@@ -84,7 +92,9 @@ describe("CreateLabelDialog", () => {
   it("Create button disabled when name empty", async () => {
     vi.mocked(fetchLabels).mockResolvedValue([]);
 
-    render(<CreateLabelDialog onClose={() => {}} onCreated={() => {}} />);
+    await renderAndSettle(
+      <CreateLabelDialog onClose={() => {}} onCreated={() => {}} />,
+    );
 
     expect(screen.getByText("Create")).toBeDisabled();
   });

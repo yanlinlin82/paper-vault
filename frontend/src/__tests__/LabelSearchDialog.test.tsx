@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import LabelSearchDialog from "../components/LabelSearchDialog";
+
+/** Render and flush async effects so act() warnings don't appear. */
+async function renderAndSettle(
+  jsx: React.ReactElement,
+): Promise<{ container: HTMLElement }> {
+  const result = render(jsx);
+  await waitFor(() => {});
+  return result;
+}
 import type { LabelInfo } from "../types";
 
 vi.mock("../api", () => ({
@@ -22,9 +31,11 @@ describe("LabelSearchDialog", () => {
     vi.clearAllMocks();
   });
 
-  it("shows 'Jump to Label' title and search input", () => {
+  it("shows 'Jump to Label' title and search input", async () => {
     vi.mocked(fetchLabels).mockResolvedValueOnce([]);
-    render(<LabelSearchDialog onSelect={() => {}} onClose={() => {}} />);
+    await renderAndSettle(
+      <LabelSearchDialog onSelect={() => {}} onClose={() => {}} />,
+    );
 
     expect(screen.getByText("Jump to Label")).toBeInTheDocument();
     expect(
@@ -151,10 +162,10 @@ describe("LabelSearchDialog", () => {
     expect(await screen.findByText("No labels found")).toBeInTheDocument();
   });
 
-  it("clicking overlay calls onClose", () => {
+  it("clicking overlay calls onClose", async () => {
     vi.mocked(fetchLabels).mockResolvedValueOnce([]);
     const onClose = vi.fn();
-    const { container } = render(
+    const { container } = await renderAndSettle(
       <LabelSearchDialog onSelect={() => {}} onClose={onClose} />,
     );
 

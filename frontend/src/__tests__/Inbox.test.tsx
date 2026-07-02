@@ -139,6 +139,7 @@ describe("Inbox", () => {
     );
 
     renderInbox();
+    await waitFor(() => {});
 
     // The loading text should be visible immediately
     expect(screen.getByText("Loading inbox data...")).toBeInTheDocument();

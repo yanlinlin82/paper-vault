@@ -138,15 +138,6 @@ export default function BatchLabelDialog({
     setSaving(true);
     setError(null);
     try {
-      console.log("[BatchLabel] Apply clicked");
-      console.log("[BatchLabel] paperKeys:", paperKeys);
-      console.log("[BatchLabel] pendingAdd:", [...pendingAdd]);
-      console.log("[BatchLabel] pendingRemove:", [...pendingRemove]);
-      console.log(
-        "[BatchLabel] currentLabels:",
-        Object.fromEntries(currentLabels),
-      );
-
       const operations: {
         key: string;
         label: string;
@@ -164,7 +155,6 @@ export default function BatchLabelDialog({
           }
         }
       }
-      console.log("[BatchLabel] operations:", operations);
 
       if (operations.length > 0) {
         await batchLabel(operations);
