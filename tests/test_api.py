@@ -422,6 +422,59 @@ class TestLabelsApi:
         resp = client.post("/api/labels", json={"name": "existing"})
         assert resp.status_code == 409
 
+    @patch("paper_vault.api.get_repo")
+    def test_add_paper_label(self, mock_get_repo: MagicMock) -> None:
+        """POST /api/papers/{key}/labels adds a label."""
+        repo = MagicMock()
+        repo.add_paper_label.return_value = True
+        repo.get_paper_labels.return_value = ["review"]
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/test2024/labels",
+            json={"label": "review"},
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"labels": ["review"]}
+        repo.add_paper_label.assert_called_once_with("test2024", "review")
+
+    @patch("paper_vault.api.get_repo")
+    def test_remove_paper_label(self, mock_get_repo: MagicMock) -> None:
+        """
+        Removing a label from a paper must work.
+
+        Uses POST /api/papers/{key}/labels/remove to avoid the unreliable
+        DELETE-with-body pattern.
+        """
+        repo = MagicMock()
+        repo.remove_paper_label.return_value = True
+        repo.get_paper_labels.return_value = []
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/test2024/labels/remove",
+            json={"label": "review"},
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"labels": []}
+        repo.remove_paper_label.assert_called_once_with("test2024", "review")
+
+    @patch("paper_vault.api.get_repo")
+    def test_remove_paper_label_not_applied(self, mock_get_repo: MagicMock) -> None:
+        """Removing a label that is not applied returns 409."""
+        repo = MagicMock()
+        repo.remove_paper_label.return_value = False
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/test2024/labels/remove",
+            json={"label": "nonexistent"},
+        )
+        assert resp.status_code == 409
+
 
 class TestNotesApi:
     """Tests for notes API endpoints."""

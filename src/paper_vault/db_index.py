@@ -880,10 +880,7 @@ class PaperDbIndex:
             total = row["cnt"] if row else 0
 
             rows = conn.execute(
-                "SELECT papers.*"
-                + join_sql
-                + where_sql
-                + " ORDER BY papers.added_at DESC LIMIT ? OFFSET ?",
+                "SELECT papers.*" + join_sql + where_sql + f" {order_sql} LIMIT ? OFFSET ?",
                 [fts_query] + params + [limit, offset],
             ).fetchall()
         else:

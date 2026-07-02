@@ -447,11 +447,14 @@ export async function removePaperLabel(
   key: string,
   label: string,
 ): Promise<string[]> {
-  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/labels`, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ label }),
-  });
+  const res = await fetch(
+    `${BASE}/papers/${encodeURIComponent(key)}/labels/remove`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label }),
+    },
+  );
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || `HTTP ${res.status}`);
