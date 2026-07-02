@@ -188,11 +188,6 @@
 
 /* ── Columns ────────────────────────────────────────────────── */
 
-.rules-col-type {
-    width: 110px;
-    flex-shrink: 0;
-}
-
 .rules-col-value {
     flex: 1;
     min-width: 0;
@@ -292,11 +287,6 @@
 }
 
 /* ── Small form controls ────────────────────────────────────── */
-
-.form-select-sm {
-    font-size: 0.8rem;
-    padding: 0.15rem 0.3rem;
-}
 
 .form-input-sm {
     font-size: 0.8rem;
