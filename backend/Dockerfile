@@ -5,10 +5,10 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 WORKDIR /app
 
 COPY pyproject.toml README.md uv.lock .
-COPY src/ ./src/
+COPY backend/ ./backend/
 
 RUN uv sync --no-dev --extra server --frozen && \
-    chmod -R a+rX /app/.venv /app/src
+    chmod -R a+rX /app/.venv /app/backend
 
 ENV PATH="/app/.venv/bin:$PATH"
 

@@ -7,8 +7,8 @@ module.exports = {
   files: ["electron/**/*", "assets/**/*", "package.json"],
   extraResources: [
     {
-      from: "src",
-      to: "src",
+      from: "backend/paper_vault",
+      to: "backend/paper_vault",
       filter: ["**/*"],
     },
     {

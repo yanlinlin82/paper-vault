@@ -32,6 +32,9 @@ build-backend = "hatchling.build"
 url = "https://mirrors.aliyun.com/pypi/simple/"
 default = true
 
+[tool.hatch.build.targets.wheel]
+packages = ["backend/paper_vault"]
+
 [dependency-groups]
 dev = [
     "pytest>=8.2.0",
@@ -45,11 +48,11 @@ dev = [
 
 [tool.pytest.ini_options]
 addopts = "-q"
-testpaths = ["tests"]
+testpaths = ["backend/tests", "tests/e2e"]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["backend", "backend/tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

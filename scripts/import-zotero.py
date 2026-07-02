@@ -1027,7 +1027,7 @@ def main() -> None:
     if args.reindex and not dry_run:
         print()
         print("  Rebuilding index...")
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
         from paper_vault.db_index import SCHEMA_SQL  # type: ignore
 
         idx_path = data_dir / "index.db"

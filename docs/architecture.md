@@ -10,8 +10,10 @@ Paper Vault is a file-based reference manager for researchers. Its core design p
 
 ```
 paper-vault/
-├── src/
-│   └── paper_vault/          # Python backend package
+├── backend/
+│   ├── paper_vault/          # Python backend package
+│   ├── tests/                # pytest unit tests
+│   └── Dockerfile            # Python backend container
 ├── frontend/                 # React + TypeScript SPA
 │   └── src/
 │       ├── api.ts            # REST API client
@@ -38,26 +40,8 @@ paper-vault/
 │   ├── preload.js            # Context bridge
 │   ├── dev.js                # Dev entry (runs main.ts via tsx)
 │   └── electron-wrapper.sh   # .desktop file launcher
-├── tests/                    # pytest tests (19 files, 428 tests)
-│   ├── test_ai.py
-│   ├── test_api.py
-│   ├── test_api_serializers.py
-│   ├── test_bibtex.py
-│   ├── test_cli.py
-│   ├── test_config.py
-│   ├── test_db_index.py
-│   ├── test_doi.py
-│   ├── test_downloader.py
-│   ├── test_file_manager.py
-│   ├── test_label_manager.py
-│   ├── test_lookup.py
-│   ├── test_pdf_util.py
-│   ├── test_project_manager.py
-│   ├── test_repository.py
-│   ├── test_search_service.py
-│   ├── test_star_state.py
-│   ├── test_trash_manager.py
-│   └── test_url_utils.py
+├── tests/
+│   └── e2e/                  # Playwright E2E tests
 ├── scripts/                  # Utility scripts
 │   ├── backup.sh
 │   ├── bashrc.sh             # Bash shortcuts (paper-xxx functions)
@@ -89,8 +73,7 @@ paper-vault/
 │   ├── test-coverage.md
 │   ├── search-redesign.md
 │   └── code-review-2026Q2.md
-├── Dockerfile                # Python backend container
-├── docker-compose.yml        # Backend + frontend services
+├── docker-compose.yml        # Backend + frontend services orchestration
 ├── pyproject.toml            # Python dependencies
 ├── package.json              # Electron app definition
 ├── config.json.template      # DeepSeek API key template
@@ -500,7 +483,7 @@ Packaging is configured in `electron/electron-builder.js`. Version for the packa
 
 ## 6. Docker Deployment
 
-### 6.1 Production (`Dockerfile`)
+### 6.1 Production (`backend/Dockerfile`)
 
 Single Python container running uvicorn on port 8000. Mounts `data/` volume and `config.json`.
 
@@ -566,7 +549,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `tests/` (18 test files, 146+ tests)
+- **Location**: `backend/tests/` (18 test files, 146+ tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
