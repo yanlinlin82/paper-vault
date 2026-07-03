@@ -147,6 +147,8 @@ export default function App() {
     new Set(),
   );
   const [showBatchDownload, setShowBatchDownload] = useState(false);
+  const [libraryShowCalendar, setLibraryShowCalendar] = useState(false);
+  const [inboxShowCalendar, setInboxShowCalendar] = useState(false);
   const [calendarYear, setCalendarYear] = useState(() =>
     new Date().getFullYear(),
   );
@@ -210,6 +212,16 @@ export default function App() {
   useEffect(() => {
     allPapersRef.current = allPapers;
   }, [allPapers]);
+
+  // Reset calendar views when the top-level view changes
+  const prevViewRef = useRef(view);
+  useEffect(() => {
+    if (prevViewRef.current !== view) {
+      prevViewRef.current = view;
+      setLibraryShowCalendar(false);
+      setInboxShowCalendar(false);
+    }
+  }, [view]);
 
   // Restore preview panel position from Electron persistent storage
   useEffect(() => {
@@ -1097,6 +1109,8 @@ export default function App() {
     setFilterPreset(null);
     setDateFrom(null);
     setDateTo(null);
+    setLibraryShowCalendar(false);
+    setInboxShowCalendar(false);
   }, []);
 
   const handleDateSelect = useCallback((from: string, to: string) => {
@@ -1110,6 +1124,7 @@ export default function App() {
     setFilterYear(null);
     setFilterType(null);
     setFilterPreset(null);
+    setLibraryShowCalendar(false);
   }, []);
 
   // ── Tab handlers ────────────────────────────────────────────────
@@ -1883,33 +1898,49 @@ export default function App() {
                 )
               }
             />
-            <div className="library-main-area">
-              <Inbox
-                detailVisible={previewVisible}
-                onToggleDetail={() => setPreviewVisible((v) => !v)}
-                initialArchivedView={
-                  view === "inbox-archived" ? "archived" : "inbox"
-                }
-                onLocateInLibrary={(key) => {
-                  setView("library");
-                  setSelectedKey(key);
-                  setActiveTabId("library");
+            {inboxShowCalendar ? (
+              <CalendarView
+                source={view === "inbox-archived" ? "archived" : "inbox"}
+                onDateSelect={handleDateSelect}
+                onYearSelect={setFilterYear}
+                onViewPapers={() => {
+                  setInboxShowCalendar(false);
+                  setSelectedKey(null);
                 }}
-                previewPanelPos={previewPanelPos}
-                previewPanelSize={previewPanelSize}
-                onPreviewPanelSizeChange={setPreviewPanelSize}
-                onPreviewPanelPosChange={setPreviewPanelPos}
-                pageSize={pageSize}
-                onPageSizeChange={(s: number) => {
-                  setPageSize(s as PageSize);
-                  localStorage.setItem("page-size", String(s));
-                }}
-                showRulesDialog={showRulesDialog}
-                onCloseRulesDialog={() => setShowRulesDialog(false)}
-                onLabelsClick={(key) => setInboxLabelKey(key)}
-                onAddToLibrary={loadStats}
+                initialYear={calendarYear}
+                onYearChange={setCalendarYear}
               />
-            </div>
+            ) : (
+              <div className="library-main-area">
+                <Inbox
+                  detailVisible={previewVisible}
+                  onToggleDetail={() => setPreviewVisible((v) => !v)}
+                  initialArchivedView={
+                    view === "inbox-archived" ? "archived" : "inbox"
+                  }
+                  onLocateInLibrary={(key) => {
+                    setView("library");
+                    setSelectedKey(key);
+                    setActiveTabId("library");
+                  }}
+                  previewPanelPos={previewPanelPos}
+                  previewPanelSize={previewPanelSize}
+                  onPreviewPanelSizeChange={setPreviewPanelSize}
+                  onPreviewPanelPosChange={setPreviewPanelPos}
+                  pageSize={pageSize}
+                  onPageSizeChange={(s: number) => {
+                    setPageSize(s as PageSize);
+                    localStorage.setItem("page-size", String(s));
+                  }}
+                  showRulesDialog={showRulesDialog}
+                  onCloseRulesDialog={() => setShowRulesDialog(false)}
+                  onLabelsClick={(key) => setInboxLabelKey(key)}
+                  onAddToLibrary={loadStats}
+                  showCalendar={inboxShowCalendar}
+                  onCalendarToggle={() => setInboxShowCalendar((v) => !v)}
+                />
+              </div>
+            )}
           </>
         ) : activeTabId === "library" ? (
           /* ⭐⭐⭐⭐⭐ Library layout: sidebar + content ⭐⭐⭐⭐⭐ */
@@ -1946,825 +1977,887 @@ export default function App() {
                 )
               }
             />
-            <div className="library-main-area">
-              {/* ── Top toolbar (outside SplitDetailLayout) ── */}
-              <div className="library-top-bar" style={{ flexShrink: 0 }}>
-                <div className="library-top-bar-left" ref={toolbarLeftRef}>
-                  {view !== "trash" && (
-                    <>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => goToPage(currentPage)}
-                        title="Refresh the current list"
-                      >
-                        Refresh
-                      </button>
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => setShowAddDialog(true)}
-                      >
-                        + Add
-                      </button>
-                    </>
-                  )}
-                  {view !== "trash" && checkedKeys.size > 0 && (
-                    <>
-                      {/* ── Primary batch actions ───────────── */}
-                      {toolbarWidth >= 380 && (
+            {libraryShowCalendar ? (
+              <CalendarView
+                onDateSelect={handleDateSelect}
+                onYearSelect={setFilterYear}
+                onViewPapers={() => {
+                  setLibraryShowCalendar(false);
+                  setSelectedKey(null);
+                }}
+                initialYear={calendarYear}
+                onYearChange={setCalendarYear}
+                labelFilter={
+                  filterLabel.length === 1 ? filterLabel[0] : undefined
+                }
+              />
+            ) : (
+              <div className="library-main-area">
+                {/* ── Top toolbar (outside SplitDetailLayout) ── */}
+                <div className="library-top-bar" style={{ flexShrink: 0 }}>
+                  <div className="library-top-bar-left" ref={toolbarLeftRef}>
+                    {view !== "trash" && (
+                      <>
                         <button
                           className="btn btn-secondary"
-                          onClick={handleBatchDownload}
+                          onClick={() => goToPage(currentPage)}
+                          title="Refresh the current list"
                         >
-                          Fetch Full Text ({checkedKeys.size})
+                          Refresh
                         </button>
-                      )}
-                      <div
-                        style={{
-                          position: "relative",
-                          display: "inline-block",
-                        }}
-                      >
                         <button
-                          className="btn btn-secondary"
-                          onClick={() => setShowBatchLabel((v) => !v)}
-                          onMouseDown={(e) => e.stopPropagation()}
+                          className="btn btn-primary"
+                          onClick={() => setShowAddDialog(true)}
                         >
-                          Labels
+                          + Add
                         </button>
-                        {showBatchLabel && (
-                          <BatchLabelDialog
-                            paperKeys={Array.from(checkedKeys)}
-                            currentLabels={
-                              new Map(
-                                Array.from(checkedKeys).map((k) => [
-                                  k,
-                                  allPapers.find((p) => p.key === k)?.labels ??
-                                    [],
-                                ]),
-                              )
-                            }
-                            onDone={() => {
-                              console.log(
-                                "[BatchLabel] onDone called, calling handleRefreshAll",
-                              );
-                              setShowBatchLabel(false);
-                              setCheckedKeys(new Set());
-                              handleRefreshAll();
-                            }}
-                            onClose={() => setShowBatchLabel(false)}
-                          />
-                        )}
-                      </div>
-
-                      {/* ── More menu ─── */}
-                      <div className="more-menu-wrap" ref={moreMenuRef}>
-                        <button
-                          className="btn btn-secondary"
-                          onClick={() => setShowMoreMenu((v) => !v)}
-                          title="More actions"
-                          aria-label="More actions"
-                        >
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
+                      </>
+                    )}
+                    {view !== "trash" && checkedKeys.size > 0 && (
+                      <>
+                        {/* ── Primary batch actions ───────────── */}
+                        {toolbarWidth >= 380 && (
+                          <button
+                            className="btn btn-secondary"
+                            onClick={handleBatchDownload}
                           >
-                            <circle cx="12" cy="12" r="1" />
-                            <circle cx="12" cy="5" r="1" />
-                            <circle cx="12" cy="19" r="1" />
-                          </svg>
-                        </button>
-                        {showMoreMenu && (
-                          <div className="more-menu-popup">
-                            {/* Collapsed items when width is narrow */}
-                            {toolbarWidth < 380 && (
+                            Fetch Full Text ({checkedKeys.size})
+                          </button>
+                        )}
+                        <div
+                          style={{
+                            position: "relative",
+                            display: "inline-block",
+                          }}
+                        >
+                          <button
+                            className="btn btn-secondary"
+                            onClick={() => setShowBatchLabel((v) => !v)}
+                            onMouseDown={(e) => e.stopPropagation()}
+                          >
+                            Labels
+                          </button>
+                          {showBatchLabel && (
+                            <BatchLabelDialog
+                              paperKeys={Array.from(checkedKeys)}
+                              currentLabels={
+                                new Map(
+                                  Array.from(checkedKeys).map((k) => [
+                                    k,
+                                    allPapers.find((p) => p.key === k)
+                                      ?.labels ?? [],
+                                  ]),
+                                )
+                              }
+                              onDone={() => {
+                                console.log(
+                                  "[BatchLabel] onDone called, calling handleRefreshAll",
+                                );
+                                setShowBatchLabel(false);
+                                setCheckedKeys(new Set());
+                                handleRefreshAll();
+                              }}
+                              onClose={() => setShowBatchLabel(false)}
+                            />
+                          )}
+                        </div>
+
+                        {/* ── More menu ─── */}
+                        <div className="more-menu-wrap" ref={moreMenuRef}>
+                          <button
+                            className="btn btn-secondary"
+                            onClick={() => setShowMoreMenu((v) => !v)}
+                            title="More actions"
+                            aria-label="More actions"
+                          >
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <circle cx="12" cy="12" r="1" />
+                              <circle cx="12" cy="5" r="1" />
+                              <circle cx="12" cy="19" r="1" />
+                            </svg>
+                          </button>
+                          {showMoreMenu && (
+                            <div className="more-menu-popup">
+                              {/* Collapsed items when width is narrow */}
+                              {toolbarWidth < 380 && (
+                                <button
+                                  className="more-menu-item"
+                                  onClick={() => {
+                                    handleBatchDownload();
+                                    setShowMoreMenu(false);
+                                  }}
+                                >
+                                  Fetch Full Text ({checkedKeys.size})
+                                </button>
+                              )}
+                              {/* Translate (always in More) */}
                               <button
                                 className="more-menu-item"
+                                disabled={translating}
                                 onClick={() => {
-                                  handleBatchDownload();
+                                  handleBatchTranslate();
                                   setShowMoreMenu(false);
                                 }}
                               >
-                                Fetch Full Text ({checkedKeys.size})
+                                {translating ? "Translating..." : "Translate"}
                               </button>
-                            )}
-                            {/* Translate (always in More) */}
+                              <div className="more-menu-divider" />
+                              {/* ── Move to Trash (always in More) ── */}
+                              <button
+                                className="more-menu-item more-menu-item--danger"
+                                onClick={() => {
+                                  handleBatchTrash();
+                                  setShowMoreMenu(false);
+                                }}
+                              >
+                                Move to Trash ({checkedKeys.size})
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                    {view === "trash" && (
+                      <>
+                        {checkedKeys.size > 0 && (
+                          <>
                             <button
-                              className="more-menu-item"
-                              disabled={translating}
-                              onClick={() => {
-                                handleBatchTranslate();
-                                setShowMoreMenu(false);
-                              }}
+                              className="btn btn-secondary"
+                              onClick={handleBatchRestore}
                             >
-                              {translating ? "Translating..." : "Translate"}
+                              Restore ({checkedKeys.size})
                             </button>
-                            <div className="more-menu-divider" />
-                            {/* ── Move to Trash (always in More) ── */}
                             <button
-                              className="more-menu-item more-menu-item--danger"
-                              onClick={() => {
-                                handleBatchTrash();
-                                setShowMoreMenu(false);
-                              }}
+                              className="btn btn-danger"
+                              onClick={handleBatchDeleteForever}
                             >
-                              Move to Trash ({checkedKeys.size})
+                              Delete forever ({checkedKeys.size})
                             </button>
-                          </div>
+                          </>
                         )}
-                      </div>
-                    </>
-                  )}
-                  {view === "trash" && (
-                    <>
-                      {checkedKeys.size > 0 && (
-                        <>
-                          <button
-                            className="btn btn-secondary"
-                            onClick={handleBatchRestore}
-                          >
-                            Restore ({checkedKeys.size})
-                          </button>
-                          <button
-                            className="btn btn-danger"
-                            onClick={handleBatchDeleteForever}
-                          >
-                            Delete forever ({checkedKeys.size})
-                          </button>
-                        </>
-                      )}
-                      <button
-                        className="btn trash-empty-btn"
-                        onClick={handleEmptyTrash}
-                        disabled={!loading && currentPapers.length === 0}
+                        <button
+                          className="btn trash-empty-btn"
+                          onClick={handleEmptyTrash}
+                          disabled={!loading && currentPapers.length === 0}
+                        >
+                          Empty trash
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <div className="library-top-bar-spacer" />
+                  {view !== "trash" && (
+                    <div className="library-top-bar-right">
+                      <form
+                        className="library-search-form"
+                        onSubmit={(e) => e.preventDefault()}
                       >
-                        Empty trash
-                      </button>
-                    </>
+                        <div className="library-search-bar">
+                          <input
+                            type="search"
+                            placeholder="Search all papers..."
+                            value={fullTextQuery}
+                            onChange={(e) => setFullTextQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setFullTextQuery("");
+                                (e.target as HTMLInputElement).blur();
+                              }
+                            }}
+                          />
+                        </div>
+                      </form>
+                    </div>
                   )}
                 </div>
-                <div className="library-top-bar-spacer" />
-                {view !== "trash" && (
-                  <div className="library-top-bar-right">
-                    <form
-                      className="library-search-form"
-                      onSubmit={(e) => e.preventDefault()}
-                    >
-                      <div className="library-search-bar">
-                        <input
-                          type="search"
-                          placeholder="Search all papers..."
-                          value={fullTextQuery}
-                          onChange={(e) => setFullTextQuery(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") {
-                              setFullTextQuery("");
-                              (e.target as HTMLInputElement).blur();
+                {/* ── Active filter chips ────────────────────── */}
+                {view !== "trash" &&
+                  (filterLabel.length > 0 || filterYear || filterType) && (
+                    <div className="library-active-filters">
+                      {filterLabel.length > 0 &&
+                        filterLabel.map((lbl) => (
+                          <FilterChip
+                            key={lbl}
+                            label={`Label: ${lbl}`}
+                            onRemove={() =>
+                              setFilterLabel((prev) =>
+                                prev.filter((l) => l !== lbl),
+                              )
                             }
-                          }}
-                        />
-                      </div>
-                    </form>
-                  </div>
-                )}
-              </div>
-              {/* ── Active filter chips ────────────────────── */}
-              {view !== "trash" &&
-                (filterLabel.length > 0 || filterYear || filterType) && (
-                  <div className="library-active-filters">
-                    {filterLabel.length > 0 &&
-                      filterLabel.map((lbl) => (
+                          />
+                        ))}
+                      {filterYear && (
                         <FilterChip
-                          key={lbl}
-                          label={`Label: ${lbl}`}
-                          onRemove={() =>
-                            setFilterLabel((prev) =>
-                              prev.filter((l) => l !== lbl),
-                            )
-                          }
+                          label={`Year: ${filterYear}`}
+                          onRemove={() => setFilterYear(null)}
                         />
-                      ))}
-                    {filterYear && (
-                      <FilterChip
-                        label={`Year: ${filterYear}`}
-                        onRemove={() => setFilterYear(null)}
-                      />
-                    )}
-                    {filterType && (
-                      <FilterChip
-                        label={`Type: ${filterType}`}
-                        onRemove={() => setFilterType(null)}
-                      />
-                    )}
+                      )}
+                      {filterType && (
+                        <FilterChip
+                          label={`Type: ${filterType}`}
+                          onRemove={() => setFilterType(null)}
+                        />
+                      )}
+                      <button
+                        className="btn btn-small library-clear-all"
+                        onClick={() => {
+                          setFilterLabel([]);
+                          setFilterYear(null);
+                          setFilterType(null);
+                          setFilterPreset(null);
+                          setDateFrom(null);
+                          setDateTo(null);
+                        }}
+                      >
+                        Clear all
+                      </button>
+                    </div>
+                  )}
+                {(dateFrom || dateTo || filterYear) && view !== "trash" && (
+                  <div className="date-range-bar">
+                    <span className="date-range-label">
+                      {filterYear
+                        ? `Year: ${filterYear}`
+                        : `Date: ${dateFrom} ~ ${dateTo}`}
+                    </span>
                     <button
-                      className="btn btn-small library-clear-all"
+                      className="btn btn-small"
                       onClick={() => {
-                        setFilterLabel([]);
                         setFilterYear(null);
-                        setFilterType(null);
-                        setFilterPreset(null);
                         setDateFrom(null);
                         setDateTo(null);
+                        setLibraryShowCalendar(true);
                       }}
+                      title="Back to Calendar"
                     >
-                      Clear all
+                      Back to Calendar
                     </button>
                   </div>
                 )}
-              {(dateFrom || dateTo || filterYear) && view !== "trash" && (
-                <div className="date-range-bar">
-                  <span className="date-range-label">
-                    {filterYear
-                      ? `Year: ${filterYear}`
-                      : `Date: ${dateFrom} ~ ${dateTo}`}
-                  </span>
-                  <button
-                    className="btn btn-small"
-                    onClick={() => {
-                      setFilterYear(null);
-                      setDateFrom(null);
-                      setDateTo(null);
-                      handleViewChange("calendar");
-                    }}
-                    title="Back to Calendar"
-                  >
-                    Back to Calendar
-                  </button>
-                </div>
-              )}
-              {/* ── Pagination bar (fixed, does NOT scroll) ── */}
-              {!loading && view !== "trash" && (
-                <div className="library-table-pagination-bar">
-                  <div className="inbox-page-size-selector">
-                    <span className="inbox-page-size-label">Show</span>
-                    <select
-                      className="form-input inbox-page-size-select"
-                      value={String(pageSize)}
-                      onChange={(e) => {
-                        const newSize = Number(e.target.value) as PageSize;
-                        setPageSize(newSize);
-                        localStorage.setItem("page-size", String(newSize));
-                        goToPage(0, "first", false, newSize);
-                      }}
-                    >
-                      {PAGE_SIZE_OPTIONS.map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="inbox-page-size-label">per page</span>
-                  </div>
-                  {paperTotal > 0 && (
-                    <span className="library-table-status-count">
-                      {currentPage * pageSize + 1}–
-                      {Math.min((currentPage + 1) * pageSize, paperTotal)} of{" "}
-                      {paperTotal}
-                    </span>
-                  )}
-                  <div className="pagination-right-group">
+                {/* ── Pagination bar (fixed, does NOT scroll) ── */}
+                {!loading && view !== "trash" && (
+                  <div className="library-table-pagination-bar">
+                    <div className="inbox-page-size-selector">
+                      <span className="inbox-page-size-label">Show</span>
+                      <select
+                        className="form-input inbox-page-size-select"
+                        value={String(pageSize)}
+                        onChange={(e) => {
+                          const newSize = Number(e.target.value) as PageSize;
+                          setPageSize(newSize);
+                          localStorage.setItem("page-size", String(newSize));
+                          goToPage(0, "first", false, newSize);
+                        }}
+                      >
+                        {PAGE_SIZE_OPTIONS.map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="inbox-page-size-label">per page</span>
+                    </div>
                     {paperTotal > 0 && (
-                      <div className="library-table-pagination">
-                        <button
-                          className="btn btn-small"
-                          disabled={currentPage <= 0}
-                          onClick={() => goToPage(currentPage - 1, "first")}
-                        >
-                          &lt;
-                        </button>
-                        {pageInput !== null ? (
-                          <input
-                            className="library-table-page-input"
-                            type="text"
-                            value={pageInput}
-                            onChange={(e) => setPageInput(e.target.value)}
-                            onBlur={(e) => {
-                              const totalPages = Math.max(
-                                1,
-                                Math.ceil(paperTotal / pageSize),
-                              );
-                              const p = Math.max(
-                                1,
-                                Math.min(
-                                  totalPages,
-                                  parseInt(e.target.value, 10) || 1,
-                                ),
-                              );
-                              goToPage(p - 1, "first");
-                              setPageInput(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                (e.target as HTMLInputElement).blur();
-                              }
-                              if (e.key === "Escape") {
-                                setPageInput(null);
-                              }
-                            }}
-                            autoFocus
-                          />
-                        ) : (
-                          <span
-                            className="library-table-page-text"
-                            onClick={() =>
-                              setPageInput(String(currentPage + 1))
-                            }
-                            title="Click to jump to page"
-                          >
-                            {currentPage + 1}
-                          </span>
-                        )}
-                        <span className="library-table-page-info">
-                          / {Math.max(1, Math.ceil(paperTotal / pageSize))}
-                        </span>
-                        <button
-                          className="btn btn-small"
-                          disabled={
-                            currentPage >= Math.ceil(paperTotal / pageSize) - 1
-                          }
-                          onClick={() => goToPage(currentPage + 1, "first")}
-                        >
-                          &gt;
-                        </button>
-                      </div>
+                      <span className="library-table-status-count">
+                        {currentPage * pageSize + 1}–
+                        {Math.min((currentPage + 1) * pageSize, paperTotal)} of{" "}
+                        {paperTotal}
+                      </span>
                     )}
-                    <div className="preview-toggle-group" ref={splitMenuRef}>
+                    <div className="pagination-right-group">
+                      {paperTotal > 0 && (
+                        <div className="library-table-pagination">
+                          <button
+                            className="btn btn-small"
+                            disabled={currentPage <= 0}
+                            onClick={() => goToPage(currentPage - 1, "first")}
+                          >
+                            &lt;
+                          </button>
+                          {pageInput !== null ? (
+                            <input
+                              className="library-table-page-input"
+                              type="text"
+                              value={pageInput}
+                              onChange={(e) => setPageInput(e.target.value)}
+                              onBlur={(e) => {
+                                const totalPages = Math.max(
+                                  1,
+                                  Math.ceil(paperTotal / pageSize),
+                                );
+                                const p = Math.max(
+                                  1,
+                                  Math.min(
+                                    totalPages,
+                                    parseInt(e.target.value, 10) || 1,
+                                  ),
+                                );
+                                goToPage(p - 1, "first");
+                                setPageInput(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  (e.target as HTMLInputElement).blur();
+                                }
+                                if (e.key === "Escape") {
+                                  setPageInput(null);
+                                }
+                              }}
+                              autoFocus
+                            />
+                          ) : (
+                            <span
+                              className="library-table-page-text"
+                              onClick={() =>
+                                setPageInput(String(currentPage + 1))
+                              }
+                              title="Click to jump to page"
+                            >
+                              {currentPage + 1}
+                            </span>
+                          )}
+                          <span className="library-table-page-info">
+                            / {Math.max(1, Math.ceil(paperTotal / pageSize))}
+                          </span>
+                          <button
+                            className="btn btn-small"
+                            disabled={
+                              currentPage >=
+                              Math.ceil(paperTotal / pageSize) - 1
+                            }
+                            onClick={() => goToPage(currentPage + 1, "first")}
+                          >
+                            &gt;
+                          </button>
+                        </div>
+                      )}
+                      <div className="preview-toggle-group" ref={splitMenuRef}>
+                        <button
+                          className="btn btn-small preview-toggle-btn"
+                          onClick={() => setPreviewVisible((v) => !v)}
+                          title={
+                            previewVisible
+                              ? "Hide preview panel"
+                              : "Show preview panel"
+                          }
+                          style={
+                            previewVisible
+                              ? { background: "var(--accent)", color: "#fff" }
+                              : undefined
+                          }
+                        >
+                          {previewPanelPos === "right" ? (
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <rect x="3" y="3" width="7" height="18" rx="2" />
+                              <rect x="14" y="3" width="7" height="18" rx="2" />
+                            </svg>
+                          ) : (
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <rect x="3" y="3" width="18" height="7" rx="2" />
+                              <rect x="3" y="14" width="18" height="7" rx="2" />
+                            </svg>
+                          )}
+                        </button>
+                        <div className="preview-toggle-arrow-wrap">
+                          <button
+                            className="btn btn-small preview-toggle-arrow"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowSplitMenu((v) => !v);
+                            }}
+                            title="Split mode"
+                          >
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="8"
+                              height="8"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="3"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <polyline points="6 9 12 15 18 9" />
+                            </svg>
+                          </button>
+                          {showSplitMenu && (
+                            <div className="preview-split-menu">
+                              <div
+                                className={`context-menu-item ${!previewVisible ? "context-menu-item-active" : ""}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (previewVisible) setPreviewVisible(false);
+                                  setShowSplitMenu(false);
+                                }}
+                              >
+                                No split
+                              </div>
+                              <div
+                                className={`context-menu-item ${previewVisible && previewPanelPos === "right" ? "context-menu-item-active" : ""}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewPanelPos("right");
+                                  if (!previewVisible) setPreviewVisible(true);
+                                  setShowSplitMenu(false);
+                                }}
+                              >
+                                Vertical split
+                              </div>
+                              <div
+                                className={`context-menu-item ${previewVisible && previewPanelPos === "bottom" ? "context-menu-item-active" : ""}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewPanelPos("bottom");
+                                  if (!previewVisible) setPreviewVisible(true);
+                                  setShowSplitMenu(false);
+                                }}
+                              >
+                                Horizontal split
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                       <button
-                        className="btn btn-small preview-toggle-btn"
-                        onClick={() => setPreviewVisible((v) => !v)}
-                        title={
-                          previewVisible
-                            ? "Hide preview panel"
-                            : "Show preview panel"
-                        }
+                        className={`btn btn-small preview-toggle-btn ${libraryShowCalendar ? "active" : ""}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLibraryShowCalendar((v) => !v);
+                        }}
+                        title="Calendar view"
                         style={
-                          previewVisible
+                          libraryShowCalendar
                             ? { background: "var(--accent)", color: "#fff" }
                             : undefined
                         }
                       >
-                        {previewPanelPos === "right" ? (
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <rect x="3" y="3" width="7" height="18" rx="2" />
-                            <rect x="14" y="3" width="7" height="18" rx="2" />
-                          </svg>
-                        ) : (
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <rect x="3" y="3" width="18" height="7" rx="2" />
-                            <rect x="3" y="14" width="18" height="7" rx="2" />
-                          </svg>
-                        )}
-                      </button>
-                      <div className="preview-toggle-arrow-wrap">
-                        <button
-                          className="btn btn-small preview-toggle-arrow"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowSplitMenu((v) => !v);
-                          }}
-                          title="Split mode"
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
                         >
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            width="8"
-                            height="8"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <polyline points="6 9 12 15 18 9" />
-                          </svg>
-                        </button>
-                        {showSplitMenu && (
-                          <div className="preview-split-menu">
-                            <div
-                              className={`context-menu-item ${!previewVisible ? "context-menu-item-active" : ""}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (previewVisible) setPreviewVisible(false);
-                                setShowSplitMenu(false);
-                              }}
-                            >
-                              No split
-                            </div>
-                            <div
-                              className={`context-menu-item ${previewVisible && previewPanelPos === "right" ? "context-menu-item-active" : ""}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewPanelPos("right");
-                                if (!previewVisible) setPreviewVisible(true);
-                                setShowSplitMenu(false);
-                              }}
-                            >
-                              Vertical split
-                            </div>
-                            <div
-                              className={`context-menu-item ${previewVisible && previewPanelPos === "bottom" ? "context-menu-item-active" : ""}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewPanelPos("bottom");
-                                if (!previewVisible) setPreviewVisible(true);
-                                setShowSplitMenu(false);
-                              }}
-                            >
-                              Horizontal split
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                          <rect
+                            x="3"
+                            y="4"
+                            width="18"
+                            height="18"
+                            rx="2"
+                            ry="2"
+                          />
+                          <line x1="16" y1="2" x2="16" y2="6" />
+                          <line x1="8" y1="2" x2="8" y2="6" />
+                          <line x1="3" y1="10" x2="21" y2="10" />
+                        </svg>
+                      </button>
                     </div>
                   </div>
-                </div>
-              )}
-              {/* ── Split layout: paper list + preview panel ── */}
-              <SplitDetailLayout
-                panelPos={previewPanelPos}
-                panelSize={previewPanelSize}
-                onPanelSizeChange={setPreviewPanelSize}
-                detailVisible={previewVisible}
-                onToggleDetail={handleLibToggleDetail}
-                list={
-                  <>
-                    <div
-                      style={{
-                        flex: 1,
-                        display: "flex",
-                        flexDirection: "column",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <PaperList
-                        papers={currentPapers}
-                        total={
-                          view === "trash" ? currentPapers.length : paperTotal
-                        }
-                        selectedKey={selectedKey}
-                        onSelect={setSelectedKey}
-                        onOpenPaper={handleOpenPaper}
-                        onRestore={view === "trash" ? handleRestore : undefined}
-                        onDeleteForever={
-                          view === "trash" ? handleDeleteForever : undefined
-                        }
-                        onEmptyTrash={
-                          view === "trash" ? handleEmptyTrash : undefined
-                        }
-                        onStarToggle={handleStarChange}
-                        loading={loading}
-                        showTrashActions={view === "trash"}
-                        checkedKeys={checkedKeys}
-                        onCheckChange={setCheckedKeys}
-                        onBatchLabel={
-                          view !== "trash"
-                            ? () => setShowBatchLabel((v) => !v)
-                            : undefined
-                        }
-                        onBatchDownload={
-                          view !== "trash" ? handleBatchDownload : undefined
-                        }
-                        onBatchStar={
-                          view !== "trash" ? handleBatchStar : undefined
-                        }
-                        onFilesAttached={handleRefreshAll}
-                        onOpen={handleOpenPaper}
-                        onPreview={(paper) => {
-                          setPreviewPaper(paper);
-                          setPreviewVisible(true);
+                )}
+                {/* ── Split layout: paper list + preview panel ── */}
+                <SplitDetailLayout
+                  panelPos={previewPanelPos}
+                  panelSize={previewPanelSize}
+                  onPanelSizeChange={setPreviewPanelSize}
+                  detailVisible={previewVisible}
+                  onToggleDetail={handleLibToggleDetail}
+                  list={
+                    <>
+                      <div
+                        style={{
+                          flex: 1,
+                          display: "flex",
+                          flexDirection: "column",
+                          overflow: "hidden",
                         }}
-                        page={currentPage}
-                        pageSize={pageSize}
-                        onPageChange={view !== "trash" ? goToPage : undefined}
-                        sortColumn={sortColumn}
-                        sortDirection={sortDirection}
-                        onSortChange={(col, dir) => {
-                          setSortColumn(col);
-                          setSortDirection(dir);
-                        }}
-                        onLabelClick={
-                          view !== "trash"
-                            ? (label, e) => {
-                                if (e?.ctrlKey || e?.metaKey) {
-                                  setFilterLabel((prev) =>
-                                    prev.includes(label)
-                                      ? prev.filter((l) => l !== label)
-                                      : [...prev, label],
-                                  );
-                                } else {
-                                  setFilterLabel((prev) =>
-                                    prev.length === 1 && prev[0] === label
-                                      ? []
-                                      : [label],
-                                  );
+                      >
+                        <PaperList
+                          papers={currentPapers}
+                          total={
+                            view === "trash" ? currentPapers.length : paperTotal
+                          }
+                          selectedKey={selectedKey}
+                          onSelect={setSelectedKey}
+                          onOpenPaper={handleOpenPaper}
+                          onRestore={
+                            view === "trash" ? handleRestore : undefined
+                          }
+                          onDeleteForever={
+                            view === "trash" ? handleDeleteForever : undefined
+                          }
+                          onEmptyTrash={
+                            view === "trash" ? handleEmptyTrash : undefined
+                          }
+                          onStarToggle={handleStarChange}
+                          loading={loading}
+                          showTrashActions={view === "trash"}
+                          checkedKeys={checkedKeys}
+                          onCheckChange={setCheckedKeys}
+                          onBatchLabel={
+                            view !== "trash"
+                              ? () => setShowBatchLabel((v) => !v)
+                              : undefined
+                          }
+                          onBatchDownload={
+                            view !== "trash" ? handleBatchDownload : undefined
+                          }
+                          onBatchStar={
+                            view !== "trash" ? handleBatchStar : undefined
+                          }
+                          onFilesAttached={handleRefreshAll}
+                          onOpen={handleOpenPaper}
+                          onPreview={(paper) => {
+                            setPreviewPaper(paper);
+                            setPreviewVisible(true);
+                          }}
+                          page={currentPage}
+                          pageSize={pageSize}
+                          onPageChange={view !== "trash" ? goToPage : undefined}
+                          sortColumn={sortColumn}
+                          sortDirection={sortDirection}
+                          onSortChange={(col, dir) => {
+                            setSortColumn(col);
+                            setSortDirection(dir);
+                          }}
+                          onLabelClick={
+                            view !== "trash"
+                              ? (label, e) => {
+                                  if (e?.ctrlKey || e?.metaKey) {
+                                    setFilterLabel((prev) =>
+                                      prev.includes(label)
+                                        ? prev.filter((l) => l !== label)
+                                        : [...prev, label],
+                                    );
+                                  } else {
+                                    setFilterLabel((prev) =>
+                                      prev.length === 1 && prev[0] === label
+                                        ? []
+                                        : [label],
+                                    );
+                                  }
+                                  setLabelIncludeSub(true);
+                                  setExpandLabelPath(label);
                                 }
-                                setLabelIncludeSub(true);
-                                setExpandLabelPath(label);
-                              }
-                            : undefined
-                        }
-                        activeLabelFilter={filterLabel}
-                        batchActiveKeys={batchActiveKeys}
-                        batchPendingKeys={batchPendingKeys}
-                      />
-                    </div>
-                  </>
-                }
-                detail={(() => {
-                  const isMulti = view !== "trash" && checkedKeys.size > 1;
-
-                  // Compute multi-select stats
-                  let checkedPapers: Paper[] = [];
-                  let pdfCount = 0;
-                  let notesCount = 0;
-                  let starCount = 0;
-                  let years: number[] = [];
-                  const typeCount: Record<string, number> = {};
-                  if (isMulti) {
-                    const checkedCount = checkedKeys.size;
-                    // Compute stats from papers we have in memory
-                    checkedPapers = [...allPapers, ...papers].filter(
-                      (cp, i, arr) =>
-                        checkedKeys.has(cp.key) && arr.indexOf(cp) === i,
-                    );
-                    pdfCount = checkedPapers.filter((cp) =>
-                      cp.files.some((f) =>
-                        f.name.toLowerCase().endsWith(".pdf"),
-                      ),
-                    ).length;
-                    notesCount = checkedPapers.filter(
-                      (cp) => cp.has_notes,
-                    ).length;
-                    starCount = checkedPapers.filter((cp) => cp.star).length;
-                    years = checkedPapers
-                      .map((cp) => (cp.year ? parseInt(cp.year) : NaN))
-                      .filter((y) => !isNaN(y));
-                    for (const cp of checkedPapers) {
-                      typeCount[cp.entry_type] =
-                        (typeCount[cp.entry_type] || 0) + 1;
-                    }
+                              : undefined
+                          }
+                          activeLabelFilter={filterLabel}
+                          batchActiveKeys={batchActiveKeys}
+                          batchPendingKeys={batchPendingKeys}
+                        />
+                      </div>
+                    </>
                   }
+                  detail={(() => {
+                    const isMulti = view !== "trash" && checkedKeys.size > 1;
 
-                  const p = isMulti ? null : previewPaper!;
+                    // Compute multi-select stats
+                    let checkedPapers: Paper[] = [];
+                    let pdfCount = 0;
+                    let notesCount = 0;
+                    let starCount = 0;
+                    let years: number[] = [];
+                    const typeCount: Record<string, number> = {};
+                    if (isMulti) {
+                      const checkedCount = checkedKeys.size;
+                      // Compute stats from papers we have in memory
+                      checkedPapers = [...allPapers, ...papers].filter(
+                        (cp, i, arr) =>
+                          checkedKeys.has(cp.key) && arr.indexOf(cp) === i,
+                      );
+                      pdfCount = checkedPapers.filter((cp) =>
+                        cp.files.some((f) =>
+                          f.name.toLowerCase().endsWith(".pdf"),
+                        ),
+                      ).length;
+                      notesCount = checkedPapers.filter(
+                        (cp) => cp.has_notes,
+                      ).length;
+                      starCount = checkedPapers.filter((cp) => cp.star).length;
+                      years = checkedPapers
+                        .map((cp) => (cp.year ? parseInt(cp.year) : NaN))
+                        .filter((y) => !isNaN(y));
+                      for (const cp of checkedPapers) {
+                        typeCount[cp.entry_type] =
+                          (typeCount[cp.entry_type] || 0) + 1;
+                      }
+                    }
 
-                  return (
-                    <div
-                      className="inbox-detail-content"
-                      style={{ position: "relative" }}
-                    >
-                      {isMulti ? (
-                        <div className="multi-select-summary">
-                          <h3 className="multi-select-title">
-                            {checkedKeys.size} papers selected
-                          </h3>
-                          <div className="multi-select-stats-row">
-                            <span className="multi-select-stat">
-                              PDF: {pdfCount}/{checkedPapers.length}
-                            </span>
-                            <span className="multi-select-stat-sep">|</span>
-                            <span className="multi-select-stat">
-                              Notes: {notesCount}/{checkedPapers.length}
-                            </span>
-                            <span className="multi-select-stat-sep">|</span>
-                            <span className="multi-select-stat">
-                              Starred: {starCount}/{checkedPapers.length}
-                            </span>
-                          </div>
-                          {years.length > 0 && (
-                            <div className="multi-select-year-range">
-                              Year range: {Math.min(...years)}–
-                              {Math.max(...years)}
+                    const p = isMulti ? null : previewPaper!;
+
+                    return (
+                      <div
+                        className="inbox-detail-content"
+                        style={{ position: "relative" }}
+                      >
+                        {isMulti ? (
+                          <div className="multi-select-summary">
+                            <h3 className="multi-select-title">
+                              {checkedKeys.size} papers selected
+                            </h3>
+                            <div className="multi-select-stats-row">
+                              <span className="multi-select-stat">
+                                PDF: {pdfCount}/{checkedPapers.length}
+                              </span>
+                              <span className="multi-select-stat-sep">|</span>
+                              <span className="multi-select-stat">
+                                Notes: {notesCount}/{checkedPapers.length}
+                              </span>
+                              <span className="multi-select-stat-sep">|</span>
+                              <span className="multi-select-stat">
+                                Starred: {starCount}/{checkedPapers.length}
+                              </span>
                             </div>
-                          )}
-                          {Object.keys(typeCount).length > 0 && (
-                            <div className="multi-select-types">
-                              {Object.entries(typeCount)
-                                .sort((a, b) => b[1] - a[1])
-                                .map(([type, count]) => (
-                                  <span
-                                    key={type}
-                                    className="multi-select-type-badge"
-                                  >
-                                    {type}: {count}
-                                  </span>
-                                ))}
-                            </div>
-                          )}
-                          <p className="multi-select-hint">
-                            Batch actions available in the toolbar above (label,
-                            download, star, translate)
-                          </p>
-                        </div>
-                      ) : null}
-
-                      {!isMulti &&
-                        (p ? (
-                          <>
-                            {/* Edit button at top-right */}
-                            {!previewEditing && (
-                              <div
-                                style={{
-                                  textAlign: "right",
-                                  marginBottom: "0.5rem",
-                                }}
-                              >
-                                <button
-                                  className="btn btn-small"
-                                  onClick={() => {
-                                    const fields: Record<string, string> = {};
-                                    const keyNames = [
-                                      "title",
-                                      "author",
-                                      "year",
-                                      "journal",
-                                      "doi",
-                                      "url",
-                                      "volume",
-                                      "number",
-                                      "pages",
-                                      "publisher",
-                                      "abstract",
-                                    ];
-                                    for (const k of keyNames) {
-                                      const v = (p as any)[k];
-                                      if (v) fields[k] = String(v);
-                                    }
-                                    setPreviewEditFields(fields);
-                                    setPreviewEditError("");
-                                    setPreviewEditing(true);
-                                  }}
-                                >
-                                  Edit
-                                </button>
+                            {years.length > 0 && (
+                              <div className="multi-select-year-range">
+                                Year range: {Math.min(...years)}–
+                                {Math.max(...years)}
                               </div>
                             )}
+                            {Object.keys(typeCount).length > 0 && (
+                              <div className="multi-select-types">
+                                {Object.entries(typeCount)
+                                  .sort((a, b) => b[1] - a[1])
+                                  .map(([type, count]) => (
+                                    <span
+                                      key={type}
+                                      className="multi-select-type-badge"
+                                    >
+                                      {type}: {count}
+                                    </span>
+                                  ))}
+                              </div>
+                            )}
+                            <p className="multi-select-hint">
+                              Batch actions available in the toolbar above
+                              (label, download, star, translate)
+                            </p>
+                          </div>
+                        ) : null}
 
-                            {previewEditing ? (
-                              <div className="inbox-detail-edit-form">
-                                {previewEditError && (
-                                  <div
-                                    className="dialog-error"
-                                    style={{ marginBottom: "0.5rem" }}
+                        {!isMulti &&
+                          (p ? (
+                            <>
+                              {/* Edit button at top-right */}
+                              {!previewEditing && (
+                                <div
+                                  style={{
+                                    textAlign: "right",
+                                    marginBottom: "0.5rem",
+                                  }}
+                                >
+                                  <button
+                                    className="btn btn-small"
+                                    onClick={() => {
+                                      const fields: Record<string, string> = {};
+                                      const keyNames = [
+                                        "title",
+                                        "author",
+                                        "year",
+                                        "journal",
+                                        "doi",
+                                        "url",
+                                        "volume",
+                                        "number",
+                                        "pages",
+                                        "publisher",
+                                        "abstract",
+                                      ];
+                                      for (const k of keyNames) {
+                                        const v = (p as any)[k];
+                                        if (v) fields[k] = String(v);
+                                      }
+                                      setPreviewEditFields(fields);
+                                      setPreviewEditError("");
+                                      setPreviewEditing(true);
+                                    }}
                                   >
-                                    {previewEditError}
-                                  </div>
-                                )}
-                                {[
-                                  ["title", "Title"],
-                                  ["author", "Author"],
-                                  ["year", "Year"],
-                                  ["journal", "Journal"],
-                                  ["doi", "DOI"],
-                                  ["url", "URL"],
-                                  ["volume", "Volume"],
-                                  ["number", "Number"],
-                                  ["pages", "Pages"],
-                                  ["publisher", "Publisher"],
-                                ].map(([field, label]) => (
-                                  <div className="detail-field" key={field}>
-                                    <span className="field-label">{label}</span>
-                                    <input
+                                    Edit
+                                  </button>
+                                </div>
+                              )}
+
+                              {previewEditing ? (
+                                <div className="inbox-detail-edit-form">
+                                  {previewEditError && (
+                                    <div
+                                      className="dialog-error"
+                                      style={{ marginBottom: "0.5rem" }}
+                                    >
+                                      {previewEditError}
+                                    </div>
+                                  )}
+                                  {[
+                                    ["title", "Title"],
+                                    ["author", "Author"],
+                                    ["year", "Year"],
+                                    ["journal", "Journal"],
+                                    ["doi", "DOI"],
+                                    ["url", "URL"],
+                                    ["volume", "Volume"],
+                                    ["number", "Number"],
+                                    ["pages", "Pages"],
+                                    ["publisher", "Publisher"],
+                                  ].map(([field, label]) => (
+                                    <div className="detail-field" key={field}>
+                                      <span className="field-label">
+                                        {label}
+                                      </span>
+                                      <input
+                                        className="dialog-input"
+                                        type="text"
+                                        value={previewEditFields[field] || ""}
+                                        onChange={(e) =>
+                                          setPreviewEditFields((prev) => ({
+                                            ...prev,
+                                            [field]: e.target.value,
+                                          }))
+                                        }
+                                        disabled={previewEditSaving}
+                                        style={{ width: "100%" }}
+                                      />
+                                    </div>
+                                  ))}
+                                  <div className="detail-field" key="abstract">
+                                    <span className="field-label">
+                                      Abstract
+                                    </span>
+                                    <textarea
                                       className="dialog-input"
-                                      type="text"
-                                      value={previewEditFields[field] || ""}
+                                      value={
+                                        previewEditFields["abstract"] || ""
+                                      }
                                       onChange={(e) =>
                                         setPreviewEditFields((prev) => ({
                                           ...prev,
-                                          [field]: e.target.value,
+                                          abstract: e.target.value,
                                         }))
                                       }
                                       disabled={previewEditSaving}
-                                      style={{ width: "100%" }}
+                                      style={{
+                                        width: "100%",
+                                        minHeight: "80px",
+                                        resize: "vertical",
+                                      }}
                                     />
                                   </div>
-                                ))}
-                                <div className="detail-field" key="abstract">
-                                  <span className="field-label">Abstract</span>
-                                  <textarea
-                                    className="dialog-input"
-                                    value={previewEditFields["abstract"] || ""}
-                                    onChange={(e) =>
-                                      setPreviewEditFields((prev) => ({
-                                        ...prev,
-                                        abstract: e.target.value,
-                                      }))
-                                    }
-                                    disabled={previewEditSaving}
+                                  <div
                                     style={{
-                                      width: "100%",
-                                      minHeight: "80px",
-                                      resize: "vertical",
+                                      display: "flex",
+                                      gap: "8px",
+                                      marginTop: "0.75rem",
                                     }}
-                                  />
-                                </div>
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    gap: "8px",
-                                    marginTop: "0.75rem",
-                                  }}
-                                >
-                                  <button
-                                    className="btn btn-primary"
-                                    onClick={async () => {
-                                      setPreviewEditSaving(true);
-                                      setPreviewEditError("");
-                                      try {
-                                        const updated = await updatePaper(
-                                          p.key,
-                                          {
-                                            fields: previewEditFields,
-                                          },
-                                        );
-                                        setPreviewPaper(updated);
+                                  >
+                                    <button
+                                      className="btn btn-primary"
+                                      onClick={async () => {
+                                        setPreviewEditSaving(true);
+                                        setPreviewEditError("");
+                                        try {
+                                          const updated = await updatePaper(
+                                            p.key,
+                                            {
+                                              fields: previewEditFields,
+                                            },
+                                          );
+                                          setPreviewPaper(updated);
+                                          setPreviewEditing(false);
+                                          setAllPapers((prev) =>
+                                            prev.map((pp) =>
+                                              pp.key === p.key ? updated : pp,
+                                            ),
+                                          );
+                                          setPapers((prev) =>
+                                            prev.map((pp) =>
+                                              pp.key === p.key ? updated : pp,
+                                            ),
+                                          );
+                                        } catch (e: unknown) {
+                                          setPreviewEditError(
+                                            e instanceof Error
+                                              ? e.message
+                                              : "Failed to save",
+                                          );
+                                        } finally {
+                                          setPreviewEditSaving(false);
+                                        }
+                                      }}
+                                      disabled={previewEditSaving}
+                                      style={{ flex: 1 }}
+                                    >
+                                      {previewEditSaving && (
+                                        <span className="spinner" />
+                                      )}
+                                      {previewEditSaving ? "Saving..." : "Save"}
+                                    </button>
+                                    <button
+                                      className="btn"
+                                      onClick={() => {
                                         setPreviewEditing(false);
-                                        setAllPapers((prev) =>
-                                          prev.map((pp) =>
-                                            pp.key === p.key ? updated : pp,
-                                          ),
-                                        );
-                                        setPapers((prev) =>
-                                          prev.map((pp) =>
-                                            pp.key === p.key ? updated : pp,
-                                          ),
-                                        );
-                                      } catch (e: unknown) {
-                                        setPreviewEditError(
-                                          e instanceof Error
-                                            ? e.message
-                                            : "Failed to save",
-                                        );
-                                      } finally {
-                                        setPreviewEditSaving(false);
-                                      }
-                                    }}
-                                    disabled={previewEditSaving}
-                                    style={{ flex: 1 }}
-                                  >
-                                    {previewEditSaving && (
-                                      <span className="spinner" />
-                                    )}
-                                    {previewEditSaving ? "Saving..." : "Save"}
-                                  </button>
-                                  <button
-                                    className="btn"
-                                    onClick={() => {
-                                      setPreviewEditing(false);
-                                      setPreviewEditError("");
-                                    }}
-                                    disabled={previewEditSaving}
-                                    style={{ flex: 1 }}
-                                  >
-                                    Cancel
-                                  </button>
+                                        setPreviewEditError("");
+                                      }}
+                                      disabled={previewEditSaving}
+                                      style={{ flex: 1 }}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
                                 </div>
-                              </div>
-                            ) : (
-                              <PaperAbstract paper={p} />
-                            )}
-                          </>
-                        ) : (
-                          <div
-                            style={{
-                              padding: "1rem",
-                              color: "var(--text-muted)",
-                              fontSize: "13px",
-                            }}
-                          >
-                            Select a paper to preview
-                          </div>
-                        ))}
-                    </div>
-                  );
-                })()}
-              />
-            </div>
+                              ) : (
+                                <PaperAbstract paper={p} />
+                              )}
+                            </>
+                          ) : (
+                            <div
+                              style={{
+                                padding: "1rem",
+                                color: "var(--text-muted)",
+                                fontSize: "13px",
+                              }}
+                            >
+                              Select a paper to preview
+                            </div>
+                          ))}
+                      </div>
+                    );
+                  })()}
+                />
+              </div>
+            )}
           </>
         ) : (
           /* ⭐⭐⭐⭐⭐ Paper tab content: full-width detail ⭐⭐⭐⭐⭐ */

@@ -971,22 +971,30 @@ class PaperDbIndex:
             matched.append(row)
         return matched
 
-    def calendar_counts(self, year: str | None = None) -> dict[str, int]:
-        """Return a map of YYYY-MM-DD -> count for papers added on each day."""
+    def calendar_counts(self, year: str | None = None, label: str | None = None) -> dict[str, int]:
+        """Return a map of YYYY-MM-DD -> count for papers added on each day.
+
+        If label is provided, only count papers that have that label.
+        """
         conn = self._get_conn()
+        base_query = "SELECT substr(p.added_at, 1, 10) AS day, COUNT(*) AS cnt FROM papers p "
+        where_clauses: list[str] = ["p.added_at != ''"]
+        params: list[str] = []
+
         if year:
-            rows = conn.execute(
-                "SELECT substr(added_at, 1, 10) AS day, COUNT(*) AS cnt "
-                "FROM papers WHERE added_at LIKE ? AND added_at != '' "
-                "GROUP BY day ORDER BY day",
-                (f"{year}%",),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT substr(added_at, 1, 10) AS day, COUNT(*) AS cnt "
-                "FROM papers WHERE added_at != '' "
-                "GROUP BY day ORDER BY day"
-            ).fetchall()
+            where_clauses.append("p.added_at LIKE ?")
+            params.append(f"{year}%")
+
+        if label:
+            # labels are stored as a JSON-like string with labels separated by spaces
+            # but the simplest approach: check if the label appears in the labels field
+            base_query += "JOIN papers_fts fts ON fts.rowid = p.rowid "
+            where_clauses.append("fts.labels LIKE ?")
+            params.append(f"%{label}%")
+
+        where_sql = " AND ".join(where_clauses)
+        full_sql = f"{base_query} WHERE {where_sql} GROUP BY day ORDER BY day"
+        rows = conn.execute(full_sql, params).fetchall()
         return {row["day"]: row["cnt"] for row in rows}
 
     def get_stats(self) -> dict:

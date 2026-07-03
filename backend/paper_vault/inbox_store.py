@@ -733,6 +733,41 @@ class InboxStore:
         finally:
             conn.close()
 
+    def calendar_counts(self, year: str | None = None, archived: bool = False) -> dict[str, int]:
+        """Return a map of YYYY-MM-DD -> count for inbox or archived entries.
+
+        When archived=False (default): counts inbox (non-archived) entries by created_at.
+        When archived=True: counts archived entries by archived_at.
+        """
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            if archived:
+                date_col = "archived_at"
+                where_extra = "AND archived_at IS NOT NULL"
+            else:
+                date_col = "created_at"
+                where_extra = "AND archived_at IS NULL"
+
+            if year:
+                rows = conn.execute(
+                    f"SELECT substr({date_col}, 1, 10) AS day, COUNT(*) AS cnt "
+                    f"FROM entries "
+                    f"WHERE {date_col} LIKE ? {where_extra} "
+                    f"GROUP BY day ORDER BY day",
+                    (f"{year}%",),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"SELECT substr({date_col}, 1, 10) AS day, COUNT(*) AS cnt "
+                    f"FROM entries "
+                    f"WHERE {date_col} != '' {where_extra} "
+                    f"GROUP BY day ORDER BY day"
+                ).fetchall()
+            return {row["day"]: row["cnt"] for row in rows}
+        finally:
+            conn.close()
+
     def get_read_counts(
         self,
         added_to_library: bool | None = None,
