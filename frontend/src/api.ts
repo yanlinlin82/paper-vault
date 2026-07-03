@@ -65,9 +65,14 @@ export async function fetchPaper(key: string): Promise<Paper | null> {
 
 export async function fetchCalendarCounts(
   year?: number,
+  source?: string,
+  label?: string,
 ): Promise<Record<string, number>> {
-  const params = year ? `?year=${year}` : "";
-  const res = await fetch(`${BASE}/papers/calendar${params}`);
+  const params = new URLSearchParams();
+  if (year) params.set("year", String(year));
+  if (source) params.set("source", source);
+  if (label) params.set("label", label);
+  const res = await fetch(`${BASE}/papers/calendar?${params}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

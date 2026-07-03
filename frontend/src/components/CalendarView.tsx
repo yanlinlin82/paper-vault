@@ -7,6 +7,10 @@ interface Props {
   onViewPapers?: () => void;
   initialYear?: number;
   onYearChange?: (year: number) => void;
+  /** Source context for calendar counts: "papers" (default), "inbox", or "archived". */
+  source?: string;
+  /** Optional label filter, used with source="papers" to count only papers with this label. */
+  labelFilter?: string;
 }
 
 const DAYS_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
@@ -121,6 +125,8 @@ export default function CalendarView({
   onViewPapers,
   initialYear,
   onYearChange,
+  source = "papers",
+  labelFilter,
 }: Props) {
   const [year, setYear] = useState<number>(
     initialYear ?? new Date().getFullYear(),
@@ -130,10 +136,10 @@ export default function CalendarView({
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetchCalendarCounts(year)
+    fetchCalendarCounts(year, source, labelFilter)
       .then((data) => setCounts(data || {}))
       .catch(() => setCounts({}));
-  }, [year]);
+  }, [year, source, labelFilter]);
 
   // Close context menu on outside click / Escape
   useEffect(() => {
@@ -303,6 +309,19 @@ export default function CalendarView({
   return (
     <div className="calendar-view" onClick={() => setContextMenu(null)}>
       <div className="calendar-header">
+        {onViewPapers && (
+          <button
+            className="btn btn-small"
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewPapers();
+            }}
+            title="Back to list view"
+            style={{ marginRight: 8 }}
+          >
+            Back
+          </button>
+        )}
         <button
           className="btn btn-small"
           onClick={handlePrev5}

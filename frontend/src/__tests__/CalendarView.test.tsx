@@ -156,6 +156,6 @@ describe("CalendarView", () => {
       <CalendarView onDateSelect={() => {}} initialYear={2024} />,
     );
 
-    expect(fetchCalendarCounts).toHaveBeenCalledWith(2024);
+    expect(fetchCalendarCounts).toHaveBeenCalledWith(2024, "papers", undefined);
   });
 });

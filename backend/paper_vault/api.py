@@ -366,14 +366,27 @@ def list_papers(
 
 
 @app.get("/api/papers/calendar")
-def calendar_counts(year: int | None = Query(None)) -> dict:
+def calendar_counts(
+    year: int | None = Query(None),
+    source: str = Query("papers"),
+    label: str | None = Query(None),
+) -> dict:
+    if source == "inbox":
+        store = get_inbox_store()
+        return store.calendar_counts(str(year) if year else None, archived=False)
+    elif source == "archived":
+        store = get_inbox_store()
+        return store.calendar_counts(str(year) if year else None, archived=True)
+    # default: papers (optionally filtered by label)
     repo = get_repo()
     db = repo.db_index
     if db.is_ready():
-        return db.calendar_counts(str(year) if year else None)
+        return db.calendar_counts(str(year) if year else None, label=label)
     counts: dict[str, int] = {}
     for rec in repo.iter_records():
         if not rec.added_at:
+            continue
+        if label and label not in rec.labels:
             continue
         day = rec.added_at[:10]
         if year is not None and not day.startswith(str(year)):
