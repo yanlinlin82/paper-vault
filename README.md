@@ -5,7 +5,8 @@ A file-based research paper manager with CLI, Web UI, and Desktop app.
 ## Design
 
 - One directory per paper, plain BibTeX for metadata.
-- PDFs and attachments stored as files -- no database lock-in.
+- Plain files as source of truth — no proprietary database lock-in.
+- PDFs and attachments stored as files.
 - Interoperable: import/export BibTeX, migrate from Zotero.
 - Optional SQLite full-text search index for fast queries.
 

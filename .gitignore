@@ -7,6 +7,13 @@ frontend/dist/
 frontend/tsconfig.tsbuildinfo
 frontend/public/pdf.worker.min.mjs
 
+# pdf.js web viewer (downloaded by scripts/setup-pdfjs.sh)
+frontend/public/vendor/pdfjs/build/
+frontend/public/vendor/pdfjs/web/
+frontend/public/vendor/pdfjs/LICENSE
+frontend/public/vendor/pdfjs/inject/
+backend/paper_vault/static/vendor/pdfjs/
+
 # Electron
 out/
 release/

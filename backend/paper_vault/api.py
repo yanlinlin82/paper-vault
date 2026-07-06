@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import FastAPI, Form, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from paper_vault import __version__
@@ -69,6 +70,13 @@ app.add_middleware(
 _XDG_DEFAULT = Path.home() / ".local" / "share" / "paper-vault"
 DATA_DIR = Path(os.getenv("PAPER_VAULT_DATA_DIR", str(_XDG_DEFAULT))).resolve()
 LOCAL_DATA_DIR = os.getenv("PAPER_VAULT_LOCAL_DATA_DIR", "")
+
+# Package directory (for serving static assets)
+_PACKAGE_DIR = Path(__file__).resolve().parent
+_STATIC_DIR = _PACKAGE_DIR / "static"
+
+if _STATIC_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 # Global state for async reindex
 _reindex_thread: threading.Thread | None = None
