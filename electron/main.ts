@@ -345,7 +345,9 @@ function makeCSP(): string[] {
       "style-src 'self' 'unsafe-inline'; " +
       `connect-src 'self' ws://127.0.0.1:${vitePort} http://127.0.0.1:${apiPort}; ` +
       "img-src 'self' data:; " +
-      "worker-src 'self' blob:",
+      "worker-src 'self' blob:; " +
+      `frame-src 'self' http://127.0.0.1:${apiPort}; ` +
+      `child-src 'self' http://127.0.0.1:${apiPort}`,
   ];
 }
 
@@ -434,7 +436,9 @@ function createWindow(): void {
                 "style-src 'self' 'unsafe-inline'; " +
                 `connect-src 'self' http://127.0.0.1:${apiPort}; ` +
                 "img-src 'self' data:; " +
-                "worker-src 'self' blob:",
+                "worker-src 'self' blob:; " +
+                `frame-src 'self' http://127.0.0.1:${apiPort}; ` +
+                `child-src 'self' http://127.0.0.1:${apiPort}`,
             ],
           },
         });

@@ -20,7 +20,7 @@ interface Props {
    *
    * Hidden panes use `visibility: hidden` + `position: absolute`
    * instead of `display: none`, ensuring child components (e.g.
-   * react-pdf canvas elements) retain their dimensions and never
+   * PDF viewer canvas elements) retain their dimensions and never
    * trigger resize-triggered re-renders. This also preserves
    * scroll positions across tab switches.
    */

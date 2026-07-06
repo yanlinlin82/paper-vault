@@ -1921,7 +1921,7 @@ body,
 /* Tab panes for keepMounted mode.
    Active pane is in normal flow and fills tabs-content height.
    Hidden panes use visibility+absolute so child components
-   (e.g. react-pdf canvases) retain their dimensions and never
+   (e.g. PDF viewer canvases) retain their dimensions and never
    trigger resize-triggered re-renders or scroll-position loss. */
 .tab-pane--active {
     height: 100%;
@@ -1936,7 +1936,9 @@ body,
 }
 
 /* ===== PDF Viewer (pdf.js) ===== */
-.pdf-viewer {
+/* ---- PDF Viewer (iframe-based) ---- */
+
+.pdf-viewer-container {
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -1946,41 +1948,57 @@ body,
 .pdf-toolbar {
     display: flex;
     align-items: center;
-    gap: 12px;
+    justify-content: space-between;
+    gap: 8px;
     flex-shrink: 0;
-    padding: 4px 12px;
+    padding: 4px 10px;
     background: #3a3c3f;
     color: #ddd;
     font-size: 12px;
 }
 
-.pdf-filename {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #ccc;
-    font-size: 11px;
-}
-
-.pdf-nav {
+.pdf-toolbar-left,
+.pdf-toolbar-center,
+.pdf-toolbar-right {
     display: flex;
     align-items: center;
     gap: 4px;
-    white-space: nowrap;
 }
 
-.pdf-nav-input {
+.pdf-toolbar-btn {
+    background: #555;
+    color: #eee;
+    border: 1px solid #666;
+    border-radius: 3px;
+    padding: 2px 6px;
+    font-size: 13px;
+    cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 2px;
-    font-size: 11px;
-    color: #ccc;
+    justify-content: center;
+    min-width: 24px;
+    line-height: 1;
+    transition: background 0.1s;
+}
+
+.pdf-toolbar-btn:hover {
+    background: #666;
+}
+
+.pdf-toolbar-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.pdf-toolbar-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
 }
 
 .pdf-page-input {
-    width: 36px;
-    padding: 1px 4px;
+    width: 38px;
+    padding: 2px 4px;
     border: 1px solid #666;
     border-radius: 3px;
     font-size: 11px;
@@ -1994,145 +2012,111 @@ body,
     border-color: var(--accent);
 }
 
-.pdf-page-input:disabled {
-    opacity: 0.4;
-}
-
-.pdf-nav-sep {
+.pdf-page-count {
     font-size: 11px;
     color: #888;
-}
-
-.pdf-pages-info,
-.pdf-zoom,
-.pdf-rotate {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-}
-
-.pdf-pages-info {
-    font-size: 11px;
-    color: #ccc;
+    min-width: 30px;
 }
 
 .pdf-zoom-label {
-    min-width: 36px;
+    min-width: 40px;
     text-align: center;
     font-size: 11px;
     color: #ccc;
 }
 
-.pdf-toolbar .btn-small {
-    background: #555;
-    color: #eee;
-    border-color: #666;
+/* ---- Search bar ---- */
+
+.pdf-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: #444;
+    border-bottom: 1px solid #555;
 }
 
-.pdf-toolbar .btn-small:hover {
+.pdf-search-input {
+    flex: 1;
+    padding: 3px 8px;
+    border: 1px solid #666;
+    border-radius: 3px;
+    font-size: 12px;
+    background: #555;
+    color: #eee;
+    outline: none;
+}
+
+.pdf-search-input:focus {
+    border-color: var(--accent);
+}
+
+.pdf-search-count {
+    font-size: 11px;
+    color: #aaa;
+    white-space: nowrap;
+    min-width: 50px;
+    text-align: center;
+}
+
+.pdf-search-nav-btn,
+.pdf-search-close-btn {
+    background: #555;
+    color: #ddd;
+    border: 1px solid #666;
+    border-radius: 3px;
+    padding: 2px 8px;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.pdf-search-nav-btn:hover,
+.pdf-search-close-btn:hover {
     background: #666;
 }
 
-.pdf-toolbar .btn-small:disabled {
-    opacity: 0.3;
+/* ---- Iframe container ---- */
+
+.pdf-iframe-wrapper {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
 }
 
-.pdf-canvas-area {
-    flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
+.pdf-iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    transition:
+        opacity 0.3s,
+        transform 0.2s ease;
+}
+
+.pdf-loading {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 16px 0;
-    gap: 16px;
-}
-
-.pdf-canvas-inner {
-    width: 100%;
-    max-width: 100%;
-}
-
-.pdf-page-wrapper {
-    flex-shrink: 0;
-    line-height: 0;
-    position: relative;
-    transition: transform 0.2s ease;
-}
-
-.pdf-page-wrapper canvas {
-    display: block;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-/* Only override selection color in the text layer */
-.pdf-page-wrapper .textLayer ::selection,
-.pdf-page-wrapper .textLayer ::-moz-selection {
-    background: rgba(66, 133, 244, 0.35);
-}
-
-.pdf-ann-count {
-    margin-left: 8px;
-    font-size: 10px;
-    color: #888;
-    background: #555;
-    padding: 1px 6px;
-    border-radius: 8px;
-}
-
-.pdf-annotation-toggle {
-    display: flex;
-    align-items: center;
-}
-
-.pdf-annotation-toggle .btn-active {
-    background: #4caf50 !important;
-    color: #fff !important;
-    border-color: #4caf50 !important;
-}
-
-/* ---- Annotation overlay layer (inside each page wrapper) ---- */
-.pdf-annotation-layer {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 10;
-}
-
-/* ---- Free annotation markers ---- */
-.pdf-free-annotation {
-    display: flex;
-    align-items: flex-start;
-    gap: 4px;
-    max-width: 240px;
-}
-
-.pdf-free-marker {
-    flex-shrink: 0;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
     justify-content: center;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    gap: 12px;
+    color: #aaa;
+    font-size: 13px;
 }
 
-.pdf-free-label {
-    font-size: 11px;
-    line-height: 1.3;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.7);
-    padding: 2px 6px;
-    border-radius: 3px;
-    border-left: 3px solid;
-    max-width: 200px;
-    word-wrap: break-word;
-    display: -webkit-box;
-    -webkit-line-clamp: 4;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+.pdf-loading-spinner {
+    width: 32px;
+    height: 32px;
+    border: 3px solid #555;
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: pdf-spin 0.8s linear infinite;
+}
+
+@keyframes pdf-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 /* ---- Popup overlay (dismisses popup on click outside) ---- */
