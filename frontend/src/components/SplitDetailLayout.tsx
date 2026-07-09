@@ -27,6 +27,7 @@ export default function SplitDetailLayout({
         flex: 1,
         minHeight: 0,
         display: "flex",
+        flexDirection: panelPos === "bottom" ? "column" : "row",
         overflow: "hidden",
       }}
     >
