@@ -1163,6 +1163,13 @@ body,
     margin: 0 -1px;
 }
 
+.resize-handle--h {
+    width: auto;
+    height: 6px;
+    cursor: row-resize;
+    margin: -1px 0;
+}
+
 /* ===== Paper Detail ===== */
 .paper-detail {
     flex: 1;
