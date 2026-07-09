@@ -5,6 +5,8 @@ declare global {
     electronAPI?: {
       platform: string;
       isElectron: boolean;
+      apiUrl: string;
+      scaleFactor: number;
       showItemInFolder: (filePath: string) => void;
       openFile: (filePath: string) => void;
       openFileDialog: (

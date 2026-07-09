@@ -13,7 +13,7 @@ vi.stubGlobal("fetch", mockFetch);
 
 // Mock window.electronAPI
 Object.defineProperty(window, "electronAPI", {
-  value: { apiUrl: "/api" },
+  value: { apiUrl: "/api", scaleFactor: 1 },
   writable: true,
 });
 

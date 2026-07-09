@@ -61,6 +61,7 @@ const MIN_SIDEBAR = 140;
 const MAX_SIDEBAR = 400;
 
 const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
+const LS_KEY_ZOOM = "paper-vault:zoom";
 
 interface OpenTabInfo {
   key: string;
@@ -540,6 +541,24 @@ export default function App() {
     mq.addEventListener("change", handler);
     return () => mq.removeEventListener("change", handler);
   }, [theme]);
+
+  // Restore saved zoom level on mount
+  useEffect(() => {
+    const saved = loadNumber(LS_KEY_ZOOM, 1.0);
+    if (saved !== 1.0) {
+      document.body.style.zoom = String(saved);
+    }
+  }, []);
+
+  // Helper: persist zoom to localStorage
+  const saveZoom = useCallback((z: number) => {
+    document.body.style.zoom = String(z);
+    try {
+      localStorage.setItem(LS_KEY_ZOOM, String(z));
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   // Close gear menu on outside click
   useEffect(() => {
@@ -1210,20 +1229,20 @@ export default function App() {
         if (e.key === "=" || e.key === "+") {
           e.preventDefault();
           const z = parseFloat(document.body.style.zoom) || 1;
-          document.body.style.zoom = String(Math.min(z + 0.1, 2.0));
+          saveZoom(Math.min(z + 0.1, 2.0));
           return;
         }
         // Ctrl+- → zoom out via CSS zoom
         if (e.key === "-") {
           e.preventDefault();
           const z = parseFloat(document.body.style.zoom) || 1;
-          document.body.style.zoom = String(Math.max(z - 0.1, 0.3));
+          saveZoom(Math.max(z - 0.1, 0.3));
           return;
         }
         // Ctrl+0 → reset zoom via CSS zoom
         if (e.key === "0") {
           e.preventDefault();
-          document.body.style.zoom = "1";
+          saveZoom(1.0);
           return;
         }
 
@@ -1379,6 +1398,7 @@ export default function App() {
     goToPage,
     currentPage,
     pageSize,
+    saveZoom,
     paperTotal,
     selectedKey,
     allPapers,
