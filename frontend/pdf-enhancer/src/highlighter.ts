@@ -58,9 +58,22 @@ export class PDFHighlighter {
 
   init(): void {
     this.registerMessageHandlers();
-    this.setupTextLayerListener();
     this.setupSelectionListener();
     this.injectHighlightStyles();
+    this.setupDomObserver();
+  }
+
+  /** Watch for new page elements added to the DOM and re-render annotations. */
+  private setupDomObserver(): void {
+    const viewer = document.getElementById("viewer");
+    if (!viewer) {
+      setTimeout(() => this.setupDomObserver(), 200);
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      this.renderAllAnnotations();
+    });
+    observer.observe(viewer, { childList: true, subtree: true });
   }
 
   private injectHighlightStyles(): void {
@@ -129,6 +142,10 @@ export class PDFHighlighter {
     pdfCore.registerMessageHandler(
       "SET_ANNOTATIONS",
       (data: AnnotationStore) => {
+        console.log(
+          "[highlighter] SET_ANNOTATIONS received, count:",
+          data.annotations?.length,
+        );
         this.store = data;
         this.renderAllAnnotations();
       },
@@ -188,24 +205,6 @@ export class PDFHighlighter {
     pdfCore.registerMessageHandler("CLEAR_SEARCH", () => {
       this.clearSearch();
     });
-  }
-
-  private setupTextLayerListener(): void {
-    const waitForEventBus = () => {
-      const app = window.PDFViewerApplication as any;
-      if (app?.eventBus) {
-        const bus = app.eventBus;
-        const on = bus.on || bus._on;
-        if (on) {
-          on.call(bus, "textlayerrendered", () => {
-            this.renderAllAnnotations();
-          });
-        }
-      } else {
-        setTimeout(waitForEventBus, 100);
-      }
-    };
-    waitForEventBus();
   }
 
   private setupSelectionListener(): void {
@@ -319,7 +318,19 @@ export class PDFHighlighter {
     const pageEl = document.querySelector(
       `.page[data-page-number="${h.pageNumber}"]`,
     );
-    if (!pageEl) return;
+    if (!pageEl) {
+      console.log(
+        "[highlighter] renderHighlight: page not found:",
+        h.pageNumber,
+      );
+      return;
+    }
+    console.log(
+      "[highlighter] renderHighlight: page:",
+      h.pageNumber,
+      "rects:",
+      h.rects?.length,
+    );
     const pp = pageEl.getBoundingClientRect();
 
     const container = document.createElement("div");

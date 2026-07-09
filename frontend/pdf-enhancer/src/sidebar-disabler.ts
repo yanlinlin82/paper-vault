@@ -1,6 +1,9 @@
 /**
  * Sidebar Disabler - Prevents PDF.js from automatically opening the sidebar
  * when loading PDFs that have PageMode metadata forcing it open.
+ *
+ * Uses a simple approach: close the sidebar after the PDF is ready,
+ * instead of intercepting internal pdf.js properties.
  */
 
 declare global {
@@ -14,36 +17,30 @@ export class PDFSidebarDisabler {
 
   init(): void {
     if (this.initialized) return;
-    this.interceptPageMode();
+    this.waitForSidebar();
     this.initialized = true;
   }
 
-  private interceptPageMode(): void {
-    const checkApp = (): void => {
-      const app = (window as any).PDFViewerApplication;
-      if (!app) {
-        setTimeout(checkApp, 50);
-        return;
-      }
+  private waitForSidebar(): void {
+    let attempts = 0;
+    const maxAttempts = 50;
 
-      let doc: any = null;
-      Object.defineProperty(app, "pdfDocument", {
-        get() {
-          return doc;
-        },
-        set(newDoc: any) {
-          if (newDoc && newDoc.getPageMode) {
-            const origGetPageMode = newDoc.getPageMode.bind(newDoc);
-            newDoc.getPageMode = () => {
-              return Promise.resolve("UseNone");
-            };
+    const check = (): void => {
+      attempts++;
+      const app = (window as any).PDFViewerApplication;
+      if (app?.pdfSidebar) {
+        // Close sidebar after a short delay to let pdf.js finish any
+        // auto-open triggered by PageMode metadata.
+        setTimeout(() => {
+          if (app.pdfSidebar?.isOpen) {
+            app.pdfSidebar.close();
           }
-          doc = newDoc;
-        },
-        configurable: true,
-      });
+        }, 100);
+      } else if (attempts < maxAttempts) {
+        setTimeout(check, 100);
+      }
     };
-    checkApp();
+    check();
   }
 }
 
