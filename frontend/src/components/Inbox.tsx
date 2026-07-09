@@ -494,7 +494,16 @@ export default function Inbox({
       });
       setTotal((prev) => Math.max(0, prev - 1));
       setAllTotal((prev) => Math.max(0, prev - 1));
-      setDetailEntry((prev) => (prev && prev.id === id ? null : prev));
+      setDetailEntry((prev) => {
+        if (prev && prev.id === id) {
+          if (nextFocusId !== null) {
+            const nextEntry = entries.find((e) => e.id === nextFocusId);
+            return nextEntry || null;
+          }
+          return null;
+        }
+        return prev;
+      });
       if (nextFocusId !== null) {
         setFocusedId(nextFocusId);
         requestAnimationFrame(() => scrollToEntryId(nextFocusId!));
@@ -535,8 +544,17 @@ export default function Inbox({
       });
       setTotal((prev) => Math.max(0, prev - 1));
       setAllTotal((prev) => Math.max(0, prev - 1));
-      // Clear detail / move focus / clear selection
-      setDetailEntry((prev) => (prev && prev.id === id ? null : prev));
+      // Update detail to next entry, or clear if none
+      setDetailEntry((prev) => {
+        if (prev && prev.id === id) {
+          if (nextFocusId !== null) {
+            const nextEntry = entries.find((e) => e.id === nextFocusId);
+            return nextEntry || null;
+          }
+          return null;
+        }
+        return prev;
+      });
       if (nextFocusId !== null) {
         setFocusedId(nextFocusId);
         requestAnimationFrame(() => scrollToEntryId(nextFocusId!));
@@ -577,7 +595,16 @@ export default function Inbox({
       });
       setTotal((prev) => Math.max(0, prev - 1));
       setAllTotal((prev) => Math.max(0, prev - 1));
-      setDetailEntry((prev) => (prev && prev.id === id ? null : prev));
+      setDetailEntry((prev) => {
+        if (prev && prev.id === id) {
+          if (nextFocusId !== null) {
+            const nextEntry = entries.find((e) => e.id === nextFocusId);
+            return nextEntry || null;
+          }
+          return null;
+        }
+        return prev;
+      });
       if (nextFocusId !== null) {
         setFocusedId(nextFocusId);
         requestAnimationFrame(() => scrollToEntryId(nextFocusId!));
