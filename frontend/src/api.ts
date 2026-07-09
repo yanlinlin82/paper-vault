@@ -194,7 +194,7 @@ export async function deleteFile(key: string, filename: string): Promise<void> {
 }
 
 export function fileUrl(key: string, filename: string): string {
-  return `${BASE}/files/${key}/${encodeURIComponent(filename)}`;
+  return `${BASE}/files/${key}/${filename}`;
 }
 
 export async function touchPaper(key: string): Promise<void> {
