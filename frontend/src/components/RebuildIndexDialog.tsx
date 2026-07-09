@@ -27,10 +27,13 @@ export default function RebuildIndexDialog({ progress, onClose }: Props) {
   }, [progress?.status, progress?.elapsed]);
 
   const formatTime = (s: number) => {
-    const totalSeconds = Math.round(s * 10) / 10;
+    const totalSeconds = Math.round(s);
+    if (totalSeconds < 60) {
+      return `${totalSeconds} s`;
+    }
     const m = Math.floor(totalSeconds / 60);
-    const sec = (totalSeconds % 60).toFixed(1);
-    return `${m}:${sec}`;
+    const sec = totalSeconds % 60;
+    return `${m} m ${sec} s`;
   };
 
   const isBuilding = progress?.status === "building";

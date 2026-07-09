@@ -1,25 +1,19 @@
 /**
  * PDF Enhancer - Main entry point.
- * Injected into the pdf.js iframe to provide annotation, search, and UI fixes.
+ * Lightweight version: only annotation rendering, search, and selection detection.
+ * No EventBus listeners, no console.error overrides, no sidebar manipulation.
  */
 
 import { pdfCore } from "./core";
 import { pdfHighlighter } from "./highlighter";
-import { pdfScrollFix } from "./scroll-fix";
-import { pdfSidebarDisabler } from "./sidebar-disabler";
 
 function initialize(): void {
   try {
     pdfCore.init();
-    pdfScrollFix.init();
-    pdfSidebarDisabler.init();
     pdfHighlighter.init();
 
-    // Export to window for debugging
     window.pdfCore = pdfCore;
     window.pdfHighlighter = pdfHighlighter;
-    window.pdfScrollFix = pdfScrollFix;
-    window.pdfSidebarDisabler = pdfSidebarDisabler;
   } catch (error) {
     console.error("[PDF Enhancer] Failed to initialize:", error);
   }
@@ -31,4 +25,4 @@ if (document.readyState === "loading") {
   initialize();
 }
 
-export { pdfCore, pdfHighlighter, pdfScrollFix, pdfSidebarDisabler };
+export { pdfCore, pdfHighlighter };

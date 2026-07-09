@@ -87,6 +87,9 @@ interface PopupState {
   annotationId?: string;
   color?: string;
   note?: string;
+  /** Free annotation: relative position on page (0-1) */
+  relX?: number;
+  relY?: number;
 }
 
 interface PinnedPopupData {
@@ -150,6 +153,7 @@ export default function PdfViewer({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const readerReadyRef = useRef(false);
+  const suppressSyncRef = useRef(false);
   const dragStateRef = useRef<
     Record<
       string,
@@ -215,7 +219,20 @@ export default function PdfViewer({
           break;
 
         case "SELECTION_MADE": {
-          if (popup) return;
+          console.log(
+            "[handleMessage] SELECTION_MADE, text:",
+            data?.text?.slice(0, 50),
+            "page:",
+            data?.pageNumber,
+            "rects:",
+            data?.rects?.length,
+          );
+          if (popup) {
+            console.log(
+              "[handleMessage] SELECTION_MADE ignored - popup already open",
+            );
+            return;
+          }
           setSelectedColor(ANNOTATION_COLORS[0]);
           setNoteText("");
           setTranslation(null);
@@ -239,6 +256,8 @@ export default function PdfViewer({
             pageNumber: data.pageNumber,
             x: data.x,
             y: data.y,
+            relX: data.relX,
+            relY: data.relY,
           });
           break;
         }
@@ -272,6 +291,7 @@ export default function PdfViewer({
         }
 
         case "ANNOTATIONS_CHANGED": {
+          suppressSyncRef.current = true;
           setStore(data);
           setDirty(true);
           break;
@@ -303,13 +323,22 @@ export default function PdfViewer({
     const iframe = iframeRef.current;
     if (!iframe?.contentDocument) return;
 
-    // Hide sidebar toggle and unnecessary toolbar buttons via CSS
+    // Hide pdf.js built-in annotation editing tools and unnecessary buttons.
+    // We provide our own annotation UI.
     const style = iframe.contentDocument.createElement("style");
     style.textContent = `
-      #sidebarToggle, #viewFind, #secondaryToolbarToggle,
-      #editorHighlight, #editorFreeText, #editorInk, #editorStamp,
-      #editorModeButtons, #editorModeSeparator,
-      #secondaryOpenFile, #viewBookmark {
+      #editorHighlight,
+      #editorHighlightButton,
+      #editorFreeText,
+      #editorFreeTextButton,
+      #editorInk,
+      #editorInkButton,
+      #editorStamp,
+      #editorStampButton,
+      #editorModeButtons,
+      #editorModeSeparator,
+      #secondaryOpenFile,
+      #viewBookmark {
         display: none !important;
       }
     `;
@@ -350,7 +379,14 @@ export default function PdfViewer({
 
   /* ---- Sync annotations to iframe when loaded or changed ---- */
   useEffect(() => {
-    if (!annLoaded) return;
+    if (!annLoaded || suppressSyncRef.current) {
+      suppressSyncRef.current = false;
+      return;
+    }
+    console.log(
+      "[sync] sending SET_ANNOTATIONS, count:",
+      store.annotations.length,
+    );
     postMessage("SET_ANNOTATIONS", store);
   }, [annLoaded, store, postMessage]);
 
@@ -406,12 +442,12 @@ export default function PdfViewer({
   /* ---- Sync rotation to iframe ---- */
   useEffect(() => {
     const iframe = iframeRef.current;
-    if (!iframe?.contentDocument) return;
-
-    const viewer = iframe.contentDocument.querySelector(".pdfViewer");
-    if (viewer) {
-      (viewer as HTMLElement).style.transform = `rotate(${rotation}deg)`;
-    }
+    if (!iframe?.contentWindow) return;
+    // Use pdf.js built-in rotation API
+    iframe.contentWindow.postMessage(
+      { type: "SET_ROTATION", data: { rotation } },
+      "*",
+    );
   }, [rotation]);
 
   /* ---- Annotation helpers ---- */
@@ -420,6 +456,7 @@ export default function PdfViewer({
       ...prev,
       annotations: [...prev.annotations, ann],
     }));
+    setDirty(true);
   }, []);
 
   const updateAnnotation = useCallback(
@@ -432,6 +469,7 @@ export default function PdfViewer({
             : a,
         ),
       }));
+      setDirty(true);
     },
     [],
   );
@@ -441,6 +479,7 @@ export default function PdfViewer({
       ...prev,
       annotations: prev.annotations.filter((a) => a.id !== id),
     }));
+    setDirty(true);
   }, []);
 
   /* ---- Cancel popup ---- */
@@ -468,7 +507,16 @@ export default function PdfViewer({
   /* ---- Confirm highlight with color ---- */
   const confirmHighlightWithColor = useCallback(
     (color: string | null) => {
-      if (!popup || popup.mode !== "new-highlight" || !popup.rawRects) return;
+      console.log(
+        "[confirmHighlightWithColor] called, color:",
+        color,
+        "popup:",
+        popup?.mode,
+      );
+      if (!popup || popup.mode !== "new-highlight" || !popup.rawRects) {
+        console.log("[confirmHighlightWithColor] early return - invalid state");
+        return;
+      }
 
       const existing = store.annotations.find(
         (a) =>
@@ -484,6 +532,7 @@ export default function PdfViewer({
       }
 
       if (existing) {
+        console.log("[confirmHighlightWithColor] updating existing highlight");
         updateAnnotation(existing.id, { color } as Partial<TextHighlight>);
       } else {
         const ann: TextHighlight = {
@@ -496,6 +545,14 @@ export default function PdfViewer({
           created: nowISO(),
           updated: nowISO(),
         };
+        console.log(
+          "[confirmHighlightWithColor] creating new highlight:",
+          ann.id,
+          "page:",
+          ann.pageNumber,
+          "rects:",
+          ann.rects.length,
+        );
         addAnnotation(ann);
       }
 
@@ -527,8 +584,8 @@ export default function PdfViewer({
       id: uid(),
       type: "free",
       pageNumber: popup.pageNumber,
-      x: 0.5, // approximate center
-      y: 0.3,
+      x: popup.relX ?? 0.5,
+      y: popup.relY ?? 0.3,
       text: freeText.trim(),
       color: selectedColor,
       created: nowISO(),
@@ -689,17 +746,6 @@ export default function PdfViewer({
   const rotateRight = useCallback(() => setRotation((r) => (r + 90) % 360), []);
 
   /* ---- Search ---- */
-  const performSearch = useCallback(
-    (query: string) => {
-      if (!query.trim()) {
-        postMessage("CLEAR_SEARCH");
-        return;
-      }
-      postMessage("SEARCH", { query: query.trim() });
-    },
-    [postMessage],
-  );
-
   const nextMatch = useCallback(
     () => postMessage("SEARCH_NEXT"),
     [postMessage],
@@ -728,6 +774,19 @@ export default function PdfViewer({
     },
     [searchQuery, nextMatch, postMessage],
   );
+
+  // Auto-search on query change
+  useEffect(() => {
+    if (!showSearch) return;
+    const timer = setTimeout(() => {
+      if (searchQuery.trim()) {
+        postMessage("SEARCH", { query: searchQuery.trim() });
+      } else {
+        postMessage("CLEAR_SEARCH");
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery, showSearch, postMessage]);
 
   /* ---- Keyboard shortcuts ---- */
   useEffect(() => {
@@ -920,10 +979,7 @@ export default function PdfViewer({
           src={viewerUrl}
           className="pdf-iframe"
           onLoad={handleIframeLoad}
-          style={{
-            transform: `rotate(${rotation}deg)`,
-            opacity: loading ? 0 : 1,
-          }}
+          style={{ opacity: loading ? 0 : 1 }}
           title="PDF Viewer"
         />
       </div>

@@ -11,6 +11,7 @@ interface PDFApplication {
   pdfViewer: {
     currentScaleValue: string | number;
     currentPageNumber?: number;
+    pagesRotation?: number;
   };
   pdfSidebar?: any;
   eventBus?: any;
@@ -84,7 +85,6 @@ export class PDFCore {
       numPages: this.pdfApp.pagesCount || 0,
     });
     this.setupTextSelectionListener();
-    this.setupPageChangeListener();
   }
 
   private setupTextSelectionListener(): void {
@@ -99,24 +99,6 @@ export class PDFCore {
         }
       }, 100);
     });
-  }
-
-  private setupPageChangeListener(): void {
-    if (this.pdfApp?.eventBus) {
-      const bus = this.pdfApp.eventBus;
-      const on = bus.on || bus._on;
-      if (on) {
-        on.call(bus, "pagechanging", (evt: any) => {
-          this.notifyParent("PAGE_CHANGED", { pageNumber: evt.pageNumber });
-        });
-        on.call(bus, "scalechanging", (evt: any) => {
-          this.notifyParent("ZOOM_CHANGED", {
-            scale: evt.scale,
-            presetValue: evt.presetValue,
-          });
-        });
-      }
-    }
   }
 
   private setupMessageListener(): void {
@@ -156,6 +138,12 @@ export class PDFCore {
       case "SET_ZOOM":
         if (data?.zoom) {
           this.pdfApp.pdfViewer.currentScaleValue = data.zoom;
+        }
+        break;
+
+      case "SET_ROTATION":
+        if (data?.rotation !== undefined && this.pdfApp?.pdfViewer) {
+          this.pdfApp.pdfViewer.pagesRotation = data.rotation;
         }
         break;
 
