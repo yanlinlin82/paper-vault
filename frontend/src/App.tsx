@@ -852,19 +852,25 @@ export default function App() {
     }
   }, [view, papers, trashPapers, selectedKey]);
 
-  // Sync selectedKey to previewPaper when the preview panel is visible
+  // Sync selectedKey / checkedKeys to previewPaper when the preview panel is visible
   useEffect(() => {
-    if (previewVisible && view !== "trash" && selectedKey) {
-      const paper =
-        allPapers.find((p) => p.key === selectedKey) ||
-        papers.find((p) => p.key === selectedKey);
-      if (paper) {
-        setPreviewPaper(paper);
+    if (previewVisible && view !== "trash") {
+      // When exactly 1 paper is checked, preview that paper regardless of selectedKey
+      const key = checkedKeys.size === 1 ? [...checkedKeys][0] : selectedKey;
+      if (key) {
+        const paper =
+          allPapers.find((p) => p.key === key) ||
+          papers.find((p) => p.key === key);
+        if (paper) {
+          setPreviewPaper(paper);
+        }
+      } else {
+        setPreviewPaper(null);
       }
-    } else if (!selectedKey) {
+    } else if (!selectedKey && checkedKeys.size !== 1) {
       setPreviewPaper(null);
     }
-  }, [view, selectedKey, allPapers, papers, previewVisible]);
+  }, [view, selectedKey, checkedKeys, allPapers, papers, previewVisible]);
 
   // ── Persist panel widths ────────────────────────────────────────
 
@@ -2637,7 +2643,16 @@ export default function App() {
                       }
                     }
 
-                    const p = isMulti ? null : previewPaper!;
+                    // Prefer the single checked paper if exactly 1 is checked,
+                    // otherwise fall back to selectedKey-driven previewPaper
+                    const singleCheckedKey =
+                      checkedKeys.size === 1 ? [...checkedKeys][0] : null;
+                    const displayPaper = singleCheckedKey
+                      ? allPapers.find((ap) => ap.key === singleCheckedKey) ||
+                        papers.find((pp) => pp.key === singleCheckedKey) ||
+                        previewPaper
+                      : previewPaper;
+                    const p = isMulti ? null : displayPaper;
 
                     return (
                       <div
