@@ -1,10 +1,68 @@
-import { app, BrowserWindow, ipcMain, shell, dialog } from "electron";
+import { app, BrowserWindow, ipcMain, shell, dialog, screen } from "electron";
 import fs from "fs";
 import { exec, spawn, type ChildProcess } from "child_process";
 import os from "os";
 import path from "path";
 import http from "http";
 import net from "net";
+
+/* ------------------------------------------------------------------ */
+/*  Adaptive display scaling                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Detect the display scale factor from environment variables before
+ * the app is ready (screen API is not available yet).
+ *
+ * On Linux desktops with HiDPI, the scale factor is often exposed via:
+ *   - GDK_SCALE (GNOME/GTK)
+ *   - QT_SCALE_FACTOR (KDE/Qt)
+ *   - ELM_SCALE (Enlightenment)
+ */
+function detectScaleFactorEarly(): number {
+  const candidates = ["GDK_SCALE", "QT_SCALE_FACTOR", "ELM_SCALE"];
+  for (const key of candidates) {
+    const val = process.env[key];
+    if (val) {
+      const n = parseFloat(val);
+      if (!Number.isNaN(n) && n > 0) {
+        console.log(`[electron] Scale factor ${n} from $${key}`);
+        return n;
+      }
+    }
+  }
+  return 1;
+}
+
+const envScaleFactor = detectScaleFactorEarly();
+
+if (envScaleFactor !== 1) {
+  app.commandLine.appendSwitch(
+    "force-device-scale-factor",
+    String(envScaleFactor),
+  );
+}
+
+/**
+ * Detect the display scale factor using the screen API (after app ready).
+ * Falls back to the early env-based detection.
+ */
+function detectScaleFactorFromScreen(): number {
+  try {
+    const primary = screen.getPrimaryDisplay();
+    const sf = primary.scaleFactor;
+    console.log(
+      `[electron] Screen API reports scale factor: ${sf} (env: ${envScaleFactor})`,
+    );
+    if (sf >= 1) return sf;
+  } catch (e) {
+    console.warn(
+      "[electron] Failed to detect scale factor from screen:",
+      (e as Error).message,
+    );
+  }
+  return envScaleFactor;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Constants & types                                                 */
@@ -355,7 +413,7 @@ function makeCSP(): string[] {
 /*  Create the Electron window                                        */
 /* ------------------------------------------------------------------ */
 
-function createWindow(): void {
+function createWindow(scaleFactor: number): void {
   const saved = loadWindowState();
 
   function isInternalURL(url: string): boolean {
@@ -393,9 +451,22 @@ function createWindow(): void {
     if (saved.height !== undefined) windowOpts.height = saved.height;
   }
 
-  windowOpts.webPreferences!.additionalArguments = [`--api-port=${apiPort}`];
+  windowOpts.webPreferences!.additionalArguments = [
+    `--api-port=${apiPort}`,
+    `--scale-factor=${scaleFactor}`,
+  ];
 
   mainWindow = new BrowserWindow(windowOpts);
+
+  // Fallback zoom: if the screen API detects a scale factor that was
+  // not already handled by force-device-scale-factor (set from env vars
+  // before app ready), apply it via setZoomFactor.
+  if (scaleFactor !== 1 && envScaleFactor === 1) {
+    console.log(
+      `[electron] Applying zoom factor ${scaleFactor} (not covered by env-based DPR)`,
+    );
+    mainWindow.webContents.setZoomFactor(scaleFactor);
+  }
 
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isInternalURL(url)) {
@@ -585,6 +656,8 @@ app.setName("paper-vault");
 app
   .whenReady()
   .then(async () => {
+    const scaleFactor = detectScaleFactorFromScreen();
+
     console.log("[electron] Starting Python backend...");
     await startPythonBackend();
 
@@ -596,7 +669,7 @@ app
     }
 
     console.log("[electron] Creating window...");
-    createWindow();
+    createWindow(scaleFactor);
   })
   .catch((err) => {
     console.error("[electron] Fatal error during startup:", err);
@@ -617,6 +690,7 @@ app.on("before-quit", () => {
 
 app.on("activate", () => {
   if (mainWindow === null) {
-    createWindow();
+    const scaleFactor = detectScaleFactorFromScreen();
+    createWindow(scaleFactor);
   }
 });

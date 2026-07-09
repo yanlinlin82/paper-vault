@@ -1,5 +1,10 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+function parseArg(prefix) {
+  const arg = process.argv.find((a) => a.startsWith(prefix));
+  return arg ? arg.split("=")[1] : undefined;
+}
+
 contextBridge.exposeInMainWorld("electronAPI", {
   platform: process.platform,
   isElectron: true,
@@ -10,9 +15,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
    * In production (packaged) it is the full http://127.0.0.1:PORT/api URL.
    * The port is set by the main process before the window is created.
    */
-  apiUrl: process.argv.find((a) => a.startsWith("--api-port="))
-    ? `http://127.0.0.1:${process.argv.find((a) => a.startsWith("--api-port=")).split("=")[1]}/api`
+  apiUrl: parseArg("--api-port=")
+    ? `http://127.0.0.1:${parseArg("--api-port=")}/api`
     : "/api",
+
+  /** Display scale factor detected by the main process. */
+  scaleFactor: Number(parseArg("--scale-factor=")) || 1,
 
   /** Open a file in the native file manager, highlighting the file. */
   showItemInFolder(filePath) {
