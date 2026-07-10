@@ -16,7 +16,7 @@ from paper_vault import __version__
 from .bibtex import BibEntry, build_entry_text, parse_entries
 from .config import get_settings
 from .downloader import download_paper_pdf
-from .lookup import detect_id_type, lookup_doi
+from .lookup import detect_id_type, lookup_id
 from .repository import PaperRepository, _parse_urldate
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent.parent / "docker-compose.yml"
@@ -113,38 +113,60 @@ def add(
     ] = None,
     overwrite: Annotated[bool, typer.Option(help="Overwrite existing key")] = True,
     doi: Annotated[str | None, typer.Option(help="DOI to fetch metadata from")] = None,
+    pmId: Annotated[
+        str | None,
+        typer.Option("--pmid", help="PMID (PubMed ID) to fetch metadata from"),
+    ] = None,
     no_download: Annotated[
         bool, typer.Option("--no-download", help="Skip PDF download attempt")
     ] = False,
 ) -> None:
     """Add or update one paper record.
 
-    Provide manual fields (--title, --author, etc.) or use --doi to fetch
-    metadata automatically from CrossRef.  When --doi is given, the KEY
-    argument is still used as the bib key; if omitted the key is
-    auto-generated from the DOI metadata.
+    Provide manual fields (--title, --author, etc.) or use --doi / --pmid
+    to fetch metadata automatically.  When --doi is given, the KEY argument
+    is still used as the bib key; if omitted the key is auto-generated from
+    the DOI metadata.
 
-    If KEY itself looks like a DOI (starts with "10."), it is treated as
-    if passed via --doi.
+    If KEY itself looks like a DOI (starts with "10."), arXiv ID, PMID
+    (6+ digits), or PMCID (PMC...), it is treated as if passed via
+    --doi / --pmid etc. and looked up automatically.
     """
     repo = get_repo()
 
-    # --- resolve DOI ------------------------------------------------------
-    id_result = detect_id_type(key.strip()) if not doi else None
-    doi_value = doi or (id_result[1] if id_result and id_result[0] == "doi" else None)
+    # --- resolve identifier ------------------------------------------------
+    lookup_source: str | None = None  # set to the raw ID to look up
     auto_key = False
+    id_label = ""  # human-readable label for the ID type
 
-    if doi_value and not doi:
-        # KEY looks like a DOI -- auto-generate the bib key from metadata
-        doi_value = key.strip()
-        auto_key = True
+    if doi:
+        lookup_source = doi
+        id_label = "DOI"
+    elif pmId:
+        lookup_source = pmId
+        id_label = "PMID"
+    else:
+        # Auto-detect ID type from the key
+        id_result = detect_id_type(key.strip())
+        if id_result:
+            id_type, clean_id = id_result
+            lookup_source = clean_id
+            if id_type == "doi":
+                id_label = "DOI"
+                auto_key = True  # auto-generate bib key from DOI metadata
+            elif id_type == "arxiv":
+                id_label = "arXiv"
+            elif id_type == "pmid":
+                id_label = "PMID"
+            elif id_type == "pmcid":
+                id_label = "PMCID"
 
-    if doi_value:
-        typer.echo(f"Fetching metadata for DOI: {doi_value}")
+    if lookup_source:
+        typer.echo(f"Fetching metadata for {id_label}: {lookup_source}")
         try:
-            entry = lookup_doi(doi_value)
+            entry = lookup_id(lookup_source)
         except Exception as exc:
-            typer.echo(f"Failed to fetch DOI metadata: {exc}")
+            typer.echo(f"Failed to fetch {id_label} metadata: {exc}")
             raise typer.Exit(code=1) from exc
 
         if auto_key:
@@ -208,7 +230,7 @@ def add(
         typer.echo(f"Saved paper: {entry.key}")
 
         # --- PDF download -------------------------------------------------
-        if doi_value and not no_download:
+        if lookup_source and not no_download:
             files_dir = repo.files_dir(entry.key)
             typer.echo("Attempting to download PDF...")
             result = download_paper_pdf(entry, files_dir)
