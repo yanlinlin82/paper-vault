@@ -421,7 +421,14 @@ def lookup_pmid(pmid: str) -> BibEntry:
                 doi = item.get("value", "")
                 break
     if doi:
-        return lookup_doi(doi)
+        try:
+            return lookup_doi(doi)
+        except urllib.error.HTTPError:
+            logger.warning(
+                "CrossRef lookup failed for DOI %s from PMID %s, falling back to NCBI summary",
+                doi,
+                pmid,
+            )
 
     # Fallback: build entry from NCBI summary directly
     fields: dict[str, str] = {}
@@ -477,7 +484,14 @@ def lookup_pmcid(pmcid: str) -> BibEntry:
             doi = item.get("value", "")
             break
     if doi:
-        return lookup_doi(doi)
+        try:
+            return lookup_doi(doi)
+        except urllib.error.HTTPError:
+            logger.warning(
+                "CrossRef lookup failed for DOI %s from PMCID %s, falling back to NCBI summary",
+                doi,
+                pmcid,
+            )
     # Fallback using PMID
     pmid = ""
     for item in summary.get("articleids", []):

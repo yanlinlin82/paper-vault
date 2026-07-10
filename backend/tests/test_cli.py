@@ -79,6 +79,84 @@ def test_cli_add_via_doi(tmp_path: Path, monkeypatch) -> None:
     assert "doi: 10.1000/great-paper" in show_result.output
 
 
+def test_cli_add_via_pmid(tmp_path: Path, monkeypatch) -> None:
+    """Add paper by passing a PMID as the key (auto-detected)."""
+    data_dir = tmp_path / "vault-data"
+    monkeypatch.setenv("PAPER_VAULT_DATA_DIR", str(data_dir))
+
+    mock_summary = {
+        "title": "Test PubMed Paper",
+        "authors": [{"name": "Smith J"}],
+        "pubdate": "2024 Jan 1",
+        "source": "Test Journal",
+        "volume": "10",
+        "issue": "2",
+        "pages": "100-110",
+        "elocationid": "doi: 10.1000/pmid-test",
+    }
+
+    with (
+        patch("paper_vault.lookup._ncbi_fetch_summary") as mock_ncbi,
+        patch("paper_vault.lookup.fetch_json") as mock_doi,
+    ):
+        mock_ncbi.return_value = mock_summary
+        mock_doi.return_value = {
+            "message": {
+                "title": ["Test PubMed Paper"],
+                "author": [{"given": "Jane", "family": "Doe"}],
+                "issued": {"date-parts": [[2024]]},
+                "DOI": "10.1000/pmid-test",
+                "type": "journal-article",
+                "link": [],
+            }
+        }
+
+        result = runner.invoke(app, ["add", "31218870"])
+
+    assert result.exit_code == 0
+    assert "Fetching metadata for PMID: 31218870" in result.output
+    assert "Saved paper:" in result.output
+
+
+def test_cli_add_via_pmid_with_explicit_flag(tmp_path: Path, monkeypatch) -> None:
+    """Add paper using --pmid flag with an explicit key."""
+    data_dir = tmp_path / "vault-data"
+    monkeypatch.setenv("PAPER_VAULT_DATA_DIR", str(data_dir))
+
+    mock_summary = {
+        "title": "Explicit PMID Paper",
+        "authors": [{"name": "Lee K"}],
+        "pubdate": "2025 Mar",
+        "source": "Science Journal",
+        "elocationid": "doi: 10.1000/explicit-pmid",
+    }
+
+    with (
+        patch("paper_vault.lookup._ncbi_fetch_summary") as mock_ncbi,
+        patch("paper_vault.lookup.fetch_json") as mock_doi,
+    ):
+        mock_ncbi.return_value = mock_summary
+        mock_doi.return_value = {
+            "message": {
+                "title": ["Explicit PMID Paper"],
+                "author": [{"given": "Kevin", "family": "Lee"}],
+                "issued": {"date-parts": [[2025]]},
+                "DOI": "10.1000/explicit-pmid",
+                "type": "journal-article",
+                "link": [],
+            }
+        }
+
+        result = runner.invoke(
+            app,
+            ["add", "my-pmid-paper", "--pmid", "31218870"],
+        )
+
+    assert result.exit_code == 0
+    assert "Fetching metadata for PMID: 31218870" in result.output
+    assert "Saved paper: my-pmid-paper" in result.output
+
+
 def test_cli_add_via_doi_with_explicit_key(tmp_path: Path, monkeypatch) -> None:
     """When --doi is given with an explicit KEY, the key is preserved."""
     data_dir = tmp_path / "vault-data"

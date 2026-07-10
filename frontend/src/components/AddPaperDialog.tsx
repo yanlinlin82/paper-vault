@@ -411,7 +411,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
               ref={inputRef}
               type="text"
               className="dialog-input"
-              placeholder="e.g. 10.1000/xyz123, 2101.12345, or https://arxiv.org/abs/2510.04950"
+              placeholder="e.g. 10.1000/xyz123, 2101.12345, 31218870 (PMID), or https://arxiv.org/abs/2510.04950"
               value={idInput}
               onChange={(e) => setIdInput(e.target.value)}
               onKeyDown={handleInputKeyDown}
