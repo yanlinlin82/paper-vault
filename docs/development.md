@@ -22,13 +22,6 @@ Run in browser via Docker (backend + Vite frontend containers):
 npm run dev:web
 ```
 
-Run CLI commands directly:
-
-```bash
-uv run paper-vault init
-uv run paper-vault list
-```
-
 ## Lint and test
 
 ```bash
@@ -57,7 +50,7 @@ See [`docs/test-coverage.md`](test-coverage.md) for:
 
 ```
 paper-vault/
-├── backend/paper_vault/  # Python backend (22 modules)
+├── backend/paper_vault/  # Python backend (21 modules)
 ├── frontend/src/         # React + TypeScript SPA (51 source files: 38 components + 13 utils)
 ├── electron/             # Electron desktop shell
 ├── backend/tests/        # pytest unit tests
