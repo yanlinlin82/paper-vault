@@ -9,7 +9,7 @@ Paper Vault is a file-based reference manager for researchers.
 - No mandatory database — everything is readable from disk directly.
 - SQLite FTS5 index as an optional cache for fast full-text search.
 - Support import/export for interoperability with other reference managers.
-- Dual interface: CLI for scripting and a web UI (Electron desktop app or Docker).
+Dual interface: web UI (Electron desktop app or Docker).
 
 ## Data layout
 
@@ -33,7 +33,7 @@ data/
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | Python 3.11+, FastAPI, Typer (CLI) |
+| Backend | Python 3.11+, FastAPI |
 | Frontend | React 18, TypeScript, Vite |
 | PDF | react-pdf, pdfjs-dist |
 | Desktop | Electron 33 |
@@ -59,4 +59,3 @@ data/
 
 - **Electron desktop app**: `npm run dev:electron` — Python backend + Vite frontend in a native window
 - **Web only (Docker)**: `npm run dev:web` — backend and frontend containers
-- **CLI only**: `uv run paper-vault <command>`

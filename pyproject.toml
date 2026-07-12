@@ -1,11 +1,10 @@
 [project]
 name = "paper-vault"
 version = "0.1.0"
-description = "A file-based CLI vault for research papers and BibTeX metadata."
+description = "A file-based research paper manager with Web UI and Desktop app."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "typer>=0.12.3",
   "lxml>=5.0.0",
 ]
 
@@ -20,9 +19,6 @@ server = [
   "python-multipart>=0.0.9",
   "pypdf>=5.0.0",
 ]
-
-[project.scripts]
-paper-vault = "paper_vault.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25.0"]

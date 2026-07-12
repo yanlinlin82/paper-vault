@@ -138,7 +138,6 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 
 | Module | Responsibility |
 |---|---|
-| `cli.py` | Typer-based CLI entry point. Entry: `main()` → `cli.app()` |
 | `api.py` | FastAPI REST API server (~1800 loc). Entry: `app` |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
@@ -162,29 +161,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `_version.py` | Dynamic version computation from git tags |
 | `doi.py` | **Deprecated** — use `lookup.lookup_doi()` instead |
 
-### 3.2 CLI (`cli.py`)
-
-Built with **Typer**. All commands use a shared `get_repo()` factory that reads `PAPER_VAULT_DATA_DIR` env var (default: `data/`).
-
-**Commands:**
-
-| Command | Purpose |
-|---|---|
-| `init` | Create data directory layout |
-| `add <key>` | Add/update a paper (manual fields or auto-fetch via DOI) |
-| `list` | List all papers with title, author, year, labels |
-| `show <key>` | Show one paper's full details + file locations |
-| `search [query]` | Full-text search across all papers |
-| `attach <key> <file>` | Attach a file to a paper |
-| `import-bib <file>` | Import BibTeX `.bib` file |
-| `import-zotero <dir>` | Import Zotero-exported BibLaTeX directory |
-| `export-bib <output>` | Export filtered papers to BibTeX file |
-| `labels list\|create\|rename\|delete\|add\|remove` | Label management subcommands |
-| `server` | Start web UI via Docker Compose |
-| `backup` | Create `.tar.gz` archive of data directory |
-| `restore <file>` | Restore data from a backup archive |
-
-### 3.3 REST API (`api.py`)
+### 3.2 REST API (`api.py`)
 
 FastAPI server with CORS enabled for all origins. Served on port 8000 (configurable).
 
@@ -232,7 +209,7 @@ FastAPI server with CORS enabled for all origins. Served on port 8000 (configura
 | `GET` | `/api/ai/data/{key}` | Load persisted AI data |
 | `GET` | `/api/config` | Frontend config (data dir paths) |
 
-### 3.4 Repository layer
+### 3.3 Repository layer
 
 `PaperRepository` is a **coordinator** that delegates to specialised sub-managers:
 
@@ -257,7 +234,7 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 - **Key deduplication**: Letter suffixes (`a`, `b`, …, `z`, `aa`, …) for conflict resolution. Legacy numeric suffixes also detected.
 - **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild.
 
-### 3.5 Metadata lookup (`lookup.py`)
+### 3.4 Metadata lookup (`lookup.py`)
 
 Supports four ID types via `lookup_id(raw)`:
 
@@ -268,7 +245,7 @@ Supports four ID types via `lookup_id(raw)`:
 | PMID | `12345678` (6+ digits) | NCBI E-utilities summary → CrossRef |
 | PMCID | `PMC123456` | NCBI E-utilities summary → CrossRef |
 
-### 3.6 PDF downloader (`downloader.py`)
+### 3.5 PDF downloader (`downloader.py`)
 
 Multi-source download with priority order:
 
@@ -280,7 +257,7 @@ Multi-source download with priority order:
 
 Detects authentication-required responses (HTTP 401/403) and returns `auth_required` status so the frontend can prompt the user to authenticate in a popup.
 
-### 3.7 AI module (`ai.py`)
+### 3.6 AI module (`ai.py`)
 
 Uses **DeepSeek API** (`api.deepseek.com/chat/completions`). Features:
 
