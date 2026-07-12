@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, screen } from "electron";
 import fs from "fs";
-import { exec, spawn, type ChildProcess } from "child_process";
+import { spawn, type ChildProcess } from "child_process";
 import os from "os";
 import path from "path";
 import http from "http";
@@ -79,16 +79,18 @@ interface WindowState {
 
 const isPackaged = app.isPackaged;
 
+console.log(`[electron] isPackaged: ${isPackaged}`);
+console.log(`[electron] __dirname: ${__dirname}`);
+
 // In production (packaged) the Python source lives in extraResources
 // at process.resourcesPath; in dev it's relative to the project root.
 function findProjectRoot(): string {
   if (isPackaged) return process.resourcesPath;
 
-  // Determine project root by walking up from __dirname.
-  // - tsx dev mode: __dirname = electron/
-  // - Compiled dist/main.js: __dirname = electron/dist/
+  // Walk up from __dirname looking for package.json.
+  // With forge, __dirname = .vite/build/, so we need to go up 2 levels.
   let dir = __dirname;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     if (fs.existsSync(path.join(dir, "package.json"))) {
       return dir;
     }
@@ -98,24 +100,19 @@ function findProjectRoot(): string {
 }
 
 const PROJECT_ROOT = findProjectRoot();
-
-const FRONTEND_DIR = path.join(PROJECT_ROOT, "frontend");
 const STATE_FILE = path.join(app.getPath("userData"), "window-state.json");
 
-// Dynamically assigned port for the Vite dev server, set after finding a free port.
-let vitePort = 0;
+console.log(`[electron] PROJECT_ROOT: ${PROJECT_ROOT}`);
 
 /* ------------------------------------------------------------------ */
 /*  App icon resolution                                               */
 /* ------------------------------------------------------------------ */
 
-const APP_ROOT = path.resolve(__dirname, "..");
-
 function resolveAppIcon(): string | undefined {
   const candidates = [
-    path.join(APP_ROOT, "assets", "icon.png"),
-    path.join(APP_ROOT, "assets", "icon.icns"),
-    path.join(APP_ROOT, "assets", "icon.ico"),
+    path.join(PROJECT_ROOT, "assets", "icon.png"),
+    path.join(PROJECT_ROOT, "assets", "icon.icns"),
+    path.join(PROJECT_ROOT, "assets", "icon.ico"),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
@@ -129,7 +126,6 @@ const APP_ICON = resolveAppIcon();
 
 let mainWindow: BrowserWindow | null = null;
 let pythonProcess: ChildProcess | null = null;
-let viteProcess: ChildProcess | null = null;
 let apiPort = 0;
 let isQuitting = false;
 
@@ -262,7 +258,7 @@ async function startPythonBackend(): Promise<void> {
       ...process.env,
       PAPER_VAULT_DATA_DIR: dataDir,
       PAPER_VAULT_LOCAL_DATA_DIR: dataDir,
-      // In packaged builds, pass the correct version from electron-builder
+      // In packaged builds, pass the correct version from Electron
       // so the Python backend doesn't need git to compute it.
       ...(isPackaged ? { PAPER_VAULT_VERSION: app.getVersion() } : {}),
       UV_PROJECT_ENVIRONMENT:
@@ -323,85 +319,17 @@ async function startPythonBackend(): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Start the Vite dev server (development only)                      */
-/* ------------------------------------------------------------------ */
-
-function startVite(): Promise<void> {
-  // In production mode, frontend is pre-built and served from disk;
-  // no Vite dev server needed.
-  if (isPackaged || process.env.NODE_ENV === "production") {
-    return Promise.resolve();
-  }
-
-  return new Promise<void>((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      VITE_API_URL: `http://127.0.0.1:${apiPort}`,
-      DEV_PORT: String(vitePort),
-    };
-
-    const child = exec(`cd "${FRONTEND_DIR}" && npx vite --port ${vitePort}`, {
-      env,
-      maxBuffer: 10 * 1024 * 1024,
-    });
-
-    viteProcess = child as unknown as ChildProcess;
-
-    let started = false;
-
-    if (child.stderr) {
-      child.stderr.on("data", (data: Buffer) => {
-        const text = data.toString();
-        if (text.trim()) {
-          process.stdout.write(`[vite/stderr] ${text}`);
-        }
-      });
-    }
-
-    if (child.stdout) {
-      child.stdout.on("data", (data: Buffer) => {
-        const text = data.toString();
-        if (text.trim()) {
-          process.stdout.write(`[vite] ${text}`);
-        }
-        if (!started && text.includes("Local:")) {
-          started = true;
-          resolve();
-        }
-      });
-    }
-
-    child.on("error", (err) => {
-      if (!started) reject(err);
-    });
-
-    child.on("exit", (code) => {
-      if (!started) reject(new Error(`Vite process exited with code ${code}`));
-    });
-
-    waitForURL200(`http://127.0.0.1:${vitePort}`)
-      .then(() => {
-        if (!started) {
-          started = true;
-          resolve();
-        }
-      })
-      .catch(() => {
-        if (!started) reject(new Error("Vite dev server failed to start"));
-      });
-  });
-}
-
-/* ------------------------------------------------------------------ */
 /*  CSP header generation                                            */
 /* ------------------------------------------------------------------ */
 
-function makeCSP(): string[] {
+function makeCSP(devServerUrl?: string): string[] {
+  const viteWSPort = devServerUrl ? new URL(devServerUrl).port : "";
+  const wsDirective = viteWSPort ? `ws://127.0.0.1:${viteWSPort} ` : "";
   return [
     "default-src 'self'; " +
       "script-src 'self' 'unsafe-inline'; " +
       "style-src 'self' 'unsafe-inline'; " +
-      `connect-src 'self' ws://127.0.0.1:${vitePort} http://127.0.0.1:${apiPort}; ` +
+      `connect-src 'self' ${wsDirective}http://127.0.0.1:${apiPort}; ` +
       "img-src 'self' data:; " +
       "worker-src 'self' blob:; " +
       `frame-src 'self' http://127.0.0.1:${apiPort}; ` +
@@ -415,14 +343,16 @@ function makeCSP(): string[] {
 
 function createWindow(scaleFactor: number): void {
   const saved = loadWindowState();
+  const viteDevUrl = process.env.VITE_DEV_SERVER_URL;
+
+  console.log(`[electron] VITE_DEV_SERVER_URL: ${viteDevUrl}`);
+  console.log(`[electron] isPackaged: ${isPackaged}`);
 
   function isInternalURL(url: string): boolean {
     try {
       const parsed = new URL(url);
-      if (parsed.hostname === "127.0.0.1") {
-        const port = Number(parsed.port);
-        if (port === apiPort) return true;
-        if (!isPackaged && port === vitePort) return true;
+      if (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") {
+        return true;
       }
       if (parsed.protocol === "file:") return true;
       return false;
@@ -436,9 +366,7 @@ function createWindow(scaleFactor: number): void {
     height: 900,
     icon: APP_ICON,
     webPreferences: {
-      preload: isPackaged
-        ? path.join(__dirname, "..", "preload.js")
-        : path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "..", "preload", "index.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
     },
@@ -457,6 +385,20 @@ function createWindow(scaleFactor: number): void {
   ];
 
   mainWindow = new BrowserWindow(windowOpts);
+
+  // Log any renderer process errors
+  mainWindow.webContents.on("console-message", (_event, level, message) => {
+    console.log(`[renderer] ${message}`);
+  });
+
+  mainWindow.webContents.on(
+    "did-fail-load",
+    (_event, errorCode, errorDescription) => {
+      console.error(
+        `[electron] Page load failed: ${errorCode} ${errorDescription}`,
+      );
+    },
+  );
 
   // Fallback zoom: if the screen API detects a scale factor that was
   // not already handled by force-device-scale-factor (set from env vars
@@ -488,47 +430,29 @@ function createWindow(scaleFactor: number): void {
   }
 
   if (isPackaged) {
-    const indexHtml = path.join(
-      process.resourcesPath!,
-      "frontend",
-      "dist",
-      "index.html",
-    );
+    // In production, the renderer is inside the app package
+    const indexHtml = path.join(__dirname, "..", "renderer", "index.html");
+    console.log(`[electron] Loading production file: ${indexHtml}`);
     mainWindow.loadFile(indexHtml);
-
-    mainWindow.webContents.session.webRequest.onHeadersReceived(
-      (details, callback) => {
-        callback({
-          responseHeaders: {
-            ...details.responseHeaders,
-            "Content-Security-Policy": [
-              "default-src 'self'; " +
-                "script-src 'self' 'unsafe-inline'; " +
-                "style-src 'self' 'unsafe-inline'; " +
-                `connect-src 'self' http://127.0.0.1:${apiPort}; ` +
-                "img-src 'self' data:; " +
-                "worker-src 'self' blob:; " +
-                `frame-src 'self' http://127.0.0.1:${apiPort}; ` +
-                `child-src 'self' http://127.0.0.1:${apiPort}`,
-            ],
-          },
-        });
-      },
-    );
   } else {
+    // In dev mode, use the Vite dev server URL.
+    // Forge's Vite plugin should set VITE_DEV_SERVER_URL, but as a
+    // fallback we default to http://localhost:5173.
+    const devUrl = viteDevUrl || "http://localhost:5173";
+    console.log(`[electron] Loading dev URL: ${devUrl}`);
     mainWindow.webContents.session.webRequest.onHeadersReceived(
       (details, callback) => {
         callback({
           responseHeaders: {
             ...details.responseHeaders,
-            "Content-Security-Policy": makeCSP(),
+            "Content-Security-Policy": makeCSP(devUrl),
           },
         });
       },
     );
 
     const hash = saved?.hash ?? "";
-    mainWindow.loadURL(`http://127.0.0.1:${vitePort}${hash}`);
+    mainWindow.loadURL(`${devUrl}${hash}`);
   }
 
   if (process.env.NODE_ENV === "development") {
@@ -638,13 +562,10 @@ ipcMain.handle("load-ui-state", async (_event, key: string) => {
 /* ------------------------------------------------------------------ */
 
 function cleanup(): void {
-  [pythonProcess, viteProcess].forEach((proc) => {
-    if (proc) {
-      proc.kill();
-    }
-  });
-  pythonProcess = null;
-  viteProcess = null;
+  if (pythonProcess) {
+    pythonProcess.kill();
+    pythonProcess = null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -662,10 +583,9 @@ app
     await startPythonBackend();
 
     if (!isPackaged) {
-      vitePort = await findFreePort();
-      console.log(`[electron] Using port ${vitePort} for Vite dev server`);
-      console.log("[electron] Starting Vite dev server...");
-      await startVite();
+      console.log(
+        `[electron] Vite dev server will be loaded from localhost:5173`,
+      );
     }
 
     console.log("[electron] Creating window...");

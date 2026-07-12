@@ -13,7 +13,6 @@ paper-vault/
 ├── backend/
 │   ├── paper_vault/          # Python backend package
 │   ├── tests/                # pytest unit tests
-│   └── Dockerfile            # Python backend container
 ├── frontend/                 # React + TypeScript SPA
 │   └── src/
 │       ├── api.ts            # REST API client
@@ -44,19 +43,14 @@ paper-vault/
 │   └── e2e/                  # Playwright E2E tests
 ├── scripts/                  # Utility scripts
 │   ├── backup.sh
-│   ├── bashrc.sh             # Bash shortcuts (paper-xxx functions)
-│   ├── build-electron.sh
 │   ├── check.sh              # Lint + tsc CI check
 │   ├── clean.sh
-│   ├── dev-web.sh            # Development web server
 │   ├── explore-zotero.py
 │   ├── generate-icon.py      # App icon generation
 │   ├── import-zotero.py
 │   ├── import_paper_tracker.py
 │   ├── install-icon.sh
-│   ├── merge-duplicate-labels.py
-│   ├── start-electron.js
-│   └── sync-version.js
+│   └── merge-duplicate-labels.py
 ├── assets/                   # App icons (.svg, .png, .desktop)
 ├── data/
 │   ├── papers/               # One subdirectory per paper
@@ -67,14 +61,16 @@ paper-vault/
 ├── docs/
 │   ├── overview.md
 │   ├── architecture.md       # This file
-│   ├── cli.md
 │   ├── development.md
 │   ├── build-and-deploy.md
 │   ├── test-coverage.md
 │   ├── search-redesign.md
 │   └── code-review-2026Q2.md
-├── docker-compose.yml        # Backend + frontend services orchestration
-├── pyproject.toml            # Python dependencies
+├── forge.config.ts            # Electron Forge config
+├── vite.main.config.ts        # Vite config for Electron main process
+├── vite.preload.config.ts     # Vite config for preload
+├── vite.renderer.config.ts    # Vite config for frontend renderer
+├── pyproject.toml             # Python dependencies
 ├── package.json              # Electron app definition
 ├── config.json.template      # DeepSeek API key template
 └── README.md
@@ -230,7 +226,7 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 - **Labels**: Stored in `data/labels.json`, containing both the label registry and the paper→labels mapping.
 - **Metadata**: `meta.json` stores runtime-only data (timestamps, star). The canonical bib data is always `meta.bib`.
 - **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
-- **Permissions**: All written files get `chmod 0o666` for Docker/host coexistence. Errors are non-fatal.
+- **Permissions**: All written files get `chmod 0o666` for shared access. Errors are non-fatal.
 - **Key deduplication**: Letter suffixes (`a`, `b`, …, `z`, `aa`, …) for conflict resolution. Legacy numeric suffixes also detected.
 - **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild.
 
@@ -445,9 +441,14 @@ UI persistence: `saveUiState`, `loadUiState` (survives port changes across resta
 
 Strict CSP headers are injected via `session.webRequest.onHeadersReceived`, allowing `'self'`, inline scripts/styles, WebSocket to Vite, `data:` images, and `blob:` workers.
 
-### 5.6 Electron Builder
+### 5.6 Packaging (Electron Forge)
 
-Packaging is configured in `electron/electron-builder.js`. Version for the packaged build is sourced from the Python `_version.py` via `scripts/sync-version.js`, passed as `extraMetadata.version`.
+Packaging is configured in `forge.config.ts` using `@electron-forge/plugin-vite`. The Vite plugin compiles:
+- **Main process** (`electron/main.ts`) — library build via `vite.main.config.ts`
+- **Preload** (`electron/preload.js`) — library build via `vite.preload.config.ts`
+- **Renderer** (frontend) — full Vite build via `vite.renderer.config.ts`
+
+Makers handle platform-specific distributables: Squirrel (Windows), ZIP (macOS), DEB/RPM (Linux).
 
 ### 5.7 Preload script
 
@@ -455,26 +456,6 @@ Packaging is configured in `electron/electron-builder.js`. Version for the packa
 - `apiUrl`, `platform`, `isElectron`
 - File/folder dialog invocations
 - `saveUiState` / `loadUiState` for persisting frontend settings
-
----
-
-## 6. Docker Deployment
-
-### 6.1 Production (`backend/Dockerfile`)
-
-Single Python container running uvicorn on port 8000. Mounts `data/` volume and `config.json`.
-
-### 6.2 Development (`docker-compose.yml`)
-
-Two services:
-- **backend**: Python with `--reload`, source mounted as volume
-- **frontend**: Vite dev server with `Dockerfile.dev`, HMR via polling
-
-Frontend proxies `/api` to backend via Vite config.
-
-### 6.3 Production frontend (`frontend/Dockerfile`)
-
-Builds with `vite build`, serves via nginx with `/api` proxied to backend.
 
 ---
 
@@ -487,7 +468,7 @@ Builds with `vite build`, serves via nginx with `/api` proxied to backend.
 | `PAPER_VAULT_DATA_DIR` | Data directory path | `data/` |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
-| `DEV_PORT` | Frontend dev server port | `8000` (Docker), `9000` (Electron) |
+| `DEV_PORT` | Frontend dev server port | `9000` (Electron) |
 | `VITE_API_URL` | Backend API URL for Vite proxy | `http://localhost:8000` |
 
 ### 7.2 Config file (`config.json`)
@@ -563,19 +544,13 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### E2E tests (`tests/e2e/`)
 
 - **Framework**: Playwright
-- **Location**: `tests/e2e/web/` (web mode), `tests/e2e/electron/` (Electron mode)
+- **Location**: `tests/e2e/electron/` (Electron mode)
 - **Run**:
-  - `npm run build:web` — builds frontend, then runs web e2e tests on the built dist
   - `npm run build:electron` — builds Electron package, then runs electron e2e tests
-  - `npm run build` — runs both builds each with their e2e tests
-  - `npm run test:e2e` — standalone Playwright run
-  - `npm run test:e2e:web` — web-only e2e tests
   - `npm run test:e2e:electron` — electron-only e2e tests
 - **Isolation**: Each test run creates a temporary directory (`/tmp/paper-vault-e2e-*`) with seeded test data; cleaned up after completion (use `--keep-data` to preserve for debugging)
 - **Architecture**:
-  - `tests/e2e/scripts/test-web.sh` orchestrates web tests: starts Python backend + static file server with API proxy, runs Playwright, cleans up
   - `tests/e2e/scripts/test-electron.sh` orchestrates Electron tests: finds AppImage, creates isolated data dir, runs Playwright
-  - `tests/e2e/scripts/serve-web.mjs` — minimal Node.js HTTP server serving frontend dist and proxying `/api` to the backend (zero extra dependencies)
   - `tests/e2e/fixtures/seed-data.sh` — creates a minimal test data directory with one paper
 - **Scenarios covered**:
   - Application loads and displays core layout
@@ -583,10 +558,9 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
   - Static assets (JS, CSS) load without 404s
   - Trash view loads without error
   - Seeded paper is visible in the paper list
-  - (Web) Label manager dialog opens
-  - (Electron) Window size is reasonable
-  - (Electron) Backend API is accessible
-  - (Electron) IPC bridge works (if exposed)
+  - Window size is reasonable
+  - Backend API is accessible
+  - IPC bridge works (if exposed)
 
 ---
 

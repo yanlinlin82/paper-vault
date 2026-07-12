@@ -112,7 +112,6 @@ npm test                              # uv run pytest
 npm run check
 
 # E2E tests
-npm run test:e2e:web                 # web mode
 npm run test:e2e:electron            # electron mode
 ```
 

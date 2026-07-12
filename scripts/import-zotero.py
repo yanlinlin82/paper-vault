@@ -554,8 +554,7 @@ def hardlink_file(src: str, dst: Path, dry_run: bool) -> None:
     """Create a hard link from src to dst (atomically via temp name).
 
     Sets permissions to 0o666 after linking, matching the backend's
-    save_file() behaviour so the Electron app and Docker can both
-    access the files.
+    save_file() behaviour so all processes can access the files.
 
     Falls back to a regular copy (shutil.copy2) when the source and
     destination are on different filesystems (Errno 18 / EXDEV).

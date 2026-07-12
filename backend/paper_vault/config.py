@@ -27,7 +27,7 @@ def _default_config_paths() -> list[Path]:
     """Return config file locations in priority order.
 
     1. $PAPER_VAULT_CONFIG_PATH (explicit override)
-    2. ./config.json (project root - shared by Docker and Electron)
+    2. ./config.json (project root)
     3. ~/.config/paper-vault/config.json (user global fallback)
     """
     env_path = os.getenv("PAPER_VAULT_CONFIG_PATH")
