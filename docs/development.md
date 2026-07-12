@@ -16,12 +16,6 @@ Start the Electron app in development mode (starts Python backend + Vite fronten
 npm run dev:electron
 ```
 
-Run in browser via Docker (backend + Vite frontend containers):
-
-```bash
-npm run dev:web
-```
-
 ## Lint and test
 
 ```bash

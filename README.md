@@ -33,31 +33,20 @@ data/
 uv sync
 ```
 
-## Running Modes
-
-| Mode | Command | Description |
-|------|---------|-------------|
-| Web | `docker compose up` | Backend at `http://localhost:8000` with Vite frontend |
-| Desktop | `npm install && npm run start:electron` | Native Electron window with auto-started backend |
-
-## Web UI
-
-Start the web service via Docker Compose:
-
-```bash
-npm run dev:web
-```
-
-Opens `http://localhost:8000` with FastAPI backend and Vite frontend.
-
 ## Desktop App
 
 ```bash
 npm install
-npm run start:electron
+npm run start
 ```
 
-The Electron app auto-starts the Python backend and a Vite dev server, then opens a native window. Data directory defaults to `data/`; override with `PAPER_VAULT_DATA_DIR`.
+The Electron app auto-starts the Python backend and opens a native window. Data directory defaults to `data/`; override with `PAPER_VAULT_DATA_DIR`.
+
+To create a distributable package:
+
+```bash
+npm run make
+```
 
 ## Configuration
 
@@ -67,7 +56,7 @@ Environment variables:
 |----------|-------------|
 | `PAPER_VAULT_DATA_DIR` | Data directory (default: `data/`) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path |
-| `DEV_PORT` | Web UI port |
+| `DEV_PORT` | Frontend dev server port (Electron) |
 
 Config file (`config.json` or `~/.config/paper-vault/config.json`):
 
@@ -89,14 +78,12 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - **Electron** desktop wrapper
 - **SQLite FTS5** for full-text search
 - **uv** for Python dependency management
-- **Docker** / **Docker Compose** for containerized deployment
 
 ## Docs
 
 - [Architecture](docs/architecture.md)
 - [Development](docs/development.md)
 - [Build & Deploy](docs/build-and-deploy.md)
-- [Code Review (2026 Q2)](docs/code-review-2026Q2.md)
 
 ## Note
 

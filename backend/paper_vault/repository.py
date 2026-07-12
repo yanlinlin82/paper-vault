@@ -89,7 +89,7 @@ class PaperRepository:
                 json.dumps(data, indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
-            # Make file readable/writable by all users (electron + docker coexistence)
+            # Make file readable/writable by all users
             try:
                 path.chmod(0o666)
             except PermissionError:

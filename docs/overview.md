@@ -9,7 +9,7 @@ Paper Vault is a file-based reference manager for researchers.
 - No mandatory database — everything is readable from disk directly.
 - SQLite FTS5 index as an optional cache for fast full-text search.
 - Support import/export for interoperability with other reference managers.
-Dual interface: web UI (Electron desktop app or Docker).
+Single interface: Electron desktop app.
 
 ## Data layout
 
@@ -55,7 +55,7 @@ data/
 - **Backup/Restore** — tar.gz snapshots of the entire data directory
 - **Import/Export** — BibTeX files, Zotero CSV/BetterBibTeX
 
-## Running modes
+## Running mode
 
-- **Electron desktop app**: `npm run dev:electron` — Python backend + Vite frontend in a native window
-- **Web only (Docker)**: `npm run dev:web` — backend and frontend containers
+- **Electron desktop app**: `npm run start` — Python backend + frontend in a native window (development)
+- **Build distributable**: `npm run make` — creates installers in `out/make/`

@@ -139,217 +139,81 @@ npx tsc -p electron/tsconfig.json --noEmit
 
 ## 3. Development Workflow
 
-Paper Vault supports **two development modes**: Electron (desktop) and Web
-(browser). Choose based on what you are working on.
-
 ### 3.1 Electron mode
 
 ```bash
-npm run dev:electron
+npm run start
 ```
 
-This command orchestrates the following steps:
+Uses **Electron Forge** with the Vite plugin. Forge handles compiling the
+main process, preload, and starting the Vite dev server for the renderer.
+The Python backend is started by the Electron main process automatically.
 
 ```
-npm run dev:electron
+npm run start
   │
-  └── electron .
+  └── electron-forge start
         │
-        └── Electron reads package.json "main": "electron/dev.js"
-              │
-              ├── [dev.js] require("tsx/cjs")
-              │     └── Patch Node.js module resolution for .ts files
-              │
-              ├── [dev.js] require("./main.ts")
-              │     └── Load main process TypeScript directly
+        ├── Vite compiles main + preload (library builds)
+        ├── Vite starts renderer dev server (dynamic port)
+        ├── Sets VITE_DEV_SERVER_URL env var
+        └── Launches Electron with compiled main
               │
               └── [main.ts] app.whenReady()
-                    │
                     ├── findFreePort() ──► Free TCP port for Python backend
                     ├── startPythonBackend()
-                    │     └── Spawn Python backend (uvicorn) on the free port
-                    │         with --reload for auto-restart on file changes
-                    │
-                    ├── findFreePort() ──► Free TCP port for Vite dev server
-                    ├── startVite()
-                    │     └── Spawn Vite dev server on the free port
-                    │         with DEV_PORT and VITE_API_URL env vars
+                    │     └── Spawn Python backend (uvicorn) with --reload
                     │
                     └── createWindow()
-                          └── Dev: load http://127.0.0.1:<vite-port>
-                                └── Frontend uses window.electronAPI.apiUrl
-                                    to call Python backend at <api-port>
+                          └── Dev: load VITE_DEV_SERVER_URL
+                                └── Frontend proxies /api to Python backend
 ```
 
 #### Hot-reload behavior
 
 | Code area | Source | Reload method | Notes |
 |---|---|---|---|
-| **Frontend** (React) | `frontend/src/**/*` | **Vite HMR** — instant WebSocket update | Vite is auto-started by Electron; no separate terminal needed |
-| **Electron main** | `electron/main.ts` | Restart Electron (`Ctrl+C` + re-run) | ~1s restart due to `tsx` |
+| **Frontend** (React) | `frontend/src/**/*` | **Vite HMR** — instant WebSocket update | Managed by Forge's Vite plugin |
+| **Electron main** | `electron/main.ts` | Restart Electron (`Ctrl+C` + re-run) | Recompiled by Forge on restart |
 | **Python backend** | `backend/paper_vault/**/*` | **Auto-restart** via `uvicorn --reload` | Enabled automatically in dev mode (`!isPackaged`) |
-| **Preload** | `electron/preload.js` | Restart Electron | Plain JS, no compilation needed |
+| **Preload** | `electron/preload.js` | Restart Electron | Compiled by Forge's Vite plugin |
 
-> **Single-command dev:** `npm run dev:electron` automatically starts both the
-> Vite dev server (frontend HMR) and the Python backend (with `--reload`).
-> No separate terminals are needed.
-
-### 3.2 Web mode
-
-```bash
-npm run dev:web
-```
-
-This command executes `scripts/dev-web.sh`, which uses Docker Compose to
-orchestrate the backend and frontend services:
-
-```
-npm run dev:web
-  │
-  └── bash scripts/dev-web.sh
-        │
-        └── docker compose up --build
-              │
-              ├── Service: backend
-              │     ├── Build: backend/Dockerfile
-              │     ├── Command: uvicorn paper_vault.api:app --reload
-              │     ├── Port: 8000 (internal, exposed only to Docker network)
-              │     └── Volumes:
-              │           ├── data/ → /app/data
-              │           └── config.json → /app/config.json
-              │
-              └── Service: frontend
-                    ├── Build: frontend/Dockerfile.dev
-                    ├── Command: vite --host
-                    ├── Port: 8000 (host) → 5173 (container)
-                    ├── HMR: WebSocket via port 8000
-                    └── Environment:
-                          └── VITE_API_URL=http://backend:8000
-```
-
-The two services are connected via a Docker network. The frontend Vite dev
-server proxies `/api/*` requests to the backend service.
-
-#### Web mode hot-reload
-
-| Code area | Reload method |
-|---|---|
-| **Frontend** (React) | Vite HMR inside the Docker container — source files are mounted as a volume, so changes are reflected instantly |
-| **Python backend** | `uvicorn --reload` for auto-restart on file changes |
-
-> **Data directories:** The web mode mounts `$HOME/.local/share/paper-vault`
-> and `$HOME/.config/paper-vault` into the Docker containers. All data
-> persists across restarts.
-
-### 3.3 Two-terminal workflow (alternative for Electron main process work)
-
-`npm run dev:electron` starts everything with a single command. However, when
-iterating on the Electron main process (`electron/main.ts`) itself, you may
-prefer a separate terminal to avoid restarting Electron on every change:
-
-```bash
-# Terminal 1: Start Vite dev server
-cd frontend && npm run dev
-
-# Terminal 2 (after Vite is ready): Start Electron
-npm run dev:electron
-```
-
-In this mode, Electron detects an already-running Vite instance on the default
-port (5173) but dynamically allocates a different one. If you need a specific
-port, set `DEV_PORT` before starting:
-
-```bash
-# Terminal 1: Vite on port 5173
-cd frontend && npx vite --port 5173
-
-# Terminal 2: Electron (uses its own auto-started Vite if 5173 is taken)
-npm run dev:electron
-```
+> **Single-command dev:** `npm run start` uses Electron Forge to orchestrate
+> everything — no separate terminals needed.
 
 ---
 
 ## 4. Build Pipeline
 
-### Web build
-
-```bash
-npm run build:web
-```
-
-```
-npm run build:web
-  │
-  ├── frontend: tsc -b && vite build
-  │     └── Output: frontend/dist/
-  │         ├── index.html
-  │         └── assets/index-<hash>.{js,css}
-  │
-  └── E2E tests: Playwright against built dist
-        └── Spin up test backend → run tests → teardown
-```
-
 ### Electron build
 
 ```bash
-npm run build:electron
+npm run make
 ```
 
 ```
-npm run build:electron
+npm run make
   │
-  ├── Compile Electron TypeScript
-  │     tsc -p electron/tsconfig.json
-  │     └── Output: electron/dist/main.js
-  │
-  ├── Build frontend
-  │     cd frontend && npm run build
-  │     └── Output: frontend/dist/
-  │
-  ├── Package with electron-builder
-  │     └── Output: release/*.AppImage, *.deb, *.dmg, *.exe
-  │
-  └── E2E tests: Playwright against packaged AppImage
-        └── Extract AppImage → launch → run tests → teardown
+  └── electron-forge make
+        │
+        ├── Vite compiles main + preload (library builds)
+        ├── Vite builds renderer (frontend)
+        ├── Packages with electron-forge makers
+        │     └── Output: out/make/*.AppImage, *.deb, *.dmg, *.exe
+        │
+        └── E2E tests: Playwright against packaged app
 ```
-
-### Full build
-
-```bash
-npm run build
-```
-
-Runs `build:web` then `build:electron` sequentially. Each stage runs its own
-E2E tests.
 
 ---
 
 ## 5. TypeScript & Build Configuration
 
-### Electron TypeScript (`electron/tsconfig.json`)
+### Electron TypeScript (`electron/main.ts`)
 
-```json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "commonjs",
-    "moduleResolution": "node",
-    "strict": true,
-    "outDir": "dist",
-    "rootDir": ".",
-    "sourceMap": true,
-    "esModuleInterop": true
-  },
-  "include": ["main.ts", "preload.js"]
-}
-```
-
-| Setting | Rationale |
-|---|---|
-| `module: "commonjs"` | Electron's Node.js runs CommonJS |
-| `outDir: "dist"` | `electron/dist/` — consumed by electron-builder |
-| `rootDir: "."` | Compiles from `electron/` directory |
-| `include: ["main.ts"]` | Preload is plain JS; no tsc compilation needed |
+The main process TypeScript is compiled by **Electron Forge's Vite plugin**
+via `vite.main.config.ts`, which produces a CommonJS library bundle at
+`.vite/build/index.cjs`. No separate `tsconfig.json` is needed — the Vite
+plugin handles TypeScript compilation internally.
 
 ### Frontend TypeScript (`frontend/tsconfig.json`)
 
@@ -392,9 +256,6 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
-    watch: {
-      usePolling: true,
-    },
   },
 });
 ```
@@ -405,9 +266,7 @@ Key details:
   free port.
 - **Proxy**: Both `/api` and `/static` requests are forwarded to the Python
   backend. `VITE_API_URL` is set by Electron in dev mode.
-- **`host: true`**: Listens on all interfaces (required for Docker).
-- **`watch.usePolling`**: Needed for file change detection in Docker mounted
-  volumes.
+- **`host: true`**: Listens on all interfaces.
 
 ---
 
@@ -458,25 +317,7 @@ Key practices:
    automatically on a dynamic port. This provides a single-command dev
    experience.
 
-### 6.2 Dual-mode API URL resolution
-
-The frontend needs to know the backend URL in both modes:
-
-| Mode | API URL | How it's provided |
-|---|---|---|
-| **Electron dev** | `http://127.0.0.1:<dynamic-port>/api` | Passed via `--api-port=<port>` in `additionalArguments`, read in preload via `process.argv` |
-| **Electron prod** | Same pattern | Same mechanism |
-| **Web dev (Docker)** | `/api` (same origin) | Vite proxy in dev, nginx in prod |
-| **Web prod** | `/api` (same origin) | nginx reverse proxy |
-
-In the frontend, the API client (`api.ts`) checks `window.electronAPI.apiUrl`
-first, falling back to `/api`:
-
-```typescript
-const BASE_URL = window.electronAPI?.apiUrl || "/api";
-```
-
-### 6.3 Display scaling (Electron only)
+### 6.2 Display scaling (Electron only)
 
 HiDPI display scaling uses a two-phase detection strategy:
 
@@ -493,7 +334,7 @@ HiDPI display scaling uses a two-phase detection strategy:
 This pattern (derived from password-vault) handles the gap between Linux
 desktop environment scale factors and Chromium's internal DPR handling.
 
-### 6.4 Zoom persistence (frontend)
+### 6.3 Zoom persistence (frontend)
 
 ```typescript
 // Storage key (namespaced)
@@ -512,19 +353,13 @@ const saveZoom = useCallback((z: number) => {
 }, []);
 ```
 
-### 6.5 Port management
+### 6.4 Port management
 
-Both Electron and Web modes avoid port conflicts:
+The Electron mode avoids port conflicts by having both the Python backend
+and the Vite dev server use `findFreePort()` to dynamically allocate ports
+at startup. This guarantees no conflict with any other process.
 
-- **Electron mode**: Both the Python backend and the Vite dev server use
-  `findFreePort()` to dynamically allocate ports at startup. This guarantees
-  no conflict with any other process.
-- **Web mode**: Docker Compose maps container ports to host ports; if a port
-  is in use Docker will fail with a clear error. The frontend container uses
-  port 8000 (via nginx reverse proxy) and the backend container uses an
-  internal port.
-
-### 6.6 dev.js bootstrap (tsx)
+### 6.5 dev.js bootstrap (tsx)
 
 The `electron/dev.js` file is a minimal JavaScript bootstrap that enables
 TypeScript execution in Electron's main process without pre-compilation:
@@ -556,12 +391,12 @@ This approach:
 |---|---|---|---|---|
 | **Backend** | Python (uv, FastAPI) | `pass` CLI (system) | SQLite (in-process) | SQLite (in-process) |
 | **Frontend** | React | React | React + Ant Design | React + refine + Ant Design |
-| **Dev orchestrator** | Docker Compose (web) / tsx (Electron) | `concurrently` + `wait-on` | Electron Forge Vite plugin | Electron Forge Vite plugin |
-| **Main process** | Run via `tsx` (dev) / `tsc` (prod) | Compile via `tsc` | Build via Vite (Forge) | Build via Vite (Forge) |
+| **Dev orchestrator** | Electron Forge Vite plugin | `concurrently` + `wait-on` | Electron Forge Vite plugin | Electron Forge Vite plugin |
+| **Main process** | Build via Vite (Forge) | Compile via `tsc` | Build via Vite (Forge) | Build via Vite (Forge) |
 | **Preload** | Plain JS (hand-written) | Compile via `tsc` | Build via Vite (Forge) | Build via Vite (Forge) |
 | **Renderer HMR** | Vite | Vite | Vite | Vite |
-| **Web deployment** | Docker Compose | None | None | None |
-| **Packaging** | electron-builder | Manual (future) | Electron Forge | Electron Forge |
+| **Web deployment** | None | None | None | None |
+| **Packaging** | Electron Forge | Manual (future) | Electron Forge | Electron Forge |
 | **Testing** | Vitest + Playwright + pytest | None yet | Jest | Vitest + Playwright |
 | **IPC pattern** | REST API (HTTP) + minimal Electron IPC | Typed invoke/handle | Typed + whitelisted | Typed + event bus |
 
@@ -571,8 +406,9 @@ This approach:
 
 ### 8.1 Unified dev command with Vite + backend orchestration
 
-**Completed.** Electron now auto-starts the Vite dev server and Python backend
-on dynamic ports, providing a single-command dev experience (`npm run dev:electron`).
+**Completed.** Electron Forge now orchestrates the dev experience via
+`npm run start`, compiling main/preload and starting the renderer Vite dev
+server automatically.
 
 ---
 

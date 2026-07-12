@@ -1,6 +1,6 @@
 {
   "name": "paper-vault",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Paper Vault - Desktop Application",
   "homepage": "https://github.com/paper-vault/paper-vault",
@@ -9,32 +9,32 @@
     "name": "Linlin Yan",
     "email": "linlin.yan@bioinfo.app"
   },
-  "main": "electron/dev.js",
+  "main": ".vite/build/index.cjs",
   "scripts": {
     "setup": "npm install && uv sync",
     "postinstall": "npm --prefix frontend install",
+    "start": "electron-forge start",
+    "make": "electron-forge make",
+    "package": "electron-forge package",
     "check": "bash scripts/check.sh",
     "test": "uv run pytest",
-    "test:e2e": "playwright test --config=tests/e2e/playwright.config.ts",
-    "test:e2e:web": "playwright test --config=tests/e2e/playwright.config.ts tests/e2e/web",
-    "test:e2e:electron": "playwright test --config=tests/e2e/playwright.config.ts tests/e2e/electron",
-    "dev:electron": "electron .",
-    "dev:web": "bash scripts/dev-web.sh",
-    "dev:web:down": "docker compose down",
-    "start:electron": "node scripts/start-electron.js",
-    "start:web": "npm --prefix frontend run preview",
-    "build": "npm run build:web && npm run build:electron",
-    "build:web": "npm --prefix frontend run build && bash tests/e2e/scripts/test-web.sh",
-    "build:electron": "bash scripts/build-electron.sh && bash tests/e2e/scripts/test-electron.sh",
+    "test:e2e": "playwright test --config=tests/e2e/playwright.config.ts tests/e2e/electron",
     "install:icon": "bash scripts/install-icon.sh",
     "clean": "bash scripts/clean.sh"
   },
   "devDependencies": {
+    "@electron-forge/cli": "^7.11.2",
+    "@electron-forge/maker-deb": "^7.11.2",
+    "@electron-forge/maker-rpm": "^7.11.2",
+    "@electron-forge/maker-squirrel": "^7.11.2",
+    "@electron-forge/maker-zip": "^7.11.2",
+    "@electron-forge/plugin-vite": "^7.11.2",
     "@playwright/test": "^1.52.0",
+    "@types/node": "^22.0.0",
+    "@vitejs/plugin-react": "^5.1.0",
     "electron": "^33.0.0",
-    "electron-builder": "^26.8.1",
     "tsx": "^4.19.0",
     "typescript": "^5.8.3",
-    "@types/node": "^22.0.0"
+    "vite": "^6.4.2"
   }
 }
