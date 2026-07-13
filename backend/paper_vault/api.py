@@ -1954,7 +1954,7 @@ def inbox_fetch_progress(task_id: str):
         return JSONResponse({"error": "Task not found"}, status_code=404)
     return {
         "status": task["status"],
-        "logs": task["logs"][-200:],  # last 200 lines
+        "logs": task["logs"],
         "total_articles": task["total_articles"],
         "matched": task["matched"],
         "skipped_files": task["skipped_files"],
