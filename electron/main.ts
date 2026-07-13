@@ -225,7 +225,10 @@ function resolvePythonCmd(): PythonCmd {
 }
 
 async function startPythonBackend(): Promise<void> {
-  apiPort = await findFreePort();
+  // In dev mode use the conventional port 8000 so the Vite proxy
+  // target (default: http://localhost:8000) matches the backend.
+  // In production (packaged) find a random free port.
+  apiPort = isPackaged ? await findFreePort() : 8000;
   console.log(`[electron] Using port ${apiPort} for Python backend`);
 
   return new Promise<void>((resolve, reject) => {
@@ -455,9 +458,8 @@ function createWindow(scaleFactor: number): void {
     mainWindow.loadURL(`${devUrl}${hash}`);
   }
 
-  if (process.env.NODE_ENV === "development") {
-    mainWindow.webContents.openDevTools();
-  }
+  // DevTools can be opened manually via the Electron menu or F12.
+  // Intentionally not auto-opening here to avoid focus-stealing on startup.
 
   mainWindow.on("close", async (e) => {
     if (!isQuitting) {
