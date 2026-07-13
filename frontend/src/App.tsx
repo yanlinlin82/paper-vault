@@ -1191,6 +1191,13 @@ export default function App() {
       const target = e.target as HTMLElement;
       const inInput = target?.closest?.("input, textarea, [contenteditable]");
 
+      // Escape blurs the active input/textarea so the user can then use
+      // single-key shortcuts (e.g. ? for help) without interference.
+      if (e.key === "Escape" && inInput) {
+        (target as HTMLElement).blur();
+        return;
+      }
+
       // Ctrl+ shortcuts
       if (ctrl) {
         if (e.key === "w") {
@@ -1255,15 +1262,15 @@ export default function App() {
         return;
       }
 
-      // ? opens keyboard shortcuts help (works even in inputs)
+      // Non-Ctrl shortcuts: skip when editing in an input/textarea
+      if (inInput) return;
+
+      // ? opens keyboard shortcuts help (only when not editing in an input)
       if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setShowShortcutsHelp(true);
         return;
       }
-
-      // Non-Ctrl shortcuts
-      if (inInput) return;
 
       // Handle g+n / g+p style leader key sequences
       if (pendingAppGKeyRef.current) {
@@ -1295,6 +1302,19 @@ export default function App() {
           e.preventDefault();
           handleViewChange("library");
           setFilterPreset("recent_read");
+          return;
+        }
+        if (e.key === "e") {
+          e.preventDefault();
+          // Focus the notes textarea (if present) and request the
+          // PaperDetail to switch to the Notes sidebar tab.
+          const textarea = document.getElementById(
+            "notes-editor-textarea",
+          ) as HTMLTextAreaElement | null;
+          if (textarea) {
+            textarea.focus();
+          }
+          window.dispatchEvent(new CustomEvent("focus-notes"));
           return;
         }
         if (e.key === "c") {

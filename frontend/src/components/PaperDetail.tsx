@@ -157,8 +157,7 @@ export default function PaperDetail({
       fetchAiData(paper.key)
         .then((data) => {
           const t = data.translate as
-            | { result: { title: string; abstract: string } }
-            | undefined;
+            { result: { title: string; abstract: string } } | undefined;
           if (t?.result) {
             setTransData(t.result);
           }
@@ -199,6 +198,15 @@ export default function PaperDetail({
     const bf = getBodyFile(paper?.files);
     setActiveLeftFile(bf?.name ?? null);
   }, [paper?.key, initialSidebarTab]);
+
+  // Listen for the focus-notes custom event (dispatched by App keyboard shortcut)
+  useEffect(() => {
+    const handler = () => {
+      setSidebarTab("notes");
+    };
+    window.addEventListener("focus-notes", handler);
+    return () => window.removeEventListener("focus-notes", handler);
+  }, []);
 
   // Load available labels and init pending state when popover opens
   useEffect(() => {
@@ -1565,6 +1573,7 @@ export default function PaperDetail({
         />
       ) : (
         <textarea
+          id="notes-editor-textarea"
           className="notes-editor"
           value={notesContent}
           onChange={(e) => {
