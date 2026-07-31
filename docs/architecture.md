@@ -48,7 +48,6 @@ paper-vault/
 │   ├── explore-zotero.py
 │   ├── generate-icon.py      # App icon generation
 │   ├── import-zotero.py
-│   ├── import_paper_tracker.py
 │   ├── install-icon.sh
 │   └── merge-duplicate-labels.py
 ├── assets/                   # App icons (.svg, .png, .desktop)
@@ -465,7 +464,7 @@ Makers handle platform-specific distributables: Squirrel (Windows), ZIP (macOS),
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `PAPER_VAULT_DATA_DIR` | Data directory path | `data/` |
+| `PAPER_VAULT_DATA_DIR` | Data directory path | `~/.local/share/paper-vault` (XDG data home) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
 | `DEV_PORT` | Frontend dev server port | `9000` (Electron) |

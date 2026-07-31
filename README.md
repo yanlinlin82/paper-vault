@@ -40,7 +40,7 @@ npm install
 npm run start
 ```
 
-The Electron app auto-starts the Python backend and opens a native window. Data directory defaults to `data/`; override with `PAPER_VAULT_DATA_DIR`.
+The Electron app auto-starts the Python backend and opens a native window. Data directory defaults to `~/.local/share/paper-vault` (XDG data home); override with `PAPER_VAULT_DATA_DIR`.
 
 To create a distributable package:
 
@@ -54,7 +54,7 @@ Environment variables:
 
 | Variable | Description |
 |----------|-------------|
-| `PAPER_VAULT_DATA_DIR` | Data directory (default: `data/`) |
+| `PAPER_VAULT_DATA_DIR` | Data directory (default: `~/.local/share/paper-vault`) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path |
 | `DEV_PORT` | Frontend dev server port (Electron) |
 

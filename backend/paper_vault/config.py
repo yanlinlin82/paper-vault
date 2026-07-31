@@ -17,12 +17,6 @@ class DeepSeekConfig:
     model: str = "deepseek-v4-flash"  # model name, configurable via deepseek.model
 
 
-@dataclass(slots=True)
-class Settings:
-    data_dir: Path
-    config_path: Path
-
-
 def _default_config_paths() -> list[Path]:
     """Return config file locations in priority order.
 
@@ -37,12 +31,6 @@ def _default_config_paths() -> list[Path]:
         Path("config.json").resolve(),
         Path.home() / ".config" / "paper-vault" / "config.json",
     ]
-
-
-def get_settings() -> Settings:
-    data_dir = Path(os.getenv("PAPER_VAULT_DATA_DIR", "data"))
-    config_path = _default_config_paths()[0]
-    return Settings(data_dir=data_dir, config_path=config_path)
 
 
 def find_config_file() -> Path | None:
