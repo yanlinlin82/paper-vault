@@ -44,7 +44,7 @@ dev = [
 
 [tool.pytest.ini_options]
 addopts = "-q"
-testpaths = ["backend/tests", "tests/e2e"]
+testpaths = ["backend/tests"]
 
 [tool.ruff]
 line-length = 100

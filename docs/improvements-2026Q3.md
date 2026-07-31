@@ -2,7 +2,7 @@
 
 > **日期**：2026-07-31
 > **来源**：代码讲解过程中发现的问题与确认项
-> **状态**：待修改（计划，未实施）
+> **状态**：第 1、2 节已修复（2026-07-31），待验证实际运行
 
 ---
 
@@ -30,14 +30,16 @@
 
 ### 修改计划
 
-1. `config.py`：删除 `get_settings()`（死代码），或将默认值对齐 XDG（`~/.local/share/paper-vault`）；同步评估 `Settings` dataclass 是否还需要。
-2. `scripts/import_paper_tracker.py`：改用与 `import-zotero.py` 一致的 XDG 默认值解析；或标注为一次性 legacy 脚本。
-3. 更新 `README.md` 与 `docs/architecture.md` §7.1 的默认值描述。
-4. 验证：确认无任何代码路径再创建项目根目录 `data/`（`.gitignore` 已有 `/data*/`，删除 `data/` 安全）。
+1. `config.py`：删除 `get_settings()`（死代码）—— ✅ 已删除（连同无调用方的 `Settings` dataclass）。
+2. ~~`scripts/import_paper_tracker.py`：改用与 `import-zotero.py` 一致的 XDG 默认值解析（含个人硬编码路径的一次性 legacy 脚本）~~ —— ✅ 已删除（2026-07-31，无代码引用）。
+3. 更新 `README.md` 与 `docs/architecture.md` §7.1 的默认值描述 —— ✅ 已更新。
+4. 验证：确认无任何代码路径再创建项目根目录 `data/` —— ✅ 已确认（`get_settings` 删除、脚本改为 XDG 默认；后端 428 个测试通过，ruff 通过）。
 
 ### 附：测试隔离风险（预防性）
 
-`backend/tests/` 无 `conftest.py`，而 `api.py` 的 `DATA_DIR` 在模块导入时求值。当前所有 `TestClient` 测试都 mock 了 `get_repo`，未触碰真实目录；但未来新增未 mock 的测试会写入真实 XDG 数据目录。建议在 `backend/tests/conftest.py` 中统一设置 `PAPER_VAULT_DATA_DIR` 指向临时目录。
+`backend/tests/` 无 `conftest.py`，而 `api.py` 的 `DATA_DIR` 在模块导入时求值。当前所有 `TestClient` 测试都 mock 了 `get_repo`，未触碰真实目录；但未来新增未 mock 的测试会写入真实 XDG 数据目录。
+
+✅ 已新增 `backend/tests/conftest.py`：在导入 `paper_vault.api` 前设置 `PAPER_VAULT_DATA_DIR` 指向临时目录，作为兑底保护。
 
 ---
 
@@ -57,6 +59,8 @@
 ### 修改计划
 
 将 `testpaths` 改为仅 `["backend/tests"]`；E2E 由 `playwright.config.ts` / `scripts/test-electron.sh` 单独驱动，并在文档（如 `test-coverage.md`）中写明两者各自的运行方式。
+
+✅ `pyproject.toml` `testpaths` 已改为 `["backend/tests"]`（E2E 运行方式在 `test-coverage.md` 已有说明）。
 
 ---
 
