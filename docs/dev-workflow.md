@@ -99,7 +99,7 @@ Browser / Electron Renderer
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Node.js | 18+ | Frontend build, Electron |
+| Node.js | 22.12+ (LTS recommended) | Frontend build, Electron (electron 43 requires >= 22.12) |
 | npm | 10+ | Frontend package manager |
 | Python | 3.12+ | Backend runtime |
 | uv | 0.5+ | Python package manager (by Astral) |
