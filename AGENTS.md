@@ -7,6 +7,7 @@
 
 - Before reading source files to understand the codebase, check `docs/` first. The `docs/overview.md` and `docs/architecture.md` files contain the project's high-level structure and design decisions.
 - Write documentation under `docs/` using the existing conventions in that directory.
+- **选择性加载**：`docs/dev-workflow.md` 第 2 节含开发环境安装/排障细节，仅在遇到依赖安装问题（如 `npm start` 报 `Electron failed to install correctly`、node_modules 异常）时阅读该节，平时不加载。
 
 ## Safety
 

@@ -135,6 +135,35 @@ cd frontend && npx tsc --noEmit && cd ..
 npx tsc -p electron/tsconfig.json --noEmit
 ```
 
+### Troubleshooting: Electron binary install failure
+
+**症状**：`npm start` 报 `Electron failed to install correctly, please delete node_modules/electron and try installing again`。
+
+**原因**：`npm install` 时 electron 的 postinstall 脚本需要从 GitHub releases 下载二进制，国内网络常失败/中断（`node_modules/electron/dist/` 不完整、`path.txt` 缺失）。
+
+**修复**：
+
+1. 用国内镜像重装：
+
+```bash
+rm -rf node_modules/electron
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install
+```
+
+2. 若镜像下载成功但解压异常（`dist/` 只有空 `locales/` 等残缺内容、无 `path.txt`），验证缓存 zip 后手动解压：
+
+```bash
+# 版本以 node_modules/electron/package.json 的 version 为准，例：33.4.11
+unzip -t ~/.cache/electron/electron-v<版本>-linux-x64.zip   # 校验完整
+cd node_modules/electron
+rm -rf dist
+unzip -q ~/.cache/electron/electron-v<版本>-linux-x64.zip -d dist
+printf 'electron' > path.txt   # linux 平台路径；win32 为 electron.exe
+./dist/electron --version      # 验证
+```
+
+（2026-08-01 实测：镜像下载成功，但 `@electron/get` 的 extract-zip 步骤静默失败，手动解压是可靠兜底。）
+
 ---
 
 ## 3. Development Workflow
