@@ -10,5 +10,10 @@ export default defineConfig({
     css: true,
     pool: "forks",
     singleFork: false,
+    // Node >= 25 defines an experimental `localStorage` getter on globalThis
+    // (returns undefined without --localstorage-file). vitest's jsdom environment
+    // then skips copying the real jsdom storage, so tests see `undefined`.
+    // Disabling the experimental web storage restores jsdom's localStorage.
+    execArgv: ["--no-experimental-webstorage"],
   },
 });
