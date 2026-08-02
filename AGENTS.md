@@ -5,7 +5,7 @@
 
 ## Context Management
 
-- Before reading source files to understand the codebase, check `docs/` first. The `docs/overview.md` and `docs/architecture.md` files contain the project's high-level structure and design decisions.
+- Before reading source files to understand the codebase, check `docs/` first. `docs/architecture.md` contains the project's high-level structure and design decisions; `docs/dev-workflow.md` covers the development environment and workflow.
 - Write documentation under `docs/` using the existing conventions in that directory.
 - **选择性加载**：`docs/dev-workflow.md` 第 2 节含开发环境安装/排障细节，仅在遇到依赖安装问题（如 `npm start` 报 `Electron failed to install correctly`、node_modules 异常）时阅读该节，平时不加载。
 
@@ -19,18 +19,18 @@
 These rules are derived from the 2026 Q2 code review and must be followed for all data-modifying code:
 
 1. **Index consistency**: Any operation that removes or moves paper data (trash, permanent delete, label removal) MUST update the SQLite FTS5 index (`db_index.delete()` or `db_index.upsert()`). The index must always reflect the filesystem state. Tests must verify this.
-2. **Pre-operation backup for destructive API endpoints**: Before `empty_trash()`, `delete_paper_permanently()`, or any batch-delete operation, consider whether a timestamped tar.gz snapshot of the affected data should be created. The CLI already has `_auto_backup()` — the API should offer equivalent protection.
+2. **Pre-operation backup for destructive API endpoints**: Before `empty_trash()`, `delete_paper_permanently()`, or any batch-delete operation, consider whether a timestamped snapshot of the affected data should be created. The CLI (with its `_auto_backup()`) was removed in 2026 — `scripts/backup.sh` (7z archive) is now the only backup mechanism, so the API should offer its own protection.
 3. **Never ignore `_save_meta()` return value**: If meta.json write fails (disk full, permissions), the caller must handle it — at minimum log a warning, and consider whether the primary operation (save_entry, set_star) should be rolled back.
-4. **Concurrent write awareness**: `labels.json` and per-paper `files.json` are read-then-written without locking. When adding new shared-state files or modifying existing ones, be aware that concurrent API requests or CLI+API coexistence can lose writes. Consider advisory file locking for critical shared state.
+4. **Concurrent write awareness**: `labels.json` and per-paper `files.json` are read-then-written without locking. When adding new shared-state files or modifying existing ones, be aware that concurrent API requests or multiple processes (e.g. two app instances) can lose writes. Consider advisory file locking for critical shared state.
 5. **Filesystem safety**: `shutil.rmtree()` must only be called on paths under the data/trash directory after validation. Never construct rmtree targets from unsanitized user input.
 
 ## Code Quality
 
 ### Module size limits
 
-- `api.py` is ~1800 lines and should be decomposed. New endpoints should be added to existing service modules (`lookup.py`, `inbox_store.py`, etc.) or new service modules, not to `api.py`.
-- `db_index.py` is 1042 lines. Consider extracting `RebuildProgress` into its own module if it grows further.
-- `electron/main.ts` is 570 lines. Extract Python process management and Vite process management into separate modules before adding more logic.
+- `api.py` is ~2000 lines and should be decomposed. New endpoints should be added to existing service modules (`lookup.py`, `inbox_store.py`, etc.) or new service modules, not to `api.py`.
+- `db_index.py` is 1047 lines. Consider extracting `RebuildProgress` into its own module if it grows further.
+- `electron/main.ts` is 618 lines. Extract Python process management and Vite process management into separate modules before adding more logic.
 
 ### Deduplication
 

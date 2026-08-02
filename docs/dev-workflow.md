@@ -11,85 +11,19 @@
 
 ## 1. Architecture Overview
 
-Paper Vault is a **hybrid desktop + web application** with a Python backend,
-a TypeScript/React frontend, and an optional Electron desktop shell.
+Paper Vault is a **desktop application**: a Python FastAPI backend plus a
+TypeScript/React frontend wrapped in an Electron shell. There is no standalone
+web deployment (the CLI and Docker/web mode were removed).
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                        Deployment Mode                           │
-│                                                                  │
-│  ┌─ Electron Mode ──────────────────────────────────────────┐   │
-│  │  ┌──────────────────┐    ┌────────────────────────────┐  │   │
-│  │  │  Electron Shell   │    │  Python Backend               │  │   │
-│  │  │  (Node.js)        │    │  (uvicorn, dynamic port)     │  │   │
-│  │  │                    │    │                              │  │   │
-│  │  │  electron/main.ts  │    │  paper_vault/               │  │   │
-│  │  │  ├── Spawn backend │───►│  ├── api.py (REST API)     │  │   │
-│  │  │  ├── Start Vite    │    │  ├── library.py            │  │   │
-│  │  │  ├── Create window │    │  ├── search.py             │  │   │
-│  │  │  └── IPC bridge    │    │  └── ... (22 modules)      │  │   │
-│  │  └──────────────────┘    └────────────────────────────┘  │   │
-│  │                           ┌────────────────────────────┐  │   │
-│  │                           │  Frontend (React + Vite)    │  │   │
-│  │                           │  http://127.0.0.1:<dyn>     │  │   │
-│  │                           └────────────────────────────┘  │   │
-│  └──────────────────────────────────────────────────────────┘   │
-│                                                                  │
-│  ┌─ Web Mode ───────────────────────────────────────────────┐   │
-│  │  ┌──────────────────┐    ┌────────────────────────────┐  │   │
-│  │  │  Browser          │    │  Docker Compose            │  │   │
-│  │  │                    │    │                            │  │   │
-│  │  │  http://localhost  │───►│  ├── backend (Python)     │  │   │
-│  │  │  :8000             │    │  │   port 8000            │  │   │
-│  │  │                    │    │  ├── frontend (Vite)      │  │   │
-│  │  │                    │    │  │   port 5173            │  │   │
-│  │  │                    │    │  └── nginx (reverse proxy)│  │   │
-│  │  │                    │    │       port 80 → backend   │  │   │
-│  │  └──────────────────┘    └────────────────────────────┘  │   │
-│  └──────────────────────────────────────────────────────────┘   │
-└──────────────────────────────────────────────────────────────────┘
-```
+The full architecture — data model, backend modules, REST API, frontend
+component tree, Electron startup flow, and security model (context isolation,
+CSP) — is documented in [`architecture.md`](architecture.md). This document
+focuses on the development workflow.
 
-### Process roles
-
-| Component | Technology | Role |
-|---|---|---|
-| **Backend** | Python (uv, FastAPI) | REST API: paper CRUD, search, file management, Zotero import |
-| **Vite dev server** | Vite (auto-started by Electron) | Frontend dev server with HMR, dynamic port |
-| **Frontend** | React + TypeScript | SPA: paper list, detail, PDF viewer, AI panel |
-| **Electron shell** | Node.js + TypeScript | Desktop wrapper: window management, spawns backend, dev bootstrap |
-| **Preload** | JavaScript (plain) | Context bridge: exposes backend API URL to renderer |
-
-### Communication pattern
-
-```
-Browser / Electron Renderer
-         │
-         │  GET /api/papers, POST /api/search, ...
-         ▼
-  Python Backend (FastAPI on dynamic port)
-         │
-         ▼
-  Filesystem (~/.local/share/paper-vault/data/papers/)
-```
-
-- **All communication is HTTP REST** — there is no Electron IPC for data access.
-  The frontend calls the Python backend's REST API directly, whether running in
-  a browser or inside an Electron window.
-- **Electron IPC** is only used for:
-  - Passing the backend API URL to the renderer (via preload `window.electronAPI.apiUrl`)
-  - File system operations: `showItemInFolder`, `openFile`, `openFileDialog`
-- **Electron preload** exposes the `electronAPI` object with the backend URL
-  and platform info.
-
-### Security model (Electron mode)
-
-| Setting | Value |
-|---|---|
-| `contextIsolation` | `true` |
-| `nodeIntegration` | `false` |
-| `sandbox` | `false` (required for preload to access Node.js APIs) |
-| CSP | `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:*; frame-src 'self' http://127.0.0.1:*; child-src 'self' http://127.0.0.1:*` |
+One dev-relevant fact worth restating: the renderer never talks to the backend
+via Electron IPC — it uses plain HTTP against `window.electronAPI.apiUrl` (or
+`/api` through the Vite proxy); IPC is limited to file dialogs, app lifecycle,
+and UI-state persistence.
 
 ---
 
@@ -103,8 +37,7 @@ Browser / Electron Renderer
 | npm | 10+ | Frontend package manager |
 | Python | 3.12+ | Backend runtime |
 | uv | 0.5+ | Python package manager (by Astral) |
-| Docker | 24+ | Web mode container orchestration |
-| `lsof` | system | Port detection (dev cleanup) |
+| `7z` | system | Data backup (`scripts/backup.sh`) |
 
 ### Installation
 
@@ -131,9 +64,11 @@ uv run python -c "from paper_vault import api; print('OK')"
 # Check frontend compilation
 cd frontend && npx tsc --noEmit && cd ..
 
-# Check Electron TypeScript compilation
-npx tsc -p electron/tsconfig.json --noEmit
+# Full check (ruff + tsc + vitest)
+npm run check
 ```
+
+(Electron main/preload have no tsconfig — they are compiled by the Vite plugin during `npm run start`/`make`.)
 
 ### Troubleshooting: Electron binary install failure
 
@@ -153,7 +88,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install
 2. 若镜像下载成功但解压异常（`dist/` 只有空 `locales/` 等残缺内容、无 `path.txt`），验证缓存 zip 后手动解压：
 
 ```bash
-# 版本以 node_modules/electron/package.json 的 version 为准，例：33.4.11
+# 版本以 node_modules/electron/package.json 的 version 为准，例：43.x.x
 unzip -t ~/.cache/electron/electron-v<版本>-linux-x64.zip   # 校验完整
 cd node_modules/electron
 rm -rf dist
@@ -184,18 +119,18 @@ npm run start
   └── electron-forge start
         │
         ├── Vite compiles main + preload (library builds)
-        ├── Vite starts renderer dev server (dynamic port)
+        ├── Vite starts renderer dev server
         ├── Sets VITE_DEV_SERVER_URL env var
         └── Launches Electron with compiled main
               │
               └── [main.ts] app.whenReady()
-                    ├── findFreePort() ──► Free TCP port for Python backend
+                    ├── Backend port: fixed 8000 in dev (packaged: findFreePort())
                     ├── startPythonBackend()
                     │     └── Spawn Python backend (uvicorn) with --reload
                     │
                     └── createWindow()
                           └── Dev: load VITE_DEV_SERVER_URL
-                                └── Frontend proxies /api to Python backend
+                                └── Frontend proxies /api + /static to http://localhost:8000
 ```
 
 #### Hot-reload behavior
@@ -209,6 +144,32 @@ npm run start
 
 > **Single-command dev:** `npm run start` uses Electron Forge to orchestrate
 > everything — no separate terminals needed.
+
+### 3.2 Application icon and GNOME integration
+
+The app icon lives in `assets/` as an SVG source (`icon.svg`) plus generated
+PNGs (`icon.png`, `icon-512.png`); the Electron `BrowserWindow` picks up the
+PNG automatically (see `electron/main.ts`).
+
+Regenerate the PNGs after changing the SVG:
+
+```bash
+uv run scripts/generate-icon.py
+```
+
+Requires `cairosvg`, `librsvg` (`rsvg-convert`), or `inkscape`.
+
+For the icon to appear in the GNOME dock and Alt+Tab switcher:
+
+```bash
+npm run install:icon   # runs scripts/install-icon.sh
+```
+
+This writes `~/.local/share/applications/paper-vault.desktop` with `Exec`
+pointing at `electron/electron-wrapper.sh` (which prefers the latest AppImage
+in `release/`, falling back to `npx electron .`). The
+`StartupWMClass=paper-vault` field must match `app.setName("paper-vault")`
+in `electron/main.ts`.
 
 ---
 
@@ -227,11 +188,12 @@ npm run make
         │
         ├── Vite compiles main + preload (library builds)
         ├── Vite builds renderer (frontend)
-        ├── Packages with electron-forge makers
-        │     └── Output: out/make/*.AppImage, *.deb, *.dmg, *.exe
-        │
-        └── E2E tests: Playwright against packaged app
+        └── Packages with electron-forge makers
+              └── Output: out/make/*.deb, *.rpm (Linux), *.zip (macOS), Squirrel .exe (Windows)
 ```
+
+(`npm run make` does not run the E2E suite; E2E is triggered separately via
+`tests/e2e/scripts/test-electron.sh` against an existing AppImage in `release/`.)
 
 ---
 
@@ -290,11 +252,14 @@ export default defineConfig({
 ```
 
 Key details:
+- This config is used for **standalone frontend development** (`cd frontend`);
+  the Electron flow instead uses the root `vite.renderer.config.ts`, which
+  hard-codes the renderer proxy to `http://localhost:8000` (matching the fixed
+  dev backend port) and builds to `.vite/renderer` with `base: "./"`.
 - **Dynamic port**: Read from `VITE_PORT` or `DEV_PORT` env var, defaulting to
-  `5173`. Electron dev mode always sets `DEV_PORT` to a dynamically allocated
-  free port.
+  `5173` (standalone mode only).
 - **Proxy**: Both `/api` and `/static` requests are forwarded to the Python
-  backend. `VITE_API_URL` is set by Electron in dev mode.
+  backend. `VITE_API_URL` defaults to `http://localhost:8000`.
 - **`host: true`**: Listens on all interfaces.
 
 ---
@@ -308,43 +273,35 @@ backend:
 
 ```
 app.whenReady()
-  ├── findFreePort() ──────────── Find a free TCP port (Python backend)
-  ├── startPythonBackend()
-  │     ├── Resolve Python command:
-  │     │     ├── .venv/bin/python3 -m uvicorn  (preferred)
-  │     │     └── uv run --extra server python -m uvicorn  (fallback)
-  │     ├── Add --reload --reload-dir <backend> in dev mode
-  │     ├── Spawn subprocess on the free port
-  │     ├── Forward stdout/stderr to console
-  │     └── Wait for HTTP 200 on /api/config before proceeding
-  │
-  ├── findFreePort() ──────────── Find a free TCP port (Vite dev server)
-  ├── startVite()
-  │     ├── Set VITE_API_URL=http://127.0.0.1:<api-port>
-  │     ├── Set DEV_PORT=<vite-port>
-  │     ├── Spawn: npx vite --port <vite-port>
-  │     └── Wait for HTTP 200 on http://127.0.0.1:<vite-port>
-  │
-  ├── createWindow()
-  │     ├── Pass --api-port and --scale-factor to renderer
-  │     └── Load http://127.0.0.1:<vite-port> (dev) or file:// (prod)
-  │
-  └── app.on("before-quit")
-        └── Kill both Python and Vite subprocesses
+  ├── Resolve Python command:
+  │     ├── .venv/bin/python3 -m uvicorn  (preferred)
+  │     └── uv run --extra server python -m uvicorn  (fallback)
+  ├── Determine port: 8000 in dev / findFreePort() when packaged
+  ├── Add --reload --reload-dir <backend> in dev mode
+  ├── Spawn subprocess (cwd = project root, env + PAPER_VAULT_DATA_DIR etc.)
+  ├── Forward stdout/stderr to console
+  └── Wait until ready: "Uvicorn running on" log line or GET /api/config → 200
+
+createWindow()
+  ├── Pass --api-port and --scale-factor to renderer (via additionalArguments)
+  └── Load VITE_DEV_SERVER_URL (dev) or file:// (prod)
+
+app.on("before-quit") / "window-all-closed"
+  └── Kill the Python subprocess
 ```
 
 Key practices:
 
-1. **`findFreePort()`** — Use Node.js `net.createServer()` to find an available
-   port at runtime. Never hardcode the backend or Vite port.
-2. **Health check** — After spawning the backend, poll `http://127.0.0.1:{port}/api/config`
-   (a real endpoint, not a synthetic `/health`) until it responds. This prevents
-   the window from loading before the API is ready.
-3. **Clean shutdown** — The `before-quit` and `window-all-closed` handlers kill
-   both child processes. On macOS, also handle the `activate` event.
-4. **Vite auto-start** — In dev mode (`!isPackaged`), Electron starts Vite
-   automatically on a dynamic port. This provides a single-command dev
-   experience.
+1. **Backend port** — dev uses the fixed port 8000 so the Vite proxy target
+   (`http://localhost:8000`) always matches; packaged builds pick a random
+   free port at runtime via `findFreePort()`.
+2. **Health check** — after spawning the backend, wait for the "Uvicorn running
+   on" log line or poll `http://127.0.0.1:{port}/api/config` until it responds.
+   This prevents the window from loading before the API is ready.
+3. **Clean shutdown** — the `before-quit` and `window-all-closed` handlers kill
+   the Python child process. On macOS, also handle the `activate` event.
+4. **Vite dev server** — started by Electron Forge, not by `main.ts`; the
+   backend port therefore never needs to be forwarded to Vite in dev.
 
 ### 6.2 Display scaling (Electron only)
 
@@ -384,96 +341,17 @@ const saveZoom = useCallback((z: number) => {
 
 ### 6.4 Port management
 
-The Electron mode avoids port conflicts by having both the Python backend
-and the Vite dev server use `findFreePort()` to dynamically allocate ports
-at startup. This guarantees no conflict with any other process.
-
-### 6.5 dev.js bootstrap (tsx)
-
-The `electron/dev.js` file is a minimal JavaScript bootstrap that enables
-TypeScript execution in Electron's main process without pre-compilation:
-
-```javascript
-const { app } = require("electron");
-const path = require("path");
-
-const distMain = path.join(__dirname, "dist", "main.js");
-
-if (app.isPackaged || process.env.NODE_ENV === "production") {
-  require(distMain);         // Production: use pre-compiled JS
-} else {
-  require("tsx/cjs");        // Dev: register TypeScript loader
-  require("./main.ts");      // Dev: load TypeScript source directly
-}
-```
-
-This approach:
-- Eliminates the `tsc` compilation step in dev mode
-- Provides near-instant startup in dev
-- Falls back to compiled JS in production (no `tsx` dependency)
+In dev, the Python backend always uses the **fixed port 8000** so the Vite
+renderer proxy (`vite.renderer.config.ts`) can hard-code its target. In
+packaged builds, `findFreePort()` (Node `net.createServer` on port 0)
+allocates a random free port for the backend at startup, guaranteeing no
+conflict with other processes; the port is handed to the renderer via the
+`--api-port` argument.
 
 ---
 
-## 7. Comparison with Reference Projects
+## 7. Future Work
 
-| Aspect | paper-vault | password-vault | WH-License-Manager | WH-WRP-Suite |
-|---|---|---|---|---|
-| **Backend** | Python (uv, FastAPI) | `pass` CLI (system) | SQLite (in-process) | SQLite (in-process) |
-| **Frontend** | React | React | React + Ant Design | React + refine + Ant Design |
-| **Dev orchestrator** | Electron Forge Vite plugin | `concurrently` + `wait-on` | Electron Forge Vite plugin | Electron Forge Vite plugin |
-| **Main process** | Build via Vite (Forge) | Compile via `tsc` | Build via Vite (Forge) | Build via Vite (Forge) |
-| **Preload** | Plain JS (hand-written) | Compile via `tsc` | Build via Vite (Forge) | Build via Vite (Forge) |
-| **Renderer HMR** | Vite | Vite | Vite | Vite |
-| **Web deployment** | None | None | None | None |
-| **Packaging** | Electron Forge | Manual (future) | Electron Forge | Electron Forge |
-| **Testing** | Vitest + Playwright + pytest | None yet | Jest | Vitest + Playwright |
-| **IPC pattern** | REST API (HTTP) + minimal Electron IPC | Typed invoke/handle | Typed + whitelisted | Typed + event bus |
-
----
-
-## 8. Future Improvements
-
-### 8.1 Unified dev command with Vite + backend orchestration
-
-**Completed.** Electron Forge now orchestrates the dev experience via
-`npm run start`, compiling main/preload and starting the renderer Vite dev
-server automatically.
-
----
-
-See [Section 3.1](#31-electron-mode) for the current startup flow. The startup
-sequence is:
-
-1. Find a free port for the Python backend
-2. Spawn Python backend with `--reload` on that port
-3. Wait for Python health check (`/api/config`)
-4. Find a free port for the Vite dev server
-5. Spawn Vite dev server on that port with `DEV_PORT` and `VITE_API_URL`
-6. Wait for Vite to be ready
-7. Launch Electron window loading from Vite
-
-This matches WH-License-Manager's `npm start` experience.
-
-### 8.2 Migrate preload to TypeScript
-
-The preload (`electron/preload.js`) is currently hand-written JavaScript.
-Migrating it to TypeScript would:
-
-- Enable type-checking and IDE support
-- Allow shared type definitions between main and preload
-- Align with the Three Vite Configs pattern used by the WeHelp projects
-
-### 8.3 Auto-restart for Python backend in Electron dev
-
-**Completed.** The `--reload --reload-dir backend/paper_vault` flags are
-added automatically in dev mode (`!isPackaged`).
-
-### 8.4 Testing strategy
-
-| Test type | Tool | What to test |
-|---|---|---|
-| Unit (Python) | pytest | API endpoints, library logic, search |
-| Unit (frontend) | Vitest | React components, API client, zoom persistence |
-| Integ (Electron) | Playwright | Window creation, IPC bridge, backend lifecycle |
-| E2E (web) | Playwright | Full browser flow: search, open paper, edit |
-| E2E (Electron) | Playwright | Full desktop flow: same as web + Electron features |
+- **Preload to TypeScript** (optional): `electron/preload.js` is hand-written
+  JavaScript; migrating to TypeScript would enable type-checking and shared
+  types between main and preload.

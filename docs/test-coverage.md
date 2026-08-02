@@ -9,10 +9,9 @@
 
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
-| Python backend | pytest | 19 | 428 | 2026-06-30 |
-| Frontend unit | vitest | 24 | 291 | 2026-06-27 |
-| E2E (web) | Playwright | 1 | 6 | Stable |
-| E2E (electron) | Playwright | 1 | 4 | Stable |
+| Python backend | pytest | 17 | 406 | 2026-08-02 |
+| Frontend unit | vitest | 19 | 248 | 2026-08-02 |
+| E2E (electron) | Playwright | 1 | 5 | 2026-08-02 |
 
 ---
 
@@ -39,11 +38,6 @@
 | `CreateLabelDialog` | 9 | Create, parent select, color picker, Enter/Escape | `src/__tests__/CreateLabelDialog.test.tsx` |
 | `LabelSearchDialog` | 11 | Search filter, keyboard nav, empty states, overlay close | `src/__tests__/LabelSearchDialog.test.tsx` |
 | `BatchLabelDialog` | 12 | Add/remove labels, indeterminate state, create, loading | `src/__tests__/BatchLabelDialog.test.tsx` |
-| `ProjectBanner` | 7 | Project info, index status, index action, error | `src/__tests__/ProjectBanner.test.tsx` |
-| `ProjectChatDialog` | 14 | Chat messages, Thinking/error, Enter send, index | `src/__tests__/ProjectChatDialog.test.tsx` |
-| `CreateProjectDialog` | 8 | Create form, Enter/Escape, error | `src/__tests__/CreateProjectDialog.test.tsx` |
-| `ManageProjectsDialog` | 8 | CRUD, filter, rename, delete confirm, Retry | `src/__tests__/ManageProjectsDialog.test.tsx` |
-| `BatchProjectSelect` | 5 | List load, batch assign, loading, cancel | `src/__tests__/BatchProjectSelect.test.tsx` |
 | `CalendarView` | 11 | Year/month render, year jump(+-1/+-5), date select | `src/__tests__/CalendarView.test.tsx` |
 | `RulesEditor` | 12 | Tabs, create/edit/delete, validation, empty/loading | `src/__tests__/RulesEditor.test.tsx` |
 | `Sidebar` | 13 | Label tree, nav clicks, badges, includeSub | `src/__tests__/Sidebar.test.tsx` |
@@ -56,45 +50,8 @@
 
 ## Remaining Work
 
-### P0 — CI Integration
-
-- [x] Add frontend test to `scripts/check.sh`:
-  ```sh
-  cd frontend && npx vitest run
-  ```
-  `npm run check` now runs ruff + tsc + vitest together.
-
-### P1 — Deep Component Coverage
-
-The following components are large and would benefit from extraction + unit testing:
-
-| Component | Lines | Extraction strategy | Priority |
-|---|---|---|---|
-| **Inbox.tsx** | ~500 | Extracted `inboxUtils.ts`, added component tests (9 tests) | Done |
-| **App.tsx** | ~1000 | Pure functions already extracted (`appUtils.ts`). Component-level testing is low ROI — prefer E2E | Low |
-| **PaperList.tsx** | ~1300 | `paperListUtils.ts` extracted, `ContextMenu` extracted to `PaperListContextMenu.tsx` | Done |
-| **PaperDetail.tsx** | unknown | Involves PDF rendering (react-pdf), difficult to unit test | Low |
-| **LabelManagerDialog.tsx** | ~300 | Dialog with CRUD operations, tested (8 tests) | Done |
-
-- [x] **Inbox.tsx**: Extract `inboxUtils.ts`, add component tests (9 tests)
-
-### P2 — E2E Scenario Expansion
-
-Current Playwright E2E covers only basic smoke tests. Add these scenarios:
-
-- [x] **Library workflow**: Add paper → view detail → add label → search → delete → restore
-- [x] **Projects**: Create project → batch assign papers → index → chat
-- [x] **Inbox**: Browse entries → status filter → add to library → manage rules
-- [x] **Calendar**: Open → select date → verify paper list filtered
-- [x] **Batch operations**: Multi-select → batch label → batch download → batch project
-- [x] **Labels**: Open label manager → create → rename → recolor → delete (with cascade)
-
-### P3 — Code Health
-
-- [x] **`PaperList.tsx`**: Extract `ContextMenu` to separate file (`src/components/PaperListContextMenu.tsx`)
-- [x] **`Inbox.tsx`**: Extract `inboxUtils.ts` with `loadStatusFilter`, `saveStatusFilter`, `computePaginationInfo` (17 tests)
-- [x] **`Inbox.tsx`**: Add component-level tests (9 tests)
-- [x] **Test speed**: Configured `pool: "forks"` in `vitest.config.ts`. Current runtime: ~3.3s for 268 tests across 22 files.
+- **Component tests for `App.tsx` (~3100 lines) and `PaperDetail.tsx` (~1900 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
+- **E2E scenario expansion** — current suite is smoke-level; the harness is `tests/e2e/scripts/test-electron.sh`
 
 ---
 
@@ -108,11 +65,11 @@ cd frontend && npm run test:watch    # watch mode
 # Backend unit tests
 npm test                              # uv run pytest
 
-# Full check (ruff + tsc)
+# Full check (ruff + tsc + vitest)
 npm run check
 
-# E2E tests
-npm run test:e2e:electron            # electron mode
+# E2E tests (Electron mode — needs an AppImage in release/, see docs/architecture.md §9)
+bash tests/e2e/scripts/test-electron.sh
 ```
 
 ---

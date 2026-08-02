@@ -2,7 +2,7 @@
 
 ## Overview
 
-Paper Vault is a file-based reference manager for researchers. Its core design principle is that every paper is stored as a plain-text BibTeX file on disk, with full text and attachments as regular files. No database is required.
+Paper Vault is a file-based reference manager for researchers. Its core design principle is that every paper is stored as a directory containing a plain-text BibTeX file (`meta.bib`) plus regular attachment files, so the library itself — papers, labels, notes, attachments — is fully readable from disk without any database and interoperable with any BibTeX tool. SQLite appears only in auxiliary roles: `index.db` is an auto-rebuildable full-text search cache (the app falls back to a filesystem scan while it is unavailable), and `inbox.db` is the authoritative store for the PubMed inbox feature (rules, entries, scan records).
 
 ---
 
@@ -12,44 +12,38 @@ Paper Vault is a file-based reference manager for researchers. Its core design p
 paper-vault/
 ├── backend/
 │   ├── paper_vault/          # Python backend package
-│   ├── tests/                # pytest unit tests
+│   │   └── static/           # pdf.js viewer assets (served at /static)
+│   └── tests/                # pytest unit tests
 ├── frontend/                 # React + TypeScript SPA
 │   └── src/
 │       ├── api.ts            # REST API client
 │       ├── types.ts          # Shared TypeScript types
 │       ├── urlState.ts       # URL hash → app state
-│       ├── App.tsx           # Main app component
-│       ├── App.css           # All styles (light/dark theme)
+│       ├── appUtils.ts       # Theme + localStorage helpers
 │       ├── labelColors.ts    # Deterministic label color hashing
 │       ├── starColors.ts     # Multi-color star definitions
-│       └── components/
-│           ├── AddPaperDialog.tsx
-│           ├── AiPanel.tsx
-│           ├── LabelManagerDialog.tsx
-│           ├── PaperDetail.tsx
-│           ├── PaperList.tsx
-│           ├── PdfViewer.tsx
-│           ├── ResizableHandle.tsx
-│           ├── SearchBar.tsx
-│           ├── Sidebar.tsx
-│           ├── Tabs.tsx
-│           └── ThemeToggle.tsx
+│       ├── inboxUtils.ts     # Inbox pagination/filter helpers
+│       ├── listNav.ts        # j/k keyboard list navigation
+│       ├── paperListUtils.ts # Paper list sort/format helpers
+│       ├── App.tsx           # Main app component (all state)
+│       ├── App.css           # All styles (light/dark theme)
+│       └── components/       # 31 components (see §4.2)
 ├── electron/                 # Electron desktop shell
-│   ├── main.ts               # Main process (spawns backend + vite)
+│   ├── main.ts               # Main process (spawns backend)
 │   ├── preload.js            # Context bridge
-│   ├── dev.js                # Dev entry (runs main.ts via tsx)
 │   └── electron-wrapper.sh   # .desktop file launcher
 ├── tests/
-│   └── e2e/                  # Playwright E2E tests
+│   └── e2e/                  # Playwright E2E tests (Electron mode)
 ├── scripts/                  # Utility scripts
-│   ├── backup.sh
-│   ├── check.sh              # Lint + tsc CI check
+│   ├── backup.sh             # 7z data snapshot
+│   ├── check.sh              # Lint + tsc + vitest CI check
 │   ├── clean.sh
-│   ├── explore-zotero.py
-│   ├── generate-icon.py      # App icon generation
-│   ├── import-zotero.py
-│   ├── install-icon.sh
-│   └── merge-duplicate-labels.py
+│   ├── explore-zotero.py     # Zotero sqlite explorer
+│   ├── generate-icon.py      # App icon generation (SVG → PNG)
+│   ├── import-zotero.py      # Zotero → Paper Vault migration
+│   ├── install-icon.sh       # .desktop launcher entry
+│   ├── merge-duplicate-labels.py
+│   └── setup-pdfjs.sh        # Downloads pdf.js into frontend/public/vendor
 ├── assets/                   # App icons (.svg, .png, .desktop)
 ├── data/
 │   ├── papers/               # One subdirectory per paper
@@ -58,20 +52,17 @@ paper-vault/
 │   ├── index.db              # SQLite FTS5 search index
 │   └── inbox.db              # Inbox rules, entries, scan records
 ├── docs/
-│   ├── overview.md
-│   ├── architecture.md       # This file
-│   ├── development.md
-│   ├── build-and-deploy.md
-│   ├── test-coverage.md
-│   ├── search-redesign.md
-│   └── code-review-2026Q2.md
+│   ├── architecture.md           # This file (data model, backend, frontend, Electron)
+│   ├── dev-workflow.md           # Dev environment setup, workflow, patterns
+│   ├── build-and-deploy.md       # Packaging and distribution
+│   ├── test-coverage.md          # Test coverage tracking
 ├── forge.config.ts            # Electron Forge config
 ├── vite.main.config.ts        # Vite config for Electron main process
 ├── vite.preload.config.ts     # Vite config for preload
 ├── vite.renderer.config.ts    # Vite config for frontend renderer
 ├── pyproject.toml             # Python dependencies
-├── package.json              # Electron app definition
-├── config.json.template      # DeepSeek API key template
+├── package.json               # Electron app definition
+├── config.json.template       # DeepSeek API key template
 └── README.md
 ```
 
@@ -100,9 +91,8 @@ data/papers/<citekey>/
 | `meta.bib` | Primary BibTeX entry. Authoritative source of bibliographic data. | BibTeX text |
 | `meta.json` | Runtime metadata: `added_at`, `last_read_at`, `star` (color). Not the canonical source. | JSON |
 | `files.json` | Per-file display names, descriptions, sort_order. | JSON |
-| `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`. | JSON |
+| `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`; PDF annotations under `annotations`; PDF translation notes under `pdfNotes`. | JSON |
 | `labels.json` | Global label store: list of label names + paper-key-to-labels mapping. | JSON |
-| `ai-data.json` | Cached AI results: `translate.result`, `summary.result`. Also stores PDF annotations under `annotations` key. | JSON |
 
 ### 2.3 Records layer (`models.py`)
 
@@ -133,7 +123,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 
 | Module | Responsibility |
 |---|---|
-| `api.py` | FastAPI REST API server (~1800 loc). Entry: `app` |
+| `api.py` | FastAPI REST API server (2015 loc, 65 endpoints). Entry: `app` |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `bibtex.py` | BibTeX parser and text builder |
@@ -152,57 +142,106 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429 |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
-| `project_manager.py` | `ProjectManager` — project CRUD, paper-project associations, vector DB RAG |
 | `_version.py` | Dynamic version computation from git tags |
 | `doi.py` | **Deprecated** — use `lookup.lookup_doi()` instead |
+| `static/` | pdf.js viewer assets (web viewer + `pdf-enhancer`), served at `/static` |
 
 ### 3.2 REST API (`api.py`)
 
-FastAPI server with CORS enabled for all origins. Served on port 8000 (configurable).
+FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds.
 
-**Endpoints:**
+**Endpoints (65 total):**
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/papers` | List/search papers (query, year, type, author, title, label, preset) |
+| **Papers** | | |
+| `GET` | `/api/papers` | List/search papers (query, year, type, author, title, label, `label_include_sub`, preset, date_from/to, sort, limit/offset) |
+| `GET` | `/api/papers/calendar` | Day-level `added_at` counts (`source`: papers/inbox/archived, year, label) |
 | `GET` | `/api/papers/{key}` | Get one paper |
-| `POST` | `/api/papers` | Create paper from bib data |
-| `POST` | `/api/papers/lookup` | Lookup metadata by DOI/PMID/arXiv |
-| `POST` | `/api/papers/{key}/download` | Download PDF from online sources |
-| `POST` | `/api/papers/{key}/files` | Upload file |
+| `POST` | `/api/papers` | Create paper from bib data (optional `download_pdf`) |
+| `PUT` | `/api/papers/{key}` | Update paper (`entry_type` / merge `fields`) |
+| `POST` | `/api/papers/{key}/touch` | Mark paper as recently read |
+| `POST` | `/api/papers/lookup` | Lookup metadata by DOI/arXiv/PMID/PMCID/URL; may return `candidates`, `requires_browser`, or `url_fallback` |
+| `POST` | `/api/papers/{key}/download` | Serve local PDF, else download from online sources |
+| `POST` | `/api/papers/batch-download` | Batch PDF download (sequential) |
+| `GET` | `/api/papers/{key}/notes` | Get notes markdown |
+| `PUT` | `/api/papers/{key}/notes` | Save notes markdown (writes `notes.md` directly) |
+| `GET` | `/api/papers/{key}/inbox-note` | Get inbox note (from `ai-data.json`) |
+| `PUT` | `/api/papers/{key}/inbox-note` | Save inbox note |
+| **Files** | | |
+| `GET` | `/api/papers/{key}/resources` | Paper + file list with `has_annotations` flags |
 | `GET` | `/api/papers/{key}/files` | List files |
+| `POST` | `/api/papers/{key}/files` | Upload file (multipart; 409 `duplicate` on MD5 match) |
 | `PUT` | `/api/papers/{key}/files/{filename}` | Update file metadata |
 | `DELETE` | `/api/papers/{key}/files/{filename}` | Delete file |
 | `PUT` | `/api/papers/{key}/files/reorder` | Reorder files |
-| `GET` | `/api/files/{key}/{filename}` | Serve file |
-| `POST` | `/api/papers/{key}/touch` | Mark paper as recently read |
+| `GET` | `/api/files/{key}/{filename:path}` | Serve file |
+| **Trash** | | |
 | `POST` | `/api/papers/{key}/trash` | Move paper to trash |
 | `GET` | `/api/trash` | List trashed papers |
 | `POST` | `/api/trash/{key}/restore` | Restore from trash |
 | `DELETE` | `/api/trash/{key}` | Permanently delete from trash |
 | `POST` | `/api/trash/empty` | Empty trash |
 | `GET` | `/api/trash/stats` | Trash count |
-| `GET` | `/api/stats` | Library statistics |
-| `GET` | `/api/labels` | List labels |
+| **Labels** | | |
+| `GET` | `/api/labels` | List labels (name, count, color, count_with_sub) |
 | `POST` | `/api/labels` | Create label |
-| `POST` | `/api/labels/rename` | Rename label |
-| `POST` | `/api/labels/delete` | Delete label |
-| `POST` | `/api/papers/{key}/labels` | Set paper labels (replace all) |
-| `POST` | `/api/papers/{key}/labels/{label}` | Add label to paper |
-| `DELETE` | `/api/papers/{key}/labels/{label}` | Remove label from paper |
+| `POST` | `/api/labels/rename` | Rename label (incl. descendants) |
+| `POST` | `/api/labels/color` | Update label color |
+| `POST` | `/api/labels/delete` | Delete label (incl. descendants) |
+| `POST` | `/api/papers/{key}/labels` | Add label to paper |
+| `POST` | `/api/papers/{key}/labels/remove` | Remove label from paper |
+| `POST` | `/api/papers/labels/batch` | Batch add/remove labels (serialized RMW of `labels.json`) |
+| **Stars** | | |
 | `POST` | `/api/papers/{key}/star` | Set star color |
 | `DELETE` | `/api/papers/{key}/star` | Remove star |
+| **Annotations** (stored in `ai-data.json` under `annotations`) | | |
 | `GET` | `/api/annotations/{key}/{filename}` | Get PDF annotations |
 | `PUT` | `/api/annotations/{key}/{filename}` | Save PDF annotations |
 | `DELETE` | `/api/annotations/{key}/{filename}` | Delete PDF annotations |
-| `GET` | `/api/papers/{key}/notes` | Get notes markdown |
-| `PUT` | `/api/papers/{key}/notes` | Save notes markdown |
+| **AI** | | |
 | `GET` | `/api/ai/config` | Check DeepSeek config status |
-| `POST` | `/api/ai/translate` | Translate title/abstract |
+| `POST` | `/api/ai/translate` | Translate title/abstract (cached in `ai-data.json`) |
+| `POST` | `/api/ai/translate-text` | Translate arbitrary text |
+| `POST` | `/api/ai/translate-batch` | Batch translate |
 | `POST` | `/api/ai/summarize` | Generate structured summary |
 | `POST` | `/api/ai/chat` | Chat about paper with history |
 | `GET` | `/api/ai/data/{key}` | Load persisted AI data |
-| `GET` | `/api/config` | Frontend config (data dir paths) |
+| `POST` | `/api/ai/pdf-note` | Create PDF translation note |
+| `POST` | `/api/ai/pdf-note/delete` | Delete PDF note |
+| `POST` | `/api/ai/pdf-note/update` | Update PDF note |
+| **Reindex** | | |
+| `POST` | `/api/reindex` | Start async index rebuild |
+| `GET` | `/api/reindex/progress` | Rebuild progress snapshot |
+| **Inbox** | | |
+| `GET` | `/api/inbox/load-progress` | Inbox store warm-up status |
+| `GET` | `/api/inbox/stats` | Entry counts (total/unread/inbox/archived) |
+| `GET` | `/api/inbox/rules` | List rules |
+| `POST` | `/api/inbox/rules` | Create rule (keyword/author/affiliation/journal/cite) |
+| `PUT` | `/api/inbox/rules/{rule_id}` | Update rule |
+| `DELETE` | `/api/inbox/rules/{rule_id}` | Delete rule |
+| `GET` | `/api/inbox/entries` | List entries (status, query, archived, sort_by, paginated) |
+| `GET` | `/api/inbox/entries/{entry_id}` | Get one entry |
+| `POST` | `/api/inbox/entries/{entry_id}/mark-read` | Mark read |
+| `POST` | `/api/inbox/entries/{entry_id}/restore` | Mark unread |
+| `POST` | `/api/inbox/entries/{entry_id}/archive` | Archive entry |
+| `POST` | `/api/inbox/entries/{entry_id}/unarchive` | Unarchive entry |
+| `POST` | `/api/inbox/entries/{entry_id}/add-to-library` | Add entry to library (builds bib + key, carries labels/translations) |
+| `GET` | `/api/inbox/entries/{entry_id}/labels` | Get entry labels |
+| `PUT` | `/api/inbox/entries/{entry_id}/labels` | Set entry labels |
+| `POST` | `/api/inbox/entries/{entry_id}/translate-title` | Translate entry title |
+| `POST` | `/api/inbox/entries/{entry_id}/translate-abstract` | Translate entry abstract |
+| `POST` | `/api/inbox/fetch` | Start scan (background thread) |
+| `POST` | `/api/inbox/fetch-cancel/{task_id}` | Cancel scan |
+| `GET` | `/api/inbox/fetch-progress/{task_id}` | Scan progress + logs |
+| `POST` | `/api/inbox/fetch-cleanup/{task_id}` | Discard task state |
+| `GET` | `/api/inbox/scan-records` | Recent scan records |
+| **Page extraction** | | |
+| `POST` | `/api/pages/extract` | Extract metadata from a web page |
+| **Config / Stats** | | |
+| `GET` | `/api/config` | Frontend config (data dirs, version, pubmed dir) |
+| `POST` | `/api/config/pubmed-data-dir` | Set pubmed data dir (writes `config.json`) |
+| `GET` | `/api/stats` | Library statistics |
 
 ### 3.3 Repository layer
 
@@ -226,7 +265,7 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 - **Metadata**: `meta.json` stores runtime-only data (timestamps, star). The canonical bib data is always `meta.bib`.
 - **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
 - **Permissions**: All written files get `chmod 0o666` for shared access. Errors are non-fatal.
-- **Key deduplication**: Letter suffixes (`a`, `b`, …, `z`, `aa`, …) for conflict resolution. Legacy numeric suffixes also detected.
+- **Key deduplication**: Letter suffixes (`a`, `b`, …, `z`, `aa`, …) for conflict resolution, with numeric suffixes (`-1`, `-2`, …) as a terminal fallback.
 - **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild.
 
 ### 3.4 Metadata lookup (`lookup.py`)
@@ -270,122 +309,92 @@ API key resolved in order: `config.json` `deepseek.api_key` → `deepseek.api_ke
 
 - **React 18** with TypeScript
 - **Vite** for dev/build
-- **react-pdf** + pdfjs-dist for PDF rendering
+- **pdf.js web viewer** (iframe + injected `pdf-enhancer`) for PDF rendering and annotations
 - **marked** for Markdown rendering in notes and AI output
 - No React Router — URL state via hash-based routing (`urlState.ts`)
 
 ### 4.2 Component tree
 
-```
-App
-├── Tab bar                           # Logo + paper tabs + gear menu
-│   ├── Home tab (logo + "Paper Vault") — replaces "Library" button
-│   ├── Paper tabs (open papers, draggable)
-│   └── Gear menu (far right)
-├── Sidebar                           # Navigation tree
-│   ├── ThemeToggle                   # Light/dark/system selector
-│   ├── Filter by year / type / preset
-│   ├── Label tree browser (hierarchical, /-separated)
-│   │   └── LabelContextMenu          # Right-click: rename, delete, change color
-│   ├── Inbox (with unread count)
-│   ├── Calendar view
-│   └── Trash (with count)
-├── [Main area: library, detail, inbox, calendar, or trash]
-│   ├── Library toolbar                # Local filter + full-text search
-│   │   ├── Filter by title (client-side, instant)
-│   │   ├── Search all papers (Enter to search, backend FTS5)
-│   │   └── Active filter chips (label, year, type)
-│   ├── Tabs (multi-paper tabs, drag-to-reorder)
-│   │   └── PaperTab
-│   │       ├── PaperDetail           # Bib fields, files, notes, AI
-│   │       │   ├── Tabs              # Info, Notes, AI sub-tabs
-│   │       │   │   ├── Info panel
-│   │       │   │   ├── Notes panel   # Markdown editor + preview
-│   │       │   │   └── AiPanel       # Translate, Summarize, Chat
-│   │       │   └── File management (upload, reorder, delete)
-│   │       │       └── TextViewer    # Plain text file viewer
-│   │       └── PdfViewer             # PDF.js with annotations layer
-│   ├── PaperList                     # Sortable table with batch actions
-│   │   ├── Sort controls (title, author, year, date added)
-│   │   ├── Checkbox batch selection
-│   │   ├── Star toggle per row
-│   │   └── Inline translation status
-│   ├── CalendarView                  # Month-grid activity calendar
-│   ├── Inbox                         # PubMed scan results table
-│   │   ├── Filters: read/unread, added/not-added
-│   │   └── RulesEditor               # Auto-labeling rules CRUD
-│   └── [Trash: paper list with restore/delete actions]
-├── Dialog components:
-│   ├── AddPaperDialog                # Enter ID/URL → lookup → preview → create
-│   ├── FetchDialog                   # Trigger PubMed inbox scan
-│   ├── LabelManagerDialog            # Rename/delete labels, change colors
-│   ├── LabelSearchDialog             # Browse and filter by label
-│   ├── BatchLabelDialog              # Assign/remove labels in bulk
-│   ├── BatchDownloadDialog           # Batch PDF download progress
-│   ├── RebuildIndexDialog            # Reindex progress bar
-│   └── AboutDialog                   # App version and credits
-├── ResizableHandle                   # Draggable panel dividers
-└── GearMenu                          # Settings: Pubmed dir, theme, reindex
-```
-
-Key component files in `frontend/src/components/`:
+All state lives in `App.tsx`; components are mostly controlled/presentational.
 
 ```
-AboutDialog.tsx
-AddPaperDialog.tsx
-AiPanel.tsx
-BatchDownloadDialog.tsx
-BatchLabelDialog.tsx
-BatchProjectSelect.tsx
-CalendarView.tsx
-CreateLabelDialog.tsx
-CreateProjectDialog.tsx
-EditLabelDialog.tsx
-EditProjectDialog.tsx
-FetchDialog.tsx
-FilterChip.tsx
-Inbox.tsx
-LabelContextMenu.tsx
-LabelFormDialog.tsx
-LabelManagerDialog.tsx
-LabelSearchDialog.tsx
-ManageProjectsDialog.tsx
-PaperAbstract.tsx
-PaperDetail.tsx
-PaperList.tsx
-PaperListContextMenu.tsx
-PdfViewer.tsx
-PreviewToggle.tsx
-ProjectBanner.tsx
-ProjectChatDialog.tsx
-ProjectChatPanel.tsx
-ProjectPanel.tsx
-RebuildIndexDialog.tsx
-ResizableHandle.tsx
-RulesEditor.tsx
-Sidebar.tsx
-SplitDetailLayout.tsx
-Tabs.tsx
-TextViewer.tsx
-ThemeToggle.tsx
+App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
+├── Tab bar                            # Home tab + paper tabs + gear menu
+│   ├── Home tab (logo + "Paper Vault")
+│   ├── Paper tabs (openTabs, draggable, Ctrl+1..8)
+│   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, reindex
+├── Sidebar                            # Navigation tree
+│   ├── Inbox / Archived (unread counts)
+│   ├── Library presets: All / Starred / Recent Added / Recent Read / Unlabeled
+│   ├── Trash (count) + Calendar
+│   ├── Label tree (hierarchical, /-separated) → LabelContextMenu, LabelFormDialog
+│   └── Drag-drop label targets (from PaperList rows)
+├── [Main area]
+│   ├── Library:
+│   │   ├── Toolbar: Refresh/Add, batch actions, search input
+│   │   │   (fullTextQuery, debounced 300ms → backend FTS5)
+│   │   ├── Active-filter chips (FilterChip) + date-range bar
+│   │   ├── Pagination bar (page size, PreviewToggle, calendar toggle)
+│   │   ├── SplitDetailLayout (right/bottom preview panel)
+│   │   │   ├── PaperList              # Sortable table, batch selection
+│   │   │   │   └── PaperListContextMenu
+│   │   │   └── detail: multi-select summary | inline edit | PaperAbstract
+│   │   └── (libraryShowCalendar → CalendarView)
+│   ├── Paper tabs → PaperDetail       # Per-paper detail
+│   │   ├── Left: PdfViewer / image / TextViewer
+│   │   ├── Right sidebar tabs: Abstract / Info / Edit / Files / Notes / AI / BibTeX
+│   │   │   ├── PaperAbstract          # en/zh abstract tabs + AI translate
+│   │   │   ├── TranslatableTitle
+│   │   │   ├── AiPanel                # Translate / Summarize / Chat
+│   │   │   └── Tabs (keepMounted panes)
+│   ├── Inbox view (Inbox.tsx)         # PubMed scan results table
+│   │   ├── RulesEditor (full-page or dialog)
+│   │   └── FetchDialog
+│   ├── CalendarView
+│   └── Trash (PaperList with trash actions)
+├── Dialogs:
+│   ├── AddPaperDialog                 # ID/URL → lookup → preview → create
+│   ├── FetchDialog                    # Trigger PubMed scan
+│   ├── LabelManagerDialog / LabelFormDialog / CreateLabelDialog /
+│   │   EditLabelDialog / LabelSearchDialog / BatchLabelDialog
+│   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
+│   │   KeyboardShortcutsDialog
+├── ResizableHandle / SplitDetailLayout / PreviewToggle / ThemeToggle
+```
+
+Key component files in `frontend/src/components/` (31):
+
+```
+AboutDialog.tsx         AddPaperDialog.tsx      AiPanel.tsx
+BatchDownloadDialog.tsx BatchLabelDialog.tsx    CalendarView.tsx
+CreateLabelDialog.tsx   EditLabelDialog.tsx     FetchDialog.tsx
+FilterChip.tsx          Inbox.tsx               KeyboardShortcutsDialog.tsx
+LabelContextMenu.tsx    LabelFormDialog.tsx     LabelManagerDialog.tsx
+LabelSearchDialog.tsx   PaperAbstract.tsx       PaperDetail.tsx
+PaperList.tsx           PaperListContextMenu.tsx PdfViewer.tsx
+PreviewToggle.tsx       RebuildIndexDialog.tsx  ResizableHandle.tsx
+RulesEditor.tsx         Sidebar.tsx             SplitDetailLayout.tsx
+Tabs.tsx                TextViewer.tsx          ThemeToggle.tsx
 TranslatableTitle.tsx
 ```
+
+(Plus styles: `Inbox.css`, `FetchDialog.css`, `RulesEditor.css`.)
 
 ### 4.3 State management
 
 All state lives in `App.tsx` via `useState`. No Redux/Zustand.
 
-- **Filters**: `filterLabel`, `filterYear`, `filterType`, `filterPreset` (sidebar-driven)
-- **Search**: `fullTextQuery` (Enter to trigger backend FTS5), `localFilter` (instant client-side title filter)
-- **Papers**: `papers` (filtered), `allPapers` (unfiltered cache), `trashPapers`
-- **UI**: `sidebarWidth` (persisted in localStorage), `showAddDialog`, `showLabelManager`
-- **Preview panel**: `previewVisible` (persisted in localStorage, manually toggled via toolbar button — NOT auto-triggered by selecting a paper), `previewPaper`, `previewPanelPos`, `previewPanelSize`
-- **Multi-tab**: `openTabs` (persisted in localStorage), `activeTabId`
-- **URL sync**: `parseHash()` / `buildHash()` in `urlState.ts` — bi-directional sync with `window.location.hash`
+- **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar)
+- **Search**: `fullTextQuery` — debounced 300 ms, auto-fires backend FTS5 search (no Enter-to-search, no client-side filter)
+- **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `trashPapers`
+- **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `calendarYear`
+- **Preview panel**: `previewVisible` (persisted, manually toggled — NOT auto-triggered by selection), `previewPaper`, `previewPanelPos` (right/bottom), `previewPanelSize`; detail pane also shows a multi-select summary or an inline edit form
+- **Multi-tab**: `openTabs` (persisted in localStorage with cached `paper` objects), `activeTabId`
+- **URL sync**: `parseHash()` / `buildHash()` in `urlState.ts` — bi-directional sync with `window.location.hash` (encodes view + one filter + `selectedKey`)
 
 ### 4.4 API client (`api.ts`)
 
-All REST API calls go through `BASE = "/api"`. Vite dev server proxies `/api` to the Python backend. Functions cover every API endpoint with typed return values.
+All REST API calls go through `BASE = window.electronAPI?.apiUrl || "/api"` — in Electron the preload injects the real backend URL; in dev the Vite dev server proxies `/api` (and `/static`) to the Python backend on port 8000. Functions cover every API endpoint with typed return values.
 
 ### 4.5 Theming
 
@@ -405,56 +414,58 @@ Multi-color stars (Gmail-style) with cycling order: yellow → orange → red �
 
 ## 5. Electron Desktop App
 
-Source files: `electron/main.ts` (main process), `electron/preload.js` (context bridge), `electron/dev.js` (dev entry via tsx).
+Source files: `electron/main.ts` (main process, 618 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
 
 ### 5.1 Startup flow
 
 ```
 electron/main.ts
-  1. Resolve project root and app icon
-  2. Optionally: start Vite dev server (unpackaged mode only)
-  3. Find a free TCP port for the Python backend
-  4. Start Python backend: uvicorn on 127.0.0.1:<port>
-  5. Wait for backend to respond with HTTP 200
-  6. Restore saved window state (position, size, maximized)
-  7. Create BrowserWindow, set CSP headers, load frontend
+  1. Resolve project root (dev: walk up to package.json; packaged: process.resourcesPath)
+  2. Resolve app icon and scale factor (GDK_SCALE / QT_SCALE_FACTOR / ELM_SCALE, then screen)
+  3. Resolve the Python command and backend port (dev: fixed 8000; packaged: findFreePort())
+  4. Start Python backend: uvicorn on 127.0.0.1:<port> (dev adds --reload)
+  5. Wait for backend: "Uvicorn running on" log line or GET /api/config → 200
+  6. Restore saved window state (position, size, maximized) + URL hash
+  7. Create BrowserWindow (contextIsolation, preload); dev: inject CSP, load Vite dev server
 ```
+
+The Vite dev server for the renderer is started by **Electron Forge** (`electron-forge start`), not by `main.ts`.
 
 ### 5.2 Python discovery
 
-- Prefers `.venv/bin/python` (project-local venv) if it exists
-- Falls back to `uv run uvicorn`
-- The backend port is passed to the renderer via `--api-port` CLI argument
+- Prefers `.venv/bin/python3 -m uvicorn` (project-local venv) if it exists
+- Falls back to `uv run --extra server python -m uvicorn`
+- Backend port + scale factor are passed to the renderer via `--api-port` / `--scale-factor` CLI arguments (read by `preload.js`)
 
 ### 5.3 Window state persistence
 
-Window bounds and maximized state are saved to a JSON file in `app.getPath("userData")` on close. The URL hash is also captured so the last-viewed paper and filter state are restored on next launch.
+Window bounds and maximized state are saved to `userData/window-state.json` on close. The URL hash is also captured so the last-viewed paper and filter state are restored on next launch.
 
 ### 5.4 IPC
 
 File operations: `showItemInFolder`, `openFile`, `openFileDialog`, `openFolderDialog`.
 App lifecycle: `quitApp`.
-UI persistence: `saveUiState`, `loadUiState` (survives port changes across restarts).
+UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`, survives port changes across restarts).
 
 ### 5.5 Content Security Policy
 
-Strict CSP headers are injected via `session.webRequest.onHeadersReceived`, allowing `'self'`, inline scripts/styles, WebSocket to Vite, `data:` images, and `blob:` workers.
+In dev, strict CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data:`; `worker-src 'self' blob:`. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
 
 ### 5.6 Packaging (Electron Forge)
 
 Packaging is configured in `forge.config.ts` using `@electron-forge/plugin-vite`. The Vite plugin compiles:
 - **Main process** (`electron/main.ts`) — library build via `vite.main.config.ts`
 - **Preload** (`electron/preload.js`) — library build via `vite.preload.config.ts`
-- **Renderer** (frontend) — full Vite build via `vite.renderer.config.ts`
+- **Renderer** (frontend) — full Vite build via `vite.renderer.config.ts` (`base: "./"` for `file://` loading)
 
-Makers handle platform-specific distributables: Squirrel (Windows), ZIP (macOS), DEB/RPM (Linux).
+Makers handle platform-specific distributables: Squirrel (Windows), ZIP (macOS), DEB/RPM (Linux). The Python package (`backend/paper_vault`, `pyproject.toml`, `uv.lock`) ships as `extraResource`. Note: there is no AppImage maker in the current Forge config — the `.AppImage` artifacts in `release/` are leftovers from the earlier electron-builder toolchain.
 
 ### 5.7 Preload script
 
 `electron/preload.js` exposes a minimal `window.electronAPI` via `contextBridge`:
-- `apiUrl`, `platform`, `isElectron`
-- File/folder dialog invocations
-- `saveUiState` / `loadUiState` for persisting frontend settings
+- `apiUrl` (parsed from `--api-port`), `platform`, `isElectron`, `scaleFactor`
+- File/folder dialog invocations: `openFileDialog`, `openFolderDialog`, `openFile`, `showItemInFolder`
+- `quitApp`; `saveUiState` / `loadUiState` for persisting frontend settings
 
 ---
 
@@ -467,8 +478,11 @@ Makers handle platform-specific distributables: Squirrel (Windows), ZIP (macOS),
 | `PAPER_VAULT_DATA_DIR` | Data directory path | `~/.local/share/paper-vault` (XDG data home) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
-| `DEV_PORT` | Frontend dev server port | `9000` (Electron) |
-| `VITE_API_URL` | Backend API URL for Vite proxy | `http://localhost:8000` |
+| `PAPER_VAULT_VERSION` | Version string override (set by Electron in packaged builds) | (git-derived via `_version.py`) |
+| `DEV_PORT` / `VITE_PORT` | Standalone frontend dev port (`frontend/vite.config.ts`) | `5173` |
+| `VITE_API_URL` | Backend API URL for the standalone Vite proxy | `http://localhost:8000` |
+
+In the Electron dev flow, Electron Forge sets `VITE_DEV_SERVER_URL`; the renderer proxy (`vite.renderer.config.ts`) always targets `http://localhost:8000` because dev mode uses the fixed backend port 8000.
 
 ### 7.2 Config file (`config.json`)
 
@@ -493,10 +507,9 @@ Structure:
 
 ## 8. Backup System
 
-- `backup` command: creates `.tar.gz` of the entire data directory
-- `restore` command: extracts backup, auto-creates a pre-restore snapshot first
-- `import-zotero`: auto-creates a `pre-import-*.tar.gz` snapshot before modifying data
-- Options: `--no-files` excludes PDFs for smaller backups
+- `scripts/backup.sh` — creates a 7z archive (`7z a -mx=9 backup/data.<timestamp>.7z data/`) of the entire data directory
+- **Restore is manual**: extract the archive back into the data directory
+- The CLI `backup`/`restore` commands and the automatic pre-import snapshot were removed together with the CLI (commit `78be890`); the API layer currently performs **no pre-operation snapshot** before destructive operations (`empty_trash`, permanent delete)
 
 ---
 
@@ -506,7 +519,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (18 test files, 146+ tests)
+- **Location**: `backend/tests/` (17 test files, 406 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
@@ -517,7 +530,6 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_api_serializers.py` | `to_api_dict` and `_trashed_record_to_dict` |
 | `test_ai.py` | DeepSeek API client (translate, summarize, chat) |
 | `test_bibtex.py` | BibTeX parsing, entry splitting, text building |
-| `test_cli.py` | CLI commands via `CliRunner` |
 | `test_config.py` | Config file loading and DeepSeek key resolution |
 | `test_db_index.py` | SQLite schema, upsert, search, rebuild |
 | `test_doi.py` | DOI validation, CrossRef metadata (deprecated module) |
@@ -535,7 +547,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (18 test files, 220 tests)
+- **Location**: `frontend/src/__tests__/` (19 test files, 248 tests)
 - **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
@@ -543,29 +555,18 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### E2E tests (`tests/e2e/`)
 
 - **Framework**: Playwright
-- **Location**: `tests/e2e/electron/` (Electron mode)
+- **Location**: `tests/e2e/electron/` (Electron mode only — `electron.e2e.spec.ts`, 5 scenarios)
 - **Run**:
-  - `npm run build:electron` — builds Electron package, then runs electron e2e tests
-  - `npm run test:e2e:electron` — electron-only e2e tests
-- **Isolation**: Each test run creates a temporary directory (`/tmp/paper-vault-e2e-*`) with seeded test data; cleaned up after completion (use `--keep-data` to preserve for debugging)
-- **Architecture**:
-  - `tests/e2e/scripts/test-electron.sh` orchestrates Electron tests: finds AppImage, creates isolated data dir, runs Playwright
-  - `tests/e2e/fixtures/seed-data.sh` — creates a minimal test data directory with one paper
-- **Scenarios covered**:
-  - Application loads and displays core layout
-  - Search bar is functional
-  - Static assets (JS, CSS) load without 404s
-  - Trash view loads without error
-  - Seeded paper is visible in the paper list
-  - Window size is reasonable
-  - Backend API is accessible
-  - IPC bridge works (if exposed)
+  - `tests/e2e/scripts/test-electron.sh` orchestrates the run: finds the latest AppImage in `release/`, creates an isolated temp data dir (`/tmp/paper-vault-e2e-electron-*`) seeded by `tests/e2e/fixtures/seed-data.sh`, sets `E2E_APPIMAGE`/`E2E_DATA_DIR`, and invokes `npx playwright test` (pass `--keep-data` to preserve the data dir for debugging)
+  - `npm run test:e2e` runs the same Playwright spec directly, but the tests self-skip unless `E2E_APPIMAGE`/`E2E_DATA_DIR` are set
+  - Note: the `build:electron` / `test:e2e:electron` npm scripts referenced by older docs no longer exist; an AppImage must come from a prior build (current Forge makers produce DEB/RPM/ZIP)
+- **Scenarios covered**: app loads and shows core layout, search bar functional, static assets load without 404s, trash view loads, seeded paper visible, window size reasonable, backend API accessible, IPC bridge works (if exposed)
 
 ---
 
 ## 10. Key Design Decisions
 
-1. **File-over-DB**: No database means zero setup, easy manual inspection, git-friendly diffs, and trivial backup. The trade-off is limited query performance (linear scan) and no full-text index.
+1. **File-first core, SQLite for auxiliaries**: The library itself is plain files — zero database setup, easy manual inspection, git-friendly diffs, and trivial backup. SQLite is used only where it pays off: `index.db` as a rebuildable FTS5 search cache (with filesystem scan as fallback) and `inbox.db` for the inbox, where the legacy JSON store proved impractical to load on startup.
 
 2. **Two metadata files**: `meta.bib` is the authoritative source; `meta.json` stores runtime-only data (timestamps, star). This ensures bib data remains portable to other tools.
 
@@ -575,6 +576,6 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 5. **Trash is a move, not a flag**: Physical file move to `data/trash/` means reads never hit trashed files. Restore reverses the move.
 
-6. **Dual CLI + Web**: The CLI provides scripting/automation capability; the web UI provides visual browsing, PDF viewing, and annotations.
+6. **Desktop + Web UI only**: The CLI was removed (commit `78be890`, "Remove CLI, migrate to web/desktop-only interface"); the Electron app is now the single interface. The API layer is fully scriptable over HTTP for automation needs.
 
 7. **Electron as orchestrator**: The desktop app is a thin shell that spawns the Python backend and connects to a Vite dev server, rather than bundling the frontend. This keeps development iteration fast.
