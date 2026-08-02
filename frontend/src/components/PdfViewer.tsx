@@ -53,14 +53,14 @@ interface Props {
 }
 
 const ANNOTATION_COLORS = [
-  "#FFF9C4",
-  "#C8E6C9",
-  "#BBDEFB",
-  "#FFCDD2",
-  "#FFE0B2",
-  "#E1BEE7",
-  "#B2EBF2",
-  "#F8BBD0",
+  "#FFEE58",
+  "#9CCC65",
+  "#42A5F5",
+  "#EF5350",
+  "#FFA726",
+  "#AB47BC",
+  "#26C6DA",
+  "#EC407A",
 ];
 
 let idCounter = 0;
@@ -150,9 +150,20 @@ export default function PdfViewer({
   );
   const [pinnedPopups, setPinnedPopups] = useState<PinnedPopupData[]>([]);
 
+  // Right-click context menu on existing highlights
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    annotationId: string;
+    text: string;
+    color: string;
+    note?: string;
+    pageNumber: number;
+  } | null>(null);
+
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
-  const readerReadyRef = useRef(false);
+  const [readerReady, setReaderReady] = useState(false);
   const suppressSyncRef = useRef(false);
   const dragStateRef = useRef<
     Record<
@@ -204,7 +215,7 @@ export default function PdfViewer({
       const { type, data } = event.data || {};
       switch (type) {
         case "PDF_VIEWER_READY":
-          readerReadyRef.current = true;
+          setReaderReady(true);
           setNumPages(data?.numPages || 0);
           setLoading(false);
           break;
@@ -236,6 +247,7 @@ export default function PdfViewer({
           setSelectedColor(ANNOTATION_COLORS[0]);
           setNoteText("");
           setTranslation(null);
+          setCtxMenu(null);
           setPopup({
             mode: "new-highlight",
             pageNumber: data.pageNumber,
@@ -249,6 +261,7 @@ export default function PdfViewer({
 
         case "DOUBLE_CLICK": {
           if (popup) return;
+          setCtxMenu(null);
           setSelectedColor(ANNOTATION_COLORS[0]);
           setFreeText("");
           setPopup({
@@ -263,6 +276,7 @@ export default function PdfViewer({
         }
 
         case "HIGHLIGHT_CLICKED": {
+          setCtxMenu(null);
           setSelectedColor(data.color);
           setNoteText(data.note || "");
           setPopup({
@@ -277,6 +291,7 @@ export default function PdfViewer({
         }
 
         case "FREE_ANNOTATION_CLICKED": {
+          setCtxMenu(null);
           setSelectedColor(data.color);
           setNoteText(data.text);
           setPopup({
@@ -286,6 +301,19 @@ export default function PdfViewer({
             y: data.clientY,
             annotationId: data.id,
             selectedText: data.text,
+          });
+          break;
+        }
+
+        case "HIGHLIGHT_CONTEXT_MENU": {
+          setCtxMenu({
+            x: data.clientX,
+            y: data.clientY,
+            annotationId: data.id,
+            text: data.text,
+            color: data.color,
+            note: data.note,
+            pageNumber: data.pageNumber,
           });
           break;
         }
@@ -354,9 +382,6 @@ export default function PdfViewer({
       const base = apiUrl.replace(/\/api\/?$/, "");
       script.src = `${base}/static/vendor/pdfjs/inject/pdf-enhancer.iife.js`;
     }
-    script.onload = () => {
-      readerReadyRef.current = true;
-    };
     iframe.contentDocument.head.appendChild(script);
   }, []);
 
@@ -379,7 +404,7 @@ export default function PdfViewer({
 
   /* ---- Sync annotations to iframe when loaded or changed ---- */
   useEffect(() => {
-    if (!annLoaded || suppressSyncRef.current) {
+    if (!annLoaded || !readerReady || suppressSyncRef.current) {
       suppressSyncRef.current = false;
       return;
     }
@@ -388,7 +413,7 @@ export default function PdfViewer({
       store.annotations.length,
     );
     postMessage("SET_ANNOTATIONS", store);
-  }, [annLoaded, store, postMessage]);
+  }, [annLoaded, readerReady, store, postMessage]);
 
   /* ---- Debounced auto-save ---- */
   useEffect(() => {
@@ -436,7 +461,7 @@ export default function PdfViewer({
     setPopup(null);
     setTranslation(null);
     setPopupTab("translation");
-    readerReadyRef.current = false;
+    setReaderReady(false);
   }, [url, zoomKey]);
 
   /* ---- Sync rotation to iframe ---- */
@@ -610,6 +635,28 @@ export default function PdfViewer({
     deleteAnnotation(popup.annotationId);
     closePopup();
   }, [popup, deleteAnnotation, closePopup]);
+
+  /* ---- Context menu actions ---- */
+  const ctxMenuEdit = useCallback(() => {
+    if (!ctxMenu) return;
+    setSelectedColor(ctxMenu.color);
+    setNoteText(ctxMenu.note || "");
+    setPopup({
+      mode: "edit-highlight",
+      pageNumber: ctxMenu.pageNumber,
+      x: ctxMenu.x,
+      y: ctxMenu.y,
+      annotationId: ctxMenu.annotationId,
+      selectedText: ctxMenu.text,
+    });
+    setCtxMenu(null);
+  }, [ctxMenu]);
+
+  const ctxMenuDelete = useCallback(() => {
+    if (!ctxMenu) return;
+    deleteAnnotation(ctxMenu.annotationId);
+    setCtxMenu(null);
+  }, [ctxMenu, deleteAnnotation]);
 
   /* ---- Toggle pin ---- */
   const togglePin = useCallback(() => {
@@ -1022,6 +1069,13 @@ export default function PdfViewer({
                     setSelectedColor(c);
                     if (popup.mode === "new-highlight") {
                       confirmHighlightWithColor(c);
+                    } else if (
+                      popup.mode === "edit-highlight" &&
+                      popup.annotationId
+                    ) {
+                      updateAnnotation(popup.annotationId, {
+                        color: c,
+                      } as Partial<TextHighlight>);
                     }
                   }}
                   title={c}
@@ -1032,6 +1086,11 @@ export default function PdfViewer({
                 onClick={() => {
                   if (popup.mode === "new-highlight") {
                     confirmHighlightWithColor(null);
+                  } else if (popup.mode === "edit-highlight") {
+                    if (popup.annotationId) {
+                      deleteAnnotation(popup.annotationId);
+                    }
+                    closePopup();
                   }
                 }}
                 title="Remove highlight"
@@ -1222,6 +1281,76 @@ export default function PdfViewer({
             )}
           </div>
         </div>
+      )}
+
+      {/* Highlight context menu (right-click) */}
+      {ctxMenu && (
+        <>
+          <div
+            className="pdf-context-menu-overlay"
+            onClick={() => setCtxMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setCtxMenu(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setCtxMenu(null);
+            }}
+            tabIndex={-1}
+            autoFocus
+          />
+          <div
+            className="pdf-context-menu"
+            style={{
+              position: "fixed",
+              left: Math.min(ctxMenu.x, window.innerWidth - 170),
+              top: Math.min(ctxMenu.y, window.innerHeight - 96),
+              zIndex: 999,
+            }}
+          >
+          <button
+            className="pdf-context-menu-item"
+            onClick={ctxMenuEdit}
+            title="Edit highlight"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              style={{ display: "block", flexShrink: 0 }}
+            >
+              <path
+                d="M11.3 1.7a2.4 2.4 0 0 1 3.4 3.4L5.5 14.3l-3.9.9.9-3.9z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+              />
+            </svg>
+            Edit
+          </button>
+          <button
+            className="pdf-context-menu-item pdf-context-menu-item--danger"
+            onClick={ctxMenuDelete}
+            title="Delete highlight"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              style={{ display: "block", flexShrink: 0 }}
+            >
+              <path
+                d="M2 3.5h12M6.5 3V1.8h3V3M4 3.5l.6 10h6.8l.6-10M6.5 6.5v4.5M9.5 6.5v4.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
+            Delete
+          </button>
+          </div>
+        </>
       )}
 
       {/* Pinned popups */}

@@ -2131,6 +2131,14 @@ body,
     z-index: 999;
 }
 
+/* ---- Context menu overlay: full-screen so clicks inside the PDF
+   iframe (which never bubble to the parent window) also dismiss it ---- */
+.pdf-context-menu-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 998;
+}
+
 .pdf-popup {
     background: #fff;
     border-radius: 8px;
@@ -2140,6 +2148,42 @@ body,
     max-width: min(90vw, 440px);
     max-height: 80vh;
     overflow-y: auto;
+}
+
+.pdf-context-menu {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    padding: 6px;
+    min-width: 150px;
+}
+
+.pdf-context-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    text-align: left;
+    color: var(--text-primary);
+}
+
+.pdf-context-menu-item:hover {
+    background: var(--bg-hover);
+}
+
+.pdf-context-menu-item--danger {
+    color: var(--danger);
+}
+
+.pdf-context-menu-item--danger:hover {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .pdf-popup--wide {
