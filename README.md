@@ -8,7 +8,7 @@ A file-based research paper manager with Web UI and Desktop app.
 - Plain files as source of truth — no proprietary database lock-in.
 - PDFs and attachments stored as files.
 - Interoperable: import/export BibTeX, migrate from Zotero.
-- Optional SQLite full-text search index for fast queries.
+- SQLite only for auxiliary data: a rebuildable full-text search index (`index.db`) and the PubMed inbox store (`inbox.db`); the library itself is pure files.
 
 ## Data Layout
 
@@ -79,11 +79,26 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - **SQLite FTS5** for full-text search
 - **uv** for Python dependency management
 
+## Features
+
+- **Add papers** via DOI, arXiv ID, PMID, PMCID, URL, or manual entry
+- **Multi-source PDF download** — arXiv, PubMed Central, bioRxiv, CrossRef
+- **Full-text search** with SQLite FTS5 index (auto-rebuildable)
+- **Labels** — hierarchical (`/`-separated), color-coded, filterable
+- **Multi-color stars** — 6-color Gmail-style star system
+- **PDF viewer** with text highlights and free-text annotations
+- **AI assistant** — translation, summarization, Q&A chat
+- **Inbox** — scan PubMed XML dumps, auto-import matching papers
+- **Trash** — paper lifecycle with restore and permanent delete
+- **Backup** — `scripts/backup.sh` creates 7z snapshots of the data directory
+- **Import/Export** — BibTeX import/export, Zotero library migration (`scripts/import-zotero.py`)
+
 ## Docs
 
 - [Architecture](docs/architecture.md)
-- [Development](docs/development.md)
+- [Development workflow](docs/dev-workflow.md)
 - [Build & Deploy](docs/build-and-deploy.md)
+- [Test coverage](docs/test-coverage.md)
 
 ## Note
 
