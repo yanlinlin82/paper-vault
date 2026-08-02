@@ -55,6 +55,7 @@ export class PDFHighlighter {
   private searchMatches: Map<number, HTMLElement[]> = new Map();
   private currentSearchMatch: HTMLElement | null = null;
   private searchMatchIndex: number = 0;
+  private domObserver: MutationObserver | null = null;
 
   init(): void {
     this.registerMessageHandlers();
@@ -70,10 +71,27 @@ export class PDFHighlighter {
       setTimeout(() => this.setupDomObserver(), 200);
       return;
     }
-    const observer = new MutationObserver(() => {
+    this.domObserver = new MutationObserver(() => {
       this.renderAllAnnotations();
     });
-    observer.observe(viewer, { childList: true, subtree: true });
+    this.domObserver.observe(viewer, { childList: true, subtree: true });
+  }
+
+  /**
+   * Suspend/resume the DOM observer around our own DOM mutations.
+   * Without this, re-rendering annotations removes and re-adds overlay
+   * elements inside #viewer, which the observer sees and triggers another
+   * renderAllAnnotations(), causing an infinite render loop.
+   */
+  private suspendDomObserver(): void {
+    this.domObserver?.disconnect();
+  }
+
+  private resumeDomObserver(): void {
+    const viewer = document.getElementById("viewer");
+    if (this.domObserver && viewer) {
+      this.domObserver.observe(viewer, { childList: true, subtree: true });
+    }
   }
 
   private injectHighlightStyles(): void {
@@ -89,7 +107,10 @@ export class PDFHighlighter {
         cursor: pointer;
         border-radius: 1px;
         mix-blend-mode: multiply;
-        opacity: 0.35;
+        opacity: 0.85;
+      }
+      .pv-highlight-overlay:hover {
+        opacity: 1;
       }
       .pv-free-marker {
         position: absolute;
@@ -153,7 +174,9 @@ export class PDFHighlighter {
 
     pdfCore.registerMessageHandler("ADD_ANNOTATION", (ann: Annotation) => {
       this.store.annotations.push(ann);
+      this.suspendDomObserver();
       this.renderAnnotation(ann);
+      this.resumeDomObserver();
       pdfCore.notifyParent("ANNOTATIONS_CHANGED", this.store);
     });
 
@@ -232,13 +255,13 @@ export class PDFHighlighter {
         `.page[data-page-number="${pageNumber}"]`,
       );
       if (!pageEl) return;
-      const pr = pageEl.getBoundingClientRect();
+      const pc = this.getPageContentRect(pageEl);
       pdfCore.notifyParent("DOUBLE_CLICK", {
         pageNumber,
         x: e.clientX,
         y: e.clientY,
-        relX: (e.clientX - pr.left) / pr.width,
-        relY: (e.clientY - pr.top) / pr.height,
+        relX: (e.clientX - pc.left) / pc.width,
+        relY: (e.clientY - pc.top) / pc.height,
       });
     });
   }
@@ -266,6 +289,34 @@ export class PDFHighlighter {
     return null;
   }
 
+  /**
+   * Content-box rect of a page element. pdf.js `.page` elements carry a
+   * transparent border (--page-border: 9px solid transparent), so
+   * getBoundingClientRect() includes it while the text layer and our
+   * highlight overlays live inside the content box. All annotation
+   * coordinates must be computed against this rect to avoid a right/down
+   * offset of one border width.
+   */
+  private getPageContentRect(pageEl: Element): {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } {
+    const pp = pageEl.getBoundingClientRect();
+    const cs = getComputedStyle(pageEl);
+    const bLeft = parseFloat(cs.borderLeftWidth) || 0;
+    const bTop = parseFloat(cs.borderTopWidth) || 0;
+    const bRight = parseFloat(cs.borderRightWidth) || 0;
+    const bBottom = parseFloat(cs.borderBottomWidth) || 0;
+    return {
+      left: pp.left + bLeft,
+      top: pp.top + bTop,
+      width: pp.width - bLeft - bRight,
+      height: pp.height - bTop - bBottom,
+    };
+  }
+
   private getSelectionRects(
     sel: Selection,
     pageNumber: number,
@@ -274,17 +325,17 @@ export class PDFHighlighter {
       `.page[data-page-number="${pageNumber}"]`,
     );
     if (!pageEl) return [];
-    const pp = pageEl.getBoundingClientRect();
+    const pc = this.getPageContentRect(pageEl);
 
     const rawRects: AnnotationRect[] = [];
     for (let i = 0; i < sel.rangeCount; i++) {
       const crs = sel.getRangeAt(i).getClientRects();
       for (let j = 0; j < crs.length; j++) {
         rawRects.push({
-          left: (crs[j].left - pp.left) / pp.width,
-          top: (crs[j].top - pp.top) / pp.height,
-          width: crs[j].width / pp.width,
-          height: crs[j].height / pp.height,
+          left: (crs[j].left - pc.left) / pc.width,
+          top: (crs[j].top - pc.top) / pc.height,
+          width: crs[j].width / pc.width,
+          height: crs[j].height / pc.height,
         });
       }
     }
@@ -294,10 +345,12 @@ export class PDFHighlighter {
   /* ---- Render annotations ---- */
 
   private renderAllAnnotations(): void {
+    this.suspendDomObserver();
     this.clearAllOverlays();
     for (const ann of this.store.annotations) {
       this.renderAnnotation(ann);
     }
+    this.resumeDomObserver();
   }
 
   private clearAllOverlays(): void {
@@ -331,7 +384,7 @@ export class PDFHighlighter {
       "rects:",
       h.rects?.length,
     );
-    const pp = pageEl.getBoundingClientRect();
+    const pc = this.getPageContentRect(pageEl);
 
     const container = document.createElement("div");
     container.className = "pv-highlight-container";
@@ -343,16 +396,30 @@ export class PDFHighlighter {
       const overlay = document.createElement("div");
       overlay.className = "pv-highlight-overlay";
       overlay.dataset.annotationId = h.id;
-      overlay.style.left = `${r.left * pp.width}px`;
-      overlay.style.top = `${r.top * pp.height}px`;
-      overlay.style.width = `${r.width * pp.width}px`;
-      overlay.style.height = `${r.height * pp.height}px`;
+      overlay.style.left = `${r.left * pc.width}px`;
+      overlay.style.top = `${r.top * pc.height}px`;
+      overlay.style.width = `${r.width * pc.width}px`;
+      overlay.style.height = `${r.height * pc.height}px`;
       overlay.style.backgroundColor = h.color;
       overlay.title = h.note ? `${h.text.slice(0, 80)} — ${h.note}` : h.text;
 
       overlay.addEventListener("click", (e) => {
         e.stopPropagation();
         pdfCore.notifyParent("HIGHLIGHT_CLICKED", {
+          id: h.id,
+          text: h.text,
+          color: h.color,
+          note: h.note,
+          pageNumber: h.pageNumber,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        });
+      });
+
+      overlay.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        pdfCore.notifyParent("HIGHLIGHT_CONTEXT_MENU", {
           id: h.id,
           text: h.text,
           color: h.color,
