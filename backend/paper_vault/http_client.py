@@ -24,7 +24,10 @@ logger = logging.getLogger(__name__)
 
 USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 
-_RETRY_DELAYS = [1, 2, 4, 8]  # seconds, for 429 responses
+_RETRY_DELAYS = [1, 2, 4, 8]  # seconds, for 429/503 responses
+
+# 429 = rate limited; 503 = server busy / S3 SlowDown
+_RETRYABLE_STATUS = (429, 503)
 
 
 def fetch_json(url: str) -> dict[str, Any]:
@@ -41,7 +44,7 @@ def _fetch_with_retry(
     url: str,
     parser: str = "json",
 ) -> dict[str, Any] | str:
-    """Fetch *url* with automatic retry on 429 (rate limit).
+    """Fetch *url* with automatic retry on 429 (rate limit) and 503 (S3 SlowDown).
 
     Uses exponential backoff (1s, 2s, 4s, 8s).  If the response includes a
     ``Retry-After`` header, that value is used instead (capped at 15s).
@@ -60,7 +63,7 @@ def _fetch_with_retry(
                 return json.loads(data)
         except urllib.error.HTTPError as exc:
             last_exc = exc
-            if exc.code == 429:
+            if exc.code in _RETRYABLE_STATUS:
                 retry_after = exc.headers.get("Retry-After")
                 if retry_after:
                     try:
@@ -70,7 +73,8 @@ def _fetch_with_retry(
                 else:
                     wait = delay
                 logger.info(
-                    "Rate limited (429) on %s, retrying in %ds (attempt %d/%d)",
+                    "Rate limited or server busy (HTTP %s) on %s, retrying in %ds (attempt %d/%d)",
+                    exc.code,
                     url.split("?")[0],
                     wait,
                     attempt + 1,
@@ -95,7 +99,7 @@ def _fetch_with_retry(
         url=url,
         code=429,
         msg="Rate limited after all retries"
-        if isinstance(last_exc, urllib.error.HTTPError) and last_exc.code == 429
+        if isinstance(last_exc, urllib.error.HTTPError) and last_exc.code in _RETRYABLE_STATUS
         else "Request failed",
         hdrs={},
         fp=None,
