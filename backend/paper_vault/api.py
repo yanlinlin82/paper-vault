@@ -36,7 +36,7 @@ from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import find_pdf_file
-from paper_vault.repository import PaperRepository, _validate_key
+from paper_vault.repository import PaperRepository, _validate_key, build_key, finalize_key
 from paper_vault.url_utils import (
     ArticleMetadata,
     doi_to_article_urls,
@@ -622,14 +622,6 @@ def delete_file(key: str, filename: str):
 # ── Paper CRUD ─────────────────────────────────────────────────
 
 
-def _slugify(text: str) -> str:
-    """Turn any text into a lowercase ASCII slug."""
-    text = text.lower().strip()
-    text = re.sub(r"[^a-z0-9\s-]", "", text)
-    text = re.sub(r"[\s-]+", "-", text)
-    return text[:80]
-
-
 def _article_metadata_to_paper_dict(
     meta: ArticleMetadata,
     doi: str,
@@ -667,17 +659,19 @@ def _article_metadata_to_paper_dict(
     if meta.is_open_access is not None:
         fields["is_open_access"] = meta.is_open_access
 
-    # Generate a bib key from first author surname + year
-    key_parts: list[str] = []
+    # Generate a bib key per the frozen key conventions
+    # (docs/key-conventions.md): surname_year_titlewords.  A single-letter
+    # "family" (e.g. ``K, Nakai``) is an initial-swap artifact, so the
+    # given name is used instead.
+    first = ""
     if meta.authors:
-        first = meta.authors[0].split()[-1].lower()
-        first = re.sub(r"[^a-z]", "", first)
-        if first:
-            key_parts.append(first)
-    if fields.get("year"):
-        key_parts.append(fields["year"])
-
-    key = "".join(key_parts) if key_parts else _slugify(meta.title)[:30]
+        name = meta.authors[0]
+        if "," in name:
+            family = name.split(",")[0].strip()
+            first = name.split(",", 1)[1].strip() if len(family) == 1 else family
+        else:
+            first = name.split()[-1]
+    key = build_key(first, fields.get("year", ""), meta.title or "")
 
     return {
         "key": key,
@@ -844,7 +838,7 @@ def lookup_paper(data: dict):
 
     # If the URL page metadata differs from the resolved paper, offer both
     if url_meta and is_url and result.get("title", "").lower() != url_meta.title.lower():
-        url_key = _slugify(url_meta.title or raw)[:60] + "-web"
+        url_key = (finalize_key(url_meta.title or raw) or "unknown")[:60] + "_web"
         url_candidate = {
             "key": url_key,
             "entry_type": "misc",
@@ -878,6 +872,7 @@ def extract_page_metadata(data: dict):
 def create_paper(data: dict) -> dict:
     repo = get_repo()
     key = (data.get("key") or "").strip()
+    key = finalize_key(key)
     if not key:
         return JSONResponse({"error": "key is required"}, status_code=400)
     try:
@@ -1636,26 +1631,10 @@ def add_inbox_entry_to_library(entry_id: int):
     pmid = entry["pmid"] or ""
     doi = entry["doi"] or ""
 
-    # Build a BibTeX key from authors + year + title
-    key_parts = []
-    if author:
-        last_name = author.split()[-1] if author.split() else "Unknown"
-        key_parts.append(last_name.lower())
-    if year:
-        key_parts.append(year)
-    if title:
-        # Use first few significant words
-        words = [w for w in title.split() if len(w) > 3][:3]
-        if words:
-            key_parts.append("".join(w.lower() for w in words))
-        else:
-            key_parts.append("paper")
-    raw_key = "_".join(key_parts) if key_parts else "inbox_paper"
-    # Keys become directory names: replace path separators so a title word
-    # like "Reporter/Amplification" cannot create nested directories under
-    # papers/ (repository.save_fields rejects such keys outright).
-    raw_key = re.sub(r"[/\\]+", "-", raw_key)
-    key = repo.resolve_unique_paper_key(raw_key)
+    # Build a BibTeX key per the frozen key conventions
+    # (docs/key-conventions.md): surname_year_titlewords.
+    last_name = author.split()[-1] if author.split() else ""
+    key = repo.resolve_unique_paper_key(build_key(last_name, year, entry.get("title") or ""))
 
     fields: dict[str, str] = {
         "title": title,

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from paper_vault.api import app
+from paper_vault.api import _article_metadata_to_paper_dict, app
 from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.models import PaperRecord
 from paper_vault.repository import PaperRepository
@@ -22,6 +24,53 @@ def _make_record(key: str, title: str, author: str, year: str) -> PaperRecord:
         directory=Path("/tmp"),
         labels=[],
     )
+
+
+def _meta(**overrides) -> SimpleNamespace:
+    defaults = dict(
+        title="Paper Title",
+        authors=[],
+        date_published=None,
+        journal="",
+        description=None,
+        keywords=None,
+        is_open_access=None,
+        doi="",
+    )
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+class TestArticleMetadataKey:
+    """Key generation for the article-page metadata fallback."""
+
+    def test_key_uses_given_name_for_single_letter_family(self) -> None:
+        # "K, Nakai" is an initial-swap artifact: use the given name.
+        meta = _meta(
+            authors=["K, Nakai"],
+            title="Highly Multiplexed Genotyping",
+            date_published="2002-05-01",
+        )
+        result = _article_metadata_to_paper_dict(meta, "", "https://example.com")
+        assert result["key"] == "nakai_2002_highly_multiplexed_genotyping"
+
+    def test_key_uses_family_name_normally(self) -> None:
+        meta = _meta(
+            authors=["Smith, John"],
+            title="A Study of the Deep Ocean",
+            date_published="2024-01-01",
+        )
+        result = _article_metadata_to_paper_dict(meta, "", "https://example.com")
+        assert result["key"] == "smith_2024_study_deep_ocean"
+
+    def test_key_last_token_without_comma(self) -> None:
+        meta = _meta(
+            authors=["Matthew Kudelka"],
+            title="Cellular Glycome",
+            date_published="2016-01-01",
+        )
+        result = _article_metadata_to_paper_dict(meta, "", "https://example.com")
+        assert result["key"] == "kudelka_2016_cellular_glycome"
 
 
 class TestBatchDownload:
@@ -385,9 +434,14 @@ class TestCreatePaperApi:
         assert resp.status_code == 400
 
     @patch("paper_vault.api.get_repo")
-    def test_create_paper_rejects_slash_key(self, mock_get_repo: MagicMock) -> None:
-        """A key containing "/" is rejected with 400 before any write."""
+    def test_create_paper_normalizes_slash_key(self, mock_get_repo: MagicMock) -> None:
+        """A key containing "/" is normalized to the frozen charset, not rejected."""
         repo = MagicMock()
+        repo.resolve_unique_paper_key.return_value = "li_2023_x_annulation"
+        repo.load.return_value = _make_record("li_2023_x_annulation", "T", "Smith", "2024")
+        repo.list_files.return_value = []
+        repo.notes_file.return_value = Path("/nonexistent")
+        repo.load_ai_data.return_value = {}
         mock_get_repo.return_value = repo
 
         client = TestClient(app)
@@ -395,21 +449,58 @@ class TestCreatePaperApi:
             "/api/papers",
             json={"key": "li_2023_x/annulation", "fields": {"title": "T"}},
         )
-        assert resp.status_code == 400
-        repo.save_fields.assert_not_called()
-        repo.resolve_unique_paper_key.assert_not_called()
+        assert resp.status_code == 200
+        assert repo.save_fields.call_args[0][0] == "li_2023_x_annulation"
 
     @patch("paper_vault.api.get_repo")
-    def test_create_paper_rejects_dotdot_key(self, mock_get_repo: MagicMock) -> None:
-        """Path-traversal keys are rejected with 400."""
-        mock_get_repo.return_value = MagicMock()
+    def test_create_paper_normalizes_dotdot_key(self, mock_get_repo: MagicMock) -> None:
+        """Path-traversal fragments are neutralized by normalization."""
+        repo = MagicMock()
+        repo.resolve_unique_paper_key.return_value = "escape"
+        repo.load.return_value = _make_record("escape", "T", "Smith", "2024")
+        repo.list_files.return_value = []
+        repo.notes_file.return_value = Path("/nonexistent")
+        repo.load_ai_data.return_value = {}
+        mock_get_repo.return_value = repo
 
         client = TestClient(app)
         resp = client.post(
             "/api/papers",
             json={"key": "../escape", "fields": {"title": "T"}},
         )
+        assert resp.status_code == 200
+        assert repo.save_fields.call_args[0][0] == "escape"
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_paper_rejects_pure_traversal_key(self, mock_get_repo: MagicMock) -> None:
+        """A key that normalizes to nothing (e.g. '..') is rejected with 400."""
+        mock_get_repo.return_value = MagicMock()
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers",
+            json={"key": "..", "fields": {"title": "T"}},
+        )
         assert resp.status_code == 400
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_paper_digit_key_gets_k_prefix(self, mock_get_repo: MagicMock) -> None:
+        """A digit-leading key is prefixed with k_ to satisfy the leading-letter rule."""
+        repo = MagicMock()
+        repo.resolve_unique_paper_key.return_value = "k_2024paper"
+        repo.load.return_value = _make_record("k_2024paper", "T", "Smith", "2024")
+        repo.list_files.return_value = []
+        repo.notes_file.return_value = Path("/nonexistent")
+        repo.load_ai_data.return_value = {}
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers",
+            json={"key": "2024 paper", "fields": {"title": "T"}},
+        )
+        assert resp.status_code == 200
+        assert repo.save_fields.call_args[0][0] == "k_2024paper"
 
 
 class TestInboxKeySanitization:
@@ -459,10 +550,10 @@ class TestInboxKeySanitization:
         client = TestClient(app)
         resp = client.post("/api/inbox/entries/1/add-to-library")
         assert resp.status_code == 200
-        _, kwargs = repo.save_fields.call_args
-        key = kwargs.get("key") or repo.save_fields.call_args[0][0]
-        assert "/" not in key
-        assert key == "li_2023_rh(iii)-catalyzedoxidativeactivation-annulation"
+        key = repo.save_fields.call_args[0][0]
+        assert key == "li_2023_rh_iii_catalyzed_oxidative_activation_annulation"
+        assert re.fullmatch(r"[a-z0-9_]+", key)
+        assert not key[0].isdigit()
 
     @patch("paper_vault.api.get_repo")
     @patch("paper_vault.api.get_inbox_store")
@@ -488,8 +579,8 @@ class TestInboxKeySanitization:
         resp = client.post("/api/inbox/entries/1/add-to-library")
         assert resp.status_code == 200
         key = repo.save_fields.call_args[0][0]
-        assert "/" not in key
-        assert key == "kudelka_2016_cellularo-glycomereporter-amplification"
+        assert key == "kudelka_2016_cellular_o_glycome_reporter_amplification"
+        assert re.fullmatch(r"[a-z0-9_]+", key)
 
 
 class TestLabelsApi:

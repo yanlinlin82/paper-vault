@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import itertools
 import json
 import logging
-import string
+import re
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,12 +22,63 @@ def _parse_urldate(urldate: str) -> str:
     return f"{date}T00:00:00+00:00"
 
 
-def _letter_suffixes() -> itertools.chain[str]:
-    """Generate letter suffixes: a, b, ..., z, aa, ab, ..., zz, aaa, ..."""
-    letters = string.ascii_lowercase
-    return itertools.chain.from_iterable(
-        ("".join(tpl) for tpl in itertools.product(letters, repeat=n)) for n in range(1, 5)
-    )
+def normalize_key(text: str, max_len: int = 100) -> str:
+    """Normalize arbitrary text into a spec-conforming key fragment.
+
+    Applies the frozen key rules (see ``docs/key-conventions.md``): NFKD
+    decomposition, strip combining marks (\u00e9\u2192e, \u00fc\u2192u), lowercase,
+    anything else \u2192 \u201c_\u201d, merge consecutive underscores, strip leading/trailing
+    underscores, cap at *max_len*.  Returns \"\" when nothing survives
+    (e.g. CJK-only input) so callers can apply their own fallback.
+    """
+    if not text:
+        return ""
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = text.lower()
+    text = re.sub(r"[^a-z0-9]+", "_", text)
+    text = re.sub(r"_+", "_", text)
+    text = text.strip("_")
+    if max_len and len(text) > max_len:
+        text = text[:max_len].rstrip("_")
+    return text
+
+
+def build_key(surname: str, year: str, title: str, max_len: int = 100) -> str:
+    """Construct a paper key following the frozen convention.
+
+    ``surname_year_titlewords``, where missing components fall back to
+    \"unknown\" (author/year) or \"paper\" (no usable title words), and the
+    whole key is capped at *max_len* chars.  See ``docs/key-conventions.md``.
+    """
+    surname_part = normalize_key(surname) or "unknown"
+    year_part = normalize_key(year) or "unknown"
+    words = [w for w in re.split(r"\s+", (title or "").strip()) if len(w) > 3]
+    words = [normalize_key(w) for w in words[:3]]
+    words = [w for w in words if w]
+    title_part = "_".join(words) if words else "paper"
+    key = f"{surname_part}_{year_part}_{title_part}"
+    if key[0].isdigit():
+        key = "k_" + key
+    if len(key) > max_len:
+        prefix = f"{surname_part}_{year_part}"
+        budget = max_len - len(prefix) - 1
+        if budget > 0:
+            key = f"{prefix}_{title_part[:budget]}".rstrip("_")
+    return key
+
+
+def finalize_key(raw_key: str, max_len: int = 100) -> str:
+    """Normalize an arbitrary raw key into a final spec-conforming key.
+
+    Applies :func:`normalize_key` and prefixes ``k_`` when the result would
+    start with a digit (keys must start with a lowercase letter).  Returns
+    "" when nothing survives.  See ``docs/key-conventions.md``.
+    """
+    key = normalize_key(raw_key, max_len=max_len)
+    if key and key[0].isdigit():
+        key = "k_" + key
+    return key
 
 
 def _validate_key(key: str) -> None:
@@ -48,26 +99,19 @@ def _validate_key(key: str) -> None:
 
 
 def _resolve_unique_key(base_key: str, parent_dir: Path) -> str:
-    """Find the next available unique key by appending letter suffixes.
+    """Find the next available unique key by appending numeric suffixes.
 
     If *base_key* itself is available (i.e. ``parent_dir / base_key``
     does not exist), returns it unchanged.  Otherwise tries
-    ``base_key + 'a'``, ``'b'``, …, ``'z'``, ``'aa'``, ``'ab'``, …
-
-    Also checks for legacy numeric suffixes (``-1``, ``-2``, …) to
-    avoid any collision with existing data from an earlier version.
+    ``base_key_1``, ``base_key_2``, \u2026 (per the frozen key conventions,
+    which also allow legacy letter-suffixed keys already in the library).
     """
     _validate_key(base_key)
     if not (parent_dir / base_key).exists():
         return base_key
-    for suffix in _letter_suffixes():
-        candidate = f"{base_key}{suffix}"
-        if not (parent_dir / candidate).exists():
-            return candidate
-    # Ultimate fallback (practically unreachable)
     counter = 1
     while True:
-        candidate = f"{base_key}-{counter}"
+        candidate = f"{base_key}_{counter}"
         if not (parent_dir / candidate).exists():
             return candidate
         counter += 1
@@ -488,6 +532,20 @@ class PaperRepository:
 
         for idx, entry in enumerate(entries, start=1):
             try:
+                # Imported keys are normalized to the frozen spec; if nothing
+                # survives (e.g. CJK-only keys), reconstruct from the entry.
+                normalized = finalize_key(entry.key)
+                if not normalized:
+                    normalized = build_key(
+                        "", entry.fields.get("year", ""), entry.fields.get("title", "")
+                    )
+                if normalized != entry.key:
+                    entry = BibEntry(
+                        entry_type=entry.entry_type,
+                        key=normalized,
+                        fields=entry.fields,
+                        raw=build_entry_text(entry.entry_type, normalized, entry.fields),
+                    )
                 ok = self.save_entry(entry, overwrite=overwrite)
                 if ok:
                     imported += 1

@@ -236,16 +236,16 @@ def test_restore_with_library_conflict(tmp_path: Path) -> None:
     repo.save_entry(_make_entry("you2026", "New Version", "You", "2026"))
     _assert_can_load_and_search(repo, "you2026")
 
-    # Restore — should become you2026a
+    # Restore — should become you2026_1
     restore_result = repo.restore_paper("you2026")
-    assert restore_result == "you2026a"
+    assert restore_result == "you2026_1"
     _assert_trashed_count(repo, 0)
 
     # Both papers loadable, both bib keys match their directories
     _assert_can_load_and_search(repo, "you2026")
-    _assert_can_load_and_search(repo, "you2026a")
+    _assert_can_load_and_search(repo, "you2026_1")
     _assert_bib_key_matches(repo, "you2026")
-    _assert_bib_key_matches(repo, "you2026a")
+    _assert_bib_key_matches(repo, "you2026_1")
 
     # Keys must be unique
     papers = list(repo.iter_records())
@@ -255,7 +255,7 @@ def test_restore_with_library_conflict(tmp_path: Path) -> None:
 
 def test_trash_twice_and_restore_both(tmp_path: Path) -> None:
     """
-    Trash the same paper twice (second copy lands in abc-1 dir),
+    Trash the same paper twice (second copy lands in an ``abc_1`` dir),
     then restore both.  Each restored paper must have a unique bib key
     matching its directory.
     """
@@ -267,27 +267,28 @@ def test_trash_twice_and_restore_both(tmp_path: Path) -> None:
     repo.trash_paper("abc")
     _assert_bib_key_matches(repo, "abc", in_trash=True)
 
-    # Re-create and trash again → trash/abca/
+    # Re-create and trash again → trash/abc_1/
     repo.save_entry(_make_entry("abc", "Second", "A", "2025"))
     result2 = repo.trash_paper("abc")
-    assert result2 == "abca"
+    assert result2 == "abc_1"
     _assert_trashed_count(repo, 2)
-    # The second trashed copy has bib key "abc" but directory "abca"
-    bib_key = _read_bib_key(repo, "abca", in_trash=True)
+    # The second trashed copy has bib key "abc" but directory "abc_1"
+    bib_key = _read_bib_key(repo, "abc_1", in_trash=True)
     assert bib_key == "abc"  # directory != bib key before restore
 
     # Restore first copy (by bib key) → library has "abc", so resolved
-    # to "abca". After that, trash still has "abca" (the second copy).
+    # to "abc_1". After that, trash still has "abc_1" (the second copy).
     r1 = repo.restore_paper("abc")
     assert r1 is not None
     _assert_bib_key_matches(repo, r1)
 
     # Restore second copy (by bib key) → the second trashed copy is in
-    # directory "abca", but library now has "abca" too, so resolves to
-    # "abcaa".
+    # directory "abc_1", but library now has "abc_1" too, so resolves to
+    # "abc_1_1".
     r2 = repo.restore_paper("abc")
     assert r2 is not None
     assert r2 != r1, f"restored keys must differ: {r1} vs {r2}"
+    assert (r1, r2) == ("abc", "abc_1"), f"unexpected restore keys: {r1}, {r2}"
     _assert_bib_key_matches(repo, r2)
 
     _assert_trashed_count(repo, 0)
@@ -309,16 +310,16 @@ def test_restore_by_directory_key(tmp_path: Path) -> None:
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "Paper", "B", "2024"))
 
-    # Trash twice so the second copy goes to abca/
+    # Trash twice so the second copy goes to abc_1/
     repo.trash_paper("abc")
     repo.save_entry(_make_entry("abc", "Paper 2", "B", "2025"))
     repo.trash_paper("abc")
     _assert_trashed_count(repo, 2)
 
-    # Restore using the directory key "abca"
-    result = repo.restore_paper("abca")
+    # Restore using the directory key "abc_1"
+    result = repo.restore_paper("abc_1")
     assert result is not None
-    assert result == "abca"  # library has abc, but abca is free
+    assert result == "abc_1"  # library has abc, but abc_1 is free
     _assert_bib_key_matches(repo, result)
     _assert_can_load_and_search(repo, result)
 
@@ -326,8 +327,8 @@ def test_restore_by_directory_key(tmp_path: Path) -> None:
 def test_restore_with_multiple_library_conflicts(tmp_path: Path) -> None:
     """
     Restore when library already has the original key AND a legacy
-    ``-1`` variant. The restored key should get the first available
-    letter suffix (``abca``).
+    ``abc-1`` variant. The restored key should get the first available
+    numeric suffix (``abc_1``).
     """
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
@@ -335,12 +336,12 @@ def test_restore_with_multiple_library_conflicts(tmp_path: Path) -> None:
     repo.save_entry(_make_entry("abc", "Orig", "C", "2020"))
     repo.trash_paper("abc")
 
-    # Library gets abc and abc-1 (legacy numeric suffix)
+    # Library gets abc and abc-1 (legacy hyphen suffix)
     repo.save_entry(_make_entry("abc", "V1", "C", "2021"))
     repo.save_entry(_make_entry("abc-1", "V2", "C", "2022"))
 
     result = repo.restore_paper("abc")
-    assert result == "abca"
+    assert result == "abc_1"
     _assert_bib_key_matches(repo, result)
     _assert_can_load_and_search(repo, result)
     _assert_can_load_and_search(repo, "abc")
@@ -435,16 +436,16 @@ def test_trash_and_restore_roundtrip_bib_key_consistency(tmp_path: Path) -> None
 
     # Step 3: restore
     result = repo.restore_paper("roundtrip")
-    assert result == "roundtripa"
+    assert result == "roundtrip_1"
     _assert_bib_key_matches(repo, "roundtrip")
-    _assert_bib_key_matches(repo, "roundtripa")
+    _assert_bib_key_matches(repo, "roundtrip_1")
 
     # Step 4: trash the restored paper, restore again
-    repo.trash_paper("roundtripa")
-    _assert_bib_key_matches(repo, "roundtripa", in_trash=True)
+    repo.trash_paper("roundtrip_1")
+    _assert_bib_key_matches(repo, "roundtrip_1", in_trash=True)
 
-    repo.restore_paper("roundtripa")
-    _assert_bib_key_matches(repo, "roundtripa")
+    repo.restore_paper("roundtrip_1")
+    _assert_bib_key_matches(repo, "roundtrip_1")
 
     # All keys unique
     keys = [p.key for p in repo.iter_records()]
@@ -461,77 +462,55 @@ def test_resolve_unique_paper_key_no_conflict(tmp_path: Path) -> None:
     assert repo.resolve_unique_paper_key("newkey2026") == "newkey2026"
 
 
-def test_resolve_unique_paper_key_first_letter(tmp_path: Path) -> None:
-    """If the key exists, appends 'a'."""
+def test_resolve_unique_paper_key_first_suffix(tmp_path: Path) -> None:
+    """If the key exists, appends '_1'."""
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "Paper", "A", "2024"))
-    assert repo.resolve_unique_paper_key("abc") == "abca"
+    assert repo.resolve_unique_paper_key("abc") == "abc_1"
 
 
-def test_resolve_unique_paper_key_multiple_letters(tmp_path: Path) -> None:
+def test_resolve_unique_paper_key_multiple_suffixes(tmp_path: Path) -> None:
     """
-    When the base key and several letter suffixes already exist,
-    the method advances through a → b → … → z → aa → ab → …
+    When the base key and several numeric suffixes already exist,
+    the method advances through _1 → _2 → …
     """
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "Base", "A", "2024"))
-    # Create abc through abcz (all single-letter suffixes)
-    for letter in "abcdefghijklmnopqrstuvwxyz":
-        k = f"abc{letter}"
+    for n in range(1, 27):
+        k = f"abc_{n}"
         repo.save_entry(_make_entry(k, k, "A", "2024"))
-    # abc, abca, ..., abcz all exist → next should be abcaa
-    assert repo.resolve_unique_paper_key("abc") == "abcaa"
+    # abc, abc_1, ..., abc_26 all exist → next should be abc_27
+    assert repo.resolve_unique_paper_key("abc") == "abc_27"
 
 
-def test_resolve_unique_paper_key_skips_missing_letter(tmp_path: Path) -> None:
-    """If some letter slots are free, the first available one is used."""
+def test_resolve_unique_paper_key_skips_missing_suffix(tmp_path: Path) -> None:
+    """If some numeric slots are free, the first available one is used."""
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "Base", "A", "2024"))
-    repo.save_entry(_make_entry("abca", "A", "A", "2024"))
-    # abc exists, abca exists → skip to abcb
-    assert repo.resolve_unique_paper_key("abc") == "abcb"
-    # Add abcb → next is abcc
-    repo.save_entry(_make_entry("abcb", "B", "A", "2024"))
-    assert repo.resolve_unique_paper_key("abc") == "abcc"
+    repo.save_entry(_make_entry("abc_1", "A", "A", "2024"))
+    # abc exists, abc_1 exists → skip to abc_2
+    assert repo.resolve_unique_paper_key("abc") == "abc_2"
+    # Add abc_2 → next is abc_3
+    repo.save_entry(_make_entry("abc_2", "B", "A", "2024"))
+    assert repo.resolve_unique_paper_key("abc") == "abc_3"
 
 
-def test_resolve_unique_paper_key_legacy_numeric(tmp_path: Path) -> None:
-    """Legacy ``-1``, ``-2`` numeric suffixes do not interfere with letter-suffix resolution."""
+def test_resolve_unique_paper_key_legacy_hyphen_suffix(tmp_path: Path) -> None:
+    """Legacy ``-1``, ``-2`` names do not interfere with numeric-suffix resolution."""
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "Base", "A", "2024"))
     repo.save_entry(_make_entry("abc-1", "Legacy", "A", "2024"))
     repo.save_entry(_make_entry("abc-2", "Legacy2", "A", "2024"))
-    # abc exists, but letter suffixes a, b, ... are all free → use 'a'
-    assert repo.resolve_unique_paper_key("abc") == "abca"
+    # abc exists, but abc_1 is free → use abc_1
+    assert repo.resolve_unique_paper_key("abc") == "abc_1"
 
 
-def test_letter_suffixes_order(tmp_path: Path) -> None:
-    """Verify _letter_suffixes produces the expected order."""
-    from paper_vault.repository import _letter_suffixes
-
-    suffixes = list(_letter_suffixes())
-    assert suffixes[0] == "a"
-    assert suffixes[25] == "z"
-    assert suffixes[26] == "aa"
-    assert suffixes[27] == "ab"
-    # az is the 26th two-letter combination: index 26 + 25 = 51
-    assert suffixes[51] == "az"
-    # ba is the 27th: index 26 + 26 = 52
-    assert suffixes[52] == "ba"
-    # zz is the last two-letter combination: 26 + 26*26 - 1 = 701
-    assert suffixes[701] == "zz"
-    # 3-letter section starts after single (26) + two-letter (26*26 = 676)
-    three_letter_start = 26 + 26 * 26  # 702
-    assert suffixes[three_letter_start] == "aaa"
-    assert suffixes[three_letter_start + 1] == "aab"
-
-
-def test_trash_twice_letter_suffix(tmp_path: Path) -> None:
-    """Trashing the same paper twice uses letter-suffix disambiguation in trash."""
+def test_trash_twice_numeric_suffix(tmp_path: Path) -> None:
+    """Trashing the same paper twice uses numeric-suffix disambiguation in trash."""
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     repo.save_entry(_make_entry("abc", "First", "A", "2024"))
@@ -543,20 +522,20 @@ def test_trash_twice_letter_suffix(tmp_path: Path) -> None:
     # Re-create
     repo.save_entry(_make_entry("abc", "Second", "A", "2025"))
 
-    # Second trash → trash/abc/ exists, so → trash/abca/
+    # Second trash → trash/abc/ exists, so → trash/abc_1/
     result = repo.trash_paper("abc")
-    assert result == "abca"
-    assert (repo.trash_dir / "abca").exists()
+    assert result == "abc_1"
+    assert (repo.trash_dir / "abc_1").exists()
 
     # Bib key of the second trashed copy should still be "abc"
-    bib_key = _read_bib_key(repo, "abca", in_trash=True)
+    bib_key = _read_bib_key(repo, "abc_1", in_trash=True)
     assert bib_key == "abc"
 
 
-def test_restore_multiple_letter_conflicts(tmp_path: Path) -> None:
+def test_restore_multiple_numeric_conflicts(tmp_path: Path) -> None:
     """
     Restore when library already has the original key AND the
-    ``a`` variant.  Should advance to ``b``.
+    ``_1`` variant.  Should advance to ``_2``.
     """
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
@@ -564,16 +543,16 @@ def test_restore_multiple_letter_conflicts(tmp_path: Path) -> None:
     repo.save_entry(_make_entry("xyz", "Orig", "C", "2020"))
     repo.trash_paper("xyz")
 
-    # Library gets xyz and xyza
+    # Library gets xyz and xyz_1
     repo.save_entry(_make_entry("xyz", "V1", "C", "2021"))
-    repo.save_entry(_make_entry("xyza", "V2", "C", "2022"))
+    repo.save_entry(_make_entry("xyz_1", "V2", "C", "2022"))
 
     result = repo.restore_paper("xyz")
-    assert result == "xyzb"
+    assert result == "xyz_2"
     _assert_bib_key_matches(repo, result)
     _assert_can_load_and_search(repo, result)
     _assert_can_load_and_search(repo, "xyz")
-    _assert_can_load_and_search(repo, "xyza")
+    _assert_can_load_and_search(repo, "xyz_1")
 
     keys = [p.key for p in repo.iter_records()]
     assert len(keys) == len(set(keys)), f"Duplicate keys: {keys}"
@@ -701,3 +680,88 @@ class TestKeyValidation:
         for good in ("smith2024", "li_2023_rh(iii)-catalyzedoxidativeactivation", "a.b"):
             assert repo.save_fields(good, "article", {"title": "T"}, overwrite=True)
             assert repo.exists(good)
+
+
+class TestKeyConventions:
+    """The frozen key spec from docs/key-conventions.md.
+
+    Charset is [a-z0-9_], lowercase, leading letter, <= 100 chars;
+    construction is surname_year_titlewords with unknown/paper fallbacks.
+    """
+
+    def test_normalize_key_charset(self) -> None:
+        from paper_vault.repository import normalize_key
+
+        assert normalize_key("Hello World") == "hello_world"
+        assert normalize_key("Rh(III)-Catalyzed") == "rh_iii_catalyzed"
+        assert normalize_key("Reporter/Amplification") == "reporter_amplification"
+        assert normalize_key("a--b  c") == "a_b_c"
+        assert normalize_key("_leading_trailing_") == "leading_trailing"
+        assert normalize_key("UPPER_case") == "upper_case"
+
+    def test_normalize_key_accents(self) -> None:
+        from paper_vault.repository import normalize_key
+
+        # NFKD decomposition strips combining marks: é -> e, ü -> u, ñ -> n
+        assert normalize_key("Müller") == "muller"
+        assert normalize_key("Café Zürich") == "cafe_zurich"
+        assert normalize_key("Señor") == "senor"
+
+    def test_normalize_key_cjk_vanishes(self) -> None:
+        from paper_vault.repository import normalize_key
+
+        # CJK has no NFKD decomposition and no combining marks, so it maps
+        # to underscores and is stripped -> empty fragment.
+        assert normalize_key("蛋白质组学") == ""
+        assert normalize_key("蛋白 2024 学") == "2024"
+
+    def test_normalize_key_length_cap(self) -> None:
+        from paper_vault.repository import normalize_key
+
+        long = "a" * 150
+        assert len(normalize_key(long)) == 100
+        # Truncation never leaves a trailing underscore
+        assert not normalize_key(long + "-").endswith("_")
+
+    def test_build_key_construction(self) -> None:
+        from paper_vault.repository import build_key
+
+        key = build_key("Li", "2023", "Rh(III)-Catalyzed Oxidative C-H Activation/Annulation")
+        assert key == "li_2023_rh_iii_catalyzed_oxidative_activation_annulation"
+        assert len(key) <= 100
+
+    def test_build_key_short_words_excluded(self) -> None:
+        from paper_vault.repository import build_key
+
+        # "of", "the", "A" are <= 3 chars and are skipped
+        key = build_key("Smith", "2024", "A Study of the Deep Ocean")
+        assert key == "smith_2024_study_deep_ocean"
+
+    def test_build_key_fallbacks(self) -> None:
+        from paper_vault.repository import build_key
+
+        assert build_key("", "2024", "Some Paper") == "unknown_2024_some_paper"
+        assert build_key("Smith", "", "Some Paper") == "smith_unknown_some_paper"
+        assert build_key("Smith", "2024", "X Y") == "smith_2024_paper"
+        assert build_key("", "", "") == "unknown_unknown_paper"
+
+    def test_build_key_length_cap_preserves_prefix(self) -> None:
+        from paper_vault.repository import build_key
+
+        key = build_key("Someverylongsurname", "2024", "A " + "word " * 60)
+        assert len(key) <= 100
+        assert key.startswith("someverylongsurname_2024_")
+
+    def test_build_key_cjk_title_falls_back(self) -> None:
+        from paper_vault.repository import build_key
+
+        # CJK title words normalize to nothing -> "paper" fallback
+        assert build_key("Zhang", "2024", "蛋白质组学") == "zhang_2024_paper"
+
+    def test_finalize_key(self) -> None:
+        from paper_vault.repository import finalize_key
+
+        assert finalize_key("2024paper") == "k_2024paper"
+        assert finalize_key("  Hello!!  ") == "hello"
+        assert finalize_key("!!!") == ""
+        assert finalize_key("My Paper 2024") == "my_paper_2024"

@@ -9,6 +9,7 @@ from xml.etree import ElementTree
 
 from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.http_client import fetch_json, fetch_xml
+from paper_vault.repository import build_key
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +132,7 @@ def _crossref_message_to_entry(message: dict[str, Any]) -> BibEntry:
 
 
 def _generate_key(message: dict[str, Any]) -> str:
+    """Build a key per the frozen conventions (surname_year_titlewords)."""
     authors = message.get("author", [])
     year = ""
 
@@ -143,18 +145,10 @@ def _generate_key(message: dict[str, Any]) -> str:
     if date_parts and date_parts[0]:
         year = str(date_parts[0][0])
 
-    last_name = ""
-    if authors:
-        last_name = authors[0].get("family", "").lower()
-        last_name = re.sub(r"[^a-z]", "", last_name)
-
-    if last_name and year:
-        return f"{last_name}{year}"
-
-    doi = message.get("DOI", "")
-    suffix = doi.split("/")[-1] if "/" in doi else doi
-    suffix = re.sub(r"[^a-zA-Z0-9]", "", suffix)[:20]
-    return suffix or "unknown"
+    surname = authors[0].get("family", "") if authors else ""
+    titles = message.get("title", [])
+    title = titles[0] if titles else ""
+    return build_key(surname, year, title)
 
 
 def _map_crossref_type(cr_type: str) -> str:
@@ -288,7 +282,7 @@ def _arxiv_lookup_via_abs_page(arxiv_id: str) -> BibEntry:
     fields["archiveprefix"] = "arXiv"
     fields["url"] = f"https://arxiv.org/abs/{arxiv_id}"
 
-    key = _arxiv_generate_key(author_parts, year, arxiv_id)
+    key = _arxiv_generate_key(author_parts, year, fields.get("title", ""))
     raw = build_entry_text("article", key, fields)
     return BibEntry(entry_type="article", key=key, fields=fields, raw=raw)
 
@@ -379,20 +373,14 @@ def lookup_arxiv(arxiv_id: str) -> BibEntry:
     fields["archiveprefix"] = "arXiv"
     fields["url"] = f"https://arxiv.org/abs/{arxiv_id}"
 
-    key = _arxiv_generate_key(author_parts, year, arxiv_id)
+    key = _arxiv_generate_key(author_parts, year, fields.get("title", ""))
     raw = build_entry_text(entry_type, key, fields)
     return BibEntry(entry_type=entry_type, key=key, fields=fields, raw=raw)
 
 
-def _arxiv_generate_key(author_parts: list[str], year: str, arxiv_id: str) -> str:
-    if author_parts:
-        first = author_parts[0].split(",")[0].strip().lower()
-        first = re.sub(r"[^a-z]", "", first)
-        if first and year:
-            return f"{first}{year}"
-    # Fallback: arxivYYYY
-    clean = arxiv_id.replace(".", "").replace("/", "_")
-    return f"arxiv{clean}"
+def _arxiv_generate_key(author_parts: list[str], year: str, title: str) -> str:
+    surname = author_parts[0].split(",")[0].strip() if author_parts else ""
+    return build_key(surname, year, title)
 
 
 # ── NCBI E-utilities (PMID / PMCID) ───────────────────────────────
@@ -468,7 +456,7 @@ def lookup_pmid(pmid: str) -> BibEntry:
     fields["pmid"] = pmid
 
     year = fields.get("year", "")
-    key = _arxiv_generate_key(author_parts, year, pmid)
+    key = _arxiv_generate_key(author_parts, year, fields.get("title", ""))
     entry_type = "article"
     raw = build_entry_text(entry_type, key, fields)
     return BibEntry(entry_type=entry_type, key=key, fields=fields, raw=raw)
@@ -526,7 +514,7 @@ def lookup_pmcid(pmcid: str) -> BibEntry:
     fields["pmcid"] = pmcid
 
     year = fields.get("year", "")
-    key = _arxiv_generate_key(author_parts, year, clean)
+    key = _arxiv_generate_key(author_parts, year, fields.get("title", ""))
     entry_type = "article"
     raw = build_entry_text(entry_type, key, fields)
     return BibEntry(entry_type=entry_type, key=key, fields=fields, raw=raw)
