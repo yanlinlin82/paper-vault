@@ -82,7 +82,7 @@ class TestCrossrefMessageToEntry:
             "type": "journal-article",
         }
         entry = _crossref_message_to_entry(message)
-        assert entry.key == "smith2024"
+        assert entry.key == "smith_2024_test_paper"
         assert entry.entry_type == "article"
         assert entry.fields["title"] == "Test Paper"
         assert entry.fields["author"] == "Smith, John"
@@ -122,7 +122,7 @@ class TestCrossrefMessageToEntry:
             "type": "journal-article",
         }
         entry = _crossref_message_to_entry(message)
-        assert entry.key == "doe2025"
+        assert entry.key == "doe_2025_paper"
 
 
 class TestGenerateKey:
@@ -130,17 +130,15 @@ class TestGenerateKey:
 
     def test_with_author_and_year(self) -> None:
         msg = {"author": [{"family": "Smith"}], "issued": {"date-parts": [[2024]]}}
-        assert _generate_key(msg) == "smith2024"
+        assert _generate_key(msg) == "smith_2024_paper"
 
-    def test_no_year_falls_back_to_doi(self) -> None:
+    def test_no_year_falls_back_to_unknown(self) -> None:
         msg = {"author": [{"family": "Smith"}], "DOI": "10.1000/fallback"}
-        key = _generate_key(msg)
-        assert "fallback" in key
+        assert _generate_key(msg) == "smith_unknown_paper"
 
-    def test_no_author_falls_back_to_doi(self) -> None:
+    def test_no_author_falls_back_to_unknown(self) -> None:
         msg = {"issued": {"date-parts": [[2024]]}, "DOI": "10.1000/test123"}
-        key = _generate_key(msg)
-        assert "test123" in key
+        assert _generate_key(msg) == "unknown_2024_paper"
 
 
 class TestMapCrossrefType:
@@ -165,8 +163,8 @@ class TestArxivHelpers:
         assert _arxiv_type_to_bib("book") == "book"
 
     def test_generate_key(self) -> None:
-        key = _arxiv_generate_key(["Smith"], "2024", "2105.12345")
-        assert key == "smith2024"
+        key = _arxiv_generate_key(["Smith"], "2024", "A Test Paper Title")
+        assert key == "smith_2024_test_paper_title"
 
 
 class TestCleanText:
@@ -200,7 +198,7 @@ class TestLookupDoi:
             }
         }
         entry = lookup_doi("10.1000/doi-paper")
-        assert entry.key == "doe2025"
+        assert entry.key == "doe_2025_paper"
         assert entry.fields["title"] == "DOI Paper"
         mock_fetch.assert_called_once()
 
