@@ -1194,16 +1194,13 @@ def get_notes(key: str):
 def save_notes(key: str, data: dict):
     repo = get_repo()
     content = data.get("content", "")
-    notes_path = repo.notes_file(key)
     try:
-        notes_path.parent.mkdir(parents=True, exist_ok=True)
-        notes_path.write_text(content, encoding="utf-8")
+        repo.save_notes(key, content)
     except OSError as exc:
         return JSONResponse(
             {"error": f"Failed to save notes: {exc}"},
             status_code=500,
         )
-    repo.db_index.sync_file_info(key, repo)
     return {"status": "ok"}
 
 
@@ -1614,9 +1611,20 @@ def unarchive_inbox_entry(entry_id: int):
     return {"success": True, "id": entry_id}
 
 
+class AddToLibraryRequest(BaseModel):
+    """Optional note (reason) saved as the paper's Notes when adding an
+    inbox entry to the library."""
+
+    note: str = ""
+
+
 @app.post("/api/inbox/entries/{entry_id}/add-to-library")
-def add_inbox_entry_to_library(entry_id: int):
-    """Add an inbox entry's paper to the main library."""
+def add_inbox_entry_to_library(entry_id: int, data: AddToLibraryRequest | None = None):
+    """Add an inbox entry's paper to the main library.
+
+    Carries over the entry's effective labels (explicit + rule-derived)
+    and an optional reason note written to ``notes.md``.
+    """
     store = get_inbox_store()
     repo = get_repo()
     entry = store.get_entry(entry_id)
@@ -1624,6 +1632,8 @@ def add_inbox_entry_to_library(entry_id: int):
         return JSONResponse({"error": "Entry not found"}, status_code=404)
     if entry["added_to_library"]:
         return JSONResponse({"error": "Already added to library"}, status_code=409)
+
+    note = (data.note if data else "").strip()
 
     title = entry["title"] or "Untitled"
     year = str(entry["pub_year"] or "")
@@ -1657,18 +1667,25 @@ def add_inbox_entry_to_library(entry_id: int):
     repo.save_fields(key, "article", fields, overwrite=True)
     repo.db_index.upsert(key, repo)
 
-    # Carry over labels stored on the inbox entry
-    inbox_labels_str = (entry.get("labels") or "[]").strip()
-    if inbox_labels_str:
+    # Write the reason as the paper's Notes (notes.md)
+    if note:
         try:
-            inbox_labels = json.loads(inbox_labels_str)
-            if isinstance(inbox_labels, list):
-                for label in inbox_labels:
-                    if label:
-                        repo.labels.add_paper_label(key, label)
-                repo.db_index.upsert(key, repo)
-        except (json.JSONDecodeError, TypeError):
-            pass
+            repo.save_notes(key, note)
+        except OSError as exc:
+            return JSONResponse(
+                {"error": f"Failed to save notes: {exc}"},
+                status_code=500,
+            )
+
+    # Carry over labels stored on the inbox entry (explicit + rule-derived).
+    # Rule labels may not exist in the global label store yet, so create them
+    # first; add_paper_label refuses unknown labels.
+    inbox_labels = store.get_entry_effective_labels(entry_id)
+    for label in inbox_labels:
+        repo.labels.create_label(label)
+        repo.labels.add_paper_label(key, label)
+    if inbox_labels:
+        repo.db_index.upsert(key, repo)
 
     # Carry over translations to library AI data so they don't need re-translation
     translated_title = (entry.get("translated_title") or "").strip()
@@ -1697,18 +1714,13 @@ class InboxEntryLabelsRequest(BaseModel):
 
 @app.get("/api/inbox/entries/{entry_id}/labels")
 def get_inbox_entry_labels(entry_id: int):
-    """Get the labels stored on an inbox entry."""
+    """Labels that will be carried over when the entry is added to the library
+    (explicit entry labels + labels from matched rules)."""
     store = get_inbox_store()
     entry = store.get_entry(entry_id)
     if entry is None:
         return JSONResponse({"error": "Entry not found"}, status_code=404)
-    try:
-        labels = json.loads(entry.get("labels") or "[]")
-        if not isinstance(labels, list):
-            labels = []
-    except (json.JSONDecodeError, TypeError):
-        labels = []
-    return {"labels": labels}
+    return {"labels": store.get_entry_effective_labels(entry_id)}
 
 
 @app.put("/api/inbox/entries/{entry_id}/labels")

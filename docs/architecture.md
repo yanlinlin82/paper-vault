@@ -227,8 +227,8 @@ FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixe
 | `POST` | `/api/inbox/entries/{entry_id}/restore` | Mark unread |
 | `POST` | `/api/inbox/entries/{entry_id}/archive` | Archive entry |
 | `POST` | `/api/inbox/entries/{entry_id}/unarchive` | Unarchive entry |
-| `POST` | `/api/inbox/entries/{entry_id}/add-to-library` | Add entry to library (builds bib + key, carries labels/translations) |
-| `GET` | `/api/inbox/entries/{entry_id}/labels` | Get entry labels |
+| `POST` | `/api/inbox/entries/{entry_id}/add-to-library` | Add entry to library (builds bib + key, carries labels + rule labels, optional `note` written to `notes.md`) |
+| `GET` | `/api/inbox/entries/{entry_id}/labels` | Get labels carried to library (explicit + rule-derived) |
 | `PUT` | `/api/inbox/entries/{entry_id}/labels` | Set entry labels |
 | `POST` | `/api/inbox/entries/{entry_id}/translate-title` | Translate entry title |
 | `POST` | `/api/inbox/entries/{entry_id}/translate-abstract` | Translate entry abstract |
@@ -371,6 +371,7 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 ├── Dialogs:
 │   ├── AddPaperDialog                 # ID/URL → lookup → preview → create
 │   ├── FetchDialog                    # Trigger PubMed scan
+│   ├── AddToLibraryDialog             # Inbox: reason (Notes) + label preview before adding
 │   ├── LabelManagerDialog / LabelFormDialog / CreateLabelDialog /
 │   │   EditLabelDialog / LabelSearchDialog / BatchLabelDialog
 │   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
@@ -378,20 +379,20 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle / ThemeToggle
 ```
 
-Key component files in `frontend/src/components/` (31):
+Key component files in `frontend/src/components/` (32):
 
 ```
-AboutDialog.tsx         AddPaperDialog.tsx      AiPanel.tsx
-BatchDownloadDialog.tsx BatchLabelDialog.tsx    CalendarView.tsx
-CreateLabelDialog.tsx   EditLabelDialog.tsx     FetchDialog.tsx
-FilterChip.tsx          Inbox.tsx               KeyboardShortcutsDialog.tsx
-LabelContextMenu.tsx    LabelFormDialog.tsx     LabelManagerDialog.tsx
-LabelSearchDialog.tsx   PaperAbstract.tsx       PaperDetail.tsx
-PaperList.tsx           PaperListContextMenu.tsx PdfViewer.tsx
-PreviewToggle.tsx       RebuildIndexDialog.tsx  ResizableHandle.tsx
-RulesEditor.tsx         Sidebar.tsx             SplitDetailLayout.tsx
-Tabs.tsx                TextViewer.tsx          ThemeToggle.tsx
-TranslatableTitle.tsx
+AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
+AiPanel.tsx             BatchDownloadDialog.tsx BatchLabelDialog.tsx
+CalendarView.tsx        CreateLabelDialog.tsx   EditLabelDialog.tsx
+FetchDialog.tsx         FilterChip.tsx          Inbox.tsx
+KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
+LabelManagerDialog.tsx  LabelSearchDialog.tsx   PaperAbstract.tsx
+PaperDetail.tsx         PaperList.tsx           PaperListContextMenu.tsx
+PdfViewer.tsx           PreviewToggle.tsx       RebuildIndexDialog.tsx
+ResizableHandle.tsx     RulesEditor.tsx         Sidebar.tsx
+SplitDetailLayout.tsx   Tabs.tsx                TextViewer.tsx
+ThemeToggle.tsx         TranslatableTitle.tsx
 ```
 
 (Plus styles: `Inbox.css`, `FetchDialog.css`, `RulesEditor.css`.)

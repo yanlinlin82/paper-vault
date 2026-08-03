@@ -178,6 +178,17 @@ class PaperRepository:
         """Path to the notes markdown file for a paper."""
         return self.key_dir(key) / "notes.md"
 
+    def save_notes(self, key: str, content: str) -> None:
+        """Write the notes markdown file for a paper.
+
+        Creates the paper directory if needed and syncs the ``has_notes``
+        flag in the DB index. Raises ``OSError`` on write failure.
+        """
+        notes_path = self.notes_file(key)
+        notes_path.parent.mkdir(parents=True, exist_ok=True)
+        notes_path.write_text(content, encoding="utf-8")
+        self.db_index.sync_file_info(key, self)
+
     def list_keys(self) -> list[str]:
         """Return sorted keys of papers (directories containing ``meta.bib``).
 
