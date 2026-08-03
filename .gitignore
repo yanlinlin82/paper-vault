@@ -19,6 +19,7 @@ out/
 release/
 electron/out/
 electron/dist/
+.vite/
 config.json
 backup/
 
