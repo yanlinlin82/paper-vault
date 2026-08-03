@@ -470,6 +470,56 @@ class InboxStore:
         finally:
             conn.close()
 
+    def get_entry_effective_labels(self, entry_id: int) -> list[str]:
+        """Labels to carry over when an entry is added to the library.
+
+        Combines the entry's explicit labels (``entries.labels`` column,
+        set via the entry-labels API) with the ``label_name`` of every
+        matched rule (``rules.label_name``), deduplicated in order.
+        """
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            row = conn.execute(
+                "SELECT labels, matched_rule_ids FROM entries WHERE id = ?",
+                (entry_id,),
+            ).fetchone()
+            if row is None:
+                return []
+
+            result: list[str] = []
+            seen: set[str] = set()
+
+            try:
+                explicit = json.loads(row["labels"] or "[]")
+            except (json.JSONDecodeError, TypeError):
+                explicit = []
+            if isinstance(explicit, list):
+                for label in explicit:
+                    label = label.strip()
+                    if label and label not in seen:
+                        seen.add(label)
+                        result.append(label)
+
+            try:
+                rule_ids = json.loads(row["matched_rule_ids"] or "[]")
+            except (json.JSONDecodeError, TypeError):
+                rule_ids = []
+            if isinstance(rule_ids, list) and rule_ids:
+                placeholders = ",".join("?" for _ in rule_ids)
+                rule_rows = conn.execute(
+                    f"SELECT label_name FROM rules WHERE id IN ({placeholders})",
+                    list(rule_ids),
+                ).fetchall()
+                for rule_row in rule_rows:
+                    label = (rule_row["label_name"] or "").strip()
+                    if label and label not in seen:
+                        seen.add(label)
+                        result.append(label)
+            return result
+        finally:
+            conn.close()
+
     def upsert_entry(self, entry: dict[str, Any]) -> int:
         self._ensure_ready()
         conn = self._conn()

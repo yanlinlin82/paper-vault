@@ -918,11 +918,12 @@ export async function restoreInboxEntry(
 
 export async function addInboxEntryToLibrary(
   id: number,
+  note?: string,
 ): Promise<{ success: boolean; key: string; paper?: Paper }> {
   const res = await fetch(`${BASE}/inbox/entries/${id}/add-to-library`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: "{}",
+    body: JSON.stringify({ note: note ?? "" }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

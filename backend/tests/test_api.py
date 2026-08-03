@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from paper_vault.api import _article_metadata_to_paper_dict, app
 from paper_vault.bibtex import BibEntry, build_entry_text
+from paper_vault.inbox_store import InboxStore
 from paper_vault.models import PaperRecord
 from paper_vault.repository import PaperRepository
 
@@ -538,6 +539,7 @@ class TestInboxKeySanitization:
             "Bo Li\nJianping Zhu",
             "2023",
         )
+        store.get_entry_effective_labels.return_value = []
         mock_get_store.return_value = store
 
         repo = MagicMock()
@@ -566,6 +568,7 @@ class TestInboxKeySanitization:
             "Matthew R Kudelka",
             "2016",
         )
+        store.get_entry_effective_labels.return_value = []
         mock_get_store.return_value = store
 
         repo = MagicMock()
@@ -581,6 +584,85 @@ class TestInboxKeySanitization:
         key = repo.save_fields.call_args[0][0]
         assert key == "kudelka_2016_cellular_o_glycome_reporter_amplification"
         assert re.fullmatch(r"[a-z0-9_]+", key)
+
+
+class TestInboxAddToLibraryCarryOver:
+    """Adding an inbox entry to the library must carry over the reason
+    note (Notes) and the entry's labels (explicit + rule-derived)."""
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_note_and_labels_carried_over(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        store = InboxStore(tmp_path / "data")
+        entry_id = store.upsert_entry(
+            {
+                "pmid": "12345",
+                "title": "Deep Learning in Medicine",
+                "pub_year": 2024,
+                "authors": "Smith A",
+                "journal": "Nature Medicine",
+            }
+        )
+        store.set_entry_labels(entry_id, ["explicit-label"])
+        rule_id = store.create_rule(
+            "keyword", "deep learning", label_name="rule-label"
+        )
+        store.upsert_entry({"pmid": "12345", "matched_rule_ids": f"[{rule_id}]"})
+        mock_get_store.return_value = store
+
+        repo = PaperRepository(tmp_path / "lib")
+        repo.init_layout()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            f"/api/inbox/entries/{entry_id}/add-to-library",
+            json={"note": "Key reference for background"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["success"] is True
+        key = data["key"]
+
+        # Note written to notes.md
+        assert repo.notes_file(key).read_text(encoding="utf-8") == (
+            "Key reference for background"
+        )
+
+        # Labels carried over: explicit + rule-derived (auto-created)
+        labels = repo.get_paper_labels(key)
+        assert "explicit-label" in labels
+        assert "rule-label" in labels
+        label_names = [lab.name for lab in repo.labels.list_labels()]
+        assert "rule-label" in label_names
+
+        # Entry marked as added
+        added_entry = store.get_entry(entry_id)
+        assert added_entry is not None
+        assert added_entry["added_to_library"] == 1
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_no_note_leaves_notes_file_absent(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        store = InboxStore(tmp_path / "data")
+        entry_id = store.upsert_entry(
+            {"pmid": "999", "title": "Title Only", "pub_year": 2022}
+        )
+        mock_get_store.return_value = store
+
+        repo = PaperRepository(tmp_path / "lib")
+        repo.init_layout()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(f"/api/inbox/entries/{entry_id}/add-to-library")
+        assert resp.status_code == 200
+        key = resp.json()["key"]
+        assert not repo.notes_file(key).exists()
 
 
 class TestLabelsApi:
@@ -856,14 +938,7 @@ class TestNotesApi:
         a 500 with a descriptive error message, not an unhandled exception.
         """
         repo = MagicMock()
-
-        def _raise_oserror(_content, **_kw):
-            raise OSError(28, "No space left on device")
-
-        notes_path = MagicMock()
-        notes_path.parent = MagicMock()
-        notes_path.write_text = _raise_oserror
-        repo.notes_file.return_value = notes_path
+        repo.save_notes.side_effect = OSError(28, "No space left on device")
         repo.db_index = MagicMock()
         mock_get_repo.return_value = repo
 

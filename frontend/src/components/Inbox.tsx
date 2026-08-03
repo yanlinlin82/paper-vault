@@ -21,6 +21,7 @@ import {
   translateInboxAbstract,
 } from "../api";
 import TranslatableTitle from "./TranslatableTitle";
+import AddToLibraryDialog from "./AddToLibraryDialog";
 import BatchLabelDialog from "./BatchLabelDialog";
 import FetchDialog from "./FetchDialog";
 import SplitDetailLayout from "./SplitDetailLayout";
@@ -113,6 +114,8 @@ export default function Inbox({
     null,
   );
   const [batchAdding, setBatchAdding] = useState(false);
+  // Entry whose add-to-library confirmation dialog is open
+  const [addDialogEntry, setAddDialogEntry] = useState<InboxEntry | null>(null);
 
   // Star state (client-side only, persisted to localStorage)
   const STARS_KEY = "inbox-entry-stars";
@@ -476,10 +479,21 @@ export default function Inbox({
     }
   }, [detailEntry]);
 
-  const handleAddToLibrary = async (id: number) => {
+  const handleAddToLibrary = (id: number) => {
+    // Open the confirmation dialog where the user can enter the reason
+    // (saved as Notes) before the entry is added to the library.
+    const entry =
+      entries.find((en) => en.id === id) ??
+      (detailEntry && detailEntry.id === id ? detailEntry : null);
+    if (entry) {
+      setAddDialogEntry(entry);
+    }
+  };
+
+  const confirmAddToLibrary = async (id: number, note: string) => {
     setAddingToLibraryId(id);
     try {
-      await addInboxEntryToLibrary(id);
+      await addInboxEntryToLibrary(id, note);
       // Update both entries list and detail entry in-place to avoid
       // a full list refresh that would lose scroll position.
       setEntries((prev) =>
@@ -488,6 +502,7 @@ export default function Inbox({
       setDetailEntry((prev) =>
         prev && prev.id === id ? { ...prev, added_to_library: 1 } : prev,
       );
+      setAddDialogEntry(null);
       onAddToLibrary?.();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to add to library");
@@ -689,6 +704,10 @@ export default function Inbox({
         )
       )
         return;
+
+      // While the add-to-library dialog is open, ignore list shortcuts so
+      // they don't act on the entry behind the dialog.
+      if (addDialogEntry) return;
 
       if (e.key === "Escape" && detailEntry && detailVisible) {
         e.preventDefault();
@@ -892,6 +911,7 @@ export default function Inbox({
       detailEntry,
       detailVisible,
       selectedIds,
+      addDialogEntry,
       handleRestore,
       handleMarkRead,
       markEntryReadLocal,
@@ -2606,6 +2626,14 @@ export default function Inbox({
             </div>
           </div>
         </div>
+      )}
+
+      {addDialogEntry && (
+        <AddToLibraryDialog
+          entry={addDialogEntry}
+          onConfirm={(note) => confirmAddToLibrary(addDialogEntry.id, note)}
+          onClose={() => setAddDialogEntry(null)}
+        />
       )}
     </div>
   );

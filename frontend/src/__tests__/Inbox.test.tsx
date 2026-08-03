@@ -13,6 +13,7 @@ vi.mock("../api", () => ({
   fetchInboxEntries: vi.fn(),
   inboxLoadProgress: vi.fn(),
   addInboxEntryToLibrary: vi.fn(),
+  fetchInboxEntryLabels: vi.fn(),
   markInboxEntryRead: vi.fn(),
   restoreInboxEntry: vi.fn(),
   translateInboxTitle: vi.fn(),
@@ -26,6 +27,8 @@ import {
   inboxLoadProgress,
   markInboxEntryRead,
   restoreInboxEntry,
+  addInboxEntryToLibrary,
+  fetchInboxEntryLabels,
 } from "../api";
 
 // ---------------------------------------------------------------------------
@@ -428,5 +431,69 @@ describe("Inbox", () => {
       expect(markInboxEntryRead).toHaveBeenCalledWith(1);
     });
     expect(onStatsChanged).toHaveBeenCalled();
+  });
+
+  // -----------------------------------------------------------------------
+  // 13. Add-to-library dialog: reason input confirmed with Enter
+  // -----------------------------------------------------------------------
+  it("shows the add-to-library dialog and confirms the note with Enter", async () => {
+    const entry = makeEntry({
+      id: 1,
+      title: "Deep Learning in Medicine",
+      authors: "Smith A",
+      journal: "Nature Medicine",
+      pub_year: 2024,
+      pmid: "12345",
+    });
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [entry],
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+    vi.mocked(fetchInboxEntryLabels).mockResolvedValue(["rule-label"]);
+    vi.mocked(addInboxEntryToLibrary).mockResolvedValue({
+      success: true,
+      key: "smith_2024_deep_learning_medicine",
+    });
+
+    renderInbox();
+    await waitFor(() => {
+      expect(screen.getByText("Deep Learning in Medicine")).toBeInTheDocument();
+    });
+
+    // Focus the row, then press the add-to-library shortcut
+    await user.click(screen.getByText("Deep Learning in Medicine"));
+    await waitFor(() => {
+      expect(markInboxEntryRead).toHaveBeenCalledWith(1);
+    });
+    await user.keyboard("a");
+
+    // Dialog shows paper info and the carried-over labels
+    await waitFor(() => {
+      expect(screen.getByText("Add to Library")).toBeInTheDocument();
+    });
+    expect(screen.getByText("rule-label")).toBeInTheDocument();
+    expect(screen.getByText("PMID: 12345")).toBeInTheDocument();
+
+    // Type the reason and confirm with Enter
+    await user.type(
+      screen.getByLabelText("Reason for adding (saved as Notes)"),
+      "Key reference",
+    );
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(addInboxEntryToLibrary).toHaveBeenCalledWith(1, "Key reference");
+    });
+    // Dialog closes after a successful add
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Add to Library"),
+      ).not.toBeInTheDocument();
+    });
   });
 });
