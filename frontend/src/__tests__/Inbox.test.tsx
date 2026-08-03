@@ -25,6 +25,7 @@ import {
   fetchInboxEntries,
   inboxLoadProgress,
   markInboxEntryRead,
+  restoreInboxEntry,
 } from "../api";
 
 // ---------------------------------------------------------------------------
@@ -361,5 +362,71 @@ describe("Inbox", () => {
     expect(vi.mocked(fetchInboxEntries).mock.calls.length).toBe(
       initialCallCount,
     );
+  });
+
+  // -----------------------------------------------------------------------
+  // 11. Mark as Unread keeps the row and flips it back to unread
+  // -----------------------------------------------------------------------
+  it("Mark as Unread keeps the row and flips it back to unread", async () => {
+    const entries = [makeEntry({ id: 10, title: "Alpha", is_read: 1 })];
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: entries,
+      total: 1,
+      all_total: 1,
+      unread_total: 0,
+      read_total: 1,
+      limit: 10,
+      offset: 0,
+    });
+
+    renderInbox();
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeInTheDocument();
+    });
+
+    // Select the entry and open the More menu
+    const checkboxes = screen.getAllByRole("checkbox");
+    await user.click(checkboxes[1]);
+    await user.click(screen.getByRole("button", { name: /more actions/i }));
+
+    await user.click(await screen.findByText("Mark as Unread"));
+
+    await waitFor(() => {
+      expect(restoreInboxEntry).toHaveBeenCalledWith(10);
+    });
+
+    // The row must stay in the list and show the unread dot again.
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(screen.getAllByTitle("Unread")).toHaveLength(1);
+  });
+
+  // -----------------------------------------------------------------------
+  // 12. Marking an entry read notifies the parent (sidebar badge sync)
+  // -----------------------------------------------------------------------
+  it("notifies onStatsChanged when an entry is marked read", async () => {
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [makeEntry({ id: 1, title: "Unread Entry" })],
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+
+    const onStatsChanged = vi.fn();
+    renderInbox({ onStatsChanged });
+
+    await waitFor(() => {
+      expect(screen.getByText("Unread Entry")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText("Unread Entry"));
+
+    await waitFor(() => {
+      expect(markInboxEntryRead).toHaveBeenCalledWith(1);
+    });
+    expect(onStatsChanged).toHaveBeenCalled();
   });
 });
