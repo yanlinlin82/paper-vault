@@ -3,6 +3,7 @@ import type { Paper, Stats } from "./types";
 import {
   fetchLabels,
   fetchPapers,
+  fetchPaper,
   fetchStats,
   fetchTrashedPapers,
   fetchTrashStats,
@@ -269,6 +270,34 @@ export default function App() {
       : "library",
   );
 
+  // Live mirror of openTabs for stable callbacks that need the current keys
+  const openTabsRef = useRef(openTabs);
+  useEffect(() => {
+    openTabsRef.current = openTabs;
+  }, [openTabs]);
+
+  /**
+   * Re-fetch the full paper data for an open tab (GET /papers/{key}), which
+   * includes the complete file list. The list API only returns a lightweight
+   * `files` placeholder (first PDF or "(files)"), so without this the Files
+   * tab would show a single placeholder and appear to lose uploaded files.
+   */
+  const refreshTabPaper = useCallback(async (key: string) => {
+    try {
+      const p = await fetchPaper(key);
+      if (!p) return;
+      setOpenTabs((prev) =>
+        prev.map((tab) =>
+          tab.key === key
+            ? { ...tab, title: p.title || tab.title, paper: p }
+            : tab,
+        ),
+      );
+    } catch {
+      // Keep the existing tab data if the fetch fails
+    }
+  }, []);
+
   /* ── Guard against re-entrant hash updates ─────────────────────── */
   const syncingFromHash = useRef(false);
   const appChangedHash = useRef(false);
@@ -497,7 +526,12 @@ export default function App() {
     loadPapers();
     loadAllPapers();
     loadStats();
-  }, [loadPapers, loadAllPapers, loadStats]);
+    // Refresh restored tabs so their Files lists show the current state
+    // (the list API only returns a placeholder file list).
+    for (const t of openTabsRef.current) {
+      refreshTabPaper(t.key);
+    }
+  }, [loadPapers, loadAllPapers, loadStats, refreshTabPaper]);
 
   // Refresh data when switching views
   useEffect(() => {
@@ -775,7 +809,11 @@ export default function App() {
     }
     await loadAllPapers();
     await loadStats();
-  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats]);
+    // Batch downloads add PDFs, so refresh open tabs' full file lists too.
+    for (const t of openTabsRef.current) {
+      refreshTabPaper(t.key);
+    }
+  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats, refreshTabPaper]);
 
   const handleBatchStar = useCallback(
     async (keys: string[], star: string | null) => {
@@ -985,7 +1023,13 @@ export default function App() {
     }
     await loadAllPapers();
     await loadStats();
-  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats]);
+    // Re-fetch the full data for open tabs so their Files lists stay
+    // accurate after uploads/deletes/renames (the list API only returns
+    // a placeholder file list).
+    for (const t of openTabsRef.current) {
+      refreshTabPaper(t.key);
+    }
+  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats, refreshTabPaper]);
 
   const handleTrash = useCallback(
     async (key: string) => {
@@ -1160,18 +1204,24 @@ export default function App() {
 
   // ── Tab handlers ────────────────────────────────────────────────
 
-  const handleOpenPaper = useCallback((paper: Paper, tab?: string) => {
-    setOpenTabs((prev) => {
-      if (prev.find((t) => t.key === paper.key)) return prev;
-      return [
-        ...prev,
-        { key: paper.key, title: paper.title || paper.key, paper },
-      ];
-    });
-    setActiveTabId(paper.key);
-    touchPaper(paper.key).catch(() => {});
-    setPaperTabHint(tab === "notes" ? { sidebarTab: "notes" } : {});
-  }, []);
+  const handleOpenPaper = useCallback(
+    (paper: Paper, tab?: string) => {
+      setOpenTabs((prev) => {
+        if (prev.find((t) => t.key === paper.key)) return prev;
+        return [
+          ...prev,
+          { key: paper.key, title: paper.title || paper.key, paper },
+        ];
+      });
+      setActiveTabId(paper.key);
+      touchPaper(paper.key).catch(() => {});
+      setPaperTabHint(tab === "notes" ? { sidebarTab: "notes" } : {});
+      // Ensure the Files tab shows the full file list, not the list-API
+      // placeholder from `paper`.
+      refreshTabPaper(paper.key);
+    },
+    [refreshTabPaper],
+  );
 
   const handleCloseTab = useCallback((key: string) => {
     setOpenTabs((prev) => {
@@ -1451,13 +1501,20 @@ export default function App() {
     setOpenTabs((prev) =>
       prev.map((tab) => {
         const p = allPapers.find((pp) => pp.key === tab.key);
-        if (p) {
-          // Always keep the cached paper up-to-date so PaperDetail
-          // has the freshest data even if the paper falls outside
-          // the currently visible `papers` page.
-          return { ...tab, title: p.title || tab.title, paper: p };
-        }
-        return tab;
+        if (!p) return tab;
+        // The list API returns only a placeholder `files` array (first PDF
+        // name or "(files)"). Keep the tab's full file list — fetched via
+        // GET /papers/{key} — so the Files tab doesn't appear to lose
+        // uploaded files after a list refresh.
+        const files =
+          tab.paper && tab.paper.files && tab.paper.files.length > 0
+            ? tab.paper.files
+            : p.files;
+        return {
+          ...tab,
+          title: p.title || tab.title,
+          paper: tab.paper ? { ...tab.paper, ...p, files } : p,
+        };
       }),
     );
   }, [allPapers]);
