@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from paper_vault.bibtex import BibEntry
 from paper_vault.downloader import detect_sources, download_paper_pdf, try_download
@@ -39,7 +39,16 @@ class TestDetectSources:
         entry = _entry(pmc="PMC1234567")
         sources = detect_sources(entry)
         pmc_sources = [s for s in sources if s["source"] == "pmc"]
-        assert len(pmc_sources) == 2  # pdf/ and pdf/main.pdf
+        assert len(pmc_sources) == 1  # PMC Cloud Service (AWS S3)
+        assert "pmc-oa-opendata.s3.amazonaws.com" in pmc_sources[0]["url"]
+
+    def test_pmc_via_pmid_field(self) -> None:
+        """The pmid field is used as a fallback for the PMC accession ID."""
+        entry = _entry(pmid="1234567")
+        sources = detect_sources(entry)
+        pmc_sources = [s for s in sources if s["source"] == "pmc"]
+        assert len(pmc_sources) == 1
+        assert "PMC1234567.1.pdf" in pmc_sources[0]["url"]
 
     def test_biorxiv(self) -> None:
         entry = _entry(doi="10.1101/2025.01.01.123456")
@@ -112,6 +121,22 @@ class TestTryDownload:
         assert Path(result).exists()
 
     @patch("paper_vault.downloader.urllib.request.urlopen")
+    def test_octet_stream_content_type_ok(self, mock_urlopen, tmp_path: Path) -> None:
+        """S3-hosted PDFs report binary/octet-stream; they should download."""
+        mock_resp = MagicMock()
+        mock_resp.headers = {"Content-Type": "binary/octet-stream"}
+        mock_resp.read.return_value = b"%PDF-1.4\ncontent\n" + b"x" * 200
+        mock_resp.status = 200
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        ok, result = try_download(
+            "https://pmc-oa-opendata.s3.amazonaws.com/PMC1.1/PMC1.1.pdf", tmp_path
+        )
+        assert ok
+        assert result is not None
+        assert Path(result).exists()
+
+    @patch("paper_vault.downloader.urllib.request.urlopen")
     def test_non_pdf_content_type(self, mock_urlopen, tmp_path: Path) -> None:
         mock_resp = MagicMock()
         mock_resp.headers = {"Content-Type": "text/html"}
@@ -148,6 +173,55 @@ class TestTryDownload:
         ok, result = try_download("https://example.com/missing.pdf", tmp_path)
         assert not ok
         assert "404" in (result or "")
+
+    @patch("paper_vault.downloader.time.sleep")
+    @patch("paper_vault.downloader.urllib.request.urlopen")
+    def test_retries_on_503_then_succeeds(self, mock_urlopen, mock_sleep, tmp_path: Path) -> None:
+        """S3 SlowDown (503) is retried with backoff before giving up."""
+        from urllib.error import HTTPError
+
+        ok_resp = MagicMock()
+        ok_resp.headers = {"Content-Type": "application/pdf"}
+        ok_resp.read.return_value = b"%PDF-1.4\ncontent\n" + b"x" * 200
+        ok_resp.status = 200
+        ok_ctx = MagicMock()
+        ok_ctx.__enter__.return_value = ok_resp
+        mock_urlopen.side_effect = [
+            HTTPError(
+                url="https://example.com/paper.pdf",
+                code=503,
+                msg="Slow Down",
+                hdrs={},
+                fp=None,
+            ),
+            ok_ctx,
+        ]
+
+        ok, result = try_download("https://example.com/paper.pdf", tmp_path)
+        assert ok
+        assert result is not None
+        assert Path(result).exists()
+        mock_sleep.assert_called_once_with(1)
+
+    @patch("paper_vault.downloader.time.sleep")
+    @patch("paper_vault.downloader.urllib.request.urlopen")
+    def test_retries_on_429_then_gives_up(self, mock_urlopen, mock_sleep, tmp_path: Path) -> None:
+        from urllib.error import HTTPError
+
+        slow = HTTPError(
+            url="https://example.com/paper.pdf",
+            code=429,
+            msg="Too Many Requests",
+            hdrs={},
+            fp=None,
+        )
+        mock_urlopen.side_effect = [slow, slow, slow, slow]
+
+        ok, result = try_download("https://example.com/paper.pdf", tmp_path)
+        assert not ok
+        assert "429" in (result or "")
+        assert mock_urlopen.call_count == 4  # 1 initial + 3 retries
+        mock_sleep.assert_has_calls([call(1), call(2), call(4)])
 
     @patch("paper_vault.downloader.urllib.request.urlopen")
     def test_auth_required(self, mock_urlopen, tmp_path: Path) -> None:
@@ -221,3 +295,33 @@ class TestDownloadPaperPdf:
         assert result["status"] == "error"
         # Should have tried at least 3 sources (arxiv, biorxiv, medrxiv, crossref)
         assert mock_try.call_count >= 3
+
+    def test_pmc_uses_cloud_resolver(self, tmp_path: Path) -> None:
+        """PMC sources go through the Cloud Service resolver, not try_download."""
+        entry = _entry(pmc="PMC1234567")
+        pdf = tmp_path / "PMC1234567.1.pdf"
+        pdf.write_bytes(b"%PDF-1.4\ncontent")
+        with patch("paper_vault.downloader.download_pmc_pdf") as mock_pmc, patch(
+            "paper_vault.downloader.try_download"
+        ) as mock_try:
+            mock_pmc.return_value = (True, str(pdf))
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "ok"
+        mock_pmc.assert_called_once_with("1234567", tmp_path)
+        mock_try.assert_not_called()
+
+    def test_pmc_falls_back_to_other_sources(self, tmp_path: Path) -> None:
+        """When the Cloud Service fails, later sources are still tried."""
+        entry = _entry(pmc="PMC1234567", doi="10.1000/test")
+        with patch("paper_vault.downloader.download_pmc_pdf") as mock_pmc, patch(
+            "paper_vault.downloader.try_download"
+        ) as mock_try:
+            mock_pmc.return_value = (False, "Not found in PMC Cloud Service (or no PDF)")
+            mock_try.return_value = (False, "HTTP 404")
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "error"
+        mock_pmc.assert_called_once()
+        # crossref DOI source should still be attempted
+        assert mock_try.call_count == 1

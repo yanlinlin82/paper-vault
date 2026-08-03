@@ -1,16 +1,22 @@
 from __future__ import annotations
 
 import logging
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
+from paper_vault import pmc_cloud
 from paper_vault.bibtex import BibEntry
 
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
+
+# 429 = rate limited; 503 = server busy / S3 SlowDown
+_RETRYABLE_STATUS = (429, 503)
+_RETRY_DELAYS = (1, 2, 4)  # seconds, exponential backoff
 
 
 def detect_sources(entry: BibEntry) -> list[dict[str, str]]:
@@ -44,24 +50,17 @@ def detect_sources(entry: BibEntry) -> list[dict[str, str]]:
             )
 
     # 2. PMC ----------------------------------------------------------------
-    pmc = (entry.fields.get("pmc") or entry.fields.get("pmid") or "").strip()
-    if pmc:
-        pmc_id = pmc.replace("PMC", "").replace("PMC", "")
-        if pmc_id:
-            sources.append(
-                {
-                    "url": f"https://www.ncbi.nlm.nih.gov/pmc/articles/PMC{pmc_id}/pdf/",
-                    "label": "PubMed Central",
-                    "source": "pmc",
-                }
-            )
-            sources.append(
-                {
-                    "url": f"https://www.ncbi.nlm.nih.gov/pmc/articles/PMC{pmc_id}/pdf/main.pdf",
-                    "label": "PubMed Central (main)",
-                    "source": "pmc",
-                }
-            )
+    pmc_id = _pmc_id(entry)
+    if pmc_id:
+        # PMC Cloud Service (AWS S3); most articles are version 1. The real
+        # version is resolved at download time (see download_pmc_pdf).
+        sources.append(
+            {
+                "url": f"{pmc_cloud.PMC_S3_BASE}/PMC{pmc_id}.1/PMC{pmc_id}.1.pdf",
+                "label": "PubMed Central (Cloud Service)",
+                "source": "pmc",
+            }
+        )
 
     # 3. bioRxiv / medRxiv -------------------------------------------------
     if doi.startswith("10.1101/") or doi.startswith("10.64898/"):
@@ -104,6 +103,25 @@ def detect_sources(entry: BibEntry) -> list[dict[str, str]]:
     return sources
 
 
+def _pmc_id(entry: BibEntry) -> str:
+    """Return the numeric PMC accession ID from a BibEntry, or "" if absent."""
+    pmc = (entry.fields.get("pmc") or entry.fields.get("pmid") or "").strip()
+    return pmc.replace("PMC", "").replace("PMC", "")
+
+
+def download_pmc_pdf(pmcid: str, target_dir: Path) -> tuple[bool, str | None]:
+    """Download a PMC article PDF via the PMC Cloud Service (AWS S3).
+
+    The dataset is organised by article version, so the PDF URL is resolved
+    from the versioned JSON metadata object first (see ``pmc_cloud``).
+    """
+    pdf_url = pmc_cloud.resolve_pdf_url(pmcid)
+    if pdf_url is None:
+        return (False, "Not found in PMC Cloud Service (or no PDF)")
+    pmc_cloud.throttle()
+    return try_download(pdf_url, target_dir)
+
+
 def try_download(
     url: str,
     target_dir: Path,
@@ -135,26 +153,43 @@ def try_download(
         },
     )
 
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            ct = (resp.headers.get("Content-Type") or "").lower()
-            if "pdf" not in ct and resp.status == 200:
-                return (False, f"Not a PDF (Content-Type: {ct})")
+    attempts = len(_RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                ct = (resp.headers.get("Content-Type") or "").lower()
+                # S3-hosted objects (e.g. the PMC Cloud Service) report PDFs as
+                # binary/octet-stream, so treat those as acceptable.
+                is_binary = ct in ("application/octet-stream", "binary/octet-stream")
+                if resp.status == 200 and "pdf" not in ct and not is_binary:
+                    return (False, f"Not a PDF (Content-Type: {ct})")
 
-            data = resp.read()
-            if len(data) < 200:
-                return (False, "File too small (likely an error page)")
+                data = resp.read()
+                if len(data) < 200:
+                    return (False, "File too small (likely an error page)")
 
-            target.write_bytes(data)
-            return (True, str(target))
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return (False, f"auth_required:{url}")
-        return (False, f"HTTP {exc.code}: {exc.reason}")
-    except urllib.error.URLError as exc:
-        return (False, f"Network error: {exc.reason}")
-    except Exception as exc:
-        return (False, f"Error: {exc}")
+                target.write_bytes(data)
+                return (True, str(target))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                return (False, f"auth_required:{url}")
+            if exc.code in _RETRYABLE_STATUS and attempt < len(_RETRY_DELAYS):
+                delay = _RETRY_DELAYS[attempt]
+                logger.info(
+                    "Rate limited or server busy (HTTP %s) on %s, retrying in %ds",
+                    exc.code,
+                    url,
+                    delay,
+                )
+                time.sleep(delay)
+                continue
+            return (False, f"HTTP {exc.code}: {exc.reason}")
+        except urllib.error.URLError as exc:
+            return (False, f"Network error: {exc.reason}")
+        except Exception as exc:
+            return (False, f"Error: {exc}")
+
+    return (False, "Error: download failed")
 
 
 def download_paper_pdf(entry: BibEntry, target_dir: Path) -> dict[str, Any]:
@@ -167,11 +202,15 @@ def download_paper_pdf(entry: BibEntry, target_dir: Path) -> dict[str, Any]:
         {"status": "error", "errors": [...], "message": ...}
     """
     sources = detect_sources(entry)
+    pmc_id = _pmc_id(entry)
     preferred_auth_url: dict[str, str] | None = None
     errors: list[str] = []
 
     for src in sources:
-        ok, result = try_download(src["url"], target_dir)
+        if src["source"] == "pmc" and pmc_id:
+            ok, result = download_pmc_pdf(pmc_id, target_dir)
+        else:
+            ok, result = try_download(src["url"], target_dir)
         if ok:
             return {
                 "status": "ok",

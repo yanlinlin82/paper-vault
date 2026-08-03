@@ -139,7 +139,8 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `search_service.py` | `SearchService` — filesystem-based search fallback + presets |
 | `inbox_store.py` | `InboxStore` — SQLite-backed inbox for PubMed scan results |
 | `inbox_scanner.py` | `InboxScanner` — PubMed XML file scanner with rule matching |
-| `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429 |
+| `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429/503 |
+| `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
 | `_version.py` | Dynamic version computation from git tags |
@@ -288,6 +289,21 @@ Multi-source download with priority order:
 3. bioRxiv / medRxiv (if DOI starts with `10.1101/`)
 4. CrossRef content negotiation (`Accept: application/pdf`)
 5. URL from metadata field (if it ends with `.pdf`)
+
+PMC full text is retrieved through the **PMC Cloud Service** (AWS S3 bucket
+`pmc-oa-opendata`, anonymous HTTPS), which replaced the legacy PMC Article
+Datasets distribution services (FTP files, OA Web Service API, legacy Cloud
+files) in August 2026. Because the bucket is organised by article version
+(`PMC<id>.<version>/`), `downloader.download_pmc_pdf()` resolves the PDF URL
+from the versioned JSON metadata object first — see `pmc_cloud.py`.
+
+**Rate limiting:** the PMC docs do not publish a numeric request quota, but
+the bucket signals overload with HTTP 503 (S3 SlowDown). To avoid being
+rate-limited or blocked during batch downloads the client (a) paces PMC Cloud
+Service requests with a 200 ms minimum interval (`pmc_cloud.throttle()`, also
+applied before the PDF download) and (b) retries transient 429/503 responses
+with exponential backoff in `http_client` (1/2/4/8 s) and `try_download`
+(1/2/4 s).
 
 Detects authentication-required responses (HTTP 401/403) and returns `auth_required` status so the frontend can prompt the user to authenticate in a popup.
 
@@ -538,6 +554,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_label_manager.py` | Label CRUD, paper-label association, normalisation |
 | `test_lookup.py` | Metadata lookup for DOI, arXiv, PMID, PMCID |
 | `test_pdf_util.py` | PDF text extraction |
+| `test_pmc_cloud.py` | PMC Cloud Service version resolution, PDF URL mapping |
 | `test_repository.py` | Paper CRUD, search, labels, import/export, files |
 | `test_search_service.py` | Filesystem search, date/star/preset filters |
 | `test_star_state.py` | Star set/remove/cycle |
