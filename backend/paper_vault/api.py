@@ -36,7 +36,7 @@ from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
 from paper_vault.pdf_util import find_pdf_file
-from paper_vault.repository import PaperRepository
+from paper_vault.repository import PaperRepository, _validate_key
 from paper_vault.url_utils import (
     ArticleMetadata,
     doi_to_article_urls,
@@ -880,6 +880,10 @@ def create_paper(data: dict) -> dict:
     key = (data.get("key") or "").strip()
     if not key:
         return JSONResponse({"error": "key is required"}, status_code=400)
+    try:
+        _validate_key(key)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     entry_type = data.get("entry_type", "article")
     fields = data.get("fields", {})
     raw_bib = data.get("raw_bib", "")
@@ -1647,7 +1651,10 @@ def add_inbox_entry_to_library(entry_id: int):
         else:
             key_parts.append("paper")
     raw_key = "_".join(key_parts) if key_parts else "inbox_paper"
-
+    # Keys become directory names: replace path separators so a title word
+    # like "Reporter/Amplification" cannot create nested directories under
+    # papers/ (repository.save_fields rejects such keys outright).
+    raw_key = re.sub(r"[/\\]+", "-", raw_key)
     key = repo.resolve_unique_paper_key(raw_key)
 
     fields: dict[str, str] = {

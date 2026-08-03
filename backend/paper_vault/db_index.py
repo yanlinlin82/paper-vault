@@ -395,6 +395,34 @@ class PaperDbIndex:
             "translated_title": translated_title,
         }
 
+    def _insert_paper_row(self, cur, rec: dict) -> None:
+        """Insert (or replace) one index row from a ``_load_for_index()`` result."""
+        cur.execute(
+            """INSERT OR REPLACE INTO papers
+            (key, entry_type, title, author, year, raw_bib, fields_json,
+             star, added_at, last_read_at, labels,
+             has_pdf, file_count, has_notes, has_ai_data, translated_title)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                rec["key"],
+                rec["entry_type"],
+                rec["title"],
+                rec["author"],
+                rec["year"],
+                rec["raw_bib"],
+                rec["fields_json"],
+                rec["star"],
+                rec["added_at"],
+                rec["last_read_at"],
+                rec["labels_str"],
+                rec["has_pdf"],
+                rec["file_count"],
+                rec["has_notes"],
+                rec["has_ai_data"],
+                rec["translated_title"],
+            ),
+        )
+
     def rebuild(self, repo, progress_callback=None) -> None:
         """Rebuild the entire index from the file system.
 
@@ -455,36 +483,17 @@ class PaperDbIndex:
                     )
                     rec = None
                 if rec is None:
+                    print(
+                        f"  [index] skip {key}: unparseable or missing meta.bib",
+                        file=sys.__stdout__,
+                        flush=True,
+                    )
                     if progress_callback:
                         progress_callback(i + 1, total, "indexing")
                     self.progress.advance()
                     continue
 
-                cur.execute(
-                    """INSERT OR REPLACE INTO papers
-                    (key, entry_type, title, author, year, raw_bib, fields_json,
-                     star, added_at, last_read_at, labels,
-                     has_pdf, file_count, has_notes, has_ai_data, translated_title)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (
-                        rec["key"],
-                        rec["entry_type"],
-                        rec["title"],
-                        rec["author"],
-                        rec["year"],
-                        rec["raw_bib"],
-                        rec["fields_json"],
-                        rec["star"],
-                        rec["added_at"],
-                        rec["last_read_at"],
-                        rec["labels_str"],
-                        rec["has_pdf"],
-                        rec["file_count"],
-                        rec["has_notes"],
-                        rec["has_ai_data"],
-                        rec["translated_title"],
-                    ),
-                )
+                self._insert_paper_row(cur, rec)
 
                 batch_count += 1
                 if batch_count >= 500:
@@ -515,16 +524,53 @@ class PaperDbIndex:
 
             cur.execute("COMMIT")
 
+            # Reconcile with the filesystem: papers added or removed while the
+            # rebuild was running were not picked up (incremental upserts and
+            # deletes are skipped while the index is not ready yet), so close
+            # the gap before marking the index ready.
+            current_keys = repo.list_keys()
+            indexed_keys = {row[0] for row in cxn.execute("SELECT key FROM papers").fetchall()}
+            recon_added = [k for k in current_keys if k not in indexed_keys]
+            recon_removed = [k for k in indexed_keys if k not in current_keys]
+            if recon_added or recon_removed:
+                print(
+                    f"  [index] reconcile: +{len(recon_added)} -{len(recon_removed)} "
+                    "papers changed during rebuild",
+                    file=sys.__stdout__,
+                    flush=True,
+                )
+                cur.execute("BEGIN")
+                for k in recon_added:
+                    try:
+                        rec = self._load_for_index(k, repo, all_labels)
+                    except Exception as exc:
+                        print(
+                            f"  [index] reconcile: skip {k}: {exc}",
+                            file=sys.__stdout__,
+                            flush=True,
+                        )
+                        rec = None
+                    if rec is not None:
+                        self._insert_paper_row(cur, rec)
+                for k in recon_removed:
+                    cur.execute("DELETE FROM papers WHERE key=?", (k,))
+                cur.execute("COMMIT")
+
             self.progress._update(phase="rebuilding FTS index")
             if progress_callback:
                 progress_callback(total, total, "rebuilding FTS index")
             cxn.execute("INSERT INTO papers_fts(papers_fts) VALUES('rebuild')")
             cxn.commit()
 
+            # Store the number of rows actually indexed (not len(keys)): keys
+            # that failed to load were skipped and must not count, otherwise
+            # any later upsert would resync paper_count to the table row count
+            # and ensure_index() would demand a rebuild on the next startup.
+            indexed_total = cxn.execute("SELECT COUNT(*) FROM papers").fetchone()[0]
             cxn.execute(
                 "INSERT OR REPLACE INTO _meta (schema_version, rebuilt_at, paper_count) "
                 "VALUES (?, ?, ?)",
-                (self.SCHEMA_VERSION, datetime.now(UTC).isoformat(), total),
+                (self.SCHEMA_VERSION, datetime.now(UTC).isoformat(), indexed_total),
             )
             cxn.commit()
 

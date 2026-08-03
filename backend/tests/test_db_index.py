@@ -286,6 +286,119 @@ class TestEnsureIndex:
         assert db2.ensure_index(repo) is True  # stale
 
 
+class TestOrphanDirectories:
+    """Directories without meta.bib must not affect index counts.
+
+    Regression: an unindexable orphan dir used to make ``rebuild()`` store
+    ``paper_count = len(list_keys())`` even though the row was skipped, so
+    the next incremental upsert flipped the count and the following startup
+    triggered a full rebuild.
+    """
+
+    def test_list_keys_excludes_dir_without_meta_bib(self, tmp_path: Path) -> None:
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        # Simulate an orphan dir left behind by an interrupted import
+        orphan = repo.key_dir("orphan1")
+        orphan.mkdir(parents=True, exist_ok=True)
+        (orphan / "ai-data.json").write_text("{}", encoding="utf-8")
+        assert repo.list_keys() == ["k1"]
+
+    def test_rebuild_ignores_orphan_and_sets_actual_count(self, tmp_path: Path) -> None:
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        orphan = repo.key_dir("orphan1")
+        orphan.mkdir(parents=True, exist_ok=True)
+
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+        rows, total = db.search()
+        assert total == 1
+        conn = db._get_conn()
+        row = conn.execute("SELECT paper_count FROM _meta LIMIT 1").fetchone()
+        assert row["paper_count"] == 1  # actual rows, not len(list_keys())
+
+    def test_add_paper_does_not_trigger_rebuild_with_orphan_dir(self, tmp_path: Path) -> None:
+        """Adding a paper must not mark the index stale when an orphan dir exists."""
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        orphan = repo.key_dir("orphan1")
+        orphan.mkdir(parents=True, exist_ok=True)
+
+        db = repo.db_index  # production singleton
+        db.rebuild(repo)
+        assert not db.ensure_index(repo)  # ready after rebuild
+
+        # Adding a paper goes through repo.db_index.upsert (index ready now)
+        _add_paper(repo, _make_entry("k2", "Paper 2", "Lee", "2023"))
+
+        # A fresh instance must NOT consider the index stale
+        db2 = PaperDbIndex(repo.root)
+        assert not db2.ensure_index(repo)
+        rows, total = db2.search()
+        assert total == 2
+
+
+class TestRebuildReconciliation:
+    """Papers added/removed while the rebuild runs are picked up at the end."""
+
+    def test_rebuild_reconciles_paper_added_during_rebuild(self, tmp_path: Path) -> None:
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        _add_paper(repo, _make_entry("k2", "Paper 2", "Lee", "2023"))
+        db = repo.db_index
+
+        original = db._load_for_index
+        state = {"done": False}
+
+        def patched(key, repo_, labels):
+            if not state["done"]:
+                state["done"] = True
+                # Simulate a paper added while the rebuild is running (its
+                # upsert is skipped because the index is not ready yet)
+                _add_paper(repo, _make_entry("k3", "Mid Rebuild", "Jones", "2025"))
+            return original(key, repo_, labels)
+
+        db._load_for_index = patched  # type: ignore[method-assign]
+        db.rebuild(repo)
+
+        rows, total = db.search()
+        assert total == 3
+        assert {row["key"] for row in rows} == {"k1", "k2", "k3"}
+        conn = db._get_conn()
+        row = conn.execute("SELECT paper_count FROM _meta LIMIT 1").fetchone()
+        assert row["paper_count"] == 3
+        assert not PaperDbIndex(repo.root).ensure_index(repo)  # not stale
+
+    def test_rebuild_reconciles_paper_deleted_during_rebuild(self, tmp_path: Path) -> None:
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        _add_paper(repo, _make_entry("k2", "Paper 2", "Lee", "2023"))
+        db = repo.db_index
+
+        original = db._load_for_index
+        state = {"calls": 0}
+
+        def patched(key, repo_, labels):
+            state["calls"] += 1
+            if state["calls"] == 2:
+                # Trash a paper whose row was already inserted (k1); the
+                # delete is skipped because the index is not ready yet
+                repo.trash_paper("k1")
+            return original(key, repo_, labels)
+
+        db._load_for_index = patched  # type: ignore[method-assign]
+        db.rebuild(repo)
+
+        rows, total = db.search()
+        assert total == 1
+        assert rows[0]["key"] == "k2"
+        conn = db._get_conn()
+        row = conn.execute("SELECT paper_count FROM _meta LIMIT 1").fetchone()
+        assert row["paper_count"] == 1
+        assert not PaperDbIndex(repo.root).ensure_index(repo)  # not stale
+
+
 class TestCalendarCounts:
     """Calendar aggregation."""
 
