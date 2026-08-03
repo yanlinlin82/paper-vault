@@ -24,6 +24,7 @@ import {
   fetchInboxRules,
   fetchInboxEntries,
   inboxLoadProgress,
+  markInboxEntryRead,
 } from "../api";
 
 // ---------------------------------------------------------------------------
@@ -323,5 +324,42 @@ describe("Inbox", () => {
         initialCallCount,
       );
     });
+  });
+
+  // -----------------------------------------------------------------------
+  // 10. Clicking an unread row marks it read without refetching the list
+  // -----------------------------------------------------------------------
+  it("clicking an unread row marks it read without refetching the list", async () => {
+    const entries = [makeEntry({ id: 1, title: "Unread Entry" })];
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: entries,
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+
+    renderInbox();
+
+    await waitFor(() => {
+      expect(screen.getByText("Unread Entry")).toBeInTheDocument();
+    });
+
+    const initialCallCount = vi.mocked(fetchInboxEntries).mock.calls.length;
+
+    // Click the row
+    await user.click(screen.getByText("Unread Entry"));
+
+    // The entry is persisted as read...
+    await waitFor(() => {
+      expect(markInboxEntryRead).toHaveBeenCalledWith(1);
+    });
+
+    // ...but the list must NOT be refetched (no full-list refresh on click).
+    expect(vi.mocked(fetchInboxEntries).mock.calls.length).toBe(
+      initialCallCount,
+    );
   });
 });

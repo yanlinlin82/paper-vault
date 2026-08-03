@@ -144,6 +144,9 @@ export default function Inbox({
   const pendingPageNavRef = useRef<number | null>(null);
   const pendingGKeyRef = useRef(false);
   const pendingStarKeyRef = useRef(false);
+  // Monotonic id for list loads: stale responses (out-of-order fetches) are
+  // discarded so rapid clicks / page turns can't clobber newer results.
+  const loadSeqRef = useRef(0);
   const detailEntryRef = useRef<InboxEntry | null>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -285,6 +288,18 @@ export default function Inbox({
     }
   }, []);
 
+  // Optimistically mark an entry as read in local state (row + counters).
+  // Persistence is handled separately by the caller via markInboxEntryRead().
+  // Callers guard on `!is_read`, so counters stay in sync without refetching
+  // the whole list.
+  const markEntryReadLocal = useCallback((id: number) => {
+    setEntries((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
+    );
+    setUnreadTotal((prev) => Math.max(0, prev - 1));
+    setReadTotal((prev) => prev + 1);
+  }, []);
+
   // Debounce: sync searchInput to searchQuery as the user types
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -311,6 +326,7 @@ export default function Inbox({
 
   // Load entries on mount and when filters/search/page change.
   useEffect(() => {
+    const seq = ++loadSeqRef.current;
     const doLoad = async () => {
       setLoading(true);
       try {
@@ -322,6 +338,9 @@ export default function Inbox({
           limit: pageSize,
           offset: currentPage * pageSize,
         });
+        // A newer load superseded this one — discard the stale result.
+        if (seq !== loadSeqRef.current) return;
+
         setEntries(data.items);
         setTotal(data.total);
         setAllTotal(data.all_total);
@@ -356,11 +375,7 @@ export default function Inbox({
                 setDetailEntry(found);
                 if (!found.is_read) {
                   markInboxEntryRead(found.id).catch(() => {});
-                  setEntries((prev) =>
-                    prev.map((e) =>
-                      e.id === found.id ? { ...e, is_read: 1 } : e,
-                    ),
-                  );
+                  markEntryReadLocal(found.id);
                 }
               }
             }
@@ -370,9 +385,10 @@ export default function Inbox({
           setFocusedId(null);
         }
       } catch {
+        if (seq !== loadSeqRef.current) return;
         setEntries([]);
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) setLoading(false);
       }
     };
     doLoad();
@@ -380,7 +396,11 @@ export default function Inbox({
 
   // Load all entries for the current filter to support prev/next
   // navigation across the full result set, not just the current page.
+  // Query used by the last loadDetailNav() call, so we can tell whether the
+  // cached nav list still matches the current search filter.
+  const detailNavQueryRef = useRef("");
   const loadDetailNav = useCallback(async () => {
+    detailNavQueryRef.current = searchQuery;
     try {
       const data = await fetchInboxEntries({
         status: "all",
@@ -395,6 +415,15 @@ export default function Inbox({
       // non-fatal
     }
   }, [archivedView, searchQuery]);
+
+  // Load the detail nav list once per detail session — switching between
+  // entries must not refetch it on every click. It is reloaded only when the
+  // search filter changed since it was cached.
+  const ensureDetailNavLoaded = useCallback(() => {
+    if (!detailEntry || detailNavQueryRef.current !== searchQuery) {
+      loadDetailNav();
+    }
+  }, [detailEntry, searchQuery, loadDetailNav]);
 
   // ESC to close detail dialog
   useEffect(() => {
@@ -462,11 +491,8 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await markInboxEntryRead(id);
-      // Update locally and refresh to keep counts in sync.
-      setEntries((prev) =>
-        prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
-      );
-      setRefreshTick((t) => t + 1);
+      // Update locally (row + counters) instead of refetching the whole list.
+      markEntryReadLocal(id);
     } catch {
       // ignore
     } finally {
@@ -747,17 +773,13 @@ export default function Inbox({
           setFocusedId(target.id);
           scrollToEntryId(target.id);
           if (detailVisible) {
-            if (!detailEntry) {
-              loadDetailNav();
-            }
+            ensureDetailNavLoaded();
             setDetailEntry(target);
             setDetailTab("en");
           }
           if (!target.is_read) {
             markInboxEntryRead(target.id).catch(() => {});
-            setEntries((prev) =>
-              prev.map((e) => (e.id === target.id ? { ...e, is_read: 1 } : e)),
-            );
+            markEntryReadLocal(target.id);
           }
           return;
         }
@@ -784,10 +806,11 @@ export default function Inbox({
           if (entry) {
             if (!entry.is_read) {
               markInboxEntryRead(entry.id).catch(() => {});
+              markEntryReadLocal(entry.id);
             }
             setDetailEntry(entry);
             setDetailTab("en");
-            loadDetailNav();
+            ensureDetailNavLoaded();
             if (!detailVisible) {
               onToggleDetail();
             }
@@ -876,6 +899,8 @@ export default function Inbox({
       selectedIds,
       handleRestore,
       handleMarkRead,
+      markEntryReadLocal,
+      ensureDetailNavLoaded,
       handleAddToLibrary,
       handleBatchAddToLibrary,
       handleArchive,
@@ -940,7 +965,7 @@ export default function Inbox({
         setDetailEntry(target);
         setFocusedId(target.id);
         setDetailTab("en");
-        loadDetailNav();
+        ensureDetailNavLoaded();
         onToggleDetail();
       }
     }
@@ -950,7 +975,7 @@ export default function Inbox({
     focusedId,
     entries,
     handleMarkRead,
-    loadDetailNav,
+    ensureDetailNavLoaded,
     onToggleDetail,
   ]);
 
@@ -2208,7 +2233,7 @@ export default function Inbox({
                               if (detailVisible) {
                                 setDetailEntry(entry);
                                 setDetailTab("en");
-                                loadDetailNav();
+                                ensureDetailNavLoaded();
                               }
                             }}
                           >
@@ -2503,7 +2528,7 @@ export default function Inbox({
               setFocusedId(entry.id);
               setDetailEntry(entry);
               setDetailTab("en");
-              loadDetailNav();
+              ensureDetailNavLoaded();
               if (!detailVisible) {
                 onToggleDetail();
               }
