@@ -195,6 +195,10 @@ npm run make
 (`npm run make` does not run the E2E suite; E2E is triggered separately via
 `tests/e2e/scripts/test-electron.sh` against an existing AppImage in `release/`.)
 
+`npm run make` internally runs the same packaging step as `npm run package`
+first, then creates distributables via the configured makers. For the
+difference and when to use each command, see `docs/build-and-deploy.md` §2.
+
 ---
 
 ## 5. TypeScript & Build Configuration
