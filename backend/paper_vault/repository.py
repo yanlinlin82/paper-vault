@@ -30,6 +30,23 @@ def _letter_suffixes() -> itertools.chain[str]:
     )
 
 
+def _validate_key(key: str) -> None:
+    """Raise ValueError if *key* is unsafe as a paper directory name.
+
+    Keys are materialised as ``papers/<key>/`` directories, so path
+    separators would create nested directories (the historical
+    ``author_year_title/word`` corruption), ``..`` / absolute paths would
+    escape the papers directory, and NUL bytes are invalid everywhere.
+    """
+    stripped = (key or "").strip()
+    if not stripped or stripped in (".", ".."):
+        raise ValueError(f"Invalid paper key: {key!r}")
+    if "/" in key or "\\" in key:
+        raise ValueError(f"Invalid paper key (contains path separator): {key!r}")
+    if "\x00" in key:
+        raise ValueError(f"Invalid paper key (contains NUL byte): {key!r}")
+
+
 def _resolve_unique_key(base_key: str, parent_dir: Path) -> str:
     """Find the next available unique key by appending letter suffixes.
 
@@ -40,6 +57,7 @@ def _resolve_unique_key(base_key: str, parent_dir: Path) -> str:
     Also checks for legacy numeric suffixes (``-1``, ``-2``, …) to
     avoid any collision with existing data from an earlier version.
     """
+    _validate_key(base_key)
     if not (parent_dir / base_key).exists():
         return base_key
     for suffix in _letter_suffixes():
@@ -117,9 +135,19 @@ class PaperRepository:
         return self.key_dir(key) / "notes.md"
 
     def list_keys(self) -> list[str]:
+        """Return sorted keys of papers (directories containing ``meta.bib``).
+
+        Directories without ``meta.bib`` (e.g. left behind by an interrupted
+        import) are not papers; excluding them keeps filesystem counts
+        consistent with the search index.
+        """
         if not self.papers_dir.exists():
             return []
-        keys = [item.name for item in self.papers_dir.iterdir() if item.is_dir()]
+        keys = [
+            item.name
+            for item in self.papers_dir.iterdir()
+            if item.is_dir() and (item / "meta.bib").exists()
+        ]
         return sorted(keys)
 
     def exists(self, key: str) -> bool:
@@ -135,6 +163,7 @@ class PaperRepository:
         return _resolve_unique_key(key, self.papers_dir)
 
     def save_entry(self, entry: BibEntry, overwrite: bool = True) -> bool:
+        _validate_key(entry.key)
         bib_path = self.bib_file_path(entry.key)
         key_dir = self.key_dir(entry.key)
         key_dir.mkdir(parents=True, exist_ok=True)
@@ -169,6 +198,7 @@ class PaperRepository:
     def save_fields(
         self, key: str, entry_type: str, fields: dict[str, str], overwrite: bool = True
     ) -> bool:
+        _validate_key(key)
         bib_path = self.bib_file_path(key)
         key_dir = self.key_dir(key)
         key_dir.mkdir(parents=True, exist_ok=True)

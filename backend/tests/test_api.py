@@ -384,6 +384,113 @@ class TestCreatePaperApi:
         resp = client.post("/api/papers", json={"fields": {}})
         assert resp.status_code == 400
 
+    @patch("paper_vault.api.get_repo")
+    def test_create_paper_rejects_slash_key(self, mock_get_repo: MagicMock) -> None:
+        """A key containing "/" is rejected with 400 before any write."""
+        repo = MagicMock()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers",
+            json={"key": "li_2023_x/annulation", "fields": {"title": "T"}},
+        )
+        assert resp.status_code == 400
+        repo.save_fields.assert_not_called()
+        repo.resolve_unique_paper_key.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_paper_rejects_dotdot_key(self, mock_get_repo: MagicMock) -> None:
+        """Path-traversal keys are rejected with 400."""
+        mock_get_repo.return_value = MagicMock()
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers",
+            json={"key": "../escape", "fields": {"title": "T"}},
+        )
+        assert resp.status_code == 400
+
+
+class TestInboxKeySanitization:
+    """Inbox-to-library key generation must never emit a slash key.
+
+    Regression: titles containing "/" (e.g. "Reporter/Amplification")
+    produced keys like ``author_year_title/word`` that created nested
+    directories under papers/.
+    """
+
+    def _entry(self, title: str, authors: str, year: str = "2023") -> dict:
+        return {
+            "title": title,
+            "pub_year": year,
+            "authors": authors,
+            "doi": "",
+            "pmid": "",
+            "journal": "",
+            "abstract": "",
+            "urls": "",
+            "labels": "[]",
+            "translated_title": "",
+            "translated_abstract": "",
+            "added_to_library": False,
+        }
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_slash_in_title_word_is_sanitized(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        store = MagicMock()
+        store.get_entry.return_value = self._entry(
+            "Rh(III)-Catalyzed Oxidative C-H Activation/Annulation of Salicylaldehydes",
+            "Bo Li\nJianping Zhu",
+            "2023",
+        )
+        mock_get_store.return_value = store
+
+        repo = MagicMock()
+        repo.resolve_unique_paper_key.side_effect = lambda k: k
+        repo.db_index = MagicMock()
+        repo.labels = MagicMock()
+        repo.load.return_value = None
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post("/api/inbox/entries/1/add-to-library")
+        assert resp.status_code == 200
+        _, kwargs = repo.save_fields.call_args
+        key = kwargs.get("key") or repo.save_fields.call_args[0][0]
+        assert "/" not in key
+        assert key == "li_2023_rh(iii)-catalyzedoxidativeactivation-annulation"
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_slash_in_title_word_sanitized_kudelka(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        store = MagicMock()
+        store.get_entry.return_value = self._entry(
+            "Cellular O-Glycome Reporter/Amplification to explore O-glycans of living cells",
+            "Matthew R Kudelka",
+            "2016",
+        )
+        mock_get_store.return_value = store
+
+        repo = MagicMock()
+        repo.resolve_unique_paper_key.side_effect = lambda k: k
+        repo.db_index = MagicMock()
+        repo.labels = MagicMock()
+        repo.load.return_value = None
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post("/api/inbox/entries/1/add-to-library")
+        assert resp.status_code == 200
+        key = repo.save_fields.call_args[0][0]
+        assert "/" not in key
+        assert key == "kudelka_2016_cellularo-glycomereporter-amplification"
+
 
 class TestLabelsApi:
     """Tests for label API endpoints."""

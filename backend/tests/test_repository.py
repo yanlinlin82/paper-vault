@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.repository import PaperRepository
 
@@ -625,3 +627,77 @@ def test_save_fields_logs_warning_on_meta_write_failure(tmp_path: Path, caplog) 
 
     assert result is True, "save_fields must return True even if meta write fails"
     assert repo.exists("test2024"), "bib file must still be saved"
+
+
+class TestKeyValidation:
+    """Keys must never be usable to create nested/escaping directories.
+
+    Regression: titles containing "/" produced keys like
+    ``author_year_title/word``, which saved the paper into a nested
+    directory (e.g. ``papers/li_2023_rh(iii)-catalyzedoxidativeactivation/
+    annulation/meta.bib``). The repository write paths must reject such
+    keys outright so no new broken directories can appear.
+    """
+
+    def test_save_fields_rejects_slash_key(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        with pytest.raises(ValueError):
+            repo.save_fields("a/b", "article", {"title": "T"}, overwrite=True)
+        # Nothing may have been created, neither nested nor at the parent level
+        assert not (repo.papers_dir / "a").exists()
+        assert not (repo.papers_dir / "a" / "b").exists()
+
+    def test_save_entry_rejects_slash_key(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        entry = _make_entry("a/b", "Title", "Author", "2024")
+        with pytest.raises(ValueError):
+            repo.save_entry(entry, overwrite=True)
+        assert not (repo.papers_dir / "a").exists()
+
+    def test_save_fields_rejects_path_traversal_keys(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        for bad in (".", "..", "../escape", "a/../../escape"):
+            with pytest.raises(ValueError):
+                repo.save_fields(bad, "article", {"title": "T"}, overwrite=True)
+        # Nothing may have been written outside or inside the papers dir
+        assert list(repo.papers_dir.iterdir()) == []
+
+    def test_save_fields_rejects_empty_or_whitespace_key(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        for bad in ("", "   ", "\t"):
+            with pytest.raises(ValueError):
+                repo.save_fields(bad, "article", {"title": "T"}, overwrite=True)
+        assert list(repo.papers_dir.iterdir()) == []
+
+    def test_save_fields_rejects_nul_key(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        with pytest.raises(ValueError):
+            repo.save_fields("bad\x00key", "article", {"title": "T"}, overwrite=True)
+        assert list(repo.papers_dir.iterdir()) == []
+
+    def test_resolve_unique_paper_key_rejects_slash(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        with pytest.raises(ValueError):
+            repo.resolve_unique_paper_key("a/b")
+
+    def test_backslash_key_rejected(self, tmp_path: Path) -> None:
+        """Windows path separators are rejected too (cross-platform safety)."""
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        with pytest.raises(ValueError):
+            repo.save_fields("a\\b", "article", {"title": "T"}, overwrite=True)
+        assert list(repo.papers_dir.iterdir()) == []
+
+    def test_valid_keys_still_accepted(self, tmp_path: Path) -> None:
+        """Conventional keys (letters, digits, hyphen, underscore) still work."""
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        for good in ("smith2024", "li_2023_rh(iii)-catalyzedoxidativeactivation", "a.b"):
+            assert repo.save_fields(good, "article", {"title": "T"}, overwrite=True)
+            assert repo.exists(good)
