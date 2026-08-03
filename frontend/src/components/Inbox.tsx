@@ -47,6 +47,9 @@ interface InboxProps {
   /** Called after an inbox entry is successfully added to the library,
    *  so the parent can refresh stats (sidebar paper counts, etc.). */
   onAddToLibrary?: () => void;
+  /** Called after an entry's read/unread state changes, so the parent can
+   *  refresh the sidebar inbox counts without reloading the whole list. */
+  onStatsChanged?: () => void;
   /** Whether the detail panel is visible (controlled by parent for shared preview state). */
   detailVisible: boolean;
   /** Called when the detail panel should toggle. */
@@ -70,6 +73,7 @@ export default function Inbox({
   onCloseRulesDialog,
   initialArchivedView = "inbox",
   onAddToLibrary,
+  onStatsChanged,
   detailVisible,
   onToggleDetail,
   showCalendar,
@@ -288,17 +292,43 @@ export default function Inbox({
     }
   }, []);
 
-  // Optimistically mark an entry as read in local state (row + counters).
-  // Persistence is handled separately by the caller via markInboxEntryRead().
-  // Callers guard on `!is_read`, so counters stay in sync without refetching
-  // the whole list.
-  const markEntryReadLocal = useCallback((id: number) => {
-    setEntries((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
-    );
-    setUnreadTotal((prev) => Math.max(0, prev - 1));
-    setReadTotal((prev) => prev + 1);
-  }, []);
+  // Optimistically mark an entry as read in local state (row, detail panel and
+  // counters). Persistence is handled separately by the caller via
+  // markInboxEntryRead(). Callers guard on `!is_read`, so counters stay in
+  // sync without refetching the whole list. The parent is notified so the
+  // sidebar unread badge stays current.
+  const markEntryReadLocal = useCallback(
+    (id: number) => {
+      setEntries((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, is_read: 1 } : e)),
+      );
+      setDetailEntry((prev) =>
+        prev && prev.id === id ? { ...prev, is_read: 1 } : prev,
+      );
+      setUnreadTotal((prev) => Math.max(0, prev - 1));
+      setReadTotal((prev) => prev + 1);
+      onStatsChanged?.();
+    },
+    [onStatsChanged],
+  );
+
+  // Optimistically mark an entry as unread in local state (row, detail panel
+  // and counters). Persistence is handled separately by the caller via
+  // restoreInboxEntry().
+  const markEntryUnreadLocal = useCallback(
+    (id: number) => {
+      setEntries((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, is_read: 0 } : e)),
+      );
+      setDetailEntry((prev) =>
+        prev && prev.id === id ? { ...prev, is_read: 0 } : prev,
+      );
+      setReadTotal((prev) => Math.max(0, prev - 1));
+      setUnreadTotal((prev) => prev + 1);
+      onStatsChanged?.();
+    },
+    [onStatsChanged],
+  );
 
   // Debounce: sync searchInput to searchQuery as the user types
   useEffect(() => {
@@ -504,45 +534,10 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await restoreInboxEntry(id);
-      // Remove from local entries list and update counts without a full re-fetch
-      let nextFocusId: number | null = null;
-      setEntries((prev) => {
-        const idx = prev.findIndex((e) => e.id === id);
-        if (idx >= 0) {
-          nextFocusId =
-            idx < prev.length - 1
-              ? prev[idx + 1].id
-              : idx > 0
-                ? prev[idx - 1].id
-                : null;
-        }
-        return prev.filter((e) => e.id !== id);
-      });
-      setTotal((prev) => Math.max(0, prev - 1));
-      setAllTotal((prev) => Math.max(0, prev - 1));
-      setDetailEntry((prev) => {
-        if (prev && prev.id === id) {
-          if (nextFocusId !== null) {
-            const nextEntry = entries.find((e) => e.id === nextFocusId);
-            return nextEntry || null;
-          }
-          return null;
-        }
-        return prev;
-      });
-      if (nextFocusId !== null) {
-        setFocusedId(nextFocusId);
-        requestAnimationFrame(() => scrollToEntryId(nextFocusId!));
-      } else {
-        setFocusedId(null);
-      }
-      setDetailNavEntries([]);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-      onAddToLibrary?.();
+      // The entry stays in the list — only its read state changes (the
+      // backend sets is_read = 0). Flipping it in place avoids a full list
+      // refresh and keeps the row (with its unread dot) visible.
+      markEntryUnreadLocal(id);
     } catch {
       // ignore
     } finally {

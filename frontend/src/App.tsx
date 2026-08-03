@@ -480,6 +480,17 @@ export default function App() {
     }
   }, []);
 
+  // Refresh only the inbox sidebar counts (lighter than loadStats).
+  const refreshInboxStats = useCallback(async () => {
+    try {
+      const s = await fetchInboxStats();
+      setInboxUnreadCount(s.unread);
+      setInboxArchivedCount(s.archived_total);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   // ── Initial loads ───────────────────────────────────────────────
 
   useEffect(() => {
@@ -491,18 +502,13 @@ export default function App() {
   // Refresh data when switching views
   useEffect(() => {
     if (view === "inbox" || view === "inbox-archived") {
-      fetchInboxStats()
-        .then((s) => {
-          setInboxUnreadCount(s.unread);
-          setInboxArchivedCount(s.archived_total);
-        })
-        .catch(() => {});
+      refreshInboxStats();
     } else if (view === "library") {
       loadPapers();
       loadAllPapers();
       loadStats();
     }
-  }, [view, loadPapers, loadAllPapers, loadStats]);
+  }, [view, loadPapers, loadAllPapers, loadStats, refreshInboxStats]);
 
   useEffect(() => {
     fetchConfig()
@@ -1982,6 +1988,7 @@ export default function App() {
                   onCloseRulesDialog={() => setShowRulesDialog(false)}
                   onLabelsClick={(key) => setInboxLabelKey(key)}
                   onAddToLibrary={loadStats}
+                  onStatsChanged={refreshInboxStats}
                   showCalendar={inboxShowCalendar}
                   onCalendarToggle={() => setInboxShowCalendar((v) => !v)}
                 />
