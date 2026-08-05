@@ -30,7 +30,7 @@ from paper_vault.ai import (
 )
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.config import find_config_file, load_deepseek_config
-from paper_vault.downloader import download_paper_pdf
+from paper_vault.downloader import download_paper_pdf, set_download_cookies
 from paper_vault.file_manager import FileConflictError
 from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
@@ -433,6 +433,25 @@ def download_file(key: str):
         # Sync the index so has_pdf / file_count are up to date
         repo.db_index.sync_file_info(key, repo)
     return result
+
+
+class DownloadCookiesRequest(BaseModel):
+    """Auth cookies captured from the Electron auth window."""
+
+    url: str
+    cookies: list[dict]
+
+
+@app.post("/api/download-cookies")
+def store_download_cookies(data: DownloadCookiesRequest):
+    """Store cookies from the user's manual sign-in so the downloader can
+    send them on the next download attempt.
+
+    The Electron auth window returns the session cookies (including
+    HttpOnly ones) after the user closes it; the renderer posts them here.
+    """
+    set_download_cookies(data.url, data.cookies)
+    return {"status": "ok"}
 
 
 class BatchDownloadRequest(BaseModel):

@@ -4,6 +4,7 @@ import type { Paper } from "../types";
 import {
   fileUrl,
   downloadPdf,
+  saveDownloadCookies,
   reorderFiles,
   uploadFile,
   updateFileMeta,
@@ -631,33 +632,48 @@ export default function PaperDetail({
     }
   };
 
-  const startAuthFlow = (url: string) => {
+  const startAuthFlow = async (url: string) => {
     setPolling(true);
-    const w = window.open(url, "_blank");
-    if (w) {
-      popupRef.current = w;
-      // Poll for popup closure
-      pollTimerRef.current = setInterval(() => {
-        if (w.closed) {
-          setPolling(false);
-          if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-          // Retry download
-          startDownload();
+    let shouldRetry = false;
+    try {
+      if (window.electronAPI?.openAuthWindow) {
+        // Electron: open an in-app sign-in window (shared session). Its
+        // cookies — including HttpOnly ones — are returned when the user
+        // closes the window, then stored for the Python downloader.
+        const cookies = await window.electronAPI.openAuthWindow(url);
+        if (cookies.length > 0) {
+          try {
+            await saveDownloadCookies(url, cookies);
+          } catch {
+            // Best-effort: still retry even if cookie storage failed.
+          }
+          shouldRetry = true;
         }
-      }, 1000);
-    } else {
-      setDlState({
-        status: "auth_required",
-        files: [],
-        message: "",
-        auth_url: {
-          url,
-          source: "",
-          label: "the authentication page",
-        },
-      });
+        // No cookies → the window was closed without signing in; leave the
+        // auth_required notice up and let the user retry manually.
+      } else {
+        // Non-Electron (browser dev): open a popup and retry when it closes.
+        const w = window.open(url, "_blank");
+        if (w) {
+          popupRef.current = w;
+          pollTimerRef.current = setInterval(() => {
+            if (w.closed) {
+              if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+              startDownload();
+            }
+          }, 1000);
+          return; // the poll timer triggers the retry
+        }
+        // Popup blocked — keep the auth_required notice; the user can
+        // click "open it again" in the notice box.
+      }
+    } catch (err) {
+      console.error("Auth flow failed:", err);
     }
+    setPolling(false);
+    // Retry the download, now with any cookies captured during sign-in.
+    if (shouldRetry) startDownload();
   };
 
   const stopPolling = () => {
@@ -1835,12 +1851,12 @@ export default function PaperDetail({
           {dlState.status === "auth_required" && dlState.auth_url && (
             <div className="detail-auth-box">
               <p>
-                A popup has been opened for you to sign in at{" "}
-                <strong>{dlState.auth_url.label}</strong>. After logging in, the
-                download will retry automatically.
+                A window has been opened for you to sign in at{" "}
+                <strong>{dlState.auth_url.label}</strong>. After logging in,
+                close it and the download will retry automatically.
               </p>
               <p className="detail-auth-hint">
-                If the popup was blocked,{" "}
+                If the window did not open,{" "}
                 <button
                   className="btn btn-small"
                   onClick={() => startAuthFlow(dlState.auth_url!.url)}

@@ -1093,3 +1093,32 @@ class TestAiEndpoints:
         assert "paper_key" not in kwargs, (
             f"chat_about_paper should not receive paper_key, got {kwargs}"
         )
+
+
+class TestDownloadCookiesApi:
+    """POST /api/download-cookies stores auth cookies for the downloader."""
+
+    @patch("paper_vault.api.set_download_cookies")
+    def test_store_download_cookies(self, mock_store: MagicMock) -> None:
+        client = TestClient(app)
+        resp = client.post(
+            "/api/download-cookies",
+            json={
+                "url": "https://publisher.example/paper.pdf",
+                "cookies": [
+                    {"name": "session", "value": "abc123", "domain": ".publisher.example"}
+                ],
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ok"}
+        mock_store.assert_called_once_with(
+            "https://publisher.example/paper.pdf",
+            [
+                {
+                    "name": "session",
+                    "value": "abc123",
+                    "domain": ".publisher.example",
+                }
+            ],
+        )

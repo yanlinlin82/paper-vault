@@ -13,6 +13,17 @@ declare global {
         defaultPath?: string,
       ) => Promise<{ name: string; dir: string; data: string }[]>;
       openFolderDialog: (defaultPath?: string) => Promise<string | null>;
+      openAuthWindow: (
+        url: string,
+      ) => Promise<
+        {
+          name: string;
+          value: string;
+          domain?: string;
+          path?: string;
+          secure?: boolean;
+        }[]
+      >;
       quitApp: () => void;
       saveUiState: (key: string, data: unknown) => Promise<void>;
       loadUiState: (key: string) => Promise<unknown>;

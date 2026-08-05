@@ -529,6 +529,158 @@ ipcMain.handle("open-file-dialog", async (_event, defaultPath?: string) => {
   });
 });
 
+/**
+ * Open an in-app window for the user to sign in to a publisher site.
+ *
+ * The window uses a dedicated in-memory session (``auth-download`` partition)
+ * so login cookies land in Electron's cookie jar without being affected by
+ * the main session's dev-mode CSP injection. When the user closes the window,
+ * the session cookies (including HttpOnly ones) are returned to the renderer,
+ * which stores them for the Python downloader.
+ */
+ipcMain.handle("open-auth-window", async (_event, url: string) => {
+  return new Promise((resolve) => {
+    if (!url || typeof url !== "string" || !/^https?:\/\//i.test(url)) {
+      resolve([]);
+      return;
+    }
+    const authWindow = new BrowserWindow({
+      width: 1000,
+      height: 800,
+      parent: mainWindow ?? undefined,
+      autoHideMenuBar: true,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        // Use a dedicated in-memory session: in dev mode the main window's
+        // session injects a strict CSP (makeCSP) into every response, which
+        // would blank out external publisher pages. A separate partition
+        // also keeps login cookies out of the main session.
+        partition: "auth-download",
+      },
+    });
+    // Capture the session while the window is still alive; after "closed"
+    // the webContents is destroyed and no longer reachable.
+    const authSession = authWindow.webContents.session;
+
+    let settled = false;
+    let checkTimer: NodeJS.Timeout | null = null;
+    // Baseline cookie fingerprint taken once the initial page has loaded.
+    // New cookies appearing after that are treated as a successful sign-in.
+    // Recorded only once: later navigations (e.g. the login redirect back
+    // to the article) must not reset the baseline or the new login cookies
+    // would no longer look "new".
+    let baselineSet = false;
+    let initialCookies: string[] = [];
+    let stableCount = 0;
+
+    const fingerprint = (cookies: Electron.Cookie[]): string[] =>
+      cookies.map((c) => `${c.domain}:${c.name}=${c.value}`).sort();
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (checkTimer) clearInterval(checkTimer);
+      authSession.cookies
+        .get({})
+        .then((cookies) => {
+          resolve(
+            cookies
+              .filter((c) => {
+                const d = (c.domain || "").replace(/^\./, "").toLowerCase();
+                // Skip the app's own local cookies
+                return (
+                  d !== "" &&
+                  d !== "localhost" &&
+                  !d.startsWith("127.0.0.1") &&
+                  !d.endsWith(".local")
+                );
+              })
+              .map((c) => ({
+                name: c.name,
+                value: c.value,
+                domain: c.domain,
+                path: c.path,
+                secure: c.secure,
+              })),
+          );
+        })
+        .catch(() => resolve([]));
+    };
+
+    authWindow.webContents.on(
+      "did-fail-load",
+      (_event, errorCode, errorDescription, validatedURL) => {
+        console.error(
+          `[electron] Auth window failed to load ${validatedURL}: ` +
+            `${errorCode} ${errorDescription}`,
+        );
+      },
+    );
+
+    // Baseline cookie state once the initial page has loaded (once only)
+    authWindow.webContents.on("did-finish-load", async () => {
+      if (baselineSet) return;
+      baselineSet = true;
+      try {
+        const cookies = await authSession.cookies.get({});
+        initialCookies = fingerprint(cookies);
+      } catch {
+        // ignore
+      }
+    });
+
+    // Landing directly on a PDF means the sign-in worked — close now
+    authWindow.webContents.on("did-navigate", (_event, navUrl) => {
+      if (/\.pdf(\?|#|$)/i.test(navUrl)) {
+        authWindow.close();
+      }
+    });
+
+    // Poll for new cookies: a login usually sets a session cookie, so two
+    // consecutive samples with cookies not present in the baseline mean the
+    // user signed in — close the window and let the downloader retry.
+    checkTimer = setInterval(async () => {
+      if (settled) return;
+      try {
+        const cookies = await authSession.cookies.get({});
+        const current = fingerprint(cookies);
+        if (initialCookies.length > 0) {
+          const newCookies = current.filter(
+            (c) => !initialCookies.includes(c),
+          );
+          if (newCookies.length > 0) {
+            stableCount += 1;
+            if (stableCount >= 2) {
+              authWindow.close();
+            }
+          } else {
+            stableCount = 0;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 1200);
+
+    // Keep a hint title so the user knows to close the window after login
+    authWindow.on("page-title-updated", (event) => event.preventDefault());
+    authWindow.setTitle("Sign in, then close this window to continue");
+
+    // Start from a clean cookie jar: the partition session lives for the
+    // whole app, so a previous sign-in would otherwise make the baseline
+    // already contain the auth cookies and the new-cookie auto-close
+    // detection would never fire on later attempts.
+    authSession.clearStorageData({ storages: ["cookies"] }).finally(() => {
+      authWindow.loadURL(url).catch((err) => {
+        console.error(`[electron] Auth window failed to load ${url}: ${err}`);
+      });
+    });
+
+    authWindow.on("closed", finish);
+  });
+});
+
 ipcMain.handle("quit-app", async () => {
   app.quit();
 });
