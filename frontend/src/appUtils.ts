@@ -67,3 +67,22 @@ export function saveOpenTabs(tabs: unknown[]) {
     /* ignore */
   }
 }
+
+const LS_KEY_ACTIVE_TAB = "paper-vault:activeTabId";
+
+export function loadActiveTabId(): string | null {
+  try {
+    const v = localStorage.getItem(LS_KEY_ACTIVE_TAB);
+    return v && v.length > 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveTabId(tabId: string) {
+  try {
+    localStorage.setItem(LS_KEY_ACTIVE_TAB, tabId);
+  } catch {
+    /* ignore */
+  }
+}

@@ -8,3 +8,15 @@ Object.defineProperty(window, "electronAPI", {
 
 // Polyfill scrollIntoView for JSDOM (used in LabelSearchDialog)
 Element.prototype.scrollIntoView = vi.fn();
+
+// Polyfill ResizeObserver for JSDOM (used in PaperList / App)
+class ResizeObserverMock {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+Object.defineProperty(globalThis, "ResizeObserver", {
+  value: ResizeObserverMock,
+  writable: true,
+});

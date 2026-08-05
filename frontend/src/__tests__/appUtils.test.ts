@@ -8,6 +8,8 @@ import {
   loadNumber,
   loadOpenTabs,
   saveOpenTabs,
+  loadActiveTabId,
+  saveActiveTabId,
 } from "../appUtils";
 
 beforeEach(() => {
@@ -225,5 +227,55 @@ describe("loadOpenTabs + saveOpenTabs (round-trip)", () => {
     saveOpenTabs([{ id: "old" }]);
     saveOpenTabs([{ id: "new" }]);
     expect(loadOpenTabs()).toEqual([{ id: "new" }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// loadActiveTabId / saveActiveTabId
+// ---------------------------------------------------------------------------
+
+describe("loadActiveTabId", () => {
+  it("returns null when nothing is stored", () => {
+    expect(loadActiveTabId()).toBeNull();
+  });
+
+  it("returns the stored value", () => {
+    localStorage.setItem("paper-vault:activeTabId", "library");
+    expect(loadActiveTabId()).toBe("library");
+
+    localStorage.setItem("paper-vault:activeTabId", "paper-123");
+    expect(loadActiveTabId()).toBe("paper-123");
+  });
+
+  it("returns null when the stored value is empty", () => {
+    localStorage.setItem("paper-vault:activeTabId", "");
+    expect(loadActiveTabId()).toBeNull();
+  });
+
+  it("returns null when localStorage throws", () => {
+    const getItem = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("storage failure");
+      });
+    expect(loadActiveTabId()).toBeNull();
+    getItem.mockRestore();
+  });
+});
+
+describe("saveActiveTabId", () => {
+  it("persists the active tab id that can be read back", () => {
+    saveActiveTabId("paper-42");
+    expect(loadActiveTabId()).toBe("paper-42");
+  });
+
+  it("does not throw when localStorage.setItem fails", () => {
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("quota exceeded");
+      });
+    expect(() => saveActiveTabId("library")).not.toThrow();
+    setItem.mockRestore();
   });
 });

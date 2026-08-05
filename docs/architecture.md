@@ -406,7 +406,7 @@ All state lives in `App.tsx` via `useState`. No Redux/Zustand.
 - **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `trashPapers`
 - **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `calendarYear`
 - **Preview panel**: `previewVisible` (persisted, manually toggled — NOT auto-triggered by selection), `previewPaper`, `previewPanelPos` (right/bottom), `previewPanelSize`; detail pane also shows a multi-select summary or an inline edit form
-- **Multi-tab**: `openTabs` (persisted in localStorage with cached `paper` objects), `activeTabId`
+- **Multi-tab**: `openTabs` (persisted in localStorage with cached `paper` objects) and `activeTabId` (also persisted in localStorage, so the app reopens on the same tab — including the library tab — after a restart)
 - **URL sync**: `parseHash()` / `buildHash()` in `urlState.ts` — bi-directional sync with `window.location.hash` (encodes view + one filter + `selectedKey`)
 
 ### 4.4 API client (`api.ts`)
