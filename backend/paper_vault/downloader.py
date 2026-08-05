@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
-from paper_vault import pmc_cloud
+from paper_vault import http_client, pmc_cloud
 from paper_vault.bibtex import BibEntry
 
 logger = logging.getLogger(__name__)
@@ -17,6 +19,147 @@ USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 # 429 = rate limited; 503 = server busy / S3 SlowDown
 _RETRYABLE_STATUS = (429, 503)
 _RETRY_DELAYS = (1, 2, 4)  # seconds, exponential backoff
+
+# Cookies captured from the Electron auth window after the user signs in.
+# Keyed by the domain the cookies belong to; applied to matching download
+# URLs on subsequent attempts. In-memory only: session cookies naturally
+# expire when the app restarts.
+_auth_cookies: dict[str, list[dict[str, Any]]] = {}
+_auth_cookies_lock = threading.Lock()
+
+# PMID -> PMCID cache from the NCBI ID converter. PMIDs and PMCIDs are
+# different identifier systems; converting once per PMID avoids repeated
+# network calls (and NCBI rate limits) during batch downloads.
+_PMID_CONVERT_URL = (
+    "https://www.ncbi.nlm.nih.gov/pmc/utils/idconv/v1.0/"
+    "?ids={pmid}&format=json&tool=papervault&email=paper-vault%40example.com"
+)
+_PMID_CONVERT_INTERVAL = 0.4  # seconds (~2.5 req/s, NCBI allows ~3 req/s)
+_pmid_cache: dict[str, str] = {}
+_pmid_lock = threading.Lock()
+_last_pmid_convert = 0.0
+
+
+def _convert_pmid_to_pmc(pmid: str) -> str:
+    """Convert a PMID to a numeric PMCID via the NCBI ID converter.
+
+    Returns "" when the PMID has no PMC counterpart or the lookup fails
+    (network error, rate limit). Results are cached per PMID and requests
+    are paced to respect NCBI's rate limits.
+    """
+    global _last_pmid_convert
+    with _pmid_lock:
+        if pmid in _pmid_cache:
+            return _pmid_cache[pmid]
+        wait = _PMID_CONVERT_INTERVAL - (time.monotonic() - _last_pmid_convert)
+        if wait > 0:
+            time.sleep(wait)
+        _last_pmid_convert = time.monotonic()
+    try:
+        data = http_client.fetch_json(_PMID_CONVERT_URL.format(pmid=pmid))
+    except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError):
+        return ""
+    pmcid = ""
+    for rec in data.get("records") or []:
+        if str(rec.get("pmid", "")) == pmid:
+            pmcid = (rec.get("pmcid") or "").replace("PMC", "")
+            break
+    if pmcid:
+        with _pmid_lock:
+            _pmid_cache[pmid] = pmcid
+    return pmcid
+
+
+def set_download_cookies(url: str, cookies: list[dict[str, Any]]) -> None:
+    """Store cookies for *url*'s domain, to be sent on later download attempts.
+
+    ``cookies`` are the raw cookie records returned by the Electron session
+    (``name``/``value``/``domain``/``path``/``secure``). Only non-empty
+    name/value pairs are kept, and the leading ``.`` of the domain is
+    stripped so sub-domain matching works.
+    """
+    domain = (urlparse(url).hostname or "").lower()
+    if not domain:
+        return
+    normalized = [
+        {
+            "name": c.get("name", ""),
+            "value": c.get("value", ""),
+            "domain": (c.get("domain") or "").lstrip(".").lower(),
+            "path": c.get("path") or "/",
+            "secure": bool(c.get("secure")),
+        }
+        for c in cookies
+        if c.get("name") and c.get("value") is not None
+    ]
+    with _auth_cookies_lock:
+        _auth_cookies[domain] = normalized
+
+
+def clear_download_cookies() -> None:
+    """Drop all stored auth cookies (used by tests and the API)."""
+    with _auth_cookies_lock:
+        _auth_cookies.clear()
+
+
+def _cookie_header(url: str) -> str:
+    """Build a ``Cookie`` header for *url* from the stored auth cookies.
+
+    A cookie applies when its domain matches the request host or is a
+    parent domain of it. Secure cookies are only sent over HTTPS.
+    """
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return ""
+    is_https = parsed.scheme == "https"
+    parts: list[str] = []
+    with _auth_cookies_lock:
+        for cookies in _auth_cookies.values():
+            for c in cookies:
+                domain = c.get("domain") or ""
+                if domain and (host == domain or host.endswith("." + domain)):
+                    if c.get("secure") and not is_https:
+                        continue
+                    parts.append(f"{c['name']}={c['value']}")
+    return "; ".join(parts)
+
+
+# 3xx codes handled manually in try_download so that the Cookie header is
+# recomputed for every hop (login cookies live on the final publisher domain,
+# not on the DOI domain we usually start from).
+_REDIRECT_STATUS = (301, 302, 303, 307, 308)
+_MAX_REDIRECTS = 6
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that never follows redirects (we do it manually)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def _open(req: urllib.request.Request, timeout: int = 60):
+    """Thin wrapper around the no-redirect opener (patchable in tests)."""
+    return _opener.open(req, timeout=timeout)
+
+
+def _make_request(url: str) -> urllib.request.Request:
+    """Build a request for *url*, attaching any auth cookies for its domain."""
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/pdf, */*",
+    }
+    cookie_header = _cookie_header(url)
+    if cookie_header:
+        headers["Cookie"] = cookie_header
+    return urllib.request.Request(url, headers=headers)
 
 
 def detect_sources(entry: BibEntry) -> list[dict[str, str]]:
@@ -104,9 +247,19 @@ def detect_sources(entry: BibEntry) -> list[dict[str, str]]:
 
 
 def _pmc_id(entry: BibEntry) -> str:
-    """Return the numeric PMC accession ID from a BibEntry, or "" if absent."""
-    pmc = (entry.fields.get("pmc") or entry.fields.get("pmid") or "").strip()
-    return pmc.replace("PMC", "").replace("PMC", "")
+    """Return the numeric PMC accession ID from a BibEntry, or "" if unknown.
+
+    Uses the ``pmc`` field when present; otherwise converts the ``pmid``
+    via the NCBI ID converter (PMIDs and PMCIDs are different systems —
+    treating a PMID as a PMCID yields a non-existent object).
+    """
+    pmc = (entry.fields.get("pmc") or "").strip()
+    if pmc:
+        return pmc.replace("PMC", "").replace("PMC", "")
+    pmid = (entry.fields.get("pmid") or "").strip()
+    if not pmid:
+        return ""
+    return _convert_pmid_to_pmc(pmid)
 
 
 def download_pmc_pdf(pmcid: str, target_dir: Path) -> tuple[bool, str | None]:
@@ -145,51 +298,64 @@ def try_download(
 
     target = target_dir / fname
 
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/pdf, */*",
-        },
-    )
+    # Follow redirects manually (up to _MAX_REDIRECTS hops) so the Cookie
+    # header is recomputed for each hop. DOI URLs redirect to the publisher
+    # domain, and the login cookies live there, not on doi.org.
+    current_url = url
+    for _ in range(_MAX_REDIRECTS):
+        req = _make_request(current_url)
 
-    attempts = len(_RETRY_DELAYS) + 1
-    for attempt in range(attempts):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                ct = (resp.headers.get("Content-Type") or "").lower()
-                # S3-hosted objects (e.g. the PMC Cloud Service) report PDFs as
-                # binary/octet-stream, so treat those as acceptable.
-                is_binary = ct in ("application/octet-stream", "binary/octet-stream")
-                if resp.status == 200 and "pdf" not in ct and not is_binary:
-                    return (False, f"Not a PDF (Content-Type: {ct})")
+        attempts = len(_RETRY_DELAYS) + 1
+        for attempt in range(attempts):
+            try:
+                with _open(req, timeout=60) as resp:
+                    ct = (resp.headers.get("Content-Type") or "").lower()
+                    # S3-hosted objects (e.g. the PMC Cloud Service) report PDFs as
+                    # binary/octet-stream, so treat those as acceptable.
+                    is_binary = ct in ("application/octet-stream", "binary/octet-stream")
+                    if resp.status == 200 and "pdf" not in ct and not is_binary:
+                        return (False, f"Not a PDF (Content-Type: {ct})")
 
-                data = resp.read()
-                if len(data) < 200:
-                    return (False, "File too small (likely an error page)")
+                    data = resp.read()
+                    if len(data) < 200:
+                        return (False, "File too small (likely an error page)")
 
-                target.write_bytes(data)
-                return (True, str(target))
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                return (False, f"auth_required:{url}")
-            if exc.code in _RETRYABLE_STATUS and attempt < len(_RETRY_DELAYS):
-                delay = _RETRY_DELAYS[attempt]
-                logger.info(
-                    "Rate limited or server busy (HTTP %s) on %s, retrying in %ds",
-                    exc.code,
-                    url,
-                    delay,
-                )
-                time.sleep(delay)
-                continue
-            return (False, f"HTTP {exc.code}: {exc.reason}")
-        except urllib.error.URLError as exc:
-            return (False, f"Network error: {exc.reason}")
-        except Exception as exc:
-            return (False, f"Error: {exc}")
+                    target.write_bytes(data)
+                    return (True, str(target))
+            except urllib.error.HTTPError as exc:
+                if exc.code in _REDIRECT_STATUS:
+                    location = exc.headers.get("Location") if exc.headers else None
+                    if not location:
+                        return (False, f"HTTP {exc.code}: {exc.reason}")
+                    next_url = urljoin(current_url, location)
+                    if next_url == current_url:
+                        return (False, f"HTTP {exc.code}: redirect loop")
+                    current_url = next_url
+                    break  # follow the redirect (outer loop recomputes cookies)
+                if exc.code in (401, 403):
+                    # Report the URL that actually demanded auth (after
+                    # redirects) so the sign-in window opens the right site.
+                    return (False, f"auth_required:{current_url}")
+                if exc.code in _RETRYABLE_STATUS and attempt < len(_RETRY_DELAYS):
+                    delay = _RETRY_DELAYS[attempt]
+                    logger.info(
+                        "Rate limited or server busy (HTTP %s) on %s, retrying in %ds",
+                        exc.code,
+                        current_url,
+                        delay,
+                    )
+                    time.sleep(delay)
+                    continue
+                return (False, f"HTTP {exc.code}: {exc.reason}")
+            except urllib.error.URLError as exc:
+                return (False, f"Network error: {exc.reason}")
+            except Exception as exc:
+                return (False, f"Error: {exc}")
+        else:
+            # Retry attempts exhausted for this URL (no redirect occurred)
+            return (False, "Error: download failed")
 
-    return (False, "Error: download failed")
+    return (False, "Error: too many redirects")
 
 
 def download_paper_pdf(entry: BibEntry, target_dir: Path) -> dict[str, Any]:

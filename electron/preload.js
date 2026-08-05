@@ -42,6 +42,15 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return ipcRenderer.invoke("open-folder-dialog", defaultPath);
   },
 
+  /**
+   * Open an in-app window for manual sign-in (e.g. a publisher site).
+   * Resolves with the session cookies (name/value/domain/path/secure) after
+   * the user closes the window.
+   */
+  openAuthWindow(url) {
+    return ipcRenderer.invoke("open-auth-window", url);
+  },
+
   /** Quit the application. */
   quitApp() {
     ipcRenderer.invoke("quit-app");

@@ -92,6 +92,26 @@ export async function downloadPdf(key: string): Promise<DownloadResult> {
   return res.json();
 }
 
+export interface AuthCookie {
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+  secure?: boolean;
+}
+
+/** Store auth cookies (from the Electron sign-in window) for the downloader. */
+export async function saveDownloadCookies(
+  url: string,
+  cookies: AuthCookie[],
+): Promise<void> {
+  await fetch(`${BASE}/download-cookies`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, cookies }),
+  });
+}
+
 export async function batchDownloadPdfs(
   keys: string[],
 ): Promise<Record<string, DownloadResult>> {

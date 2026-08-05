@@ -6,7 +6,14 @@ from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 from paper_vault.bibtex import BibEntry
-from paper_vault.downloader import detect_sources, download_paper_pdf, try_download
+from paper_vault.downloader import (
+    _convert_pmid_to_pmc,
+    clear_download_cookies,
+    detect_sources,
+    download_paper_pdf,
+    set_download_cookies,
+    try_download,
+)
 
 
 def _entry(**fields) -> BibEntry:
@@ -42,13 +49,23 @@ class TestDetectSources:
         assert len(pmc_sources) == 1  # PMC Cloud Service (AWS S3)
         assert "pmc-oa-opendata.s3.amazonaws.com" in pmc_sources[0]["url"]
 
-    def test_pmc_via_pmid_field(self) -> None:
-        """The pmid field is used as a fallback for the PMC accession ID."""
-        entry = _entry(pmid="1234567")
+    @patch("paper_vault.downloader._convert_pmid_to_pmc")
+    def test_pmc_via_pmid_field(self, mock_convert) -> None:
+        """The pmid field is converted to a PMCID via the NCBI converter,
+        then used as a PMC Cloud Service source."""
+        mock_convert.return_value = "8759571"
+        entry = _entry(pmid="35047814")
         sources = detect_sources(entry)
         pmc_sources = [s for s in sources if s["source"] == "pmc"]
         assert len(pmc_sources) == 1
-        assert "PMC1234567.1.pdf" in pmc_sources[0]["url"]
+        assert "PMC8759571.1.pdf" in pmc_sources[0]["url"]
+        mock_convert.assert_called_once_with("35047814")
+
+    def test_no_pmc_without_pmcid_or_pmid(self) -> None:
+        """Entries without pmc/pmid fields produce no PMC source."""
+        entry = _entry(doi="10.1000/test")
+        sources = detect_sources(entry)
+        assert all(s["source"] != "pmc" for s in sources)
 
     def test_biorxiv(self) -> None:
         entry = _entry(doi="10.1101/2025.01.01.123456")
@@ -107,7 +124,7 @@ class TestDetectSources:
 class TestTryDownload:
     """Individual URL download (mocked URL open)."""
 
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_download_success(self, mock_urlopen, tmp_path: Path) -> None:
         mock_resp = MagicMock()
         mock_resp.headers = {"Content-Type": "application/pdf"}
@@ -120,7 +137,7 @@ class TestTryDownload:
         assert result is not None
         assert Path(result).exists()
 
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_octet_stream_content_type_ok(self, mock_urlopen, tmp_path: Path) -> None:
         """S3-hosted PDFs report binary/octet-stream; they should download."""
         mock_resp = MagicMock()
@@ -136,7 +153,7 @@ class TestTryDownload:
         assert result is not None
         assert Path(result).exists()
 
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_non_pdf_content_type(self, mock_urlopen, tmp_path: Path) -> None:
         mock_resp = MagicMock()
         mock_resp.headers = {"Content-Type": "text/html"}
@@ -147,7 +164,7 @@ class TestTryDownload:
         assert not ok
         assert "Not a PDF" in (result or "")
 
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_too_small_file(self, mock_urlopen, tmp_path: Path) -> None:
         mock_resp = MagicMock()
         mock_resp.headers = {"Content-Type": "application/pdf"}
@@ -159,7 +176,7 @@ class TestTryDownload:
         assert not ok
         assert "too small" in (result or "").lower()
 
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_http_error(self, mock_urlopen, tmp_path: Path) -> None:
         from urllib.error import HTTPError
 
@@ -175,7 +192,7 @@ class TestTryDownload:
         assert "404" in (result or "")
 
     @patch("paper_vault.downloader.time.sleep")
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_retries_on_503_then_succeeds(self, mock_urlopen, mock_sleep, tmp_path: Path) -> None:
         """S3 SlowDown (503) is retried with backoff before giving up."""
         from urllib.error import HTTPError
@@ -204,7 +221,7 @@ class TestTryDownload:
         mock_sleep.assert_called_once_with(1)
 
     @patch("paper_vault.downloader.time.sleep")
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_retries_on_429_then_gives_up(self, mock_urlopen, mock_sleep, tmp_path: Path) -> None:
         from urllib.error import HTTPError
 
@@ -223,7 +240,7 @@ class TestTryDownload:
         assert mock_urlopen.call_count == 4  # 1 initial + 3 retries
         mock_sleep.assert_has_calls([call(1), call(2), call(4)])
 
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_auth_required(self, mock_urlopen, tmp_path: Path) -> None:
         from urllib.error import HTTPError
 
@@ -238,7 +255,7 @@ class TestTryDownload:
         assert not ok
         assert "auth_required" in (result or "")
 
-    @patch("paper_vault.downloader.urllib.request.urlopen")
+    @patch("paper_vault.downloader._open")
     def test_network_error(self, mock_urlopen, tmp_path: Path) -> None:
         from urllib.error import URLError
 
@@ -325,3 +342,195 @@ class TestDownloadPaperPdf:
         mock_pmc.assert_called_once()
         # crossref DOI source should still be attempted
         assert mock_try.call_count == 1
+
+
+class TestAuthCookies:
+    """Auth cookies captured from the Electron sign-in window are sent on
+    subsequent download attempts to the matching publisher domain."""
+
+    def setup_method(self) -> None:
+        clear_download_cookies()
+
+    def teardown_method(self) -> None:
+        clear_download_cookies()
+
+    @staticmethod
+    def _ok_resp() -> MagicMock:
+        mock_resp = MagicMock()
+        mock_resp.headers = {"Content-Type": "application/pdf"}
+        mock_resp.read.return_value = b"%PDF-1.4\n" + b"x" * 200
+        mock_resp.status = 200
+        return mock_resp
+
+    @patch("paper_vault.downloader._open")
+    def test_cookie_sent_for_matching_domain(
+        self, mock_urlopen, tmp_path: Path
+    ) -> None:
+        set_download_cookies(
+            "https://publisher.example/article",
+            [
+                {
+                    "name": "session",
+                    "value": "abc123",
+                    "domain": ".publisher.example",
+                    "path": "/",
+                    "secure": True,
+                }
+            ],
+        )
+        mock_urlopen.return_value.__enter__.return_value = self._ok_resp()
+
+        ok, _ = try_download("https://publisher.example/paper.pdf", tmp_path)
+        assert ok
+        req = mock_urlopen.call_args.args[0]
+        assert req.get_header("Cookie") == "session=abc123"
+
+    @patch("paper_vault.downloader._open")
+    def test_cookie_sent_for_subdomain(self, mock_urlopen, tmp_path: Path) -> None:
+        set_download_cookies(
+            "https://www.publisher.example/",
+            [{"name": "sid", "value": "xyz", "domain": ".publisher.example"}],
+        )
+        mock_urlopen.return_value.__enter__.return_value = self._ok_resp()
+
+        ok, _ = try_download("https://pdf.publisher.example/a.pdf", tmp_path)
+        assert ok
+        req = mock_urlopen.call_args.args[0]
+        assert req.get_header("Cookie") == "sid=xyz"
+
+    @patch("paper_vault.downloader._open")
+    def test_cookie_not_sent_for_other_domain(
+        self, mock_urlopen, tmp_path: Path
+    ) -> None:
+        set_download_cookies(
+            "https://publisher.example/",
+            [{"name": "sid", "value": "xyz", "domain": "publisher.example"}],
+        )
+        mock_urlopen.return_value.__enter__.return_value = self._ok_resp()
+
+        ok, _ = try_download("https://other.example/a.pdf", tmp_path)
+        assert ok
+        req = mock_urlopen.call_args.args[0]
+        assert req.get_header("Cookie") is None
+
+    @patch("paper_vault.downloader._open")
+    def test_secure_cookie_not_sent_over_http(
+        self, mock_open, tmp_path: Path
+    ) -> None:
+        set_download_cookies(
+            "https://publisher.example/",
+            [
+                {
+                    "name": "sid",
+                    "value": "xyz",
+                    "domain": "publisher.example",
+                    "secure": True,
+                }
+            ],
+        )
+        mock_open.return_value.__enter__.return_value = self._ok_resp()
+
+        ok, _ = try_download("http://publisher.example/a.pdf", tmp_path)
+        assert ok
+        req = mock_open.call_args.args[0]
+        assert req.get_header("Cookie") is None
+
+    @patch("paper_vault.downloader._open")
+    def test_redirect_recomputes_cookie_per_hop(
+        self, mock_open, tmp_path: Path
+    ) -> None:
+        """Redirects are followed manually so the Cookie header is rebuilt
+        for the final (publisher) domain — DOI URLs redirect there and the
+        login cookies live on the publisher domain, not doi.org."""
+        from urllib.error import HTTPError
+
+        set_download_cookies(
+            "https://publisher.example/",
+            [{"name": "sid", "value": "xyz", "domain": "publisher.example"}],
+        )
+
+        redirect = HTTPError(
+            url="https://doi.org/10.1000/test",
+            code=302,
+            msg="Found",
+            hdrs={"Location": "https://publisher.example/paper.pdf"},
+            fp=None,
+        )
+        ok_ctx = MagicMock()
+        ok_ctx.__enter__.return_value = self._ok_resp()
+        mock_open.side_effect = [redirect, ok_ctx]
+
+        ok, result = try_download("https://doi.org/10.1000/test", tmp_path)
+        assert ok
+        assert result is not None
+        # The hop to the publisher domain carried the login cookie
+        req2 = mock_open.call_args_list[1].args[0]
+        assert req2.get_header("Cookie") == "sid=xyz"
+
+    @patch("paper_vault.downloader._open")
+    def test_auth_required_reports_redirected_url(
+        self, mock_open, tmp_path: Path
+    ) -> None:
+        """After a redirect, the auth_required URL must be the publisher
+        domain (where the user signs in), not the original DOI URL."""
+        from urllib.error import HTTPError
+
+        redirect = HTTPError(
+            url="https://doi.org/10.1000/test",
+            code=302,
+            msg="Found",
+            hdrs={"Location": "https://publisher.example/paper.pdf"},
+            fp=None,
+        )
+        forbidden = HTTPError(
+            url="https://publisher.example/paper.pdf",
+            code=403,
+            msg="Forbidden",
+            hdrs={},
+            fp=None,
+        )
+        mock_open.side_effect = [redirect, forbidden]
+
+        ok, result = try_download("https://doi.org/10.1000/test", tmp_path)
+        assert not ok
+        assert result == "auth_required:https://publisher.example/paper.pdf"
+
+
+class TestPmidToPmcConversion:
+    """NCBI ID converter (PMID -> PMCID) with caching and pacing."""
+
+    def setup_method(self) -> None:
+        from paper_vault.downloader import _pmid_cache
+
+        _pmid_cache.clear()
+
+    @patch("paper_vault.downloader.http_client.fetch_json")
+    def test_conversion_success(self, mock_fetch) -> None:
+        mock_fetch.return_value = {
+            "records": [
+                {"pmid": "35047814", "pmcid": "PMC8759571", "doi": "10.1093/nargab/lqab122"}
+            ]
+        }
+        assert _convert_pmid_to_pmc("35047814") == "8759571"
+        mock_fetch.assert_called_once()
+
+    @patch("paper_vault.downloader.http_client.fetch_json")
+    def test_result_is_cached(self, mock_fetch) -> None:
+        mock_fetch.return_value = {
+            "records": [{"pmid": "35047814", "pmcid": "PMC8759571"}]
+        }
+        assert _convert_pmid_to_pmc("35047814") == "8759571"
+        assert _convert_pmid_to_pmc("35047814") == "8759571"
+        mock_fetch.assert_called_once()  # second call served from cache
+
+    @patch("paper_vault.downloader.http_client.fetch_json")
+    def test_no_pmc_record_returns_empty(self, mock_fetch) -> None:
+        mock_fetch.return_value = {"records": []}
+        assert _convert_pmid_to_pmc("99999999") == ""
+
+    @patch("paper_vault.downloader.http_client.fetch_json")
+    def test_network_error_returns_empty(self, mock_fetch) -> None:
+        from urllib.error import URLError
+
+        mock_fetch.side_effect = URLError("timeout")
+        assert _convert_pmid_to_pmc("35047814") == ""
