@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect, useCallback } from "react";
-import type { CSSProperties } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
+import type { CSSProperties, MutableRefObject } from "react";
 import type { Paper } from "../types";
 import PaperListContextMenu from "./PaperListContextMenu";
 import { labelColorClass } from "../labelColors";
@@ -25,6 +25,13 @@ import {
   STAR_CYCLE_WINDOW,
 } from "../paperListUtils";
 import type { SortColumn, SortConfig } from "../paperListUtils";
+
+/**
+ * Remembers each list's scroll position across remounts (switching to a paper
+ * tab and back, or loading refreshes that temporarily swap the table out).
+ * Keyed by list identity ("library" vs "trash").
+ */
+const listScrollMemory = new Map<string, { top: number; left: number }>();
 
 interface Props {
   papers: Paper[];
@@ -96,7 +103,15 @@ export default function PaperList({
   activeLabelFilter,
 }: Props) {
   const lastStarClickRef = useRef<Record<string, number>>({});
-  const tableRef = useRef<HTMLDivElement>(null);
+  // useRef<HTMLDivElement>(null) is a readonly RefObject in React 18 typings,
+  // but the ref callback below must write to it, hence the cast.
+  const tableRef = useRef<HTMLDivElement>(null) as MutableRefObject<
+    HTMLDivElement | null
+  >;
+  // Whether the currently mounted table has already performed its initial
+  // scroll-to-selected. False again whenever the table element is recreated
+  // (after loading, or after returning from a paper tab).
+  const initialScrollDoneRef = useRef(false);
   const pendingStarKeyRef = useRef(false);
   const [showHelp, setShowHelp] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
@@ -172,16 +187,54 @@ export default function PaperList({
     });
   }, []);
 
+  // Save/restore the scroll position when the table element is swapped out
+  // (loading) or the whole component unmounts (switching to a paper tab), so
+  // the list does not jump back to the top after a refresh or tab switch.
+  const listKey = showTrashActions ? "trash" : "library";
+  const setTableWrapperRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el) {
+        tableRef.current = el;
+        // Fresh table element: the next scroll-to-selected is an initial
+        // scroll and must snap instantly instead of animating from the top.
+        initialScrollDoneRef.current = false;
+        const saved = listScrollMemory.get(listKey);
+        if (saved) {
+          el.scrollTop = saved.top;
+          el.scrollLeft = saved.left;
+        }
+      } else {
+        const prev = tableRef.current;
+        if (prev) {
+          listScrollMemory.set(listKey, {
+            top: prev.scrollTop,
+            left: prev.scrollLeft,
+          });
+        }
+        tableRef.current = null;
+      }
+    },
+    [listKey],
+  );
+
   // Scroll selected row into view when it changes or when the container
-  // resizes (e.g. the preview detail panel appears/disappears).
-  useEffect(() => {
+  // resizes (e.g. the preview detail panel appears/disappears). The first
+  // scroll after a (re)mount restores the previous viewport instantly — no
+  // smooth animation from the top — while later selection changes (j/k or
+  // click) scroll smoothly.
+  useLayoutEffect(() => {
     if (!selectedKey || !tableRef.current) return;
     const el = tableRef.current;
     const scrollSelected = () => {
       const row = el.querySelector(
         `tr[data-key="${selectedKey.replace(/["\\]/g, "")}"]`,
       ) as HTMLElement | null;
-      row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (!row) return;
+      row.scrollIntoView({
+        block: "nearest",
+        behavior: initialScrollDoneRef.current ? "smooth" : "auto",
+      });
+      initialScrollDoneRef.current = true;
     };
     // Initial scroll when selectedKey changes
     scrollSelected();
@@ -638,7 +691,7 @@ export default function PaperList({
 
   return (
     <>
-      <div className="library-table-wrapper" style={style} ref={tableRef}>
+      <div className="library-table-wrapper" style={style} ref={setTableWrapperRef}>
         <table className="library-table">
           <thead>
             <tr>

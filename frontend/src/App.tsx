@@ -53,6 +53,8 @@ import {
   loadNumber,
   loadOpenTabs,
   saveOpenTabs,
+  loadActiveTabId,
+  saveActiveTabId,
 } from "./appUtils";
 import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
@@ -264,11 +266,19 @@ export default function App() {
     const saved = loadOpenTabs() as OpenTabInfo[];
     return saved;
   });
-  const [activeTabId, setActiveTabId] = useState<string>(
-    openTabs.some((t) => t.key === initialURL.selectedKey)
+  const [activeTabId, setActiveTabId] = useState<string>(() => {
+    // Prefer the tab that was active when the app last closed, so restarting
+    // restores the exact view (including the library tab). Fall back to the
+    // URL hash (the last-viewed paper) only when no saved tab is available.
+    const savedActive = loadActiveTabId();
+    if (savedActive === "library") return "library";
+    if (savedActive && openTabs.some((t) => t.key === savedActive)) {
+      return savedActive;
+    }
+    return openTabs.some((t) => t.key === initialURL.selectedKey)
       ? initialURL.selectedKey!
-      : "library",
-  );
+      : "library";
+  });
 
   // Live mirror of openTabs for stable callbacks that need the current keys
   const openTabsRef = useRef(openTabs);
@@ -308,6 +318,11 @@ export default function App() {
   useEffect(() => {
     saveOpenTabs(openTabs);
   }, [openTabs]);
+
+  // Persist the active tab so the same tab is restored on restart
+  useEffect(() => {
+    saveActiveTabId(activeTabId);
+  }, [activeTabId]);
 
   // ── Toolbar responsive width tracking ───────────────────────────
   useEffect(() => {
