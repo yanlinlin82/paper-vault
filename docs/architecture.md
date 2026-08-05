@@ -466,7 +466,7 @@ UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`
 
 ### 5.5 Content Security Policy
 
-In dev, strict CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data:`; `worker-src 'self' blob:`. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
+In dev, strict CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data: blob:` (`blob:` is needed for pdf.js sidebar thumbnails); `worker-src 'self' blob:`. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
 
 ### 5.6 Packaging (Electron Forge)
 
