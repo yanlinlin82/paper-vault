@@ -333,7 +333,7 @@ function makeCSP(devServerUrl?: string): string[] {
       "script-src 'self' 'unsafe-inline'; " +
       "style-src 'self' 'unsafe-inline'; " +
       `connect-src 'self' ${wsDirective}http://127.0.0.1:${apiPort}; ` +
-      "img-src 'self' data:; " +
+      "img-src 'self' data: blob:; " +
       "worker-src 'self' blob:; " +
       `frame-src 'self' http://127.0.0.1:${apiPort}; ` +
       `child-src 'self' http://127.0.0.1:${apiPort}`,
