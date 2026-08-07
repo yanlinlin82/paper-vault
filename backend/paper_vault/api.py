@@ -35,6 +35,7 @@ from paper_vault.file_manager import FileConflictError
 from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
+from paper_vault.pdf_import import import_pdf as import_pdf_service
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository, _validate_key, build_key, finalize_key
 from paper_vault.url_utils import (
@@ -574,6 +575,38 @@ async def upload_file(
             {"status": "duplicate", "existing_file": e.existing_file, "md5": e.md5},
             status_code=409,
         )
+
+
+@app.post("/api/papers/import-pdf")
+async def import_pdf_paper(file: UploadFile):
+    """Import a PDF file as a new paper record.
+
+    Extracts text from the first page, tries to find and look up a DOI,
+    verifies the resolved title against the first-page title (optionally
+    with a DeepSeek judgement), creates the record, and attaches the PDF.
+    Returns the created paper dict plus ``import_source`` and
+    ``import_title_matched`` fields describing how the metadata was derived.
+    """
+    repo = get_repo()
+    data = await file.read()
+    if not data:
+        return JSONResponse({"error": "Empty file"}, status_code=400)
+    if data.lstrip()[:4] != b"%PDF":
+        return JSONResponse({"error": "Only PDF files are supported"}, status_code=400)
+    filename = Path(file.filename or "paper.pdf").name
+    try:
+        result = import_pdf_service(repo, data, filename)
+    except Exception as exc:  # noqa: BLE001 — surface any failure to the caller
+        logging.exception("PDF import failed")
+        return JSONResponse({"error": f"PDF import failed: {exc}"}, status_code=500)
+    if result["record"] is None:
+        return JSONResponse({"error": "PDF import failed: record was not created"}, status_code=500)
+    paper = to_api_dict(result["record"], repo)
+    paper["import_source"] = result["source"]
+    paper["import_title_matched"] = result["title_matched"]
+    if result["file_error"]:
+        paper["import_file_error"] = result["file_error"]
+    return paper
 
 
 @app.get("/api/papers/{key}/resources")

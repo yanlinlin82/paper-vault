@@ -5,6 +5,7 @@ import {
   createLabel,
   trashPaper,
   restorePaper,
+  importPdfFile,
 } from "../api";
 
 // Mock global fetch
@@ -140,5 +141,45 @@ describe("restorePaper", () => {
       method: "POST",
     });
     expect(result).toEqual({ key: "test-key" });
+  });
+});
+
+describe("importPdfFile", () => {
+  it("POSTs the file to /api/papers/import-pdf and returns the paper", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          key: "imported-key",
+          title: "Imported Title",
+          raw_bib: "",
+          files: [],
+          labels: [],
+          import_source: "doi",
+          import_title_matched: true,
+        }),
+    });
+
+    const file = new File(["%PDF"], "paper.pdf", { type: "application/pdf" });
+    const result = await importPdfFile(file);
+
+    const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/papers/import-pdf");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(result.key).toBe("imported-key");
+    expect(result.import_source).toBe("doi");
+  });
+
+  it("throws the backend error message on failure", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      json: () => Promise.resolve({ error: "Only PDF files are supported" }),
+    });
+
+    await expect(importPdfFile(new File(["x"], "a.txt"))).rejects.toThrow(
+      "Only PDF files are supported",
+    );
   });
 });

@@ -318,6 +318,20 @@ export async function createPaper(data: {
   return res.json();
 }
 
+export async function importPdfFile(file: File): Promise<Paper> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${BASE}/papers/import-pdf`, {
+    method: "POST",
+    body: form,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  return body as Paper;
+}
+
 export async function updatePaper(
   key: string,
   data: { entry_type?: string; fields: Record<string, string> },
