@@ -21,6 +21,7 @@ import {
   fetchConfig,
   fetchInboxStats,
   addPaperLabel,
+  importPdfFile,
 } from "./api";
 import type { ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
@@ -140,6 +141,12 @@ export default function App() {
     loadNumber("paper-vault:lastPaperSidebarWidth", 380),
   );
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [pdfDragActive, setPdfDragActive] = useState(false);
+  const [pdfImporting, setPdfImporting] = useState(false);
+  const [pdfImportError, setPdfImportError] = useState("");
+  const pdfDragDepthRef = useRef(0);
+  const showAddDialogRef = useRef(showAddDialog);
+  showAddDialogRef.current = showAddDialog;
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showCreateLabel, setShowCreateLabel] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
@@ -591,6 +598,88 @@ export default function App() {
       // ignore
     }
   }, []);
+
+  // Shared post-add flow: label the new paper if a label filter is active,
+  // reload the list without the search filter, and select the new paper.
+  const handlePaperAdded = useCallback(
+    async (key: string) => {
+      if (filterLabel.length > 0) {
+        try {
+          await addPaperLabel(key, filterLabel[0]);
+        } catch {}
+      }
+      await goToPage(0, undefined, true);
+      await loadAllPapers();
+      await loadStats();
+      setSelectedKey(key);
+    },
+    [filterLabel, addPaperLabel, goToPage, loadAllPapers, loadStats],
+  );
+
+  const handlePdfImport = useCallback(
+    async (file: File) => {
+      setPdfImporting(true);
+      setPdfImportError("");
+      try {
+        const paper = await importPdfFile(file);
+        await handlePaperAdded(paper.key);
+      } catch (e) {
+        setPdfImportError(
+          e instanceof Error ? e.message : "Failed to import PDF",
+        );
+      } finally {
+        setPdfImporting(false);
+      }
+    },
+    [handlePaperAdded],
+  );
+
+  // Global drag-and-drop: importing a PDF by dropping it anywhere in the app.
+  // Only reacts to drags carrying actual files, so tab/label drags are
+  // unaffected; skipped while the Add Paper dialog (which has its own drop
+  // zone) is open to avoid double imports.
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types ?? []).includes("Files");
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      pdfDragDepthRef.current += 1;
+      setPdfDragActive(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      pdfDragDepthRef.current = Math.max(0, pdfDragDepthRef.current - 1);
+      if (pdfDragDepthRef.current === 0) setPdfDragActive(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      pdfDragDepthRef.current = 0;
+      setPdfDragActive(false);
+      if (showAddDialogRef.current) return;
+      const pdf = Array.from(e.dataTransfer?.files ?? []).find((f) =>
+        f.name.toLowerCase().endsWith(".pdf"),
+      );
+      if (pdf) void handlePdfImport(pdf);
+    };
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [handlePdfImport]);
 
   // ── Initial loads ───────────────────────────────────────────────
 
@@ -3193,19 +3282,9 @@ export default function App() {
       {showAddDialog && (
         <AddPaperDialog
           onClose={() => setShowAddDialog(false)}
-          onAdded={async (key: string) => {
+          onAdded={(key: string) => {
             setShowAddDialog(false);
-            // If currently filtering by a label, assign it so the paper appears here
-            if (filterLabel.length > 0) {
-              try {
-                await addPaperLabel(key, filterLabel[0]);
-              } catch {}
-            }
-            // Reload without search filter, then select the new paper
-            await goToPage(0, undefined, true);
-            await loadAllPapers();
-            await loadStats();
-            setSelectedKey(key);
+            void handlePaperAdded(key);
           }}
         />
       )}
@@ -3310,6 +3389,30 @@ export default function App() {
           }}
           onClose={() => setInboxLabelKey(null)}
         />
+      )}
+
+      {/* ── PDF drag-and-drop import overlay ─────────────────── */}
+      {pdfDragActive && (
+        <div className="pdf-drag-overlay">
+          <div className="pdf-drag-overlay-inner">
+            <p>Drop PDF to add a new paper</p>
+          </div>
+        </div>
+      )}
+      {pdfImporting && (
+        <div className="pdf-import-status">
+          <span className="spinner" />
+          Importing PDF...
+        </div>
+      )}
+      {pdfImportError && (
+        <div
+          className="pdf-import-error-toast"
+          title="Click to dismiss"
+          onClick={() => setPdfImportError("")}
+        >
+          {pdfImportError}
+        </div>
       )}
     </div>
   );

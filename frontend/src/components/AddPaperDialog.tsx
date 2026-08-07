@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import type { Paper } from "../types";
-import { extractWebPage, lookupPaper, createPaper } from "../api";
+import { extractWebPage, importPdfFile, lookupPaper, createPaper } from "../api";
 import Tabs from "./Tabs";
 
 interface Props {
@@ -47,6 +47,7 @@ function generateFallbackKey(url: string): string {
 }
 
 export default function AddPaperDialog({ onClose, onAdded }: Props) {
+  const [mode, setMode] = useState<"lookup" | "pdf">("lookup");
   const [idInput, setIdInput] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [preview, setPreview] = useState<Paper | null>(null);
@@ -60,7 +61,12 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
   const [isFallback, setIsFallback] = useState(false);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfDragActive, setPdfDragActive] = useState(false);
+  const [pdfImporting, setPdfImporting] = useState(false);
+  const [pdfImportError, setPdfImportError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -349,6 +355,19 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
   const handleAddRef = useRef(handleAdd);
   handleAddRef.current = handleAdd;
 
+  const handlePdfImport = async () => {
+    if (!pdfFile) return;
+    setPdfImporting(true);
+    setPdfImportError("");
+    try {
+      const paper = await importPdfFile(pdfFile);
+      onAdded(paper.key);
+    } catch (e: unknown) {
+      setPdfImportError(e instanceof Error ? e.message : "Failed to import PDF");
+      setPdfImporting(false);
+    }
+  };
+
   // Global keyboard handler
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -402,6 +421,23 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         </div>
 
         <div className="dialog-body">
+          <div className="dialog-mode-tabs">
+            <button
+              className={mode === "lookup" ? "active" : ""}
+              onClick={() => setMode("lookup")}
+            >
+              Look up
+            </button>
+            <button
+              className={mode === "pdf" ? "active" : ""}
+              onClick={() => setMode("pdf")}
+            >
+              Import PDF
+            </button>
+          </div>
+
+          {mode === "lookup" && (
+            <>
           {/* ID input */}
           <label className="dialog-label">
             DOI, arXiv ID, PMID, PMCID, or paper URL
@@ -710,6 +746,83 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
                       ? "Add as web page"
                       : "Add to library"}
               </button>
+            </div>
+          )}
+            </>
+          )}
+
+          {mode === "pdf" && (
+            <div>
+              <label className="dialog-label">PDF file</label>
+              <div
+                className={`pdf-drop-zone ${pdfDragActive ? "active" : ""}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "copy";
+                  setPdfDragActive(true);
+                }}
+                onDragLeave={() => setPdfDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setPdfDragActive(false);
+                  const file = Array.from(e.dataTransfer.files).find((f) =>
+                    f.name.toLowerCase().endsWith(".pdf"),
+                  );
+                  if (file) {
+                    setPdfFile(file);
+                    setPdfImportError("");
+                  }
+                }}
+                onClick={() => pdfInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    pdfInputRef.current?.click();
+                  }
+                }}
+              >
+                <p className="pdf-drop-zone-text">
+                  {pdfFile
+                    ? pdfFile.name
+                    : "Drag a PDF here, or click to choose a file"}
+                </p>
+                <input
+                  ref={pdfInputRef}
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      setPdfFile(f);
+                      setPdfImportError("");
+                    }
+                  }}
+                />
+              </div>
+              <p className="pdf-drop-hint">
+                The first page is scanned for a DOI; when found, the paper
+                metadata is looked up and verified against the title. If no
+                metadata can be matched, the title from the PDF (or the file
+                name) is used.
+              </p>
+              {pdfImportError && (
+                <div className="dialog-error">{pdfImportError}</div>
+              )}
+              <div className="dialog-actions">
+                <button className="btn btn-outline" onClick={onClose}>
+                  Cancel
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={handlePdfImport}
+                  disabled={!pdfFile || pdfImporting}
+                >
+                  {pdfImporting ? "Importing..." : "Import PDF"}
+                </button>
+              </div>
             </div>
           )}
         </div>

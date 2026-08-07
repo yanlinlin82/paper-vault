@@ -36,6 +36,13 @@ export interface Paper {
   url_fallback?: boolean;
   /** Suggested display title for the fallback entry. */
   url_suggestion?: string;
+
+  /** How metadata was derived for a PDF import: doi | pdf_title | filename. */
+  import_source?: string;
+  /** Whether the DOI title matched the PDF first-page title on import. */
+  import_title_matched?: boolean | null;
+  /** Error message when attaching the PDF to the record failed. */
+  import_file_error?: string;
 }
 
 export interface FileInfo {

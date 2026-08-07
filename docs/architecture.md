@@ -140,6 +140,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `inbox_store.py` | `InboxStore` — SQLite-backed inbox for PubMed scan results |
 | `inbox_scanner.py` | `InboxScanner` — PubMed XML file scanner with rule matching |
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429/503 |
+| `pdf_import.py` | PDF import: first-page text → DOI extraction → verified DOI lookup (DeepSeek-assisted) → record + file attach |
 | `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
@@ -163,6 +164,7 @@ FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixe
 | `PUT` | `/api/papers/{key}` | Update paper (`entry_type` / merge `fields`) |
 | `POST` | `/api/papers/{key}/touch` | Mark paper as recently read |
 | `POST` | `/api/papers/lookup` | Lookup metadata by DOI/arXiv/PMID/PMCID/URL; may return `candidates`, `requires_browser`, or `url_fallback` |
+| `POST` | `/api/papers/import-pdf` | Import a PDF file as a new paper record (extract first-page text → find/lookup DOI → verify title, optionally with DeepSeek → attach the PDF). Returns the paper dict plus `import_source`/`import_title_matched` |
 | `POST` | `/api/papers/{key}/download` | Serve local PDF, else download from online sources |
 | `POST` | `/api/papers/batch-download` | Batch PDF download (sequential) |
 | `GET` | `/api/papers/{key}/notes` | Get notes markdown |
@@ -314,8 +316,21 @@ Uses **DeepSeek API** (`api.deepseek.com/chat/completions`). Features:
 - **Translation**: Title + abstract → Chinese (default) or other target language. JSON response parsing with fallback.
 - **Summarization**: Structured summary (Motivation, Method, Key Results, Conclusion) with optional full-text context from PDF.
 - **Chat**: Paper-aware Q&A with conversation history. System prompt provides paper context.
+- **Title verification**: `confirm_title_match()` — yes/no judgement on whether two titles refer to the same paper (used by PDF import).
 
 API key resolved in order: `config.json` `deepseek.api_key` → `deepseek.api_key_command` (shell command, e.g. `pass show api/deepseek`).
+
+### 3.7 PDF import (`pdf_import.py`)
+
+`POST /api/papers/import-pdf` (multipart file upload) creates a paper from a PDF and attaches the file, following a metadata fallback chain:
+
+1. Extract text from the **first page** (`pdf_util.extract_first_page_text_bytes`).
+2. Find a DOI in that text (`find_doi`) and look it up via `lookup.lookup_id` (handles regular DOIs and arXiv DOIs `10.48550/arXiv.*`).
+3. Extract the first-page title (`extract_title`) and compare it with the resolved title (`titles_match` → `match` / `mismatch` / `uncertain`). When the heuristic is inconclusive, `ai.confirm_title_match` asks DeepSeek for a judgement (skipped when no API key is configured).
+4. On a confirmed match the DOI metadata (title, authors, year, journal, …) is used; otherwise — or when no DOI is found or the lookup fails — the PDF title is used, and finally the filename (`foo_bar.pdf` → `foo bar`).
+5. The record is saved (`save_fields` + unique key resolution) and the PDF attached via `save_file`.
+
+The response is the standard paper dict plus `import_source` (`doi` | `pdf_title` | `filename`), `import_title_matched`, and `import_file_error` (when attaching the PDF failed).
 
 ---
 
@@ -557,6 +572,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_label_manager.py` | Label CRUD, paper-label association, normalisation |
 | `test_lookup.py` | Metadata lookup for DOI, arXiv, PMID, PMCID |
 | `test_pdf_util.py` | PDF text extraction |
+| `test_pdf_import.py` | PDF import: DOI extraction, title comparison, fallback chain, DeepSeek-assisted verification |
 | `test_pmc_cloud.py` | PMC Cloud Service version resolution, PDF URL mapping |
 | `test_repository.py` | Paper CRUD, search, labels, import/export, files |
 | `test_search_service.py` | Filesystem search, date/star/preset filters |

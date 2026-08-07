@@ -112,6 +112,45 @@ def check_config() -> dict:
         return {"configured": False, "source": None, "error": str(exc)}
 
 
+def confirm_title_match(title_a: str, title_b: str) -> bool:
+    """Ask DeepSeek whether two titles refer to the same paper.
+
+    Returns ``True``/``False``. Raises :class:`RuntimeError` when the
+    API call fails or the response cannot be parsed, so callers can
+    fall back to their own heuristic.
+    """
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are a bibliographic verification assistant. Determine whether "
+                "two paper titles refer to the SAME paper. Treat exact matches, "
+                "minor punctuation/case differences, and subtitle truncation as a "
+                "match. Respond with a single JSON object: "
+                '{"match": true} or {"match": false}.'
+            ),
+        },
+        {
+            "role": "user",
+            "content": f"Title A: {title_a}\n\nTitle B: {title_b}",
+        },
+    ]
+
+    raw = _call_deepseek(messages, temperature=0.0, max_tokens=64)
+    json_str = _extract_json(raw)
+    if json_str:
+        try:
+            return bool(json.loads(json_str).get("match"))
+        except (json.JSONDecodeError, TypeError):
+            pass
+    lowered = raw.lower()
+    if "true" in lowered:
+        return True
+    if "false" in lowered:
+        return False
+    raise RuntimeError("Could not parse DeepSeek title-match response")
+
+
 def translate_text(text: str, *, target_lang: str = "Chinese") -> str:
     """Translate arbitrary text to the target language."""
     messages = [
