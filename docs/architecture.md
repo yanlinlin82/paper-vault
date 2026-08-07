@@ -336,8 +336,10 @@ All state lives in `App.tsx`; components are mostly controlled/presentational.
 ```
 App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 ├── Tab bar                            # Home tab + paper tabs + gear menu
-│   ├── Home tab (logo + "Paper Vault")
-│   ├── Paper tabs (openTabs, draggable, Ctrl+1..8)
+│   ├── Home tab (logo + "Paper Vault") + right-click context menu (Close All)
+│   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
+│   │   Close Tab / Close Others / Close to the Right / Close All /
+│   │   Locate in Library) → TabContextMenu
 │   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, reindex
 ├── Sidebar                            # Navigation tree
 │   ├── Inbox / Archived (unread counts)
@@ -379,7 +381,7 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle / ThemeToggle
 ```
 
-Key component files in `frontend/src/components/` (32):
+Key component files in `frontend/src/components/` (33):
 
 ```
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
@@ -391,8 +393,8 @@ LabelManagerDialog.tsx  LabelSearchDialog.tsx   PaperAbstract.tsx
 PaperDetail.tsx         PaperList.tsx           PaperListContextMenu.tsx
 PdfViewer.tsx           PreviewToggle.tsx       RebuildIndexDialog.tsx
 ResizableHandle.tsx     RulesEditor.tsx         Sidebar.tsx
-SplitDetailLayout.tsx   Tabs.tsx                TextViewer.tsx
-ThemeToggle.tsx         TranslatableTitle.tsx
+SplitDetailLayout.tsx   Tabs.tsx                TabContextMenu.tsx
+ThemeToggle.tsx         TextViewer.tsx          TranslatableTitle.tsx
 ```
 
 (Plus styles: `Inbox.css`, `FetchDialog.css`, `RulesEditor.css`.)

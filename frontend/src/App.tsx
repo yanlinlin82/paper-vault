@@ -39,6 +39,7 @@ import CreateLabelDialog from "./components/CreateLabelDialog";
 import LabelFormDialog from "./components/LabelFormDialog";
 import ResizableHandle from "./components/ResizableHandle";
 import SplitDetailLayout from "./components/SplitDetailLayout";
+import TabContextMenu from "./components/TabContextMenu";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
 import KeyboardShortcutsDialog from "./components/KeyboardShortcutsDialog";
@@ -324,6 +325,38 @@ export default function App() {
     saveActiveTabId(activeTabId);
   }, [activeTabId]);
 
+  /* ── Tab context menu (right-click on the tab bar) ────────────── */
+  const [tabContextMenu, setTabContextMenu] = useState<{
+    x: number;
+    y: number;
+    /** Paper key, or null when opened on the home tab. */
+    tabKey: string | null;
+  } | null>(null);
+  /** Paper key awaiting "locate in library" (page jump + selection). */
+  const [pendingLocateKey, setPendingLocateKey] = useState<string | null>(
+    null,
+  );
+  /** Remember whether a full-text search was active when locating, so the
+   *  locate jump can wait out the search-debounce reload. */
+  const hadActiveSearchRef = useRef(false);
+
+  // Close the tab context menu on outside click / Escape / resize
+  useEffect(() => {
+    if (!tabContextMenu) return;
+    const close = () => setTabContextMenu(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", close);
+    };
+  }, [tabContextMenu]);
+
   // ── Toolbar responsive width tracking ───────────────────────────
   useEffect(() => {
     const el = toolbarLeftRef.current;
@@ -464,6 +497,30 @@ export default function App() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullTextQuery]);
+
+  // Locate a paper in the library: clear filters/sort, jump to the page
+  // containing the paper, then select it.
+  useEffect(() => {
+    if (!pendingLocateKey) return;
+    if (loading) return; // let any view-switch reload settle first
+    const key = pendingLocateKey;
+    const idx = allPapersRef.current.findIndex((p) => p.key === key);
+    if (idx < 0) {
+      // Trash or beyond the cached list — just show the unfiltered library.
+      setPendingLocateKey(null);
+      return;
+    }
+    const page = Math.floor(idx / pageSize);
+    // If a search was active, clearing it fires the debounced page-0 reload
+    // (300ms); wait it out so it cannot clobber the page jump.
+    const delay = hadActiveSearchRef.current ? 350 : 0;
+    hadActiveSearchRef.current = false;
+    const timer = setTimeout(() => {
+      setPendingLocateKey(null);
+      goToPageRef.current(page).then(() => setSelectedKey(key));
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [pendingLocateKey, loading, pageSize]);
 
   // Reset labelIncludeSub to default (true) when switching to a different label
   useEffect(() => {
@@ -1254,6 +1311,50 @@ export default function App() {
     });
   }, []);
 
+  const handleCloseAllTabs = useCallback(() => {
+    setOpenTabs([]);
+    setActiveTabId("library");
+  }, []);
+
+  const handleCloseOtherTabs = useCallback((key: string) => {
+    setOpenTabs((prev) => {
+      const keep = prev.filter((t) => t.key === key);
+      setActiveTabId((prevActive) =>
+        prevActive === key || prevActive === "library" ? prevActive : key,
+      );
+      return keep;
+    });
+  }, []);
+
+  const handleCloseTabsToRight = useCallback((key: string) => {
+    setOpenTabs((prev) => {
+      const idx = prev.findIndex((t) => t.key === key);
+      if (idx === -1) return prev;
+      const keep = prev.slice(0, idx + 1);
+      setActiveTabId((prevActive) => {
+        if (prevActive === "library") return "library";
+        return keep.some((t) => t.key === prevActive) ? prevActive : key;
+      });
+      return keep;
+    });
+  }, []);
+
+  // Switch to the unfiltered library list and reveal the paper. Resetting the
+  // sort to the default keeps the page math consistent with the cached
+  // allPapers list (fetched with the server's default sort).
+  const handleLocateInLibrary = useCallback(
+    (key: string) => {
+      setTabContextMenu(null);
+      hadActiveSearchRef.current = fullTextQuery !== "";
+      handleViewChange("library");
+      setActiveTabId("library");
+      setSortColumn("added_at");
+      setSortDirection("desc");
+      setPendingLocateKey(key);
+    },
+    [handleViewChange, fullTextQuery],
+  );
+
   // ── Keyboard shortcuts ──────────────────────────────────────────
 
   useEffect(() => {
@@ -1582,6 +1683,10 @@ export default function App() {
               // Reject drops — home tab stays first
               e.dataTransfer.dropEffect = "none";
             }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setTabContextMenu({ x: e.clientX, y: e.clientY, tabKey: null });
+            }}
           >
             <button
               className="app-tab app-tab-home-btn"
@@ -1786,6 +1891,10 @@ export default function App() {
               onDragEnd={() => {
                 dragIndexRef.current = null;
               }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setTabContextMenu({ x: e.clientX, y: e.clientY, tabKey: tab.key });
+              }}
             >
               <button
                 className="app-tab"
@@ -1945,6 +2054,41 @@ export default function App() {
           </div>
         </div>
       </nav>
+
+      {tabContextMenu && (
+        <TabContextMenu
+          x={tabContextMenu.x}
+          y={tabContextMenu.y}
+          isHome={tabContextMenu.tabKey === null}
+          isLastTab={
+            tabContextMenu.tabKey === null
+              ? openTabs.length === 0
+              : openTabs[openTabs.length - 1]?.key === tabContextMenu.tabKey
+          }
+          onCloseTab={() => {
+            if (tabContextMenu.tabKey) handleCloseTab(tabContextMenu.tabKey);
+            setTabContextMenu(null);
+          }}
+          onCloseOthers={() => {
+            if (tabContextMenu.tabKey)
+              handleCloseOtherTabs(tabContextMenu.tabKey);
+            setTabContextMenu(null);
+          }}
+          onCloseToRight={() => {
+            if (tabContextMenu.tabKey)
+              handleCloseTabsToRight(tabContextMenu.tabKey);
+            setTabContextMenu(null);
+          }}
+          onCloseAll={() => {
+            handleCloseAllTabs();
+            setTabContextMenu(null);
+          }}
+          onLocateInLibrary={() => {
+            if (tabContextMenu.tabKey) handleLocateInLibrary(tabContextMenu.tabKey);
+            else setTabContextMenu(null);
+          }}
+        />
+      )}
 
       {/* ── Content area ──────────────────────────────────────── */}
       <div className="app-body">
