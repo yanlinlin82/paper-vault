@@ -220,7 +220,12 @@ export default function App() {
   const [toolbarWidth, setToolbarWidth] = useState(0);
   const stopReindexPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
+  const papersRef = useRef<Paper[]>([]);
+  const initialLoadRetriesRef = useRef(0);
   const allPapersRef = useRef(allPapers);
+  useEffect(() => {
+    papersRef.current = papers;
+  }, [papers]);
   useEffect(() => {
     allPapersRef.current = allPapers;
   }, [allPapers]);
@@ -461,6 +466,7 @@ export default function App() {
         console.log("[App] goToPage fetching with params:", params);
         const result = await fetchPapers(params);
         setPapers(result.items);
+        initialLoadRetriesRef.current = 0;
         setPaperTotal(result.total);
         if (autoSelect === "first" && result.items.length > 0) {
           setSelectedKey(result.items[0].key);
@@ -470,6 +476,25 @@ export default function App() {
       } catch (e) {
         console.error("Failed to load papers:", e);
         // Keep last known good state instead of showing empty list
+        // On the very first load there is no previous state to fall back to,
+        // so a transient backend error (e.g. the search index rebuilding at
+        // startup, or a dev worker restart) would leave the library stuck on
+        // "No papers found" with no automatic retry. Retry a few times with a
+        // small backoff; later failures keep the last known good list.
+        if (papersRef.current.length === 0 && initialLoadRetriesRef.current < 3) {
+          initialLoadRetriesRef.current += 1;
+          const delay = 500 * initialLoadRetriesRef.current;
+          setTimeout(
+            () =>
+              void goToPageRef.current(
+                page,
+                autoSelect,
+                skipSearch,
+                overridePageSize,
+              ),
+            delay,
+          );
+        }
       } finally {
         setLoading(false);
       }

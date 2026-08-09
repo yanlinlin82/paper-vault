@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -364,6 +365,48 @@ class TestListPapers:
         resp = client.get("/api/papers")
         assert resp.status_code == 200
         repo.db_index.search.assert_called_once()
+
+    @patch("paper_vault.api.get_repo")
+    def test_list_papers_falls_back_to_filesystem_when_index_building(
+        self, mock_get_repo: MagicMock
+    ) -> None:
+        """While the index is building, papers come from the filesystem."""
+        repo = MagicMock()
+        repo.db_index.is_ready.return_value = False
+        repo.list_keys.return_value = ["k1"]
+        repo.load.return_value = _make_record("k1", "Paper One", "Alice", "2024")
+        repo.key_dir.return_value = Path("/nonexistent")
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 1
+        assert data["items"][0]["key"] == "k1"
+        repo.db_index.search.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
+    def test_list_papers_falls_back_to_filesystem_when_search_fails(
+        self, mock_get_repo: MagicMock
+    ) -> None:
+        """A transient index error must not 500 — fall back to filesystem."""
+        repo = MagicMock()
+        repo.db_index.is_ready.return_value = True
+        repo.db_index.search.side_effect = sqlite3.OperationalError(
+            "no such table: papers"
+        )
+        repo.list_keys.return_value = ["k1"]
+        repo.load.return_value = _make_record("k1", "Paper One", "Alice", "2024")
+        repo.key_dir.return_value = Path("/nonexistent")
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 1
+        assert data["items"][0]["key"] == "k1"
 
 
 class TestGetPaper:

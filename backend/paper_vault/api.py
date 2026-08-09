@@ -268,6 +268,35 @@ def _key_added_at(repo, key: str) -> str:
     return ""
 
 
+def _list_papers_from_filesystem(repo, limit: int, offset: int) -> dict:
+    """List papers directly from the filesystem (index unavailable).
+
+    The file system is the source of truth and the SQLite index is only a
+    cache, so this path is used both while the index is still building and
+    whenever the index hit a transient error (e.g. tables being dropped and
+    recreated by a concurrent rebuild). Without this fallback the library
+    would return 500 (and the frontend would show an empty list) purely
+    because the cache was momentarily unavailable.
+
+    Only loads the first page worth (limit + offset) to avoid iterating all
+    30K papers on every request. A single corrupt paper directory must not
+    fail the whole request, so per-paper errors are logged and skipped.
+    """
+    keys = repo.list_keys()
+    keys.sort(key=lambda k: _key_added_at(repo, k), reverse=True)
+    total = len(keys)
+    page_keys = keys[offset : offset + limit]
+    items = []
+    for k in page_keys:
+        try:
+            rec = repo.load(k)
+            if rec is not None:
+                items.append(to_api_dict(rec, repo))
+        except (OSError, json.JSONDecodeError, LookupError):
+            logging.exception("Skipping corrupt paper %s", k)
+    return {"items": items, "total": total}
+
+
 @app.get("/api/papers")
 def list_papers(
     query: str | None = Query(None),
@@ -293,22 +322,7 @@ def list_papers(
     db = repo.db_index
 
     if not db.is_ready():
-        # Index still building — load papers directly from filesystem.
-        # Only load the first page worth (limit + offset) to avoid
-        # iterating all 30K papers on every request.
-        keys = repo.list_keys()
-        keys.sort(key=lambda k: _key_added_at(repo, k), reverse=True)
-        total = len(keys)
-        page_keys = keys[offset : offset + limit]
-        items = []
-        for k in page_keys:
-            rec = repo.load(k)
-            if rec is not None:
-                try:
-                    items.append(to_api_dict(rec, repo))
-                except (OSError, json.JSONDecodeError, LookupError):
-                    logging.exception("Skipping corrupt paper %s", k)
-        return {"items": items, "total": total}
+        return _list_papers_from_filesystem(repo, limit, offset)
 
     try:
         rows, total = db.search(
@@ -327,42 +341,20 @@ def list_papers(
             limit=limit,
             offset=offset,
         )
-    except sqlite3.InterfaceError:
+    except (sqlite3.InterfaceError, sqlite3.OperationalError, sqlite3.DatabaseError):
+        # Transient index failure (e.g. tables dropped/recreated by a
+        # concurrent rebuild). The index is only a cache — fall back to the
+        # file system instead of returning 500, which would make the
+        # frontend show an empty library.
         logging.exception(
-            "SQLite InterfaceError in list_papers "
-            "(query=%r, sort_by=%r, sort_dir=%r, limit=%d, offset=%d, "
-            "date_from=%r, date_to=%r, year=%r, entry_type=%r, "
-            "author=%r, title=%r, label=%r, label_include_sub=%r, preset=%r)",
-            query,
-            sort_by,
-            sort_dir,
-            limit,
-            offset,
-            date_from,
-            date_to,
-            year,
-            entry_type,
-            author,
-            title,
-            label,
-            label_include_sub,
-            preset,
+            "SQLite error in list_papers "
+            "(query=%r, sort_by=%r, sort_dir=%r, limit=%d, offset=%d)",
+            query, sort_by, sort_dir, limit, offset,
         )
-        return JSONResponse(
-            {
-                "error": (
-                    "The search index encountered an internal error. "
-                    "Try rebuilding the index from the settings menu."
-                )
-            },
-            status_code=500,
-        )
+        return _list_papers_from_filesystem(repo, limit, offset)
     except Exception:
         logging.exception("Unexpected error in list_papers")
-        return JSONResponse(
-            {"error": "An unexpected error occurred while loading papers."},
-            status_code=500,
-        )
+        return _list_papers_from_filesystem(repo, limit, offset)
 
     items = []
     for row in rows:
