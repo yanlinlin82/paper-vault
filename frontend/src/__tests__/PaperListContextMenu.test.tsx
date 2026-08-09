@@ -25,6 +25,7 @@ const defaultProps = {
   onShowInFolder: vi.fn(),
   onAttachFiles: vi.fn(),
   onCopyId: vi.fn(),
+  onOpenSciHub: vi.fn(),
 };
 
 describe("PaperListContextMenu", () => {
@@ -175,6 +176,16 @@ describe("PaperListContextMenu", () => {
     expect(screen.getByText("Copy paper ID")).toBeInTheDocument();
   });
 
+  it("renders submenu parent icons as glyphs, not literal escapes", () => {
+    // JSX attribute strings do not process \uXXXX escapes; the icons are
+    // passed as JS expressions so the glyph shows instead of "\u29C9...".
+    render(<PaperListContextMenu {...defaultProps} />);
+    expect(screen.getByText("\u29C9")).toBeInTheDocument();
+    expect(screen.getByText("\u2192")).toBeInTheDocument();
+    expect(screen.queryByText("\\u29C9")).not.toBeInTheDocument();
+    expect(screen.queryByText("\\u2192")).not.toBeInTheDocument();
+  });
+
   it("multi-selection hides 'Copy paper ID'", () => {
     const props = {
       ...defaultProps,
@@ -254,6 +265,43 @@ describe("PaperListContextMenu", () => {
     expect(arxiv?.className).toContain("context-menu-item-disabled");
     const doi = screen.getByText("DOI").closest("div");
     expect(doi?.className).not.toContain("context-menu-item-disabled");
+  });
+
+  it("disables 'Open Sci-Hub' when the paper has no DOI", () => {
+    render(<PaperListContextMenu {...defaultProps} />);
+    const item = screen.getByText("Open Sci-Hub").closest("div");
+    expect(item?.className).toContain("context-menu-item-disabled");
+  });
+
+  it("opens a Sci-Hub mirror with the paper DOI in the system browser", async () => {
+    const onOpenSciHub = vi.fn();
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      papers: [basePaper({ doi: "10.1234/example" })],
+      onOpenSciHub,
+    };
+    render(<PaperListContextMenu {...props} />);
+    await user.hover(screen.getByText("Open Sci-Hub"));
+    // fireEvent (not userEvent) for submenu clicks: userEvent's pointer
+    // emulation closes the hover submenu in jsdom before the click lands.
+    fireEvent.click(screen.getByText("sci-hub.se"));
+    expect(onOpenSciHub).toHaveBeenCalledWith(
+      "https://sci-hub.se/10.1234/example",
+    );
+  });
+
+  it("multi-selection hides 'Open Sci-Hub'", () => {
+    const props = {
+      ...defaultProps,
+      paperKeys: ["paper-1", "paper-2"],
+      papers: [
+        basePaper({ key: "paper-1", doi: "10.1/a" }),
+        basePaper({ key: "paper-2" }),
+      ],
+    };
+    render(<PaperListContextMenu {...props} />);
+    expect(screen.queryByText("Open Sci-Hub")).not.toBeInTheDocument();
   });
 
   it("click event stops propagation", async () => {
