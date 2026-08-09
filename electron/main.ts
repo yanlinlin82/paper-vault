@@ -563,6 +563,46 @@ ipcMain.handle("open-auth-window", async (_event, url: string) => {
     // the webContents is destroyed and no longer reachable.
     const authSession = authWindow.webContents.session;
 
+    // The custom application menu has no Ctrl+W accelerator (the main window
+    // uses Ctrl+W to close the active paper tab), so the sign-in window would
+    // otherwise have no keyboard shortcut to close it. Intercept Ctrl+W here
+    // and close only this window; the main window's behavior is untouched.
+    authWindow.webContents.on("before-input-event", (event, input) => {
+      if (
+        input.type === "keyDown" &&
+        input.key.toLowerCase() === "w" &&
+        (input.control || input.meta)
+      ) {
+        event.preventDefault();
+        authWindow.close();
+      }
+    });
+
+    // Chromium does not honour the shell's http(s)_proxy/ALL_PROXY env vars
+    // (urllib in the Python backend does), so on proxy-only networks the
+    // sign-in window would load nothing and stay blank. Apply the same
+    // proxy to the auth session, and drop the "Electron" token from the
+    // user agent so publisher sites do not serve a blank page to it.
+    const proxyRules =
+      process.env.ALL_PROXY ||
+      process.env.all_proxy ||
+      process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy;
+    const proxyReady = proxyRules
+      ? authSession.setProxy({
+          proxyRules,
+          proxyBypassRules: "<local>",
+        }).catch((err) =>
+          console.error(`[electron] Auth session setProxy failed: ${err}`),
+        )
+      : Promise.resolve();
+    const ua = authWindow.webContents
+      .getUserAgent()
+      .replace(/\sElectron\/[\d.]+/, "");
+    authWindow.webContents.setUserAgent(ua);
+
     let settled = false;
     let checkTimer: NodeJS.Timeout | null = null;
     // Baseline cookie fingerprint taken once the initial page has loaded.
@@ -610,11 +650,38 @@ ipcMain.handle("open-auth-window", async (_event, url: string) => {
 
     authWindow.webContents.on(
       "did-fail-load",
-      (_event, errorCode, errorDescription, validatedURL) => {
+      (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame) return;
         console.error(
           `[electron] Auth window failed to load ${validatedURL}: ` +
             `${errorCode} ${errorDescription}`,
         );
+        // Replace the blank window with an actionable message: the site may
+        // be unreachable from this machine or block the embedded browser.
+        // The user can still open the URL in their system browser, sign in,
+        // then close this window to continue.
+        const host = (() => {
+          try {
+            return new URL(validatedURL || url).host;
+          } catch {
+            return validatedURL || url;
+          }
+        })();
+        const html =
+          `<!doctype html><html><head><meta charset="utf-8">` +
+          `<style>body{font-family:system-ui,sans-serif;margin:40px;color:#333;` +
+          `line-height:1.6}code{background:#f4f4f4;padding:2px 6px;border-radius:4px}` +
+          `</style></head><body>` +
+          `<h2>Unable to open the sign-in page</h2>` +
+          `<p>Failed to load <code>${host}</code> ` +
+          `(error ${errorCode}: ${errorDescription}).</p>` +
+          `<p>This usually means the site is unreachable from this machine ` +
+          `(proxy/firewall) or blocks the embedded browser. Open the URL in ` +
+          `your system browser, sign in there, then close this window to ` +
+          `continue.</p></body></html>`;
+        authWindow
+          .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+          .catch(() => {});
       },
     );
 
@@ -671,11 +738,17 @@ ipcMain.handle("open-auth-window", async (_event, url: string) => {
     // whole app, so a previous sign-in would otherwise make the baseline
     // already contain the auth cookies and the new-cookie auto-close
     // detection would never fire on later attempts.
-    authSession.clearStorageData({ storages: ["cookies"] }).finally(() => {
-      authWindow.loadURL(url).catch((err) => {
-        console.error(`[electron] Auth window failed to load ${url}: ${err}`);
+    proxyReady
+      .then(() => authSession.clearStorageData({ storages: ["cookies"] }))
+      .then(() =>
+        authWindow.loadURL(url).catch((err) => {
+          console.error(`[electron] Auth window failed to load ${url}: ${err}`);
+        }),
+      )
+      .catch((err) => {
+        console.error(`[electron] Auth window init failed: ${err}`);
+        authWindow.close();
       });
-    });
 
     authWindow.on("closed", finish);
   });
