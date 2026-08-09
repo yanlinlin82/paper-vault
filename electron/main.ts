@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, screen } from "electron";
+import { app, BrowserWindow, ipcMain, shell, dialog, screen, Menu } from "electron";
 import fs from "fs";
 import { spawn, type ChildProcess } from "child_process";
 import os from "os";
@@ -712,6 +712,45 @@ ipcMain.handle("load-ui-state", async (_event, key: string) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Application menu                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Build the application menu.
+ *
+ * The default Electron menu binds CmdOrCtrl+W to File > Close Window,
+ * which closes the BrowserWindow and triggers ``app.quit()`` in this
+ * single-window app — but Ctrl+W is meant to close only the current paper
+ * tab (handled in the renderer). The explicit menu therefore omits the
+ * File > Close item while keeping the standard Edit/View roles, which on
+ * Linux/Windows are what make copy/paste shortcuts work. Quitting stays on
+ * Ctrl+Q (renderer also handles it via ``quitApp``).
+ */
+function buildAppMenu(): Menu {
+  const isMac = process.platform === "darwin";
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(isMac ? [{ role: "appMenu" as const }] : []),
+    {
+      label: "File",
+      submenu: [{ role: "quit", accelerator: "CmdOrCtrl+Q" }],
+    },
+    { role: "editMenu" },
+    { role: "viewMenu" },
+    {
+      label: "Window",
+      submenu: [
+        { role: "minimize" },
+        ...(isMac
+          ? [{ role: "zoom" as const }, { role: "front" as const }]
+          : []),
+      ],
+    },
+    ...(isMac ? [] : [{ role: "help" as const }]),
+  ];
+  return Menu.buildFromTemplate(template);
+}
+
+/* ------------------------------------------------------------------ */
 /*  Cleanup child processes                                           */
 /* ------------------------------------------------------------------ */
 
@@ -732,6 +771,10 @@ app
   .whenReady()
   .then(async () => {
     const scaleFactor = detectScaleFactorFromScreen();
+
+    // Replace the default menu (which binds Ctrl+W to Close Window) so
+    // that Ctrl+W reaches the renderer and only closes the active paper tab.
+    Menu.setApplicationMenu(buildAppMenu());
 
     console.log("[electron] Starting Python backend...");
     await startPythonBackend();
