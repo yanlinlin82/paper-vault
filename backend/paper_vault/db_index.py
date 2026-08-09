@@ -783,22 +783,45 @@ class PaperDbIndex:
         # Hold the connection lock for the entire method so that no other
         # thread can close/replace the connection mid-query (see _get_conn).
         with self._conn_lock:
-            return self._search_locked(
-                query=query,
-                year=year,
-                entry_type=entry_type,
-                author=author,
-                title=title,
-                label=label,
-                label_include_sub=label_include_sub,
-                preset=preset,
-                date_from=date_from,
-                date_to=date_to,
-                sort_by=sort_by,
-                sort_dir=sort_dir,
-                limit=limit,
-                offset=offset,
-            )
+            try:
+                return self._search_locked(
+                    query=query,
+                    year=year,
+                    entry_type=entry_type,
+                    author=author,
+                    title=title,
+                    label=label,
+                    label_include_sub=label_include_sub,
+                    preset=preset,
+                    date_from=date_from,
+                    date_to=date_to,
+                    sort_by=sort_by,
+                    sort_dir=sort_dir,
+                    limit=limit,
+                    offset=offset,
+                )
+            except (sqlite3.OperationalError, sqlite3.DatabaseError):
+                # Transient error (e.g. tables dropped/recreated by a
+                # concurrent rebuild, or the connection was invalidated by
+                # _needs_reconnect). Drop the stale connection and retry once
+                # against the current schema.
+                self._needs_reconnect.set()
+                return self._search_locked(
+                    query=query,
+                    year=year,
+                    entry_type=entry_type,
+                    author=author,
+                    title=title,
+                    label=label,
+                    label_include_sub=label_include_sub,
+                    preset=preset,
+                    date_from=date_from,
+                    date_to=date_to,
+                    sort_by=sort_by,
+                    sort_dir=sort_dir,
+                    limit=limit,
+                    offset=offset,
+                )
 
     def _search_locked(
         self,
