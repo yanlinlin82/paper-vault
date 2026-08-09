@@ -50,6 +50,8 @@ interface Props {
   onFilesAttached?: () => void;
   onOpen?: (paper: Paper) => void;
   onPreview?: (paper: Paper) => void;
+  /** Keys of papers that currently have an open tab (shown as a row indicator) */
+  openTabKeys?: Set<string>;
   loading: boolean;
   style?: CSSProperties;
   showTrashActions?: boolean;
@@ -87,6 +89,7 @@ export default function PaperList({
   onFilesAttached,
   onOpen,
   onPreview,
+  openTabKeys,
   loading,
   style,
   showTrashActions,
@@ -835,7 +838,17 @@ export default function PaperList({
                       }
                     }
                   }}
-                  onDoubleClick={() => onOpenPaper(paper)}
+                  onDoubleClick={() => {
+                    // The second click of a double-click hits the "already
+                    // focused and checked → deselect" branch above and clears
+                    // the selection. Restore it here so the row stays focused
+                    // when the user returns to the list from the paper tab.
+                    onSelect(paper.key);
+                    if (onCheckChange) {
+                      onCheckChange(new Set([paper.key]));
+                    }
+                    onOpenPaper(paper);
+                  }}
                 >
                   {/* Number column */}
                   <td className="library-table-td-num library-table-td-numeric">
@@ -903,6 +916,26 @@ export default function PaperList({
                   {/* Data columns */}
                   <td className="library-table-td-title">
                     <span className="lib-title-row">
+                      {openTabKeys?.has(paper.key) && (
+                        <span className="lib-tab-open-badge" title="Tab open">
+                          <svg
+                            className="lib-tab-open-icon"
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-label="Tab open"
+                          >
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                          </svg>
+                        </span>
+                      )}
                       <span className="library-table-title-text">
                         {paper.title || paper.key}
                       </span>
