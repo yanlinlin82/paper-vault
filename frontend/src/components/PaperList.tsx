@@ -360,6 +360,13 @@ export default function PaperList({
     }
   };
 
+  const handleContextOpenSciHub = (url: string) => {
+    setContextMenu(null);
+    // Electron routes window.open of external URLs to the system browser
+    // (setWindowOpenHandler → shell.openExternal); browser dev opens a tab.
+    window.open(url, "_blank");
+  };
+
   const handleContextOpenPdf = async () => {
     setContextMenu(null);
     const keys = contextMenu?.paperKeys;
@@ -1279,6 +1286,7 @@ export default function PaperList({
           onPreview={handleContextPreview}
           onAttachFiles={handleContextAttachFiles}
           onCopyId={handleContextCopyId}
+          onOpenSciHub={handleContextOpenSciHub}
         />
       )}
     </>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Paper } from "../types";
 
 interface Props {
@@ -13,8 +14,61 @@ interface Props {
   onShowInFolder: () => void;
   onAttachFiles: () => void;
   onCopyId: (value: string) => void;
+  onOpenSciHub: (url: string) => void;
   onOpen?: () => void;
   onPreview?: () => void;
+}
+
+// Common Sci-Hub mirrors. Availability changes over time, so the user picks
+// the one that responds; the paper DOI is appended as the URL path.
+const SCI_HUB_MIRRORS = [
+  "sci-hub.se",
+  "sci-hub.st",
+  "sci-hub.ru",
+  "sci-hub.ee",
+  "sci-hub.wf",
+];
+
+interface SubmenuProps {
+  icon: string;
+  label: string;
+  enabled: boolean;
+  open: boolean;
+  onHoverChange: (open: boolean) => void;
+  subStyle?: CSSProperties;
+  children: ReactNode;
+}
+
+/** Hover submenu used inside the paper context menu (Copy paper ID, Open Sci-Hub). */
+function ContextSubmenu({
+  icon,
+  label,
+  enabled,
+  open,
+  onHoverChange,
+  subStyle,
+  children,
+}: SubmenuProps) {
+  return (
+    <div
+      className="context-menu-submenu-wrap"
+      onMouseEnter={() => enabled && onHoverChange(true)}
+      onMouseLeave={() => onHoverChange(false)}
+    >
+      <div
+        className={`context-menu-item ${!enabled ? "context-menu-item-disabled" : ""}`}
+      >
+        <span className="context-menu-icon">{icon}</span>
+        {label}
+        <span className="context-menu-sub-arrow">{"\u25B8"}</span>
+      </div>
+      {open && enabled && (
+        <div className="context-menu-sub" style={subStyle}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function PaperListContextMenu({
@@ -29,6 +83,7 @@ export default function PaperListContextMenu({
   onShowInFolder,
   onAttachFiles,
   onCopyId,
+  onOpenSciHub,
   onOpen,
   onPreview,
 }: Props) {
@@ -65,6 +120,7 @@ export default function PaperListContextMenu({
   const menuY = Math.min(y, window.innerHeight - 300);
 
   const [subOpen, setSubOpen] = useState(false);
+  const [sciHubOpen, setSciHubOpen] = useState(false);
   // Open the submenu to the left when the menu sits near the right edge.
   const subOpenLeft = menuX > window.innerWidth - 400;
   const subStyle = subOpenLeft
@@ -155,12 +211,36 @@ export default function PaperListContextMenu({
             Open DOI webpage
           </div>
 
+          {/* Open Sci-Hub submenu — mirrors receive the paper DOI in the URL */}
+          <ContextSubmenu
+            icon={"\u2192"}
+            label="Open Sci-Hub"
+            enabled={!!doi}
+            open={sciHubOpen}
+            onHoverChange={(open) => {
+              setSciHubOpen(open);
+              if (open) setSubOpen(false);
+            }}
+            subStyle={subStyle}
+          >
+            {SCI_HUB_MIRRORS.map((mirror) => (
+              <div
+                key={mirror}
+                className="context-menu-item"
+                onClick={() => onOpenSciHub(`https://${mirror}/${encodeURI(doi!)}`)}
+              >
+                <span className="context-menu-icon">{"\u25C9"}</span>
+                {mirror}
+              </div>
+            ))}
+          </ContextSubmenu>
+
           {/* Open PDF */}
           <div
             className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
             onClick={hasPdf ? onOpenPdf : undefined}
           >
-            <span className="context-menu-icon">{"\uD83D\uDCC4"}</span>
+            <span className="context-menu-icon">{"\u25A4"}</span>
             Open with default app
           </div>
 
@@ -169,7 +249,7 @@ export default function PaperListContextMenu({
             className={`context-menu-item ${!hasPdf ? "context-menu-item-disabled" : ""}`}
             onClick={hasPdf ? onShowInFolder : undefined}
           >
-            <span className="context-menu-icon">{"\uD83D\uDCC1"}</span>
+            <span className="context-menu-icon">{"\u25A3"}</span>
             Show in folder
           </div>
 
@@ -177,62 +257,57 @@ export default function PaperListContextMenu({
 
           {/* Attach file(s) */}
           <div className="context-menu-item" onClick={onAttachFiles}>
-            <span className="context-menu-icon">{"\uD83D\uDCCE"}</span>
+            <span className="context-menu-icon">{"\u271A"}</span>
             Attach file(s)
           </div>
 
           <div className="context-menu-divider" />
 
           {/* Copy paper ID submenu — items enable/disable by identifier */}
-          <div
-            className="context-menu-submenu-wrap"
-            onMouseEnter={() => hasAnyId && setSubOpen(true)}
-            onMouseLeave={() => setSubOpen(false)}
+          <ContextSubmenu
+            icon={"\u29C9"}
+            label="Copy paper ID"
+            enabled={hasAnyId}
+            open={subOpen}
+            onHoverChange={(open) => {
+              setSubOpen(open);
+              if (open) setSciHubOpen(false);
+            }}
+            subStyle={subStyle}
           >
             <div
-              className={`context-menu-item ${!hasAnyId ? "context-menu-item-disabled" : ""}`}
+              className={`context-menu-item ${!doi ? "context-menu-item-disabled" : ""}`}
+              onClick={doi ? () => onCopyId(doi) : undefined}
             >
-              <span className="context-menu-icon">{"\uD83D\uDCCB"}</span>
-              Copy paper ID
-              <span className="context-menu-sub-arrow">{"\u25B8"}</span>
+              <span className="context-menu-icon">{"\u29C9"}</span>
+              DOI
+              {doi && <span className="context-menu-hint">{doi}</span>}
             </div>
-            {subOpen && hasAnyId && (
-              <div className="context-menu-sub" style={subStyle}>
-                <div
-                  className={`context-menu-item ${!doi ? "context-menu-item-disabled" : ""}`}
-                  onClick={doi ? () => onCopyId(doi) : undefined}
-                >
-                  <span className="context-menu-icon">{"\uD83D\uDCCB"}</span>
-                  DOI
-                  {doi && <span className="context-menu-hint">{doi}</span>}
-                </div>
-                <div
-                  className={`context-menu-item ${!pmid ? "context-menu-item-disabled" : ""}`}
-                  onClick={pmid ? () => onCopyId(pmid) : undefined}
-                >
-                  <span className="context-menu-icon">{"\uD83D\uDCCB"}</span>
-                  PMID
-                  {pmid && <span className="context-menu-hint">{pmid}</span>}
-                </div>
-                <div
-                  className={`context-menu-item ${!pmcid ? "context-menu-item-disabled" : ""}`}
-                  onClick={pmcid ? () => onCopyId(pmcid) : undefined}
-                >
-                  <span className="context-menu-icon">{"\uD83D\uDCCB"}</span>
-                  PMCID
-                  {pmcid && <span className="context-menu-hint">{pmcid}</span>}
-                </div>
-                <div
-                  className={`context-menu-item ${!arxivId ? "context-menu-item-disabled" : ""}`}
-                  onClick={arxivId ? () => onCopyId(arxivId) : undefined}
-                >
-                  <span className="context-menu-icon">{"\uD83D\uDCCB"}</span>
-                  arXiv ID
-                  {arxivId && <span className="context-menu-hint">{arxivId}</span>}
-                </div>
-              </div>
-            )}
-          </div>
+            <div
+              className={`context-menu-item ${!pmid ? "context-menu-item-disabled" : ""}`}
+              onClick={pmid ? () => onCopyId(pmid) : undefined}
+            >
+              <span className="context-menu-icon">{"\u29C9"}</span>
+              PMID
+              {pmid && <span className="context-menu-hint">{pmid}</span>}
+            </div>
+            <div
+              className={`context-menu-item ${!pmcid ? "context-menu-item-disabled" : ""}`}
+              onClick={pmcid ? () => onCopyId(pmcid) : undefined}
+            >
+              <span className="context-menu-icon">{"\u29C9"}</span>
+              PMCID
+              {pmcid && <span className="context-menu-hint">{pmcid}</span>}
+            </div>
+            <div
+              className={`context-menu-item ${!arxivId ? "context-menu-item-disabled" : ""}`}
+              onClick={arxivId ? () => onCopyId(arxivId) : undefined}
+            >
+              <span className="context-menu-icon">{"\u29C9"}</span>
+              arXiv ID
+              {arxivId && <span className="context-menu-hint">{arxivId}</span>}
+            </div>
+          </ContextSubmenu>
         </>
       )}
     </div>

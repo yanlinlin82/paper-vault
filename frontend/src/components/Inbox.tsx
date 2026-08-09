@@ -2592,7 +2592,7 @@ export default function Inbox({
                       handleArchive(entry.id);
                     }}
                   >
-                    <span className="context-menu-icon">{"\uD83D\uDCC1"}</span>
+                    <span className="context-menu-icon">{"\u25A3"}</span>
                     Archive
                   </div>
                 )}
