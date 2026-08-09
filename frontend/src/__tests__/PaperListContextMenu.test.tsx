@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PaperListContextMenu from "../components/PaperListContextMenu";
 import type { Paper } from "../types";
@@ -24,6 +24,7 @@ const defaultProps = {
   onOpenPdf: vi.fn(),
   onShowInFolder: vi.fn(),
   onAttachFiles: vi.fn(),
+  onCopyId: vi.fn(),
 };
 
 describe("PaperListContextMenu", () => {
@@ -167,6 +168,92 @@ describe("PaperListContextMenu", () => {
     render(<PaperListContextMenu {...defaultProps} onDownload={onDownload} />);
     await user.click(screen.getByText("Fetch full text"));
     expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders 'Copy paper ID' for a single paper", () => {
+    render(<PaperListContextMenu {...defaultProps} />);
+    expect(screen.getByText("Copy paper ID")).toBeInTheDocument();
+  });
+
+  it("multi-selection hides 'Copy paper ID'", () => {
+    const props = {
+      ...defaultProps,
+      paperKeys: ["paper-1", "paper-2"],
+      papers: [
+        basePaper({ key: "paper-1" }),
+        basePaper({ key: "paper-2" }),
+      ],
+    };
+    render(<PaperListContextMenu {...props} />);
+    expect(screen.queryByText("Copy paper ID")).not.toBeInTheDocument();
+  });
+
+  it("disables 'Copy paper ID' when the paper has no identifiers", () => {
+    render(<PaperListContextMenu {...defaultProps} />);
+    const item = screen.getByText("Copy paper ID").closest("div");
+    expect(item?.className).toContain("context-menu-item-disabled");
+  });
+
+  it("copies DOI, PMID, PMCID and arXiv ID when present", async () => {
+    const onCopyId = vi.fn();
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      papers: [
+        basePaper({
+          doi: "10.1234/example",
+          pmid: "12345678",
+          pmc: "PMC1234567",
+          eprint: "2301.12345",
+          archiveprefix: "arXiv",
+        }),
+      ],
+      onCopyId,
+    };
+    render(<PaperListContextMenu {...props} />);
+    await user.hover(screen.getByText("Copy paper ID"));
+    // fireEvent (not userEvent) for submenu clicks: userEvent's pointer
+    // emulation closes the hover submenu in jsdom before the click lands.
+    fireEvent.click(screen.getByText("DOI"));
+    expect(onCopyId).toHaveBeenCalledWith("10.1234/example");
+    fireEvent.click(screen.getByText("PMID"));
+    expect(onCopyId).toHaveBeenCalledWith("12345678");
+    fireEvent.click(screen.getByText("PMCID"));
+    expect(onCopyId).toHaveBeenCalledWith("PMC1234567");
+    fireEvent.click(screen.getByText("arXiv ID"));
+    expect(onCopyId).toHaveBeenCalledWith("2301.12345");
+  });
+
+  it("normalizes a bare numeric PMCID to the PMC prefix form", async () => {
+    const onCopyId = vi.fn();
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      papers: [basePaper({ pmc: "1234567" })],
+      onCopyId,
+    };
+    render(<PaperListContextMenu {...props} />);
+    await user.hover(screen.getByText("Copy paper ID"));
+    fireEvent.click(screen.getByText("PMCID"));
+    expect(onCopyId).toHaveBeenCalledWith("PMC1234567");
+  });
+
+  it("disables submenu items the paper lacks", async () => {
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      papers: [basePaper({ doi: "10.1234/example" })],
+    };
+    render(<PaperListContextMenu {...props} />);
+    await user.hover(screen.getByText("Copy paper ID"));
+    const pmid = screen.getByText("PMID").closest("div");
+    expect(pmid?.className).toContain("context-menu-item-disabled");
+    const pmcid = screen.getByText("PMCID").closest("div");
+    expect(pmcid?.className).toContain("context-menu-item-disabled");
+    const arxiv = screen.getByText("arXiv ID").closest("div");
+    expect(arxiv?.className).toContain("context-menu-item-disabled");
+    const doi = screen.getByText("DOI").closest("div");
+    expect(doi?.className).not.toContain("context-menu-item-disabled");
   });
 
   it("click event stops propagation", async () => {

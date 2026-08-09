@@ -8,6 +8,14 @@ export interface Paper {
   year?: string;
   journal?: string;
   doi?: string;
+  /** PMID (PubMed ID), from the bib `pmid` field. */
+  pmid?: string;
+  /** PMCID (PubMed Central ID, may or may not include the "PMC" prefix). */
+  pmc?: string;
+  /** arXiv ID, from the bib `eprint` field. */
+  eprint?: string;
+  /** Archive prefix for the eprint field (e.g. "arXiv"). */
+  archiveprefix?: string;
   url?: string;
   volume?: string;
   number?: string;

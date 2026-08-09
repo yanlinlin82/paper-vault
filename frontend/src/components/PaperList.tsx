@@ -3,6 +3,7 @@ import type { CSSProperties, MutableRefObject } from "react";
 import type { Paper } from "../types";
 import PaperListContextMenu from "./PaperListContextMenu";
 import { labelColorClass } from "../labelColors";
+import { copyText } from "../appUtils";
 import {
   setStar,
   removeStar,
@@ -275,6 +276,11 @@ export default function PaperList({
     }
   };
 
+  const handleContextCopyId = (value: string) => {
+    setContextMenu(null);
+    void copyText(value);
+  };
+
   /* ── Context menu ────────────────────────────────────────── */
 
   const handleContextMenu = (e: React.MouseEvent, paper: Paper) => {
@@ -423,7 +429,6 @@ export default function PaperList({
     if (!keys || keys.length !== 1) return;
     const paperKey = keys[0];
     setAttachTargetKey(paperKey);
-
     const electronAPI = (window as any).electronAPI;
     if (electronAPI?.openFileDialog) {
       // Electron native dialog with directory persistence
@@ -1273,6 +1278,7 @@ export default function PaperList({
           onOpen={handleContextOpen}
           onPreview={handleContextPreview}
           onAttachFiles={handleContextAttachFiles}
+          onCopyId={handleContextCopyId}
         />
       )}
     </>
