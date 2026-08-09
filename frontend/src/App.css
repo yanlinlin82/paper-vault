@@ -897,6 +897,16 @@ body,
     max-width: 100%;
 }
 
+.lib-tab-open-badge {
+    flex-shrink: 0;
+    display: inline-flex;
+}
+
+.lib-tab-open-icon {
+    color: var(--accent);
+    opacity: 0.75;
+}
+
 .lib-translated-row {
     display: flex;
     align-items: center;

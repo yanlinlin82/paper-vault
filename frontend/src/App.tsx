@@ -2928,6 +2928,7 @@ export default function App() {
                             setPreviewPaper(paper);
                             setPreviewVisible(true);
                           }}
+                          openTabKeys={new Set(openTabs.map((t) => t.key))}
                           page={currentPage}
                           pageSize={pageSize}
                           onPageChange={view !== "trash" ? goToPage : undefined}

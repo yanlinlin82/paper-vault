@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import PaperList from "../components/PaperList";
 import type { Paper } from "../types";
 
@@ -84,5 +86,65 @@ describe("PaperList scroll preservation", () => {
     // Loading branch has no table; then the table comes back with position
     first.rerender(<PaperList {...baseProps} />);
     expect(getWrapper().scrollTop).toBe(88);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Double-click and tab-open indicator
+// ---------------------------------------------------------------------------
+
+/** Mirrors App.tsx state so the double-click deselect interaction reproduces. */
+function Harness({
+  openTabKeys,
+  onOpenPaper = vi.fn(),
+}: {
+  openTabKeys?: Set<string>;
+  onOpenPaper?: (paper: Paper, tab?: string) => void;
+}) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
+  return (
+    <PaperList
+      {...baseProps}
+      selectedKey={selectedKey}
+      onSelect={setSelectedKey}
+      onOpenPaper={onOpenPaper}
+      checkedKeys={checkedKeys}
+      onCheckChange={setCheckedKeys}
+      openTabKeys={openTabKeys}
+    />
+  );
+}
+
+describe("PaperList double-click", () => {
+  it("keeps the double-clicked row selected and opens its tab", async () => {
+    const user = userEvent.setup();
+    const onOpenPaper = vi.fn();
+    render(<Harness onOpenPaper={onOpenPaper} />);
+
+    await user.dblClick(screen.getByText("p1"));
+
+    // The tab must open for the double-clicked paper…
+    expect(onOpenPaper).toHaveBeenCalledTimes(1);
+    expect(onOpenPaper).toHaveBeenCalledWith(makePaper("p1"));
+    // …and the row must stay in the same selected/checked state a single
+    // click would leave it in, so returning to the list shows where the tab
+    // came from (the second click must not deselect it).
+    const row = screen.getByText("p1").closest("tr");
+    expect(row).not.toBeNull();
+    expect(row!.className).toContain("selected");
+    const checkbox = within(row as HTMLElement).getByRole("checkbox");
+    expect(checkbox).toBeChecked();
+  });
+});
+
+describe("PaperList tab-open indicator", () => {
+  it("shows the indicator only on rows whose paper has an open tab", () => {
+    render(<Harness openTabKeys={new Set(["p1"])} />);
+
+    const rowP1 = screen.getByText("p1").closest("tr") as HTMLElement;
+    const rowP2 = screen.getByText("p2").closest("tr") as HTMLElement;
+    expect(within(rowP1).getByLabelText("Tab open")).toBeInTheDocument();
+    expect(within(rowP2).queryByLabelText("Tab open")).toBeNull();
   });
 });
