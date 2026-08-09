@@ -5008,6 +5008,36 @@ body,
     font-size: 11px;
 }
 
+.context-menu-submenu-wrap {
+    position: relative;
+}
+
+.context-menu-sub-arrow {
+    margin-left: auto;
+    font-size: 10px;
+    color: var(--text-muted);
+}
+
+.context-menu-sub {
+    position: absolute;
+    top: -4px;
+    left: 100%;
+    z-index: 2001;
+    min-width: 170px;
+    max-width: 280px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    padding: 4px 0;
+}
+
+.context-menu-sub .context-menu-hint {
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .context-menu-divider {
     height: 1px;
     background: var(--border-color);
