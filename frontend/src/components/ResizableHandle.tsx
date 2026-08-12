@@ -15,8 +15,29 @@ export default function ResizableHandle({
   const startPos = useRef(0);
   const accumulated = useRef(0);
   const rafId = useRef<number | null>(null);
+  const iframeStyles = useRef<Map<HTMLElement, string>>(new Map());
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
+
+  // Mouse events over an <iframe> (e.g. the PDF viewer) are delivered to the
+  // iframe's own document, so the document-level move/up listeners would stop
+  // firing mid-drag. Disable pointer events on iframes while dragging so the
+  // drag keeps following the pointer and mouseup is always received.
+  const disableIframes = useCallback(() => {
+    iframeStyles.current.clear();
+    document.querySelectorAll("iframe").forEach((el) => {
+      const target = el as HTMLElement;
+      iframeStyles.current.set(target, target.style.pointerEvents);
+      target.style.pointerEvents = "none";
+    });
+  }, []);
+
+  const restoreIframes = useCallback(() => {
+    iframeStyles.current.forEach((prev, el) => {
+      el.style.pointerEvents = prev;
+    });
+    iframeStyles.current.clear();
+  }, []);
 
   const flushAccumulated = useCallback(() => {
     if (accumulated.current !== 0) {
@@ -32,11 +53,12 @@ export default function ResizableHandle({
       dragging.current = true;
       startPos.current = orientation === "vertical" ? e.clientX : e.clientY;
       accumulated.current = 0;
+      disableIframes();
       document.body.style.cursor =
         orientation === "vertical" ? "col-resize" : "row-resize";
       document.body.style.userSelect = "none";
     },
-    [orientation],
+    [orientation, disableIframes],
   );
 
   const handleDblClick = useCallback(() => {
@@ -67,6 +89,7 @@ export default function ResizableHandle({
           onResizeRef.current(accumulated.current);
           accumulated.current = 0;
         }
+        restoreIframes();
         document.body.style.cursor = "";
         document.body.style.userSelect = "";
       }
@@ -80,8 +103,10 @@ export default function ResizableHandle({
       if (rafId.current !== null) {
         cancelAnimationFrame(rafId.current);
       }
+      // Unmount mid-drag: restore iframe pointer events.
+      restoreIframes();
     };
-  }, [flushAccumulated, orientation]);
+  }, [flushAccumulated, orientation, restoreIframes]);
 
   return (
     <div
