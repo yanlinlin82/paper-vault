@@ -4289,10 +4289,18 @@ body,
     margin: 0 0 4px;
 }
 
+.ai-chat-area {
+    display: flex;
+    gap: 6px;
+    flex: 1;
+    min-height: 0;
+    max-height: 60vh;
+    margin-bottom: 12px;
+}
+
 .ai-chat-messages {
     flex: 1;
     overflow-y: auto;
-    margin-bottom: 12px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -4311,6 +4319,67 @@ body,
     letter-spacing: 0.5px;
     color: var(--text-muted);
     margin-bottom: 2px;
+}
+
+.ai-chat-msg-ts {
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-muted);
+    margin-left: 6px;
+}
+
+/* ── Conversation jump rail ───────────────────────────────── */
+
+.ai-chat-rail {
+    position: relative;
+    width: 12px;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.ai-chat-rail-line-wrap {
+    position: absolute;
+    left: 0;
+    width: 100%;
+}
+
+.ai-chat-rail-line {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    left: 0;
+    width: 100%;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--border-color);
+    opacity: 0.55;
+    transition: opacity 0.15s;
+}
+
+.ai-chat-rail-line-wrap:hover .ai-chat-rail-line,
+.ai-chat-rail-line--active {
+    opacity: 1;
+    background: #4a9eff;
+}
+
+.ai-chat-rail-tip {
+    position: absolute;
+    right: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    max-width: 340px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-color);
+    pointer-events: none;
+    z-index: 10;
+    white-space: normal;
 }
 
 .ai-chat-msg--user .ai-chat-msg-content {

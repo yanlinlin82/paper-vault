@@ -26,6 +26,7 @@ interface Props {
 interface AiMessage {
   role: "user" | "assistant";
   content: string;
+  ts?: string; // ISO timestamp of the message
   mode?: string;
   suggestions?: string[];
   warning?: string;
@@ -50,6 +51,9 @@ const DETAILS = [
   { id: "detailed", label: "详细" },
 ] as const;
 
+// Rail tooltip: preview length of a question before truncation.
+const RAIL_TIP_MAX_CHARS = 50;
+
 function downloadBlob(content: string, filename: string, mime: string) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -68,6 +72,18 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function formatTs(ts?: string): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+}
+
 function InterpretChatTab({
   paper,
   persistedData,
@@ -78,7 +94,8 @@ function InterpretChatTab({
   // State starts empty; populated from persisted data once it arrives for the
   // current paper (the tab is remounted per paper via key={paper.key}).
   const [messages, setMessages] = useState<AiMessage[]>([]);
-  const [strict, setStrict] = useState<boolean>(false);
+  // Strict mode is on by default: answers must stay within the paper content.
+  const [strict, setStrict] = useState<boolean>(true);
   const [detail, setDetail] = useState<string>("standard");
   const [interpretLoading, setInterpretLoading] = useState(false);
 
@@ -92,7 +109,11 @@ function InterpretChatTab({
   const [error, setError] = useState("");
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const msgRefs = useRef<(HTMLDivElement | null)[]>([]);
   const initializedRef = useRef(false);
+  const [activeMsg, setActiveMsg] = useState<number>(-1);
+  const [railHover, setRailHover] = useState<number | null>(null);
 
   // First load: populate from persisted data once it arrives.
   useEffect(() => {
@@ -100,7 +121,7 @@ function InterpretChatTab({
     const chat = persistedData.chat as PersistedChat | undefined;
     if (chat?.messages) {
       setMessages(chat.messages);
-      setStrict(chat.strict ?? false);
+      setStrict(chat.strict ?? true);
       initializedRef.current = true;
     }
   }, [persistedData]);
@@ -112,7 +133,11 @@ function InterpretChatTab({
   const persist = (msgs: AiMessage[], strictFlag: boolean) => {
     saveAiChat({
       key: paper.key,
-      messages: msgs.map((m) => ({ role: m.role, content: m.content })),
+      messages: msgs.map((m) => ({
+        role: m.role,
+        content: m.content,
+        ts: m.ts,
+      })),
       strict: strictFlag,
     }).catch((e: unknown) => console.error("Failed to save AI chat", e));
   };
@@ -129,11 +154,12 @@ function InterpretChatTab({
       });
       const msgs: AiMessage[] = [
         ...messages,
-        { role: "user", content: "请解读这篇论文" },
+        { role: "user", content: "请解读这篇论文", ts: new Date().toISOString() },
         {
           role: "assistant",
           content: data.interpretation,
           suggestions: data.suggestions,
+          ts: new Date().toISOString(),
         },
       ];
       setMessages(msgs);
@@ -150,7 +176,12 @@ function InterpretChatTab({
     if (!q || chatLoading) return;
     setQuestion("");
     setError("");
-    const userMsg: AiMessage = { role: "user", content: q, mode: intent };
+    const userMsg: AiMessage = {
+      role: "user",
+      content: q,
+      mode: intent,
+      ts: new Date().toISOString(),
+    };
     setMessages((prev) => [...prev, userMsg]);
     setChatLoading(true);
     try {
@@ -183,6 +214,7 @@ function InterpretChatTab({
         role: "assistant",
         content: data.answer,
         warning: data.warning || undefined,
+        ts: new Date().toISOString(),
       };
       const msgs = [...messages, userMsg, assistantMsg];
       setMessages(msgs);
@@ -204,6 +236,26 @@ function InterpretChatTab({
     sendQuestion(question);
   };
 
+  // Track which user question is currently near the top of the visible area,
+  // to highlight the matching rail line.
+  const handleScroll = () => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const top = container.getBoundingClientRect().top + 12;
+    let active = -1;
+    messages.forEach((m, i) => {
+      if (m.role !== "user") return;
+      const el = msgRefs.current[i];
+      if (el && el.getBoundingClientRect().top <= top) active = i;
+    });
+    setActiveMsg(active);
+  };
+
+  const jumpToMessage = (target: AiMessage) => {
+    const idx = messages.indexOf(target);
+    msgRefs.current[idx]?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const exportConversation = (format: "md" | "html") => {
     if (messages.length === 0) return;
     const title = paper.title || paper.key;
@@ -215,7 +267,9 @@ function InterpretChatTab({
     const body = messages
       .map((m) => {
         const role = m.role === "user" ? "用户" : "AI";
-        let text = `**${role}**\n\n${m.content}`;
+        const tsText = m.ts ? formatTs(m.ts) : "";
+        const label = tsText ? `**${role}** (${tsText})` : `**${role}**`;
+        let text = `${label}\n\n${m.content}`;
         if (m.warning) text += `\n\n> 校验提示: ${m.warning}`;
         return text;
       })
@@ -230,12 +284,13 @@ function InterpretChatTab({
     const htmlBody = messages
       .map((m) => {
         const role = m.role === "user" ? "用户" : "AI";
+        const tsText = m.ts ? escapeHtml(formatTs(m.ts)) : "";
         const extra = m.warning
           ? `<p style="color:#c0392b">校验提示: ${escapeHtml(m.warning)}</p>`
           : "";
         return (
           `<div style="margin:16px 0">` +
-          `<div style="font-size:12px;font-weight:600;color:#888;margin-bottom:4px">${role}</div>` +
+          `<div style="font-size:12px;font-weight:600;color:#888;margin-bottom:4px">${role}${tsText ? ` · ${tsText}` : ""}</div>` +
           `<div style="padding:10px 14px;border-left:3px solid #4a9eff;background:#f7f8fa;border-radius:0 8px 8px 0;line-height:1.7">` +
           md(m.content).__html +
           extra +
@@ -267,6 +322,11 @@ function InterpretChatTab({
 
   const hasMessages = messages.length > 0;
   const pending = interpretLoading || chatLoading;
+  // User questions in order, with their original message index (for rail
+  // positioning and scroll-targeting).
+  const userMsgs = messages
+    .map((m, i) => ({ m, i }))
+    .filter(({ m }) => m.role === "user");
 
   return (
     <div className="ai-panel-section">
@@ -331,44 +391,90 @@ function InterpretChatTab({
       )}
 
       {hasMessages && (
-        <div className="ai-chat-messages">
-          {messages.map((msg, i) => (
-            <div key={i} className={`ai-chat-msg ai-chat-msg--${msg.role}`}>
-              <div className="ai-chat-msg-label">
-                {msg.role === "user" ? "You" : "AI"}
-              </div>
-              <div className="ai-chat-msg-content">
-                <MdBlock text={msg.content} />
-              </div>
-              {msg.suggestions && msg.suggestions.length > 0 && (
-                <div className="ai-chat-suggestions">
-                  {msg.suggestions.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className="ai-chat-suggestion-chip"
-                      onClick={() => sendQuestion(s)}
-                      disabled={chatLoading}
-                    >
-                      {s}
-                    </button>
-                  ))}
+        <div className="ai-chat-area">
+          <div
+            className="ai-chat-messages"
+            ref={scrollRef}
+            onScroll={handleScroll}
+          >
+            {messages.map((msg, i) => (
+              <div
+                key={i}
+                ref={(el) => {
+                  msgRefs.current[i] = el;
+                }}
+                className={`ai-chat-msg ai-chat-msg--${msg.role}`}
+              >
+                <div className="ai-chat-msg-label">
+                  {msg.role === "user" ? "You" : "AI"}
+                  {msg.ts && (
+                    <span className="ai-chat-msg-ts">{formatTs(msg.ts)}</span>
+                  )}
                 </div>
-              )}
-              {msg.warning && (
-                <div className="ai-chat-warning">{msg.warning}</div>
-              )}
-            </div>
-          ))}
-          {pending && (
-            <div className="ai-chat-msg ai-chat-msg--assistant">
-              <div className="ai-chat-msg-label">AI</div>
-              <div className="ai-chat-msg-content ai-chat-msg-content--pending">
-                <span className="spinner" /> 思考中...
+                <div className="ai-chat-msg-content">
+                  <MdBlock text={msg.content} />
+                </div>
+                {msg.suggestions && msg.suggestions.length > 0 && (
+                  <div className="ai-chat-suggestions">
+                    {msg.suggestions.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className="ai-chat-suggestion-chip"
+                        onClick={() => sendQuestion(s)}
+                        disabled={chatLoading}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {msg.warning && (
+                  <div className="ai-chat-warning">{msg.warning}</div>
+                )}
               </div>
+            ))}
+            {pending && (
+              <div className="ai-chat-msg ai-chat-msg--assistant">
+                <div className="ai-chat-msg-label">AI</div>
+                <div className="ai-chat-msg-content ai-chat-msg-content--pending">
+                  <span className="spinner" /> 思考中...
+                </div>
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+          {userMsgs.length >= 2 && (
+            <div className="ai-chat-rail">
+              {userMsgs.map(({ m, i }, r) => {
+                // Evenly distributed, but with a maximum gap so that a few
+                // questions cluster near the top instead of stretching across
+                // the whole rail height.
+                const spacing = Math.min(100 / userMsgs.length, 8);
+                return (
+                  <div
+                    key={i}
+                    className="ai-chat-rail-line-wrap"
+                    style={{ top: `${r * spacing}%`, height: `${spacing}%` }}
+                    onMouseEnter={() => setRailHover(i)}
+                    onMouseLeave={() => setRailHover(null)}
+                    onClick={() => jumpToMessage(m)}
+                  >
+                    <div
+                      className={`ai-chat-rail-line${activeMsg === i ? " ai-chat-rail-line--active" : ""}`}
+                    />
+                    {railHover === i && (
+                      <div className="ai-chat-rail-tip">
+                        {m.content.length > RAIL_TIP_MAX_CHARS
+                          ? m.content.slice(0, RAIL_TIP_MAX_CHARS) + "…"
+                          : m.content}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
-          <div ref={chatEndRef} />
         </div>
       )}
 
