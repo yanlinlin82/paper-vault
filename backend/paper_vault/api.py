@@ -24,10 +24,12 @@ from pydantic import BaseModel
 from paper_vault import __version__
 from paper_vault.ai import (
     chat_about_paper,
+    get_fulltext_for_key,
     summarize_paper,
     translate_text,
     translate_title_abstract,
 )
+from paper_vault.ai_routes import ai_router
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf, set_download_cookies
@@ -65,6 +67,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(ai_router)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
@@ -1382,15 +1386,28 @@ class ChatRequest(BaseModel):
     abstract: str | None = None
     history: list[dict] = []
     question: str = ""
+    mode: str = "free"  # free | figure | table | rewrite | verify
+    strict: bool = False
+    attached_text: str = ""  # figure legend / table text pasted by the user
+    style_examples: list[str] = []  # rewrite mode: style reference examples
+    constraints: str = ""  # rewrite mode: length / wording constraints
 
 
 @app.post("/api/ai/chat")
 def ai_chat(req: ChatRequest):
+    repo = get_repo()
+    content = get_fulltext_for_key(repo, req.key)
     result = chat_about_paper(
         title=req.title,
         abstract=req.abstract or "",
         history=req.history,
         question=req.question,
+        content=content,
+        mode=req.mode,
+        strict=req.strict,
+        attached_text=req.attached_text,
+        style_examples=tuple(req.style_examples),
+        constraints=req.constraints,
     )
     return result
 

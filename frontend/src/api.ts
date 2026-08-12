@@ -629,14 +629,59 @@ export async function summarizePaper(data: {
   return res.json();
 }
 
+export interface AiInterpretResult {
+  interpretation: string;
+  suggestions: string[];
+}
+
+export async function interpretPaper(data: {
+  key: string;
+  title: string;
+  abstract?: string;
+  detail?: string;
+}): Promise<AiInterpretResult> {
+  const res = await fetch(`${BASE}/ai/interpret`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function chatAboutPaper(data: {
   key: string;
   title: string;
   abstract?: string;
   history: { role: string; content: string }[];
   question: string;
-}): Promise<{ answer: string }> {
+  mode?: string;
+  strict?: boolean;
+  attachedText?: string;
+  styleExamples?: string[];
+  constraints?: string;
+}): Promise<{ answer: string; warning?: string | null }> {
   const res = await fetch(`${BASE}/ai/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function saveAiChat(data: {
+  key: string;
+  messages: { role: string; content: string }[];
+  strict: boolean;
+}): Promise<{ status: string }> {
+  const res = await fetch(`${BASE}/ai/chat/save`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
