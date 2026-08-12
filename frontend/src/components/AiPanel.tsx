@@ -4,8 +4,9 @@ import type { Paper } from "../types";
 import {
   fetchAiConfig,
   fetchAiData,
-  summarizePaper,
+  interpretPaper,
   chatAboutPaper,
+  saveAiChat,
 } from "../api";
 
 function md(text: string): { __html: string } {
@@ -20,75 +21,138 @@ interface Props {
   paper: Paper;
 }
 
-/* ── Summary & Chat ──────────────────────────────────────────── */
+/* ── Interpret & chat tab ───────────────────────────────────── */
 
-interface ChatMessage {
+interface AiMessage {
   role: "user" | "assistant";
   content: string;
+  mode?: string;
+  suggestions?: string[];
+  warning?: string;
 }
 
-function SummaryChatTab({
+interface PersistedChat {
+  messages?: AiMessage[];
+  strict?: boolean;
+}
+
+const INTENTS = [
+  { id: "free", label: "自由提问" },
+  { id: "figure", label: "解读图表" },
+  { id: "table", label: "解读表格" },
+  { id: "rewrite", label: "风格化改写" },
+  { id: "verify", label: "事实校验" },
+] as const;
+
+const DETAILS = [
+  { id: "brief", label: "简洁" },
+  { id: "standard", label: "标准" },
+  { id: "detailed", label: "详细" },
+] as const;
+
+function downloadBlob(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function InterpretChatTab({
   paper,
   persistedData,
-  onDataChange,
 }: {
   paper: Paper;
   persistedData: Record<string, unknown>;
-  onDataChange: () => void;
 }) {
-  const cachedSummary = persistedData.summary as { result: string } | undefined;
-  const cachedChat = persistedData.chat as
-    | { messages: ChatMessage[] }
-    | undefined;
+  // State starts empty; populated from persisted data once it arrives for the
+  // current paper (the tab is remounted per paper via key={paper.key}).
+  const [messages, setMessages] = useState<AiMessage[]>([]);
+  const [strict, setStrict] = useState<boolean>(false);
+  const [detail, setDetail] = useState<string>("standard");
+  const [interpretLoading, setInterpretLoading] = useState(false);
 
-  const [summary, setSummary] = useState<string | null>(
-    cachedSummary?.result ?? null,
-  );
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState("");
-
-  const [messages, setMessages] = useState<ChatMessage[]>(
-    cachedChat?.messages ?? [],
-  );
   const [question, setQuestion] = useState("");
+  const [intent, setIntent] = useState<string>("free");
+  const [attachedText, setAttachedText] = useState("");
+  const [styleExamples, setStyleExamples] = useState("");
+  const [constraints, setConstraints] = useState("");
+
   const [chatLoading, setChatLoading] = useState(false);
-  const [chatError, setChatError] = useState("");
+  const [error, setError] = useState("");
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const initializedRef = useRef(false);
+
+  // First load: populate from persisted data once it arrives.
+  useEffect(() => {
+    if (initializedRef.current) return;
+    const chat = persistedData.chat as PersistedChat | undefined;
+    if (chat?.messages) {
+      setMessages(chat.messages);
+      setStrict(chat.strict ?? false);
+      initializedRef.current = true;
+    }
+  }, [persistedData]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, interpretLoading, chatLoading]);
 
-  const handleSummarize = async () => {
-    setSummaryLoading(true);
-    setSummaryError("");
+  const persist = (msgs: AiMessage[], strictFlag: boolean) => {
+    saveAiChat({
+      key: paper.key,
+      messages: msgs.map((m) => ({ role: m.role, content: m.content })),
+      strict: strictFlag,
+    }).catch((e: unknown) => console.error("Failed to save AI chat", e));
+  };
+
+  const handleInterpret = async () => {
+    setInterpretLoading(true);
+    setError("");
     try {
-      const data = await summarizePaper({
+      const data = await interpretPaper({
         key: paper.key,
         title: paper.title || "",
         abstract: paper.abstract || "",
+        detail,
       });
-      setSummary(data.summary);
-      onDataChange();
+      const msgs: AiMessage[] = [
+        ...messages,
+        { role: "user", content: "请解读这篇论文" },
+        {
+          role: "assistant",
+          content: data.interpretation,
+          suggestions: data.suggestions,
+        },
+      ];
+      setMessages(msgs);
+      persist(msgs, strict);
     } catch (e: unknown) {
-      setSummaryError(e instanceof Error ? e.message : "Summarization failed");
+      setError(e instanceof Error ? e.message : "Interpretation failed");
     } finally {
-      setSummaryLoading(false);
+      setInterpretLoading(false);
     }
   };
 
-  const handleSendQuestion = async (e: FormEvent) => {
-    e.preventDefault();
-    const q = question.trim();
+  const sendQuestion = async (rawQuestion: string) => {
+    const q = rawQuestion.trim();
     if (!q || chatLoading) return;
-
     setQuestion("");
-    setChatError("");
-    const userMsg: ChatMessage = { role: "user", content: q };
+    setError("");
+    const userMsg: AiMessage = { role: "user", content: q, mode: intent };
     setMessages((prev) => [...prev, userMsg]);
     setChatLoading(true);
-
     try {
       const history = messages.map((m) => ({
         role: m.role,
@@ -100,89 +164,280 @@ function SummaryChatTab({
         abstract: paper.abstract || "",
         history,
         question: q,
+        mode: intent,
+        strict,
+        attachedText:
+          intent === "figure" || intent === "table"
+            ? attachedText
+            : undefined,
+        styleExamples:
+          intent === "rewrite"
+            ? styleExamples
+                .split(/\s*---\s*/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : undefined,
+        constraints: intent === "rewrite" ? constraints : undefined,
       });
-      const assistantMsg: ChatMessage = {
+      const assistantMsg: AiMessage = {
         role: "assistant",
         content: data.answer,
+        warning: data.warning || undefined,
       };
-      setMessages((prev) => [...prev, assistantMsg]);
-      onDataChange();
+      const msgs = [...messages, userMsg, assistantMsg];
+      setMessages(msgs);
+      persist(msgs, strict);
     } catch (e: unknown) {
-      setChatError(e instanceof Error ? e.message : "Request failed");
+      setError(e instanceof Error ? e.message : "Request failed");
+      setMessages((prev) => prev.filter((m) => m !== userMsg));
     } finally {
       setChatLoading(false);
+      setAttachedText("");
+      setStyleExamples("");
+      setConstraints("");
+      setIntent("free");
     }
   };
 
+  const handleSendQuestion = (e: FormEvent) => {
+    e.preventDefault();
+    sendQuestion(question);
+  };
+
+  const exportConversation = (format: "md" | "html") => {
+    if (messages.length === 0) return;
+    const title = paper.title || paper.key;
+    const header =
+      `# AI 论文解读会话\n\n` +
+      `- 论文: ${title}\n` +
+      `- 日期: ${new Date().toLocaleString()}\n` +
+      `- 严格模式: ${strict ? "开" : "关"}\n\n`;
+    const body = messages
+      .map((m) => {
+        const role = m.role === "user" ? "用户" : "AI";
+        let text = `**${role}**\n\n${m.content}`;
+        if (m.warning) text += `\n\n> 校验提示: ${m.warning}`;
+        return text;
+      })
+      .join("\n\n---\n\n");
+    const mdContent = header + body + "\n";
+    const stamp = new Date().toISOString().slice(0, 10);
+
+    if (format === "md") {
+      downloadBlob(mdContent, `${paper.key}-ai-${stamp}.md`, "text/markdown");
+      return;
+    }
+    const htmlBody = messages
+      .map((m) => {
+        const role = m.role === "user" ? "用户" : "AI";
+        const extra = m.warning
+          ? `<p style="color:#c0392b">校验提示: ${escapeHtml(m.warning)}</p>`
+          : "";
+        return (
+          `<div style="margin:16px 0">` +
+          `<div style="font-size:12px;font-weight:600;color:#888;margin-bottom:4px">${role}</div>` +
+          `<div style="padding:10px 14px;border-left:3px solid #4a9eff;background:#f7f8fa;border-radius:0 8px 8px 0;line-height:1.7">` +
+          md(m.content).__html +
+          extra +
+          `</div></div>`
+        );
+      })
+      .join("");
+    const html =
+      `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">` +
+      `<title>${escapeHtml(title)} - AI 解读</title></head>` +
+      `<body style="font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:0 auto;padding:24px;color:#222">` +
+      `<h1>${escapeHtml(title)}</h1>` +
+      `<p style="color:#888;font-size:13px">${escapeHtml(
+        new Date().toLocaleString(),
+      )} · 严格模式:${strict ? "开" : "关"}</p>` +
+      htmlBody +
+      `<p style="color:#aaa;font-size:12px;margin-top:32px">AI 生成内容,仅供阅读参考,关键论断请核对原文。</p>` +
+      `</body></html>`;
+    downloadBlob(html, `${paper.key}-ai-${stamp}.html`, "text/html");
+  };
+
+  const handleClear = () => {
+    if (messages.length === 0) return;
+    if (!window.confirm("清空当前论文的 AI 会话?建议先导出存档。")) return;
+    setMessages([]);
+    setStrict(false);
+    persist([], false);
+  };
+
+  const hasMessages = messages.length > 0;
+  const pending = interpretLoading || chatLoading;
+
   return (
     <div className="ai-panel-section">
-      {/* Summary */}
-      <div className="ai-summary-card">
-        <h3 className="ai-summary-title">Summary</h3>
-        {!summary && !summaryLoading && (
-          <button className="btn btn-primary" onClick={handleSummarize}>
-            Generate Summary
+      <div className="ai-panel-toolbar">
+        <h3 className="ai-chat-title">AI 论文解读</h3>
+        <div className="ai-panel-toolbar-actions">
+          <button
+            className="btn btn-secondary"
+            onClick={handleInterpret}
+            disabled={interpretLoading}
+          >
+            {interpretLoading
+              ? "生成中..."
+              : hasMessages
+                ? "重新解读"
+                : "生成结构化解读"}
           </button>
-        )}
-        {summaryLoading && (
-          <p className="ai-panel-muted">
-            <span className="spinner" /> Generating summary...
-          </p>
-        )}
-        {summaryError && <div className="ai-panel-error">{summaryError}</div>}
-        {summary && (
-          <>
-            <div className="ai-summary-content">
-              <MdBlock text={summary} />
-            </div>
-            <button
-              className="btn btn-secondary"
-              onClick={handleSummarize}
-              disabled={summaryLoading}
-              style={{ marginTop: "8px" }}
-            >
-              {summaryLoading && <span className="spinner" />}
-              {summaryLoading ? "Generating..." : "Re-generate"}
-            </button>
-          </>
-        )}
+          <button
+            className="btn btn-secondary"
+            onClick={() => exportConversation("md")}
+            disabled={!hasMessages}
+          >
+            导出 MD
+          </button>
+          <button
+            className="btn btn-secondary"
+            onClick={() => exportConversation("html")}
+            disabled={!hasMessages}
+          >
+            导出 HTML
+          </button>
+          <button
+            className="btn btn-secondary"
+            onClick={handleClear}
+            disabled={!hasMessages}
+          >
+            清空
+          </button>
+        </div>
       </div>
 
-      {/* Chat */}
-      <div className="ai-chat-section">
-        <h3 className="ai-chat-title">Ask Questions</h3>
-        <p className="ai-panel-desc">
-          Ask follow-up questions about this paper. Conversation history is
-          preserved.
-        </p>
-
-        {messages.length === 0 && !chatError && (
-          <p className="ai-panel-muted">No questions yet.</p>
-        )}
-
-        {messages.length > 0 && (
-          <div className="ai-chat-messages">
-            {messages.map((msg, i) => (
-              <div key={i} className={`ai-chat-msg ai-chat-msg--${msg.role}`}>
-                <div className="ai-chat-msg-label">
-                  {msg.role === "user" ? "You" : "AI"}
-                </div>
-                <div className="ai-chat-msg-content">
-                  <MdBlock text={msg.content} />
-                </div>
-              </div>
-            ))}
-            <div ref={chatEndRef} />
+      {!hasMessages && !interpretLoading && (
+        <div className="ai-welcome">
+          <p className="ai-panel-desc">
+            基于论文全文(PDF)生成结构化解读,支持多轮追问、图表/表格解读、风格化改写与事实校验。会话自动保存,可导出。
+          </p>
+          <div className="ai-welcome-row">
+            <span className="ai-panel-desc">粒度:</span>
+            <select
+              className="ai-intent-select"
+              value={detail}
+              onChange={(e) => setDetail(e.target.value)}
+            >
+              {DETAILS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
           </div>
+        </div>
+      )}
+
+      {hasMessages && (
+        <div className="ai-chat-messages">
+          {messages.map((msg, i) => (
+            <div key={i} className={`ai-chat-msg ai-chat-msg--${msg.role}`}>
+              <div className="ai-chat-msg-label">
+                {msg.role === "user" ? "You" : "AI"}
+              </div>
+              <div className="ai-chat-msg-content">
+                <MdBlock text={msg.content} />
+              </div>
+              {msg.suggestions && msg.suggestions.length > 0 && (
+                <div className="ai-chat-suggestions">
+                  {msg.suggestions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className="ai-chat-suggestion-chip"
+                      onClick={() => sendQuestion(s)}
+                      disabled={chatLoading}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {msg.warning && (
+                <div className="ai-chat-warning">{msg.warning}</div>
+              )}
+            </div>
+          ))}
+          {pending && (
+            <div className="ai-chat-msg ai-chat-msg--assistant">
+              <div className="ai-chat-msg-label">AI</div>
+              <div className="ai-chat-msg-content ai-chat-msg-content--pending">
+                <span className="spinner" /> 思考中...
+              </div>
+            </div>
+          )}
+          <div ref={chatEndRef} />
+        </div>
+      )}
+
+      {error && <div className="ai-panel-error">{error}</div>}
+
+      <div className="ai-composer">
+        <div className="ai-intent-row">
+          <select
+            className="ai-intent-select"
+            value={intent}
+            onChange={(e) => setIntent(e.target.value)}
+          >
+            {INTENTS.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.label}
+              </option>
+            ))}
+          </select>
+          <label className="ai-strict-toggle">
+            <input
+              type="checkbox"
+              checked={strict}
+              onChange={(e) => {
+                const v = e.target.checked;
+                setStrict(v);
+                persist(messages, v);
+              }}
+            />
+            严格模式(仅依据原文回答)
+          </label>
+        </div>
+
+        {(intent === "figure" || intent === "table") && (
+          <textarea
+            className="ai-attach-text"
+            placeholder={
+              intent === "figure"
+                ? "粘贴图例/图表说明文字(可选)"
+                : "粘贴表格文字(可选)"
+            }
+            value={attachedText}
+            onChange={(e) => setAttachedText(e.target.value)}
+            rows={3}
+          />
         )}
 
-        {chatError && <div className="ai-panel-error">{chatError}</div>}
+        {intent === "rewrite" && (
+          <>
+            <textarea
+              className="ai-attach-text"
+              placeholder="风格样例(可粘贴 1-2 段,用 --- 分隔)"
+              value={styleExamples}
+              onChange={(e) => setStyleExamples(e.target.value)}
+              rows={3}
+            />
+            <input
+              className="ai-chat-input"
+              placeholder="约束(如:缩减到 1/3、去掉科普比喻、按第一人称)"
+              value={constraints}
+              onChange={(e) => setConstraints(e.target.value)}
+            />
+          </>
+        )}
 
         <form className="ai-chat-input-row" onSubmit={handleSendQuestion}>
           <input
             className="ai-chat-input"
             type="text"
-            placeholder="Type your question..."
+            placeholder="输入问题,或点击解读下方的追问建议..."
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             disabled={chatLoading}
@@ -193,10 +448,16 @@ function SummaryChatTab({
             disabled={chatLoading || !question.trim()}
           >
             {chatLoading && <span className="spinner" />}
-            {chatLoading ? "Sending..." : "Send"}
+            {chatLoading ? "发送中..." : "发送"}
           </button>
         </form>
       </div>
+
+      {hasMessages && (
+        <p className="ai-panel-muted ai-panel-footer-note">
+          AI 生成内容,仅供阅读参考,关键论断请核对原文。
+        </p>
+      )}
     </div>
   );
 }
@@ -213,7 +474,6 @@ export default function AiPanel({ paper }: Props) {
   const [persistedData, setPersistedData] = useState<Record<string, unknown>>(
     {},
   );
-  const [dataVersion, setDataVersion] = useState(0);
 
   useEffect(() => {
     fetchAiConfig()
@@ -222,14 +482,11 @@ export default function AiPanel({ paper }: Props) {
   }, []);
 
   useEffect(() => {
+    setPersistedData({});
     fetchAiData(paper.key)
       .then(setPersistedData)
       .catch(() => setPersistedData({}));
-  }, [paper.key, dataVersion]);
-
-  const handleDataChange = () => {
-    setDataVersion((v) => v + 1);
-  };
+  }, [paper.key]);
 
   if (config === null) {
     return (
@@ -266,10 +523,10 @@ export default function AiPanel({ paper }: Props) {
   }
 
   return (
-    <SummaryChatTab
+    <InterpretChatTab
+      key={paper.key}
       paper={paper}
       persistedData={persistedData}
-      onDataChange={handleDataChange}
     />
   );
 }

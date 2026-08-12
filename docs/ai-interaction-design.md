@@ -1,8 +1,9 @@
 # AI 论文解读交互设计
 
-> 状态:设计稿(未实现)。本文从 `ref/` 下保存的 6 份 DeepSeek Web Chat 对话记录中提炼用户的真实使用模式,
+> 状态:**P0 与 P1(目标 G1-G8)已按本文实现**(2026-08),P2 未实现。
+> 本文档最初从 `ref/` 下保存的 6 份 DeepSeek Web Chat 对话记录中提炼用户的真实使用模式,
 > 据此设计 Paper Vault 内"AI 论文解读"功能的交互界面与可达成目标,供后续实现参照。
-> 关联代码:`frontend/src/components/AiPanel.tsx`、`backend/paper_vault/ai.py`、`backend/paper_vault/api.py`、`backend/paper_vault/repository.py`。
+> 关联代码:`frontend/src/components/AiPanel.tsx`、`backend/paper_vault/ai.py`、`backend/paper_vault/ai_routes.py`、`backend/paper_vault/api.py`、`backend/paper_vault/repository.py`。
 
 ---
 
@@ -107,6 +108,8 @@ AI 按约束改写 → 用户再迭代,直至满意
 
 ### P0 — 核心闭环(对标 T1/T2/T3/T4,复用现有 AiPanel 与 ai.py)
 
+> 实现状态:✅ 已实现
+
 | # | 目标 | 依据的对话模式 | 现状差距 |
 |---|---|---|---|
 | G1 | 一键"结构化解读":基于全文生成 §2.3 模板的完整解读 | T1 | 现有 `summarize` 只产出 4 段式摘要,无全文上下文,无"邀请追问"结尾 |
@@ -115,6 +118,8 @@ AI 按约束改写 → 用户再迭代,直至满意
 | G4 | 会话自动持久化、可清空、可导出 Markdown/HTML | §2.6 | 持久化已有(ai-data.json),无导出 |
 
 ### P1 — 深挖辅助(对标 T5/T6/T7/T8/T9)
+
+> 实现状态:✅ 已实现
 
 | # | 目标 | 依据的对话模式 | 现状差距 |
 |---|---|---|---|

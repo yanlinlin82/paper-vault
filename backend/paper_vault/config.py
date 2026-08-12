@@ -15,6 +15,8 @@ class DeepSeekConfig:
     api_key: str
     source: str  # "direct" or "command"
     model: str = "deepseek-v4-flash"  # model name, configurable via deepseek.model
+    # Full-text excerpt budget (chars) attached to chat/interpret requests.
+    max_context_chars: int = 8000  # configurable via deepseek.max_context_chars
 
 
 def _default_config_paths() -> list[Path]:
@@ -65,10 +67,17 @@ def load_deepseek_config() -> DeepSeekConfig | None:
 
     model = (ds.get("model") or "").strip() or "deepseek-v4-flash"
 
+    max_context_chars = _parse_max_context_chars(ds.get("max_context_chars"))
+
     # 1. Direct key
     direct_key = (ds.get("api_key") or "").strip()
     if direct_key:
-        return DeepSeekConfig(api_key=direct_key, source="direct", model=model)
+        return DeepSeekConfig(
+            api_key=direct_key,
+            source="direct",
+            model=model,
+            max_context_chars=max_context_chars,
+        )
 
     # 2. Command-based key (e.g. "pass show api/deepseek")
     command = (ds.get("api_key_command") or "").strip()
@@ -87,8 +96,22 @@ def load_deepseek_config() -> DeepSeekConfig | None:
             key = result.stdout.strip()
             if not key:
                 raise RuntimeError("Command produced empty output")
-            return DeepSeekConfig(api_key=key, source=f"command: {command}", model=model)
+            return DeepSeekConfig(
+                api_key=key,
+                source=f"command: {command}",
+                model=model,
+                max_context_chars=max_context_chars,
+            )
         except subprocess.TimeoutExpired as e:
             raise RuntimeError(f"Command timed out: {command}") from e
 
     return None
+
+
+def _parse_max_context_chars(value: object) -> int:
+    """Parse deepseek.max_context_chars, falling back to the default (8000)."""
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return 8000
+    return parsed if parsed > 0 else 8000

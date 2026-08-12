@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock, patch
 
-from paper_vault.ai import batch_translate, check_config, summarize_paper, translate_title_abstract
+from fastapi.testclient import TestClient
+
+from paper_vault.ai import (
+    batch_translate,
+    chat_about_paper,
+    check_config,
+    get_fulltext_for_key,
+    interpret_paper,
+    summarize_paper,
+    translate_title_abstract,
+)
+from paper_vault.api import app
 
 
 class TestCheckConfig:
@@ -163,6 +175,246 @@ class TestBatchTranslate:
         assert len(errors) == 1
         assert errors[0]["key"] == "paper1"
         assert "API failed" in errors[0]["error"]
+
+class TestInterpretPaper:
+    """Structured interpretation + follow-up suggestions."""
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_parses_json_response(self, mock_call) -> None:
+        mock_call.return_value = json.dumps(
+            {
+                "interpretation": "# 解读\n\n## 背景\n...",
+                "suggestions": ["创新点?", "为什么选X?"],
+            }
+        )
+        result = interpret_paper("Title", "Abstract", "Full text")
+        assert result["interpretation"] == "# 解读\n\n## 背景\n..."
+        assert result["suggestions"] == ["创新点?", "为什么选X?"]
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_fallback_on_unparseable_response(self, mock_call) -> None:
+        mock_call.return_value = "plain text answer"
+        result = interpret_paper("Title", "Abstract")
+        assert result["interpretation"] == "plain text answer"
+        assert len(result["suggestions"]) == 4
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_detail_instruction_in_prompt(self, mock_call) -> None:
+        mock_call.return_value = json.dumps({"interpretation": "x", "suggestions": []})
+        interpret_paper("T", "A", detail="brief")
+        system = mock_call.call_args.args[0][0]["content"]
+        assert "concise" in system
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_filters_non_string_suggestions(self, mock_call) -> None:
+        mock_call.return_value = json.dumps(
+            {"interpretation": "ok", "suggestions": ["a", 42, None, "", "b"]}
+        )
+        result = interpret_paper("T", "A")
+        assert result["suggestions"] == ["a", "b"]
+
+
+class TestChatAboutPaper:
+    """Intent-aware chat with full-text context and quote verification."""
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_returns_answer_dict(self, mock_call) -> None:
+        mock_call.return_value = "好的"
+        result = chat_about_paper("Title", "Abstract", [], "问题")
+        assert result == {"answer": "好的", "warning": None}
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_paper_content_included(self, mock_call) -> None:
+        mock_call.return_value = "x"
+        chat_about_paper("Title", "Abstract", [], "q", content="FULLTEXT")
+        messages = mock_call.call_args.args[0]
+        joined = "\n".join(m["content"] for m in messages)
+        assert "FULLTEXT" in joined
+        assert "Abstract" in joined
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_rewrite_mode_injects_style_and_constraints(self, mock_call) -> None:
+        mock_call.return_value = "rewritten"
+        chat_about_paper(
+            "T",
+            "A",
+            [],
+            "写一段评论",
+            mode="rewrite",
+            style_examples=("样例1", "样例2"),
+            constraints="缩减到 1/3",
+        )
+        joined = "\n".join(m["content"] for m in mock_call.call_args.args[0])
+        assert "样例1" in joined
+        assert "样例2" in joined
+        assert "缩减到 1/3" in joined
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_strict_suffix_applied(self, mock_call) -> None:
+        mock_call.return_value = "x"
+        chat_about_paper("T", "A", [], "q", strict=True)
+        system = mock_call.call_args.args[0][0]["content"]
+        assert "Only answer based on the provided paper content" in system
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_history_capped(self, mock_call) -> None:
+        mock_call.return_value = "x"
+        history = [
+            {"role": "user" if i % 2 == 0 else "assistant", "content": str(i)}
+            for i in range(40)
+        ]
+        chat_about_paper("T", "A", history, "q")
+        messages = mock_call.call_args.args[0]
+        # 3 fixed (system/paper/ack) + capped history (<=12) + question
+        assert len(messages) <= 3 + 12 + 1
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_verify_mode_flags_missing_quote(self, mock_call) -> None:
+        mock_call.return_value = '模型声称"这段原文内容完全不存在于正文之中"'
+        result = chat_about_paper(
+            "T", "A", [], "q", mode="verify", content="真实的原文内容在这里"
+        )
+        assert result["warning"] is not None
+        assert "这段原文内容完全不存在于正文之中" in result["warning"]
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_verify_mode_accepts_real_quote(self, mock_call) -> None:
+        mock_call.return_value = '答案是"真实的原文内容在这里"。'
+        result = chat_about_paper(
+            "T", "A", [], "q", mode="verify", content="真实的原文内容在这里"
+        )
+        assert result["warning"] is None
+
+
+class TestGetFulltextForKey:
+    """PDF full-text extraction with per-file cache."""
+
+    def test_no_pdf_returns_empty(self) -> None:
+        repo = MagicMock()
+        repo.files_dir.return_value = MagicMock()
+        with patch("paper_vault.ai.find_pdf_file", return_value=None):
+            assert get_fulltext_for_key(repo, "k1") == ""
+
+    def test_extracts_and_caches(self, tmp_path) -> None:
+        pdf = tmp_path / "paper.pdf"
+        pdf.write_bytes(b"dummy")
+        repo = MagicMock()
+        with (
+            patch("paper_vault.ai.find_pdf_file", return_value=pdf),
+            patch(
+                "paper_vault.ai.extract_text_from_pdf", return_value="TEXT"
+            ) as mock_extract,
+        ):
+            assert get_fulltext_for_key(repo, "k1") == "TEXT"
+            assert get_fulltext_for_key(repo, "k1") == "TEXT"
+        mock_extract.assert_called_once()
+
+    def test_invalid_key_returns_empty(self) -> None:
+        repo = MagicMock()
+        repo.files_dir.side_effect = ValueError("bad key")
+        assert get_fulltext_for_key(repo, "bad/key") == ""
+
+
+class TestAiEndpoints:
+    """New AI endpoints wired into the FastAPI app."""
+
+    def test_interpret_endpoint(self) -> None:
+        repo = MagicMock()
+        with (
+            patch("paper_vault.api.get_repo", return_value=repo),
+            patch(
+                "paper_vault.ai_routes.get_fulltext_for_key", return_value="FULL"
+            ),
+            patch(
+                "paper_vault.ai_routes.interpret_paper",
+                return_value={"interpretation": "I", "suggestions": ["S1"]},
+            ) as mock_interpret,
+        ):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/ai/interpret",
+                json={"key": "k1", "title": "T", "abstract": "A"},
+            )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["interpretation"] == "I"
+        assert data["suggestions"] == ["S1"]
+        mock_interpret.assert_called_once()
+        saved = repo.save_ai_data.call_args.args[1]["interpret"]
+        assert saved["interpretation"] == "I"
+
+    def test_chat_endpoint_forwards_mode_and_content(self) -> None:
+        repo = MagicMock()
+        with (
+            patch("paper_vault.api.get_repo", return_value=repo),
+            patch("paper_vault.api.get_fulltext_for_key", return_value="FULL"),
+            patch(
+                "paper_vault.api.chat_about_paper",
+                return_value={"answer": "A", "warning": None},
+            ) as mock_chat,
+        ):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/ai/chat",
+                json={
+                    "key": "k1",
+                    "title": "T",
+                    "question": "q",
+                    "mode": "rewrite",
+                    "strict": True,
+                    "style_examples": ["ex"],
+                    "constraints": "短一点",
+                },
+            )
+        assert resp.status_code == 200
+        assert resp.json() == {"answer": "A", "warning": None}
+        assert mock_chat.call_args.kwargs["mode"] == "rewrite"
+        assert mock_chat.call_args.kwargs["strict"] is True
+        assert mock_chat.call_args.kwargs["content"] == "FULL"
+        assert mock_chat.call_args.kwargs["style_examples"] == ("ex",)
+        assert mock_chat.call_args.kwargs["constraints"] == "短一点"
+
+    def test_chat_endpoint_backward_compatible(self) -> None:
+        """Requests without the new fields still work."""
+        repo = MagicMock()
+        with (
+            patch("paper_vault.api.get_repo", return_value=repo),
+            patch("paper_vault.api.get_fulltext_for_key", return_value=""),
+            patch(
+                "paper_vault.api.chat_about_paper",
+                return_value={"answer": "A", "warning": None},
+            ) as mock_chat,
+        ):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/ai/chat", json={"key": "k1", "title": "T", "question": "q"}
+            )
+        assert resp.status_code == 200
+        assert mock_chat.call_args.kwargs["mode"] == "free"
+        assert mock_chat.call_args.kwargs["strict"] is False
+
+    def test_chat_save_endpoint(self) -> None:
+        repo = MagicMock()
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/ai/chat/save",
+                json={
+                    "key": "k1",
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "strict": True,
+                },
+            )
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ok"}
+        saved = repo.save_ai_data.call_args.args[1]["chat"]
+        assert saved["messages"] == [{"role": "user", "content": "hi"}]
+        assert saved["strict"] is True
+        assert "updated_at" in saved
+
+
+class TestBatchTranslateMixedKeys:
+    """Batch translation over multiple keys (skipped / translated / errored)."""
 
     def test_mixed_keys(self) -> None:
         """Process multiple keys: some skipped, some translated, some errored."""
