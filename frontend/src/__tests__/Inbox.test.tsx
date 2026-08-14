@@ -11,7 +11,6 @@ vi.mock("../api", () => ({
   fetchConfig: vi.fn(),
   fetchInboxRules: vi.fn(),
   fetchInboxEntries: vi.fn(),
-  inboxLoadProgress: vi.fn(),
   addInboxEntryToLibrary: vi.fn(),
   fetchInboxEntryLabels: vi.fn(),
   markInboxEntryRead: vi.fn(),
@@ -24,7 +23,6 @@ import {
   fetchConfig,
   fetchInboxRules,
   fetchInboxEntries,
-  inboxLoadProgress,
   markInboxEntryRead,
   restoreInboxEntry,
   addInboxEntryToLibrary,
@@ -74,7 +72,6 @@ function applyDefaultMocks() {
     canOpenFolder: false,
   });
   vi.mocked(fetchInboxRules).mockResolvedValue({ items: [] });
-  vi.mocked(inboxLoadProgress).mockResolvedValue({ loaded: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +145,76 @@ describe("Inbox", () => {
 
     // The loading text should be visible immediately
     expect(screen.getByText("Loading inbox data...")).toBeInTheDocument();
+  });
+
+  // -----------------------------------------------------------------------
+  // 3. Shows an error state with Retry after the initial load fails
+  // -----------------------------------------------------------------------
+  it("shows error + Retry instead of an empty list when loading fails", async () => {
+    vi.mocked(fetchInboxEntries).mockRejectedValue(new Error("HTTP 500"));
+
+    renderInbox();
+
+    // The error panel appears right after the first failed attempt (auto
+    // retries with backoff keep running in the background, so the panel is
+    // visible between attempts).
+    await waitFor(
+      () => {
+        expect(screen.getByText("Failed to load inbox data")).toBeInTheDocument();
+      },
+      { timeout: 2000 },
+    );
+    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    // A failed load must not be presented as an empty inbox
+    expect(screen.queryByText("No papers in inbox")).not.toBeInTheDocument();
+  });
+
+  // -----------------------------------------------------------------------
+  // 3b. Auto-retry recovers from a transient initial failure
+  // -----------------------------------------------------------------------
+  it("auto-recovers from a transient initial failure", async () => {
+    vi.mocked(fetchInboxEntries)
+      .mockRejectedValueOnce(new Error("HTTP 500"))
+      .mockResolvedValue({
+        items: [makeEntry({ id: 1, title: "Recovered" })],
+        total: 1,
+        all_total: 1,
+        unread_total: 1,
+        read_total: 0,
+        limit: 10,
+        offset: 0,
+      });
+
+    renderInbox();
+
+    // First attempt fails; the 500ms backoff retry succeeds.
+    expect(
+      await screen.findByText("Recovered", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  // -----------------------------------------------------------------------
+  // 3c. Retry button triggers a new fetch attempt
+  // -----------------------------------------------------------------------
+  it("Retry button triggers a new fetch attempt", async () => {
+    vi.mocked(fetchInboxEntries).mockRejectedValue(new Error("HTTP 500"));
+
+    renderInbox();
+
+    const retryButton = await screen.findByRole(
+      "button",
+      { name: /retry/i },
+      { timeout: 2000 },
+    );
+
+    const callsBefore = vi.mocked(fetchInboxEntries).mock.calls.length;
+    await user.click(retryButton);
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchInboxEntries).mock.calls.length).toBeGreaterThan(
+        callsBefore,
+      );
+    });
   });
 
   // -----------------------------------------------------------------------
