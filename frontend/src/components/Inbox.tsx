@@ -13,7 +13,6 @@ import {
   fetchInboxEntries,
   fetchInboxNote,
   fetchInboxRules,
-  inboxLoadProgress,
   markInboxEntryRead,
   restoreInboxEntry,
   saveInboxNote,
@@ -105,6 +104,17 @@ export default function Inbox({
 
   const [loading, setLoading] = useState(true);
 
+  // Load failure message; set when the entries fetch fails and cleared on
+  // success. When set, an error panel with a Retry button replaces the list,
+  // so a failed load is never mistaken for an empty inbox.
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Transient failures at startup (backend still warming up, dev worker
+  // restart) can kill the one-shot initial fetch. Mirror the library's
+  // goToPage retry: retry the first load a few times with backoff before
+  // surfacing the error panel.
+  const initialLoadRetriesRef = useRef(0);
+
   // Selected entries and hovered for mark-read
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [hoveredId, setHoveredId] = useState<number | null>(null);
@@ -137,9 +147,6 @@ export default function Inbox({
   // Search
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
-
-  // Backend inbox store loaded flag (polled until true)
-  const [storeLoaded, setStoreLoaded] = useState(false);
 
   // Pagination
   const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
@@ -374,6 +381,8 @@ export default function Inbox({
         // A newer load superseded this one — discard the stale result.
         if (seq !== loadSeqRef.current) return;
 
+        setLoadError(null);
+        initialLoadRetriesRef.current = 0;
         setEntries(data.items);
         setTotal(data.total);
         setAllTotal(data.all_total);
@@ -417,9 +426,19 @@ export default function Inbox({
           // Plain refresh / filter change: clear focus so no entry is auto-selected
           setFocusedId(null);
         }
-      } catch {
+      } catch (err) {
         if (seq !== loadSeqRef.current) return;
-        setEntries([]);
+        // Keep the last known good list instead of clearing it into a
+        // misleading empty state. For the very first load, retry with backoff
+        // a few times (transient backend startup) before showing the error.
+        if (entries.length === 0 && initialLoadRetriesRef.current < 3) {
+          initialLoadRetriesRef.current += 1;
+          setTimeout(
+            () => setRefreshTick((t) => t + 1),
+            500 * initialLoadRetriesRef.current,
+          );
+        }
+        setLoadError(err instanceof Error ? err.message : String(err));
       } finally {
         if (seq === loadSeqRef.current) setLoading(false);
       }
@@ -933,34 +952,6 @@ export default function Inbox({
   useEffect(() => {
     loadRules();
   }, [loadRules]);
-
-  // Poll for inbox store load progress (backend may be warming up large JSON)
-  useEffect(() => {
-    let mounted = true;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
-
-    const poll = async () => {
-      try {
-        const p = await inboxLoadProgress();
-        if (!mounted) return;
-        setStoreLoaded(p.loaded);
-        if (p.loaded && pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
-      } catch {
-        // server not ready yet
-      }
-    };
-
-    poll();
-    pollTimer = setInterval(poll, 500);
-
-    return () => {
-      mounted = false;
-      if (pollTimer) clearInterval(pollTimer);
-    };
-  }, []);
 
   const handleToggleDetail = useCallback(() => {
     if (detailVisible) {
@@ -1978,8 +1969,8 @@ export default function Inbox({
         onToggleDetail={handleToggleDetail}
         list={
           <>
-            {/* Loading state: spinner while backend warms up or entries are fetched */}
-            {(loading || !storeLoaded) && (
+            {/* Loading state: spinner while entries are fetched */}
+            {loading && (
               <div className="inbox-loading-container">
                 <div className="inbox-loading-animation">
                   <div className="inbox-loading-spinner">
@@ -1992,8 +1983,27 @@ export default function Inbox({
               </div>
             )}
 
+            {/* Load failure: show error + Retry instead of a misleading empty list */}
+            {!loading && loadError && (
+              <div className="inbox-error-container">
+                <div className="inbox-error-title">
+                  Failed to load inbox data
+                </div>
+                <div className="inbox-error-detail">{loadError}</div>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    initialLoadRetriesRef.current = 0;
+                    setRefreshTick((t) => t + 1);
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             {/* Entries list */}
-            {!loading && (
+            {!loading && !loadError && (
               <div className="inbox-entries-list" ref={entriesListRef}>
                 {entries.length === 0 ? (
                   <div
