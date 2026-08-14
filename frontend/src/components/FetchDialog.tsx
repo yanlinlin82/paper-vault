@@ -6,6 +6,7 @@ import {
   inboxFetchCancel,
   inboxFetchCleanup,
   setPubmedDataDir,
+  setInboxMaxAge,
 } from "../api";
 import "./FetchDialog.css";
 
@@ -13,6 +14,8 @@ interface Props {
   rules: InboxRule[];
   pubmedDataDir: string;
   canOpenFolder: boolean;
+  initialMaxAgeYears?: number;
+  onMaxAgeYearsChange?: (years: number) => void;
   onClose: () => void;
   onDone: () => void;
 }
@@ -45,12 +48,17 @@ export default function FetchDialog({
   rules,
   pubmedDataDir,
   canOpenFolder,
+  initialMaxAgeYears = 3,
+  onMaxAgeYearsChange,
   onClose,
   onDone,
 }: Props) {
   // Config
   const [dataDir, setDataDir] = useState(pubmedDataDir);
   const [dataDirError, setDataDirError] = useState<string | null>(null);
+
+  // Max paper age (years) gate: papers older than this are not recommended
+  const [maxAgeYears, setMaxAgeYears] = useState(initialMaxAgeYears);
 
   // Date mode & range
   const [dateMode, setDateMode] = useState<DateMode>("last");
@@ -85,6 +93,9 @@ export default function FetchDialog({
   const [totalArticles, setTotalArticles] = useState(0);
   const [matched, setMatched] = useState(0);
   const [skippedFiles, setSkippedFiles] = useState(0);
+  const [skippedInLibrary, setSkippedInLibrary] = useState(0);
+  const [skippedExcluded, setSkippedExcluded] = useState(0);
+  const [skippedOld, setSkippedOld] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const logsEndRef = useRef<HTMLDivElement>(null);
@@ -132,6 +143,9 @@ export default function FetchDialog({
         setTotalArticles(progress.total_articles);
         setMatched(progress.matched);
         setSkippedFiles(progress.skipped_files);
+        setSkippedInLibrary(progress.skipped_in_library ?? 0);
+        setSkippedExcluded(progress.skipped_excluded ?? 0);
+        setSkippedOld(progress.skipped_old ?? 0);
 
         if (progress.status === "done") {
           stopPolling();
@@ -190,11 +204,22 @@ export default function FetchDialog({
     setTotalArticles(0);
     setMatched(0);
     setSkippedFiles(0);
+    setSkippedInLibrary(0);
+    setSkippedExcluded(0);
+    setSkippedOld(0);
     setErrorMsg(null);
 
     // Persist the directory to config so the backend can find it
     try {
       await setPubmedDataDir(dataDir.trim());
+    } catch {
+      // non-fatal
+    }
+
+    // Persist the max paper age gate to config
+    try {
+      await setInboxMaxAge(maxAgeYears);
+      onMaxAgeYearsChange?.(maxAgeYears);
     } catch {
       // non-fatal
     }
@@ -542,6 +567,32 @@ export default function FetchDialog({
               )}
             </div>
 
+            {/* Max paper age gate */}
+            <div className="fetch-form-group">
+              <label className="fetch-form-label">
+                Max Paper Age
+                <span className="fetch-form-label-hint">
+                  Papers older than this many years are not added to the inbox
+                  (0 = no limit). Papers already recommended or in the library
+                  are always skipped regardless.
+                </span>
+              </label>
+              <div className="fetch-last-custom-row">
+                <input
+                  type="number"
+                  className="form-input fetch-last-custom-input"
+                  min={0}
+                  value={maxAgeYears}
+                  onChange={(e) => {
+                    const n = parseInt(e.target.value, 10);
+                    if (!isNaN(n) && n >= 0) setMaxAgeYears(n);
+                    else if (e.target.value === "") setMaxAgeYears(0);
+                  }}
+                />
+                <span className="fetch-last-custom-suffix">years</span>
+              </div>
+            </div>
+
             {/* Rules Selection */}
             <div className="fetch-form-group">
               <label className="fetch-form-label">
@@ -639,6 +690,15 @@ export default function FetchDialog({
                 {matched > 0 && <span>Matched: {matched}</span>}
                 {skippedFiles > 0 && (
                   <span>Skipped (already scanned): {skippedFiles}</span>
+                )}
+                {skippedInLibrary > 0 && (
+                  <span>Skipped (already in library): {skippedInLibrary}</span>
+                )}
+                {skippedExcluded > 0 && (
+                  <span>Skipped (previously trashed): {skippedExcluded}</span>
+                )}
+                {skippedOld > 0 && (
+                  <span>Skipped (older than max age): {skippedOld}</span>
                 )}
               </div>
             </div>

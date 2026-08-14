@@ -5,5 +5,8 @@
     "model": "deepseek-v4-flash",
     "max_context_chars": 8000
   },
-  "pubmed_data_dir": "/path/to/pubmed/data"
+  "pubmed_data_dir": "/path/to/pubmed/data",
+  "inbox": {
+    "max_age_years": 3
+  }
 }

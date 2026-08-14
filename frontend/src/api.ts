@@ -550,6 +550,7 @@ export interface AppConfig {
   canOpenFolder: boolean;
   version: string;
   pubmedDataDir: string;
+  inboxMaxAgeYears: number;
 }
 
 let _configCache: AppConfig | null = null;
@@ -1042,6 +1043,9 @@ export interface InboxFetchProgress {
   total_articles: number;
   matched: number;
   skipped_files: number;
+  skipped_in_library: number;
+  skipped_excluded: number;
+  skipped_old: number;
   started_at?: number;
   error?: string;
 }
@@ -1085,6 +1089,18 @@ export async function setPubmedDataDir(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pubmed_data_dir: dir }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function setInboxMaxAge(
+  years: number,
+): Promise<{ success: boolean; max_age_years: number }> {
+  const res = await fetch(`${BASE}/config/inbox-max-age`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ max_age_years: years }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();

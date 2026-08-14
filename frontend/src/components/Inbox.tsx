@@ -282,6 +282,7 @@ export default function Inbox({
   const [showFetchDialog, setShowFetchDialog] = useState(false);
   const [pubmedDataDir, setPubmedDataDirState] = useState("");
   const [canOpenFolder, setCanOpenFolder] = useState(false);
+  const [inboxMaxAgeYears, setInboxMaxAgeYearsState] = useState(3);
 
   // Load config
   useEffect(() => {
@@ -289,6 +290,7 @@ export default function Inbox({
       .then((cfg) => {
         setPubmedDataDirState(cfg.pubmedDataDir || "");
         setCanOpenFolder(cfg.canOpenFolder);
+        setInboxMaxAgeYearsState(cfg.inboxMaxAgeYears ?? 3);
       })
       .catch(() => {});
   }, []);
@@ -2617,6 +2619,8 @@ export default function Inbox({
           rules={rules}
           pubmedDataDir={pubmedDataDir}
           canOpenFolder={canOpenFolder}
+          initialMaxAgeYears={inboxMaxAgeYears}
+          onMaxAgeYearsChange={setInboxMaxAgeYearsState}
           onClose={() => setShowFetchDialog(false)}
           onDone={() => handleFetchDialogDone()}
         />

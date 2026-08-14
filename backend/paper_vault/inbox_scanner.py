@@ -11,15 +11,52 @@ Architecture
   skipped (already processed).
 - Matches each article against all active inbox rules and creates/updates
   inbox_entries in the SQLite index.
+
+Deduplication layers (docs/architecture.md):
+1. Same PMID already in ``entries`` -> entry is updated in place, never
+   duplicated (state like read/archived/added_to_library is preserved).
+2. Paper already in the library (matched by PMID or normalized DOI) -> the
+   new entry is skipped entirely (counted as ``skipped_in_library``).
+3. Paper was ever trashed (matched by PMID or normalized DOI, from the
+   ``excluded_ids`` blacklist plus the current trash directory) -> skipped
+   (counted as ``skipped_excluded``).
+4. Paper older than ``max_age_years`` (pub_year gate, 0 = disabled) ->
+   skipped (counted as ``skipped_old``).
+5. A rule only applies to files downloaded after the rule was created or
+   last modified (``rule_cutoffs``), unless force_rescan is set. This keeps
+   newly added or edited rules from re-matching the whole PubMed history
+   and flooding the inbox with old papers.
 """
 
 from __future__ import annotations
 
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import lxml.etree as etree  # type: ignore[import-untyped]
+
+
+def _rule_active_for_file(rule_cutoff: str | None, file_mtime: datetime) -> bool:
+    """Whether a rule is allowed to match articles in a file with the given mtime.
+
+    A rule with a non-empty cutoff (its created_at/updated_at) only applies
+    to files downloaded after that moment. This prevents a newly created or
+    edited rule from re-matching the entire PubMed history on the next fetch
+    and flooding the inbox with old papers. An empty cutoff means the rule
+    applies to all files (pre-existing rules).
+    """
+    if not rule_cutoff:
+        return True
+    try:
+        cutoff = datetime.fromisoformat(rule_cutoff)
+    except ValueError:
+        return True
+    if cutoff.tzinfo is not None:
+        # Compare in local time to match naive file mtimes
+        cutoff = cutoff.astimezone().replace(tzinfo=None)
+    # 1-day buffer: files from the same day the rule was created still count
+    return file_mtime >= cutoff - timedelta(days=1)
 
 
 def get_file_modification_time(file_path: str) -> str:
@@ -334,8 +371,33 @@ class PaperInfo:
 class InboxScanner:
     """Scan PubMed XML files and match articles against inbox rules."""
 
-    def __init__(self, store) -> None:
+    def __init__(
+        self,
+        store,
+        library_pmids: dict[str, str] | None = None,
+        library_dois: dict[str, str] | None = None,
+        excluded_pmids: set[str] | None = None,
+        excluded_dois: set[str] | None = None,
+        max_age_years: int = 0,
+    ) -> None:
+        """
+        Args:
+            store: InboxStore instance
+            library_pmids: map pmid -> library key, used to skip papers already
+                in the library (dedup layer 2)
+            library_dois: map normalized doi -> library key, same purpose
+            excluded_pmids: set of pmids that must never be recommended
+                (papers that were ever trashed; dedup layer 3)
+            excluded_dois: set of normalized dois with the same purpose
+            max_age_years: skip papers whose pub_year is older than the
+                current year minus this threshold; 0 disables the gate
+        """
         self.store = store
+        self.library_pmids = library_pmids or {}
+        self.library_dois = library_dois or {}
+        self.excluded_pmids = excluded_pmids or set()
+        self.excluded_dois = excluded_dois or set()
+        self.max_age_years = max_age_years or 0
         self.pmids_to_remove: set[int] = set()
         self._cancelled = False
 
@@ -444,12 +506,13 @@ class InboxScanner:
         force_rescan: bool = False,
         log_callback: callable | None = None,
         rule_hashes: dict[int, str] | None = None,
+        rule_cutoffs: dict[int, str] | None = None,
     ) -> dict:
         """Load and scan a single PubMed XML file.
 
         Only rules that need processing (new or changed) trigger a scan,
-        but once the file is parsed, ALL current rules are checked.
-        This avoids re-parsing the XML for each rule.
+        but once the file is parsed, ALL rules active for this file are
+        checked. This avoids re-parsing the XML for each rule.
 
         Args:
             pubmed_dir: Root directory containing baseline/ and updatefiles/
@@ -459,9 +522,16 @@ class InboxScanner:
             log_callback: Optional callable(msg: str) for progress logging
             rule_hashes: dict mapping rule_id -> current_content_hash for all rules.
                          Rules whose stored hash differs need re-processing.
+            rule_cutoffs: dict mapping rule_id -> created/updated timestamp.
+                         Rules whose cutoff is newer than the file's mtime are
+                         not applied (unless force_rescan). Prevents new rules
+                         from re-matching the entire PubMed history.
 
         Returns:
             dict with counts: total, matched, skipped (already scanned),
+            skipped_in_library (matched but already in the library),
+            skipped_excluded (matched but trashed before),
+            skipped_old (matched but older than the max age gate),
             cancelled (was cancelled mid-way)
         """
         pubmed_root = normalize_pubmed_root(pubmed_dir)
@@ -471,7 +541,28 @@ class InboxScanner:
         ]
         xml_gz_path = next((p for p in candidates if os.path.exists(p)), None)
         if xml_gz_path is None:
-            return {"total": 0, "matched": 0, "skipped": True, "cancelled": False}
+            return {
+                "total": 0,
+                "matched": 0,
+                "skipped": True,
+                "skipped_in_library": 0,
+                "skipped_excluded": 0,
+                "skipped_old": 0,
+                "cancelled": False,
+            }
+
+        # A rule only applies to files downloaded after the rule was created
+        # or last modified, unless the user explicitly force-rescans. This
+        # keeps newly added rules from flooding the inbox with the whole
+        # PubMed history (see docs/architecture.md inbox dedup section).
+        file_mtime = datetime.fromtimestamp(os.path.getmtime(xml_gz_path))
+        if force_rescan:
+            active_rules = rules
+        else:
+            rule_cutoffs = rule_cutoffs or {}
+            active_rules = [
+                r for r in rules if _rule_active_for_file(rule_cutoffs.get(r["id"]), file_mtime)
+            ]
 
         # Determine which rules need processing for this source.
         # A rule needs processing if:
@@ -480,11 +571,11 @@ class InboxScanner:
         #   - its content hash changed (type or value modified)
         rule_hashes = rule_hashes or {}
         if force_rescan:
-            pending_rule_ids = {r["id"] for r in rules}
+            pending_rule_ids = {r["id"] for r in active_rules}
         else:
-            existing_scans = self.store.get_rule_file_scans(source, [r["id"] for r in rules])
+            existing_scans = self.store.get_rule_file_scans(source, [r["id"] for r in active_rules])
             pending_rule_ids = set()
-            for r in rules:
+            for r in active_rules:
                 rid = r["id"]
                 current_hash = rule_hashes.get(rid, "")
                 stored_hash = existing_scans.get(rid, "")
@@ -492,14 +583,22 @@ class InboxScanner:
                     pending_rule_ids.add(rid)
 
         if not pending_rule_ids:
-            return {"total": 0, "matched": 0, "skipped": True, "cancelled": False}
+            return {
+                "total": 0,
+                "matched": 0,
+                "skipped": True,
+                "skipped_in_library": 0,
+                "skipped_excluded": 0,
+                "skipped_old": 0,
+                "cancelled": False,
+            }
 
         def log(msg: str) -> None:
             if log_callback:
                 log_callback(msg)
 
         changed_count = len(pending_rule_ids)
-        rule_count = len(rules)
+        rule_count = len(active_rules)
         if changed_count < rule_count:
             log(f"Processing {source} ({changed_count}/{rule_count} rules need update)")
         else:
@@ -519,7 +618,11 @@ class InboxScanner:
         log(f"  {total_articles} articles, {len(self.pmids_to_remove)} removed PMIDs")
 
         matched_count = 0
+        skipped_in_library = 0
+        skipped_excluded = 0
+        skipped_old = 0
         cancelled = False
+        min_pub_year = datetime.now().year - self.max_age_years if self.max_age_years > 0 else 0
         for index, article_node in enumerate(
             root.xpath("/PubmedArticleSet/PubmedArticle"), start=1
         ):
@@ -541,9 +644,9 @@ class InboxScanner:
             ):
                 continue
 
-            # Check against all rules
+            # Check against all rules active for this file
             matched_rule_ids: list[int] = []
-            for rule in rules:
+            for rule in active_rules:
                 if self.match_rule(paper_info, rule["type"], rule["value"]):
                     matched_rule_ids.append(rule["id"])
 
@@ -552,6 +655,24 @@ class InboxScanner:
 
             matched_count += 1
             current_source = source
+
+            # Dedup layer 2/3/4: only when the paper has no inbox entry yet
+            # (otherwise upsert just refreshes the existing entry in place).
+            # Matches by PMID, then by normalized DOI.
+            pmid = paper_info.pmid or ""
+            doi = (paper_info.doi or "").lower().strip().rstrip(".")
+            existing_entry = self.store.get_entry_by_pmid(pmid) if pmid else None
+            if existing_entry is None:
+                if (pmid and pmid in self.library_pmids) or (doi and doi in self.library_dois):
+                    skipped_in_library += 1
+                    continue
+                if (pmid and pmid in self.excluded_pmids) or (doi and doi in self.excluded_dois):
+                    skipped_excluded += 1
+                    continue
+                pub_year = paper_info.pub_year or 0
+                if min_pub_year and 0 < pub_year < min_pub_year:
+                    skipped_old += 1
+                    continue
 
             entry = {
                 "pmid": paper_info.pmid or "",
@@ -575,6 +696,12 @@ class InboxScanner:
             recorded_hashes = [(rid, rule_hashes.get(rid, "")) for rid in pending_rule_ids]
             self.store.record_rule_file_scans(source, recorded_hashes)
             log(f"  -> {matched_count} matched articles")
+            if skipped_in_library:
+                log(f"  -> {skipped_in_library} skipped (already in library)")
+            if skipped_excluded:
+                log(f"  -> {skipped_excluded} skipped (previously trashed)")
+            if skipped_old:
+                log(f"  -> {skipped_old} skipped (older than max age)")
         else:
             log(
                 f"  -> CANCELLED, scanned {index} / {total_articles} articles, "
@@ -585,6 +712,9 @@ class InboxScanner:
             "total": total_articles,
             "matched": matched_count,
             "skipped": False,
+            "skipped_in_library": skipped_in_library,
+            "skipped_excluded": skipped_excluded,
+            "skipped_old": skipped_old,
             "cancelled": cancelled,
         }
 
@@ -600,6 +730,7 @@ class InboxScanner:
         force_rescan: bool = False,
         log_callback: callable | None = None,
         rule_hashes: dict[int, str] | None = None,
+        rule_cutoffs: dict[int, str] | None = None,
     ) -> dict:
         """Scan all available PubMed XML files.
 
@@ -614,6 +745,8 @@ class InboxScanner:
             force_rescan: If True, re-scan even if already recorded
             log_callback: Optional callable(msg: str) for progress logging
             rule_hashes: dict mapping rule_id -> content hash (type+value only)
+            rule_cutoffs: dict mapping rule_id -> created/updated timestamp; rules
+                newer than a file are not applied to it (unless force_rescan)
 
         Returns:
             dict with aggregate counts
@@ -628,7 +761,15 @@ class InboxScanner:
 
         log(f"Found {len(sources)} source file(s)")
 
-        totals = {"total": 0, "matched": 0, "skipped_files": 0, "cancelled": False}
+        totals = {
+            "total": 0,
+            "matched": 0,
+            "skipped_files": 0,
+            "skipped_in_library": 0,
+            "skipped_excluded": 0,
+            "skipped_old": 0,
+            "cancelled": False,
+        }
 
         for idx, src in enumerate(sources, 1):
             if self._cancelled:
@@ -644,9 +785,13 @@ class InboxScanner:
                 force_rescan=force_rescan,
                 log_callback=log_callback,
                 rule_hashes=rule_hashes,
+                rule_cutoffs=rule_cutoffs,
             )
             totals["total"] += result["total"]
             totals["matched"] += result["matched"]
+            totals["skipped_in_library"] += result["skipped_in_library"]
+            totals["skipped_excluded"] += result["skipped_excluded"]
+            totals["skipped_old"] += result["skipped_old"]
             if result["skipped"]:
                 totals["skipped_files"] += 1
             if result["cancelled"]:
@@ -656,8 +801,17 @@ class InboxScanner:
         if totals["cancelled"]:
             log(
                 f"\n=== Cancelled: {totals['total']} articles scanned, "
-                f"{totals['matched']} matched ==="
+                f"{totals['matched']} matched, "
+                f"{totals['skipped_in_library']} skipped (already in library), "
+                f"{totals['skipped_excluded']} skipped (previously trashed), "
+                f"{totals['skipped_old']} skipped (older than max age) ==="
             )
         else:
-            log(f"\n=== Done: {totals['total']} articles scanned, {totals['matched']} matched ===")
+            log(
+                f"\n=== Done: {totals['total']} articles scanned, "
+                f"{totals['matched']} matched, "
+                f"{totals['skipped_in_library']} skipped (already in library), "
+                f"{totals['skipped_excluded']} skipped (previously trashed), "
+                f"{totals['skipped_old']} skipped (older than max age) ==="
+            )
         return totals

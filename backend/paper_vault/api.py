@@ -1139,9 +1139,21 @@ def touch_paper(key: str):
 @app.post("/api/papers/{key}/trash")
 def trash_paper(key: str):
     repo = get_repo()
+    rec = repo.load(key)
     trash_key = repo.trash_paper(key)
     if trash_key is None:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
+    # Permanently exclude the paper from inbox recommendations: a trashed
+    # paper is never recommended again, even if later restored.
+    if rec is not None:
+        try:
+            get_inbox_store().add_excluded_ids(
+                pmid=(rec.fields.get("pmid") or "").strip(),
+                doi=(rec.fields.get("doi") or "").strip(),
+                key=key,
+            )
+        except Exception:
+            logging.exception("Failed to record excluded ids for trashed paper %s", key)
     return {"status": "ok", "key": trash_key}
 
 
@@ -1258,11 +1270,19 @@ def save_notes(key: str, data: dict):
 @app.get("/api/config")
 def get_config():
     pubmed_dir = ""
+    max_age_years = 3
     config_path = find_config_file()
     if config_path and config_path.exists():
         try:
             raw = json.loads(config_path.read_text(encoding="utf-8"))
             pubmed_dir = (raw.get("pubmed_data_dir") or "").strip()
+            inbox_cfg = raw.get("inbox") or {}
+            try:
+                max_age_years = int(inbox_cfg.get("max_age_years", 3))
+            except (TypeError, ValueError):
+                max_age_years = 3
+            if max_age_years < 0:
+                max_age_years = 0
         except (json.JSONDecodeError, OSError):
             pass
     return {
@@ -1271,6 +1291,7 @@ def get_config():
         "canOpenFolder": bool(LOCAL_DATA_DIR),
         "version": __version__,
         "pubmedDataDir": pubmed_dir,
+        "inboxMaxAgeYears": max_age_years,
     }
 
 
@@ -1289,6 +1310,30 @@ def set_pubmed_data_dir(data: dict):
     raw["pubmed_data_dir"] = new_dir
     config_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"success": True, "pubmed_data_dir": new_dir}
+
+
+@app.post("/api/config/inbox-max-age")
+def set_inbox_max_age(data: dict):
+    """Set inbox.max_age_years in config.json (0 = no age limit)."""
+    config_path = find_config_file()
+    if config_path is None:
+        return JSONResponse({"error": "Config file not found"}, status_code=400)
+    try:
+        raw = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        raw = {}
+
+    try:
+        years = max(0, int(data.get("max_age_years", 3)))
+    except (TypeError, ValueError):
+        return JSONResponse(
+            {"error": "max_age_years must be a non-negative integer"}, status_code=400
+        )
+    inbox_cfg = dict(raw.get("inbox") or {})
+    inbox_cfg["max_age_years"] = years
+    raw["inbox"] = inbox_cfg
+    config_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"success": True, "max_age_years": years}
 
 
 # ── AI ─────────────────────────────────────────────────────────
@@ -1893,6 +1938,12 @@ def inbox_fetch(data: FetchInboxRequest):
     if not os.path.isdir(pubmed_dir):
         return JSONResponse({"error": f"Directory not found: {pubmed_dir}"}, status_code=400)
 
+    # Max paper age gate (config.json inbox.max_age_years; 0 = disabled)
+    try:
+        max_age_years = max(0, int((raw.get("inbox") or {}).get("max_age_years", 3)))
+    except (TypeError, ValueError):
+        max_age_years = 3
+
     all_rules = store.list_rules()
     if not all_rules:
         return JSONResponse({"error": "No inbox rules defined"}, status_code=400)
@@ -1915,12 +1966,53 @@ def inbox_fetch(data: FetchInboxRequest):
         content = json.dumps((r["type"], r["value"]), sort_keys=True)
         rule_hashes[r["id"]] = hashlib.sha256(content.encode()).hexdigest()[:8]
 
+    # Rules only apply to files downloaded after they were created/updated,
+    # unless force_rescan is set. This prevents a new/edited rule from
+    # re-matching the entire PubMed history and flooding the inbox.
+    rule_cutoffs: dict[int, str] = {}
+    for r in rules:
+        cutoff = (r.get("updated_at") or "").strip() or (r.get("created_at") or "").strip()
+        if cutoff:
+            rule_cutoffs[r["id"]] = cutoff
+
+    # Library identity index for dedup layer 2: papers already in the library
+    # (by PMID or DOI) are never re-added to the inbox. If the search index is
+    # not ready yet, dedup is skipped for this fetch and we log it.
+    library_pmids: dict[str, str] = {}
+    library_dois: dict[str, str] = {}
+    # Trash exclusion (dedup layer 3): papers that were ever trashed are never
+    # recommended again. Blacklist recorded at trash time, plus the current
+    # trash contents (covers papers trashed before this feature existed).
+    excluded_pmids: set[str] = set()
+    excluded_dois: set[str] = set()
+    try:
+        repo = get_repo()
+        if repo.db_index.is_ready():
+            library_pmids, library_dois = repo.db_index.identifier_index()
+        else:
+            logging.warning(
+                "Inbox fetch: search index not ready, skipping 'already in library' dedup"
+            )
+        excluded_pmids, excluded_dois = store.get_excluded_ids()
+        for rec in repo.iter_trashed_records():
+            t_pmid = (rec.fields.get("pmid") or "").strip()
+            if t_pmid:
+                excluded_pmids.add(t_pmid)
+            t_doi = (rec.fields.get("doi") or "").strip().lower().rstrip(".")
+            if t_doi:
+                excluded_dois.add(t_doi)
+    except Exception:
+        logging.exception("Inbox fetch: failed to build library/trash identity index")
+
     task_state = {
         "status": "running",
         "logs": [],
         "total_articles": 0,
         "matched": 0,
         "skipped_files": 0,
+        "skipped_in_library": 0,
+        "skipped_excluded": 0,
+        "skipped_old": 0,
         "started_at": time.time(),
         "_scanner": None,  # reference to InboxScanner for cancellation
     }
@@ -1936,7 +2028,14 @@ def inbox_fetch(data: FetchInboxRequest):
         try:
             from paper_vault.inbox_scanner import InboxScanner
 
-            scanner = InboxScanner(store)
+            scanner = InboxScanner(
+                store,
+                library_pmids=library_pmids,
+                library_dois=library_dois,
+                excluded_pmids=excluded_pmids,
+                excluded_dois=excluded_dois,
+                max_age_years=max_age_years,
+            )
             with _inbox_scan_lock:
                 if task_id in _inbox_scan_tasks:
                     _inbox_scan_tasks[task_id]["_scanner"] = scanner
@@ -1960,6 +2059,7 @@ def inbox_fetch(data: FetchInboxRequest):
                 force_rescan=data.force_rescan,
                 log_callback=log_callback,
                 rule_hashes=rule_hashes,
+                rule_cutoffs=rule_cutoffs,
             )
             with _inbox_scan_lock:
                 if task_id in _inbox_scan_tasks:
@@ -1970,6 +2070,13 @@ def inbox_fetch(data: FetchInboxRequest):
                     _inbox_scan_tasks[task_id]["total_articles"] = result["total"]
                     _inbox_scan_tasks[task_id]["matched"] = result["matched"]
                     _inbox_scan_tasks[task_id]["skipped_files"] = result["skipped_files"]
+                    _inbox_scan_tasks[task_id]["skipped_in_library"] = result.get(
+                        "skipped_in_library", 0
+                    )
+                    _inbox_scan_tasks[task_id]["skipped_excluded"] = result.get(
+                        "skipped_excluded", 0
+                    )
+                    _inbox_scan_tasks[task_id]["skipped_old"] = result.get("skipped_old", 0)
         except Exception as e:
             log_callback(f"\nERROR: {e}")
             with _inbox_scan_lock:
@@ -2017,6 +2124,9 @@ def inbox_fetch_progress(task_id: str):
         "total_articles": task["total_articles"],
         "matched": task["matched"],
         "skipped_files": task["skipped_files"],
+        "skipped_in_library": task.get("skipped_in_library", 0),
+        "skipped_excluded": task.get("skipped_excluded", 0),
+        "skipped_old": task.get("skipped_old", 0),
         "started_at": task.get("started_at"),
         "error": task.get("error"),
     }
