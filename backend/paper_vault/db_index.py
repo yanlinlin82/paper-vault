@@ -1066,6 +1066,33 @@ class PaperDbIndex:
         rows = conn.execute(full_sql, params).fetchall()
         return {row["day"]: row["cnt"] for row in rows}
 
+    def identifier_index(self) -> tuple[dict[str, str], dict[str, str]]:
+        """Build identity maps for deduplicating new inbox entries.
+
+        Returns ``(pmid_to_key, doi_to_key)`` for every paper in the index.
+        DOIs are normalized (lowercase, trailing dot stripped) so inbox
+        entries can be matched against them reliably. On any database
+        error both maps are empty (caller decides how to degrade).
+        """
+        pmids: dict[str, str] = {}
+        dois: dict[str, str] = {}
+        try:
+            rows = self._exec("SELECT key, fields_json FROM papers").fetchall()
+        except sqlite3.OperationalError:
+            return pmids, dois
+        for row in rows:
+            try:
+                fields = json.loads(row["fields_json"] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                continue
+            pmid = (fields.get("pmid") or "").strip()
+            if pmid:
+                pmids.setdefault(pmid, row["key"])
+            doi = (fields.get("doi") or "").strip().lower().rstrip(".")
+            if doi:
+                dois.setdefault(doi, row["key"])
+        return pmids, dois
+
     def get_stats(self) -> dict:
         """Return aggregate stats from the index."""
         conn = self._get_conn()

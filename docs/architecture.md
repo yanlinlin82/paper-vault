@@ -332,6 +332,42 @@ API key resolved in order: `config.json` `deepseek.api_key` → `deepseek.api_ke
 
 The response is the standard paper dict plus `import_source` (`doi` | `pdf_title` | `filename`), `import_title_matched`, and `import_file_error` (when attaching the PDF failed).
 
+### 3.8 Inbox deduplication (fetch/scan)
+
+PubMed update files contain a mix of new citations and **amended records of
+old papers** (metadata reformatting — journal name format, author list,
+abstract wording — while the paper itself is unchanged). Without dedup, a
+fetch can re-surface old papers as brand-new inbox entries, and papers that
+were already added to the library get recommended again. The scanner applies
+five layers of dedup (see `inbox_scanner.py`):
+
+1. **Already recommended** — `upsert_entry()` keys on PMID: a paper that
+already exists in `entries` is updated in place (state like `is_read` /
+`archived_at` / `added_to_library` is preserved) and never duplicated.
+2. **Already in library** — before inserting a *new* entry, the paper is
+checked against the library identity index built from `index.db`
+(`PaperDbIndex.identifier_index()`: PMID → key and normalized DOI → key,
+normalization = lowercase + trailing dot stripped). On a hit the entry is
+skipped and counted as `skipped_in_library` (surfaced in fetch progress and
+logs). If the search index is not ready, this layer degrades gracefully
+(no dedup, warning logged).
+3. **Trashed before** — a paper that was ever moved to trash is never
+recommended again, even if later restored. The blacklist is stored in
+`inbox.db` (`excluded_ids` table, written by `POST /api/papers/{key}/trash`)
+and merged with the current trash directory contents at fetch time (covers
+papers trashed before this feature existed). Counted as
+`skipped_excluded`.
+4. **Max paper age** — config `inbox.max_age_years` (default 3, editable in
+the Fetch dialog; 0 = disabled) skips papers whose `pub_year` is older than
+`current_year - max_age_years`. Counted as `skipped_old`. Only applies to
+new inserts, so previously recommended papers are unaffected.
+5. **Rule change flood control** — a rule only applies to files downloaded
+after the rule was created/last modified (`rule_cutoffs`: file mtime vs
+rule `updated_at`/`created_at`, 1-day buffer). Without this, creating or
+editing a rule re-matches the whole PubMed history (baseline + updates) on
+the next full-range fetch and floods the inbox with old papers. An explicit
+`force_rescan` fetch bypasses the cutoff.
+
 ---
 
 ## 4. Frontend

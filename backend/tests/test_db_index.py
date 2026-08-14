@@ -399,6 +399,49 @@ class TestRebuildReconciliation:
         assert not PaperDbIndex(repo.root).ensure_index(repo)  # not stale
 
 
+class TestIdentifierIndex:
+    """Library identity maps (pmid/doi -> key) used for inbox dedup."""
+
+    def _paper(self, key: str, title: str, pmid: str = "", doi: str = "") -> PaperRecord:
+        fields = {"title": title, "author": "Smith, J", "year": "2024"}
+        if pmid:
+            fields["pmid"] = pmid
+        if doi:
+            fields["doi"] = doi
+        raw = build_entry_text("article", key, fields)
+        return PaperRecord(
+            key=key,
+            entry_type="article",
+            fields=fields,
+            raw_bib=raw,
+            directory=Path("/tmp"),
+        )
+
+    def test_maps_pmid_and_normalized_doi(self, tmp_path: Path) -> None:
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, self._paper("k1", "Paper A", pmid="111", doi="10.1/a"))
+        _add_paper(repo, self._paper("k2", "Paper B", pmid="222", doi="10.2/B."))
+        _add_paper(repo, self._paper("k3", "Paper C"))
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+
+        pmids, dois = db.identifier_index()
+        assert pmids == {"111": "k1", "222": "k2"}
+        # DOI normalized: lowercase, trailing dot stripped
+        assert dois == {"10.1/a": "k1", "10.2/b": "k2"}
+        assert "k3" not in pmids and "k3" not in dois
+
+    def test_doi_case_insensitive(self, tmp_path: Path) -> None:
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, self._paper("k1", "Paper A", doi="10.1/X.Y"))
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+
+        pmids, dois = db.identifier_index()
+        assert pmids == {}
+        assert dois == {"10.1/x.y": "k1"}
+
+
 class TestCalendarCounts:
     """Calendar aggregation."""
 

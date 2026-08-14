@@ -1165,3 +1165,51 @@ class TestDownloadCookiesApi:
                 }
             ],
         )
+
+
+class TestTrashWritesExclusionBlacklist:
+    """Trashing a paper records its pmid/doi so it is never recommended again."""
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_trash_records_pmid_and_doi(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        rec = PaperRecord(
+            key="smith2024",
+            entry_type="article",
+            fields={"title": "Paper", "pmid": "111", "doi": "10.1/A."},
+            raw_bib="",
+            directory=Path("/tmp"),
+        )
+        repo = MagicMock()
+        repo.load.return_value = rec
+        repo.trash_paper.return_value = "smith2024a"
+        mock_get_repo.return_value = repo
+        store = MagicMock()
+        mock_get_store.return_value = store
+
+        client = TestClient(app)
+        resp = client.post("/api/papers/smith2024/trash")
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ok", "key": "smith2024a"}
+        store.add_excluded_ids.assert_called_once_with(
+            pmid="111", doi="10.1/A.", key="smith2024"
+        )
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_trash_missing_paper_skips_blacklist(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        repo = MagicMock()
+        repo.load.return_value = None
+        repo.trash_paper.return_value = None
+        mock_get_repo.return_value = repo
+        store = MagicMock()
+        mock_get_store.return_value = store
+
+        client = TestClient(app)
+        resp = client.post("/api/papers/missing/trash")
+        assert resp.status_code == 404
+        store.add_excluded_ids.assert_not_called()

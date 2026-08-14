@@ -85,6 +85,14 @@ CREATE TABLE IF NOT EXISTS rule_file_scans (
     scanned_at TEXT NOT NULL,
     UNIQUE(source, rule_id)
 );
+
+CREATE TABLE IF NOT EXISTS excluded_ids (
+    kind       TEXT NOT NULL,  -- 'pmid' | 'doi'
+    value      TEXT NOT NULL,
+    key        TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, value)
+);
 """
 
 
@@ -1004,5 +1012,54 @@ class InboxStore:
                     (source, rule_id, r_hash, now),
                 )
             conn.commit()
+        finally:
+            conn.close()
+
+    # ── Excluded ids (trash blacklist) ─────────────────────────
+
+    def add_excluded_ids(self, pmid: str, doi: str, key: str = "") -> None:
+        """Permanently exclude a paper from inbox recommendations.
+
+        Called when a paper is moved to trash. The entry is never removed
+        again (restoring the paper from trash does NOT un-exclude it), so a
+        trashed paper is never recommended a second time.
+        """
+        pmid = (pmid or "").strip()
+        doi = (doi or "").strip().lower().rstrip(".")
+        rows: list[tuple[str, str]] = []
+        if pmid:
+            rows.append(("pmid", pmid))
+        if doi:
+            rows.append(("doi", doi))
+        if not rows:
+            return
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            now = _now()
+            for kind, value in rows:
+                conn.execute(
+                    "INSERT OR IGNORE INTO excluded_ids (kind, value, key, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (kind, value, key, now),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def get_excluded_ids(self) -> tuple[set[str], set[str]]:
+        """Return (pmid_set, doi_set) of papers that must never be recommended."""
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            rows = conn.execute("SELECT kind, value FROM excluded_ids").fetchall()
+            pmids: set[str] = set()
+            dois: set[str] = set()
+            for row in rows:
+                if row["kind"] == "pmid":
+                    pmids.add(row["value"])
+                elif row["kind"] == "doi":
+                    dois.add(row["value"])
+            return pmids, dois
         finally:
             conn.close()
