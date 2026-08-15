@@ -325,6 +325,27 @@ export default function PdfViewer({
           break;
         }
 
+        case "KEYDOWN": {
+          // The pdf.js iframe swallows keydown events while it has focus,
+          // so app-level shortcuts (Ctrl+W close tab) never reach the
+          // parent's window/document listeners. In the Electron app the
+          // main process intercepts Ctrl+W via before-input-event instead;
+          // this path covers non-Electron (browser dev) runs. Re-dispatch
+          // the forwarded key on the document so the existing handlers
+          // (App.tsx) run unchanged.
+          if (!data) break;
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: data.key,
+              ctrlKey: !!data.ctrlKey,
+              metaKey: !!data.metaKey,
+              altKey: !!data.altKey,
+              shiftKey: !!data.shiftKey,
+            }),
+          );
+          break;
+        }
+
         case "SEARCH_RESULTS":
           setMatchCount(data.totalMatches);
           setCurrentMatchIdx(0);

@@ -389,6 +389,24 @@ function createWindow(scaleFactor: number): void {
 
   mainWindow = new BrowserWindow(windowOpts);
 
+  // The renderer closes the active paper tab on Ctrl+W (its global keydown
+  // handler), but keydown events inside the pdf.js iframe never propagate to
+  // the renderer's document/window. Intercept the shortcut at the
+  // webContents level, which fires regardless of which frame has focus, and
+  // ask the renderer to close the active tab (it still decides whether a
+  // closeable tab is actually active). preventDefault() also stops the
+  // keydown from reaching the page, so the pdf.js iframe never sees it.
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    if (
+      input.type === "keyDown" &&
+      input.key.toLowerCase() === "w" &&
+      (input.control || input.meta)
+    ) {
+      event.preventDefault();
+      mainWindow?.webContents.send("app:close-active-tab");
+    }
+  });
+
   // Log any renderer process errors
   mainWindow.webContents.on("console-message", (_event, level, message) => {
     console.log(`[renderer] ${message}`);

@@ -51,6 +51,20 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return ipcRenderer.invoke("open-auth-window", url);
   },
 
+  /**
+   * Subscribe to the main process's Ctrl+W "close active paper tab" signal.
+   * The main process intercepts the shortcut before the page sees it,
+   * because keydown inside the pdf.js iframe never reaches the renderer's
+   * global keydown handler. Returns an unsubscribe function.
+   */
+  onCloseActiveTab(callback) {
+    const listener = () => callback();
+    ipcRenderer.on("app:close-active-tab", listener);
+    return () => {
+      ipcRenderer.removeListener("app:close-active-tab", listener);
+    };
+  },
+
   /** Quit the application. */
   quitApp() {
     ipcRenderer.invoke("quit-app");

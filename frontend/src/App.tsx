@@ -1717,6 +1717,20 @@ export default function App() {
     handleStarChange,
   ]);
 
+  // Electron main process intercepts Ctrl+W at the webContents level (see
+  // electron/main.ts) so it works even when focus is inside the pdf.js
+  // iframe, where keydown events never reach this handler. Same guard as
+  // the renderer shortcut: never close the library tab.
+  useEffect(() => {
+    const electronAPI = (window as any).electronAPI;
+    const unsubscribe = electronAPI?.onCloseActiveTab?.(() => {
+      if (activeTabId !== "library") {
+        handleCloseTab(activeTabId);
+      }
+    });
+    return () => unsubscribe?.();
+  }, [activeTabId, handleCloseTab]);
+
   const handleTabReorder = useCallback((fromIndex: number, toIndex: number) => {
     setOpenTabs((prev) => {
       const newTabs = [...prev];
