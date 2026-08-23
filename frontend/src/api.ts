@@ -662,6 +662,7 @@ export async function chatAboutPaper(data: {
   mode?: string;
   strict?: boolean;
   attachedText?: string;
+  images?: { mime: string; data: string }[]; // base64 images for the vision model
   styleExamples?: string[];
   constraints?: string;
 }): Promise<{ answer: string; warning?: string | null }> {

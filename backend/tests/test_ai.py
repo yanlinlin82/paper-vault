@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from paper_vault.ai import (
@@ -285,6 +286,39 @@ class TestChatAboutPaper:
         )
         assert result["warning"] is None
 
+    @patch("paper_vault.ai._call_deepseek")
+    def test_images_become_content_blocks(self, mock_call) -> None:
+        """Images are attached to the final user message as OpenAI content blocks."""
+        mock_call.return_value = "看到了"
+        images = [
+            {"mime": "image/png", "data": "QUJD"},
+            {"mime": "image/webp", "data": "REVG"},
+        ]
+        chat_about_paper("T", "A", [], "图中是什么?", images=images)
+        last = mock_call.call_args.args[0][-1]
+        assert last["role"] == "user"
+        assert isinstance(last["content"], list)
+        assert last["content"][0] == {"type": "text", "text": "图中是什么?"}
+        assert last["content"][1] == {
+            "type": "image_url",
+            "image_url": {"url": "data:image/png;base64,QUJD"},
+        }
+        assert last["content"][2]["image_url"]["url"] == "data:image/webp;base64,REVG"
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_images_rejects_unsupported_mime(self, mock_call) -> None:
+        with pytest.raises(ValueError, match="Unsupported image type"):
+            chat_about_paper(
+                "T", "A", [], "q", images=[{"mime": "image/bmp", "data": "xx"}]
+            )
+
+    @patch("paper_vault.ai._call_deepseek")
+    def test_without_images_content_stays_string(self, mock_call) -> None:
+        mock_call.return_value = "x"
+        chat_about_paper("T", "A", [], "q")
+        last = mock_call.call_args.args[0][-1]
+        assert last["content"] == "q"
+
 
 class TestGetFulltextForKey:
     """PDF full-text extraction with per-file cache."""
@@ -392,6 +426,42 @@ class TestAiEndpoints:
         assert resp.status_code == 200
         assert mock_chat.call_args.kwargs["mode"] == "free"
         assert mock_chat.call_args.kwargs["strict"] is False
+
+    def test_chat_endpoint_forwards_images(self) -> None:
+        repo = MagicMock()
+        images = [{"mime": "image/png", "data": "QUJD"}]
+        with (
+            patch("paper_vault.api.get_repo", return_value=repo),
+            patch("paper_vault.api.get_fulltext_for_key", return_value=""),
+            patch(
+                "paper_vault.api.chat_about_paper",
+                return_value={"answer": "A", "warning": None},
+            ) as mock_chat,
+        ):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/ai/chat",
+                json={"key": "k1", "title": "T", "question": "q", "images": images},
+            )
+        assert resp.status_code == 200
+        assert mock_chat.call_args.kwargs["images"] == images
+
+    def test_chat_endpoint_without_images_passes_none(self) -> None:
+        repo = MagicMock()
+        with (
+            patch("paper_vault.api.get_repo", return_value=repo),
+            patch("paper_vault.api.get_fulltext_for_key", return_value=""),
+            patch(
+                "paper_vault.api.chat_about_paper",
+                return_value={"answer": "A", "warning": None},
+            ) as mock_chat,
+        ):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/ai/chat", json={"key": "k1", "title": "T", "question": "q"}
+            )
+        assert resp.status_code == 200
+        assert mock_chat.call_args.kwargs["images"] is None
 
     def test_chat_save_endpoint(self) -> None:
         repo = MagicMock()

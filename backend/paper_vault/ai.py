@@ -10,7 +10,7 @@ from paper_vault.config import load_deepseek_config
 from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_file
 
 DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions"
-DEEPSEEK_MODEL = "deepseek-v4-flash"
+DEEPSEEK_MODEL = "deepseek-v4-flash-vision-exp"
 # Non-thinking mode (default): no "thinking" param sent
 
 Role = Literal["system", "user", "assistant"]
@@ -29,7 +29,7 @@ def _get_config():
     return cfg
 
 
-DEFAULT_MODEL = "deepseek-v4-flash"
+DEFAULT_MODEL = "deepseek-v4-flash-vision-exp"
 
 # ── Full-text context ────────────────────────────────────────────
 
@@ -88,8 +88,37 @@ def _build_paper_context(title: str, abstract: str, content: str) -> str:
     return "\n\n".join(parts)
 
 
+#: Image formats accepted by the DeepSeek vision API (deepseek-v4-flash-vision-exp).
+_SUPPORTED_IMAGE_MIMES = frozenset(
+    {"image/jpeg", "image/png", "image/gif", "image/webp"}
+)
+
+
+def _build_question_content(question: str, images: list[dict]) -> str | list[dict]:
+    """Build the final user-message content for a chat question.
+
+    Without images the content stays a plain string; with images it becomes an
+    OpenAI-compatible content-block array (``text`` + ``image_url`` blocks, the
+    latter as base64 data URLs). Images are only allowed in user messages.
+    """
+    if not images:
+        return question
+    blocks: list[dict] = [{"type": "text", "text": question}]
+    for img in images:
+        mime = (img.get("mime") or "").strip().lower()
+        data = (img.get("data") or "").strip()
+        if not data:
+            continue
+        if mime not in _SUPPORTED_IMAGE_MIMES:
+            raise ValueError(f"Unsupported image type: {mime}")
+        blocks.append(
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
+        )
+    return blocks
+
+
 def _call_deepseek(
-    messages: list[dict[str, str]],
+    messages: list[dict],
     *,
     temperature: float = 0.3,
     max_tokens: int = 2048,
@@ -427,6 +456,7 @@ def chat_about_paper(
     mode: str = "free",
     strict: bool = False,
     attached_text: str = "",
+    images: list[dict] | None = None,
     style_examples: tuple[str, ...] = (),
     constraints: str = "",
 ) -> dict:
@@ -441,7 +471,7 @@ def chat_about_paper(
     if strict:
         system += _STRICT_SUFFIX
 
-    messages: list[dict[str, str]] = [
+    messages: list[dict] = [
         {"role": "system", "content": system},
         {
             "role": "user",
@@ -477,7 +507,7 @@ def chat_about_paper(
             messages.append({"role": "user", "content": f"[Constraints]\n{constraints.strip()}"})
             messages.append({"role": "assistant", "content": "Understood."})
 
-    messages.append({"role": "user", "content": question})
+    messages.append({"role": "user", "content": _build_question_content(question, images or [])})
 
     answer = _call_deepseek(messages, temperature=0.5, max_tokens=4096)
 

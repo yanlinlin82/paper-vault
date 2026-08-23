@@ -14,7 +14,7 @@ class DeepSeekConfig:
 
     api_key: str
     source: str  # "direct" or "command"
-    model: str = "deepseek-v4-flash"  # model name, configurable via deepseek.model
+    model: str = "deepseek-v4-flash-vision-exp"  # model name, configurable via deepseek.model
     # Full-text excerpt budget (chars) attached to chat/interpret requests.
     max_context_chars: int = 8000  # configurable via deepseek.max_context_chars
 
@@ -65,7 +65,7 @@ def load_deepseek_config() -> DeepSeekConfig | None:
     if not ds:
         return None
 
-    model = (ds.get("model") or "").strip() or "deepseek-v4-flash"
+    model = (ds.get("model") or "").strip() or "deepseek-v4-flash-vision-exp"
 
     max_context_chars = _parse_max_context_chars(ds.get("max_context_chars"))
 

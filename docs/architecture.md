@@ -567,7 +567,7 @@ Structure:
   "deepseek": {
     "api_key": "sk-...",
     "api_key_command": "pass show api/deepseek",
-    "model": "deepseek-v4-flash"
+    "model": "deepseek-v4-flash-vision-exp"
   },
   "pubmed_data_dir": "/path/to/pubmed/data"
 }

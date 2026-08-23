@@ -1,4 +1,11 @@
-import { useState, useEffect, useRef, type FormEvent } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type FormEvent,
+} from "react";
 import { marked } from "marked";
 import type { Paper } from "../types";
 import {
@@ -30,6 +37,7 @@ interface AiMessage {
   mode?: string;
   suggestions?: string[];
   warning?: string;
+  images?: { mime: string; data: string }[]; // base64 screenshots attached by the user
 }
 
 interface PersistedChat {
@@ -53,6 +61,21 @@ const DETAILS = [
 
 // Rail tooltip: preview length of a question before truncation.
 const RAIL_TIP_MAX_CHARS = 50;
+
+// Image formats accepted by the DeepSeek vision model (deepseek-v4-flash-vision-exp).
+const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+// DeepSeek vision API per-image limit (base64 / URL): 32 MiB.
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+
+interface AttachedImage {
+  mime: string;
+  data: string; // base64 payload without the data: URL prefix
+  name: string;
+}
+
+function imageSrc(img: { mime: string; data: string }): string {
+  return `data:${img.mime};base64,${img.data}`;
+}
 
 function downloadBlob(content: string, filename: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -104,6 +127,8 @@ function InterpretChatTab({
   const [attachedText, setAttachedText] = useState("");
   const [styleExamples, setStyleExamples] = useState("");
   const [constraints, setConstraints] = useState("");
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [chatLoading, setChatLoading] = useState(false);
   const [error, setError] = useState("");
@@ -173,14 +198,17 @@ function InterpretChatTab({
 
   const sendQuestion = async (rawQuestion: string) => {
     const q = rawQuestion.trim();
-    if (!q || chatLoading) return;
+    const images = attachedImages;
+    if ((!q && images.length === 0) || chatLoading) return;
     setQuestion("");
+    setAttachedImages([]);
     setError("");
     const userMsg: AiMessage = {
       role: "user",
       content: q,
       mode: intent,
       ts: new Date().toISOString(),
+      images: images.length > 0 ? images : undefined,
     };
     setMessages((prev) => [...prev, userMsg]);
     setChatLoading(true);
@@ -197,6 +225,7 @@ function InterpretChatTab({
         question: q,
         mode: intent,
         strict,
+        images: images.length > 0 ? images : undefined,
         attachedText:
           intent === "figure" || intent === "table"
             ? attachedText
@@ -234,6 +263,47 @@ function InterpretChatTab({
   const handleSendQuestion = (e: FormEvent) => {
     e.preventDefault();
     sendQuestion(question);
+  };
+
+  const addImageFile = (file: File) => {
+    if (!IMAGE_MIMES.includes(file.type)) {
+      setError("仅支持 PNG / JPEG / GIF / WebP 图片");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError("图片过大(单张不超过 32 MiB)");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const comma = result.indexOf(",");
+      const data = comma >= 0 ? result.slice(comma + 1) : result;
+      setAttachedImages((prev) => [
+        ...prev,
+        { mime: file.type, data, name: file.name || "粘贴图片" },
+      ]);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleComposerPaste = (e: ClipboardEvent<HTMLFormElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files = Array.from(items)
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((f): f is File => f !== null);
+    if (files.length > 0) {
+      e.preventDefault();
+      files.forEach(addImageFile);
+    }
+  };
+
+  const handleFilePick = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    files.forEach(addImageFile);
+    e.target.value = "";
   };
 
   // Track which user question is currently near the top of the visible area,
@@ -371,7 +441,7 @@ function InterpretChatTab({
       {!hasMessages && !interpretLoading && (
         <div className="ai-welcome">
           <p className="ai-panel-desc">
-            基于论文全文(PDF)生成结构化解读,支持多轮追问、图表/表格解读、风格化改写与事实校验。会话自动保存,可导出。
+            基于论文全文(PDF)生成结构化解读,支持多轮追问、图表/表格解读、风格化改写、事实校验,以及粘贴截图作为图片上下文。会话自动保存,可导出。
           </p>
           <div className="ai-welcome-row">
             <span className="ai-panel-desc">粒度:</span>
@@ -412,7 +482,14 @@ function InterpretChatTab({
                   )}
                 </div>
                 <div className="ai-chat-msg-content">
-                  <MdBlock text={msg.content} />
+                  {msg.images && msg.images.length > 0 && (
+                    <div className="ai-chat-msg-images">
+                      {msg.images.map((img, j) => (
+                        <img key={j} src={imageSrc(img)} alt="附件图片" />
+                      ))}
+                    </div>
+                  )}
+                  {msg.content && <MdBlock text={msg.content} />}
                 </div>
                 {msg.suggestions && msg.suggestions.length > 0 && (
                   <div className="ai-chat-suggestions">
@@ -539,11 +616,51 @@ function InterpretChatTab({
           </>
         )}
 
-        <form className="ai-chat-input-row" onSubmit={handleSendQuestion}>
+        {attachedImages.length > 0 && (
+          <div className="ai-chat-attachments">
+            {attachedImages.map((img, i) => (
+              <div key={i} className="ai-chat-attachment">
+                <img src={imageSrc(img)} alt={img.name} />
+                <button
+                  type="button"
+                  className="ai-chat-attachment-remove"
+                  title="移除图片"
+                  onClick={() =>
+                    setAttachedImages((prev) => prev.filter((_, j) => j !== i))
+                  }
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <form
+          className="ai-chat-input-row"
+          onSubmit={handleSendQuestion}
+          onPaste={handleComposerPaste}
+        >
+          <button
+            type="button"
+            className="btn btn-secondary ai-chat-image-btn"
+            title="粘贴截图(Ctrl+V)或选择图片"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={chatLoading}
+          >
+            图片
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            multiple
+            hidden
+            onChange={handleFilePick}
+          />
           <input
             className="ai-chat-input"
             type="text"
-            placeholder="输入问题,或点击解读下方的追问建议..."
+            placeholder="输入问题,或直接粘贴截图作为上下文..."
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             disabled={chatLoading}
@@ -551,7 +668,7 @@ function InterpretChatTab({
           <button
             className="btn btn-primary"
             type="submit"
-            disabled={chatLoading || !question.trim()}
+            disabled={chatLoading || (!question.trim() && attachedImages.length === 0)}
           >
             {chatLoading && <span className="spinner" />}
             {chatLoading ? "发送中..." : "发送"}
