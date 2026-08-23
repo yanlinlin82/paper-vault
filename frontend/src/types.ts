@@ -1,3 +1,12 @@
+export interface AuthorName {
+  family?: string;
+  given?: string;
+  prefix?: string;
+  suffix?: string;
+  /** Literal / corporate name (used instead of family+given). */
+  name?: string;
+}
+
 export interface Paper {
   key: string;
   /** Actual trash directory name, set only for trashed papers. */
@@ -5,6 +14,8 @@ export interface Paper {
   entry_type: string;
   title?: string;
   author?: string;
+  /** Structured author list, parsed from ``author`` (preferred over the raw string). */
+  authors?: AuthorName[];
   year?: string;
   journal?: string;
   doi?: string;

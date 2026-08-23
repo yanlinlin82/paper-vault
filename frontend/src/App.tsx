@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Paper, Stats } from "./types";
+import type { AuthorName } from "./types";
+import { paperAuthors } from "./authorNames";
+import AuthorEditor from "./components/AuthorEditor";
 import {
   fetchLabels,
   fetchPapers,
@@ -198,6 +201,7 @@ export default function App() {
   const [previewEditFields, setPreviewEditFields] = useState<
     Record<string, string>
   >({});
+  const [previewEditAuthors, setPreviewEditAuthors] = useState<AuthorName[]>([]);
   const [previewEditSaving, setPreviewEditSaving] = useState(false);
   const [previewEditError, setPreviewEditError] = useState("");
   const pendingAppGKeyRef = useRef(false);
@@ -3112,7 +3116,6 @@ export default function App() {
                                       const fields: Record<string, string> = {};
                                       const keyNames = [
                                         "title",
-                                        "author",
                                         "year",
                                         "journal",
                                         "doi",
@@ -3128,6 +3131,7 @@ export default function App() {
                                         if (v) fields[k] = String(v);
                                       }
                                       setPreviewEditFields(fields);
+                                      setPreviewEditAuthors(paperAuthors(p));
                                       setPreviewEditError("");
                                       setPreviewEditing(true);
                                     }}
@@ -3149,7 +3153,6 @@ export default function App() {
                                   )}
                                   {[
                                     ["title", "Title"],
-                                    ["author", "Author"],
                                     ["year", "Year"],
                                     ["journal", "Journal"],
                                     ["doi", "DOI"],
@@ -3178,6 +3181,16 @@ export default function App() {
                                       />
                                     </div>
                                   ))}
+                                  <div className="detail-field">
+                                    <span className="field-label">
+                                      Authors
+                                    </span>
+                                    <AuthorEditor
+                                      authors={previewEditAuthors}
+                                      onChange={setPreviewEditAuthors}
+                                      disabled={previewEditSaving}
+                                    />
+                                  </div>
                                   <div className="detail-field" key="abstract">
                                     <span className="field-label">
                                       Abstract
@@ -3218,6 +3231,7 @@ export default function App() {
                                             p.key,
                                             {
                                               fields: previewEditFields,
+                                              authors: previewEditAuthors,
                                             },
                                           );
                                           setPreviewPaper(updated);

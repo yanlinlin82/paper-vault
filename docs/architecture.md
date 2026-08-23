@@ -111,6 +111,14 @@ class PaperRecord:
     deleted_at: str | None  # ISO-8601 timestamp when moved to trash
 ```
 
+The `fields["author"]` value is a BibTeX `and`-separated string (e.g.
+`"Hu, Huiqian and Zhao, Huanbin"`). Authors are **structured at the API
+boundary** by `authors.py`: `to_api_dict` adds an `authors` list to each paper
+response (`[{family, given, name, ...}]`), and `create_paper`/`update_paper`
+accept `{ authors: [...] }` which is serialized back into the BibTeX string for
+storage. The `author` string is preserved for backward compatibility. This lets
+the UI render/edit authors as people rather than the raw BibTeX string.
+
 ### 2.4 Trash system
 
 When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. If the same key already exists in trash (e.g. trash+restore cycle), a letter suffix is appended (e.g. `keya`, `keyb`, ..., `keyz`, `keyaa`). Restore moves it back, adjusting the key if a paper with the same key already exists in the library.
@@ -126,6 +134,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `api.py` | FastAPI REST API server (2015 loc, 65 endpoints). Entry: `app` |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
+| `authors.py` | Structured author-name parsing / formatting (BibTeX ``and``-string ↔ list of names; display + ``et al.``) |
 | `bibtex.py` | BibTeX parser and text builder |
 | `config.py` | Configuration loading, DeepSeek API key resolution |
 | `lookup.py` | Unified metadata lookup: DOI, arXiv, PMID, PMCID |
@@ -413,6 +422,7 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 │   │   ├── Left: PdfViewer / image / TextViewer
 │   │   ├── Right sidebar tabs: Abstract / Info / Edit / Files / Notes / AI / BibTeX
 │   │   │   ├── PaperAbstract          # en/zh abstract tabs + AI translate
+│   │   │   ├── AuthorEditor           # structured author list editor (Info / Edit tabs)
 │   │   │   ├── TranslatableTitle
 │   │   │   ├── AiPanel                # Translate / Summarize / Chat
 │   │   │   └── Tabs (keepMounted panes)
@@ -432,21 +442,27 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle / ThemeToggle
 ```
 
-Key component files in `frontend/src/components/` (33):
+Key component files in `frontend/src/components/` (34):
 
 ```
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
-AiPanel.tsx             BatchDownloadDialog.tsx BatchLabelDialog.tsx
-CalendarView.tsx        CreateLabelDialog.tsx   EditLabelDialog.tsx
-FetchDialog.tsx         FilterChip.tsx          Inbox.tsx
-KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
-LabelManagerDialog.tsx  LabelSearchDialog.tsx   PaperAbstract.tsx
-PaperDetail.tsx         PaperList.tsx           PaperListContextMenu.tsx
-PdfViewer.tsx           PreviewToggle.tsx       RebuildIndexDialog.tsx
-ResizableHandle.tsx     RulesEditor.tsx         Sidebar.tsx
-SplitDetailLayout.tsx   Tabs.tsx                TabContextMenu.tsx
-ThemeToggle.tsx         TextViewer.tsx          TranslatableTitle.tsx
+AiPanel.tsx             AuthorEditor.tsx        BatchDownloadDialog.tsx
+BatchLabelDialog.tsx    CalendarView.tsx        CreateLabelDialog.tsx
+EditLabelDialog.tsx     FetchDialog.tsx         FilterChip.tsx
+Inbox.tsx               KeyboardShortcutsDialog.tsx LabelContextMenu.tsx
+LabelFormDialog.tsx     LabelManagerDialog.tsx  LabelSearchDialog.tsx
+PaperAbstract.tsx       PaperDetail.tsx         PaperList.tsx
+PaperListContextMenu.tsx PdfViewer.tsx          PreviewToggle.tsx
+RebuildIndexDialog.tsx  ResizableHandle.tsx     RulesEditor.tsx
+Sidebar.tsx             SplitDetailLayout.tsx   Tabs.tsx
+TabContextMenu.tsx      ThemeToggle.tsx         TextViewer.tsx
+TranslatableTitle.tsx
 ```
+
+Structured-author helpers live in `frontend/src/authorNames.ts` (parse
+`and`-separated strings, format for display/BibTeX, `et al.` truncation);
+`AuthorEditor.tsx` is the reusable editor used in `PaperDetail` and the App
+preview dialog.
 
 (Plus styles: `Inbox.css`, `FetchDialog.css`, `RulesEditor.css`.)
 

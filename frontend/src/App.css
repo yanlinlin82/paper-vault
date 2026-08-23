@@ -3595,6 +3595,89 @@ body,
     box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
 }
 
+/* Author editor (structured author list) */
+.author-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+}
+
+.author-editor-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.author-editor-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.author-editor-inputs {
+    display: flex;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+}
+
+.author-editor-inputs .dialog-input {
+    min-width: 0;
+}
+
+.author-editor-actions {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.author-editor-toolbar {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.author-editor-paste {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.author-editor-paste-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.author-editor-preview {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 12px;
+    min-width: 0;
+}
+
+.author-editor-preview-value {
+    color: var(--text-primary);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.author-editor-preview-bibtex .author-editor-preview-value {
+    word-break: break-all;
+    font-family: var(--font-mono, monospace);
+    color: var(--text-secondary);
+}
+
+.author-editor-preview-label {
+    font-weight: 600;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
 .dialog-error {
     margin-top: 10px;
     padding: 8px 12px;
