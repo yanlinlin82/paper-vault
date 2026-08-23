@@ -27,65 +27,80 @@ declare global {
 export class PDFCore {
   private pdfApp: PDFApplication | null = null;
   private _isReady: boolean = false;
+  private _readyPoller: number | null = null;
+  private _reportedReady: boolean = false;
   private messageHandlers: Map<string, (data: any) => void> = new Map();
   private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
+  private visibilityHandler: (() => void) | null = null;
 
   init(): void {
     this.waitForPdfApp();
     this.setupMessageListener();
     this.setupKeyForwarding();
+    this.setupVisibilityResume();
   }
 
-  private waitForCondition(
-    condition: () => boolean,
-    callback: () => void,
-    timeout: number = 30000,
-  ): void {
-    const startTime = Date.now();
-    let isCompleted = false;
-
-    const check = (): void => {
-      if (isCompleted) return;
-      try {
-        if (condition()) {
-          isCompleted = true;
-          callback();
-        } else if (Date.now() - startTime < timeout) {
-          setTimeout(check, 100);
-        } else {
-          isCompleted = true;
-          console.warn("[PDF Core] Condition timeout after", timeout, "ms");
-        }
-      } catch (error) {
-        if (Date.now() - startTime < timeout) {
-          setTimeout(check, 200);
-        } else {
-          isCompleted = true;
-        }
-      }
-    };
-    check();
-  }
-
-  private waitForPdfApp(): void {
-    this.waitForCondition(
-      () =>
+  private checkPdfReady(): void {
+    if (this._isReady) return;
+    try {
+      if (
         window.PDFViewerApplication?.initialized &&
         window.PDFViewerApplication?.pdfDocument &&
-        document.querySelectorAll(".textLayer").length > 0,
-      () => {
+        document.querySelectorAll(".textLayer").length > 0
+      ) {
         this.pdfApp = window.PDFViewerApplication!;
         this._isReady = true;
+        if (this._readyPoller !== null) {
+          window.clearInterval(this._readyPoller);
+          this._readyPoller = null;
+        }
         this.onPdfReady();
-      },
-    );
+      }
+    } catch {
+      // Keep polling; readiness will recover once the viewer renders.
+    }
+  }
+
+  /**
+   * Poll until the pdf.js viewer has rendered its first page (a ``.textLayer``
+   * exists) and signal the parent.
+   *
+   * The poller is unbounded and re-armed on ``visibilitychange`` so that a PDF
+   * whose initial render was throttled while the window/tab was backgrounded
+   * (or hidden behind an inactive paper tab) still reports ready once it is
+   * actually rendered.  A one-shot bounded poll that gives up on timeout would
+   * leave the parent stuck on "Loading PDF...".
+   */
+  private waitForPdfApp(): void {
+    if (this._isReady || this._readyPoller !== null) return;
+    this.checkPdfReady();
+    if (!this._isReady) {
+      this._readyPoller = window.setInterval(() => this.checkPdfReady(), 200);
+    }
+  }
+
+  private setupVisibilityResume(): void {
+    this.visibilityHandler = (): void => {
+      if (!document.hidden && !this._isReady) {
+        // The browser may have throttled the load while the window/tab was
+        // backgrounded; force an immediate re-check so the parent's loading
+        // state clears as soon as the viewer is actually ready.
+        this.checkPdfReady();
+      }
+    };
+    document.addEventListener("visibilitychange", this.visibilityHandler);
   }
 
   private onPdfReady(): void {
     if (!this.pdfApp) return;
-    this.notifyParent("PDF_VIEWER_READY", {
-      numPages: this.pdfApp.pagesCount || 0,
-    });
+    // Report ready exactly once; the parent re-invokes init() when other
+    // tabs are opened, so re-reports here would be harmless but redundant.
+    if (!this._reportedReady) {
+      this._reportedReady = true;
+      this.notifyParent("PDF_VIEWER_READY", {
+        numPages: this.pdfApp.pagesCount || 0,
+      });
+    }
     this.setupTextSelectionListener();
   }
 
@@ -129,6 +144,14 @@ export class PDFCore {
     if (this.keydownHandler) {
       document.removeEventListener("keydown", this.keydownHandler);
       this.keydownHandler = null;
+    }
+    if (this._readyPoller !== null) {
+      window.clearInterval(this._readyPoller);
+      this._readyPoller = null;
+    }
+    if (this.visibilityHandler) {
+      document.removeEventListener("visibilitychange", this.visibilityHandler);
+      this.visibilityHandler = null;
     }
   }
 
