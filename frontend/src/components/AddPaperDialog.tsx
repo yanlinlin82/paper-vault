@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { Paper } from "../types";
 import { extractWebPage, importPdfFile, lookupPaper, createPaper } from "../api";
+import { parseAuthors, formatAuthorsDisplay } from "../authorNames";
 import Tabs from "./Tabs";
 
 interface Props {
@@ -13,9 +14,9 @@ type Status = "idle" | "loading" | "preview" | "saving" | "error";
 const MAX_AUTHORS = 3;
 
 function truncateAuthors(author: string): string {
-  const parts = author.split(" and ");
-  if (parts.length <= MAX_AUTHORS) return author;
-  return parts.slice(0, MAX_AUTHORS).join(" and ") + " et al.";
+  // Reuse the shared author-name formatting so the raw `and` string never
+  // shows; truncation is handled by formatAuthorsDisplay(max_authors).
+  return formatAuthorsDisplay(parseAuthors(author), MAX_AUTHORS);
 }
 
 function buildFallbackBibTeX(
@@ -603,7 +604,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
                               whiteSpace: "nowrap",
                             }}
                           >
-                            {c.paper.author}
+                            {formatAuthorsDisplay(parseAuthors(c.paper.author), 1)}
                           </div>
                         )}
                       </div>

@@ -1,6 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { marked } from "marked";
 import type { Paper } from "../types";
+import type { AuthorName } from "../types";
+import { paperAuthors, formatAuthorsDisplay } from "../authorNames";
+import AuthorEditor from "./AuthorEditor";
 import {
   fileUrl,
   downloadPdf,
@@ -135,6 +138,7 @@ export default function PaperDetail({
   const [activeLeftFile, setActiveLeftFile] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState("info");
   const [editFields, setEditFields] = useState<Record<string, string>>({});
+  const [editAuthors, setEditAuthors] = useState<AuthorName[]>([]);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
   const [infoEditing, setInfoEditing] = useState(false);
@@ -175,7 +179,6 @@ export default function PaperDetail({
       const fields: Record<string, string> = {};
       const keyNames = [
         "title",
-        "author",
         "year",
         "journal",
         "doi",
@@ -191,6 +194,7 @@ export default function PaperDetail({
         if (v) fields[k] = String(v);
       }
       setEditFields(fields);
+      setEditAuthors(paperAuthors(rec));
       setEditError("");
     },
     [],
@@ -591,7 +595,13 @@ export default function PaperDetail({
     setEditSaving(true);
     setEditError("");
     try {
-      const updated = await updatePaper(paper.key, { fields: editFields });
+      // The author field is edited as a structured list; drop any stale
+      // string form so the backend uses the structured `authors` payload.
+      const { author: _ignored, ...restFields } = editFields;
+      const updated = await updatePaper(paper.key, {
+        fields: restFields,
+        authors: editAuthors,
+      });
       // The backend re-keys the paper when author/year/title change; re-point
       // the open tab (and its cached paper) so it keeps tracking the same
       // record even before the next full refresh.
@@ -605,7 +615,7 @@ export default function PaperDetail({
     } finally {
       setEditSaving(false);
     }
-  }, [paper, editFields, onRefresh, onPaperKeyChange]);
+  }, [paper, editFields, editAuthors, onRefresh, onPaperKeyChange]);
 
   const handleCancelEdit = useCallback(() => {
     setInfoEditing(false);
@@ -918,6 +928,7 @@ export default function PaperDetail({
     "entry_type",
     "title",
     "author",
+    "authors",
     "year",
     "journal",
     "journaltitle",
@@ -1130,8 +1141,10 @@ export default function PaperDetail({
               translatedTitle={transData?.title}
               translating={false}
             />
-            {paper.author && (
-              <div className="detail-info-authors">{paper.author}</div>
+            {paperAuthors(paper).length > 0 && (
+              <div className="detail-info-authors">
+                {formatAuthorsDisplay(paperAuthors(paper))}
+              </div>
             )}
           </div>
         </div>
@@ -1166,7 +1179,6 @@ export default function PaperDetail({
             {editError && <div className="dialog-error">{editError}</div>}
             {[
               ["title", "Title"],
-              ["author", "Author"],
               ["year", "Year"],
               ["journal", "Journal"],
               ["doi", "DOI"],
@@ -1193,6 +1205,14 @@ export default function PaperDetail({
                 />
               </div>
             ))}
+            <div className="detail-field">
+              <span className="field-label">Authors</span>
+              <AuthorEditor
+                authors={editAuthors}
+                onChange={setEditAuthors}
+                disabled={editSaving}
+              />
+            </div>
             <div className="detail-field" key="abstract">
               <span className="field-label">Abstract</span>
               <textarea
@@ -1713,7 +1733,6 @@ export default function PaperDetail({
         {editError && <div className="dialog-error">{editError}</div>}
         {[
           ["title", "Title"],
-          ["author", "Author"],
           ["year", "Year"],
           ["journal", "Journal"],
           ["doi", "DOI"],
@@ -1737,6 +1756,14 @@ export default function PaperDetail({
             />
           </div>
         ))}
+        <div className="detail-field">
+          <span className="field-label">Authors</span>
+          <AuthorEditor
+            authors={editAuthors}
+            onChange={setEditAuthors}
+            disabled={editSaving}
+          />
+        </div>
         <div className="detail-field" key="abstract">
           <span className="field-label">Abstract</span>
           <textarea

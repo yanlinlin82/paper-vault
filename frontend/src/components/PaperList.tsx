@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import type { CSSProperties, MutableRefObject } from "react";
 import type { Paper } from "../types";
+import { paperAuthors, formatAuthorsDisplay as formatAuthorDisplay } from "../authorNames";
 import PaperListContextMenu from "./PaperListContextMenu";
 import { labelColorClass } from "../labelColors";
 import { copyText } from "../appUtils";
@@ -1043,7 +1044,9 @@ export default function PaperList({
                       )}
                   </td>
                   <td className="library-table-td">
-                    {paper.author ? truncateText(paper.author, 50) : ""}
+                    {paperAuthors(paper).length
+                      ? truncateText(formatAuthorDisplay(paperAuthors(paper)), 50)
+                      : ""}
                   </td>
                   <td className="library-table-td library-table-td-numeric">
                     {paper.year || ""}

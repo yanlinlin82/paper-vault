@@ -1,5 +1,6 @@
 import type {
   AnnotationStore,
+  AuthorName,
   FileInfo,
   InboxEntry,
   InboxRule,
@@ -303,6 +304,7 @@ export async function createPaper(data: {
   key: string;
   entry_type: string;
   fields: Record<string, string>;
+  authors?: AuthorName[];
   raw_bib: string;
   download_pdf?: boolean;
 }): Promise<Paper> {
@@ -334,7 +336,11 @@ export async function importPdfFile(file: File): Promise<Paper> {
 
 export async function updatePaper(
   key: string,
-  data: { entry_type?: string; fields: Record<string, string> },
+  data: {
+    entry_type?: string;
+    fields: Record<string, string>;
+    authors?: AuthorName[];
+  },
 ): Promise<Paper> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}`, {
     method: "PUT",

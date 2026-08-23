@@ -30,6 +30,7 @@ from paper_vault.ai import (
     translate_title_abstract,
 )
 from paper_vault.ai_routes import ai_router
+from paper_vault.authors import format_authors, from_payload, parse_authors
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf, set_download_cookies
@@ -151,6 +152,35 @@ def _extract_year_from_fields(fields: dict) -> None:
             fields["year"] = m.group()
 
 
+def _authors_from_fields(fields: dict) -> list[dict]:
+    """Return the structured author list for a paper's fields.
+
+    Converts the BibTeX ``author`` string into a list of ``{family, given, ...}``
+    objects so the UI can render/编辑 authors without exposing BibTeX syntax.
+    """
+    author_str = fields.get("author") or ""
+    return [a.to_dict() for a in parse_authors(author_str)]
+
+
+def _apply_structured_authors(data: dict, fields: dict) -> dict:
+    """Normalize the ``author`` field from structured ``data['authors']``.
+
+    When the request carries ``authors`` (a list of name objects), serializes it
+    back into the BibTeX ``author`` string and returns a copy of *fields* with
+    ``author`` set accordingly.  If ``authors`` is absent, *fields* is returned
+    unchanged, so the legacy string-based path keeps working.
+    """
+    authors = data.get("authors")
+    if authors is None:
+        return fields
+    out = dict(fields)
+    if isinstance(authors, list):
+        # Always set the field (even to "") so an explicit empty list clears
+        # the authors rather than silently keeping the previous value.
+        out["author"] = format_authors(from_payload(authors))
+    return out
+
+
 def to_api_dict(source, repo: PaperRepository) -> dict:
     """Convert a ``PaperRecord`` or SQLite index row to an API response dict.
 
@@ -178,6 +208,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
             "key": source.key,
             "entry_type": source.entry_type,
             **fields,
+            "authors": _authors_from_fields(fields),
             "raw_bib": source.raw_bib,
             "files": repo.list_files(source.key),
             "labels": source.labels,
@@ -203,6 +234,7 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
         "key": source["key"],
         "entry_type": source["entry_type"],
         **fields,
+        "authors": _authors_from_fields(fields),
         "raw_bib": source["raw_bib"],
         "files": files_cache,
         "labels": labels,
@@ -928,7 +960,7 @@ def create_paper(data: dict) -> dict:
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     entry_type = data.get("entry_type", "article")
-    fields = data.get("fields", {})
+    fields = _apply_structured_authors(data, data.get("fields", {}))
     raw_bib = data.get("raw_bib", "")
     download = data.get("download_pdf", False)
 
@@ -975,7 +1007,7 @@ def update_paper(key: str, data: dict) -> dict:
         return JSONResponse({"error": "Paper not found"}, status_code=404)
 
     entry_type = data.get("entry_type")
-    fields = data.get("fields")
+    fields = _apply_structured_authors(data, data.get("fields") or {})
     if entry_type and fields:
         final_key = repo.save_fields_auto_key(key, entry_type, fields)
     elif fields:

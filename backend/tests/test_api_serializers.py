@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from paper_vault.api import to_api_dict
+from paper_vault.api import _apply_structured_authors, to_api_dict
 from paper_vault.models import PaperRecord
 
 
@@ -48,6 +48,27 @@ class TestToApiDictFromRecord:
         assert result["star"] is None
         assert result["has_notes"] is False
         assert result["translated_title"] is None
+
+    def test_includes_structured_authors(self) -> None:
+        repo = MagicMock()
+        repo.list_files.return_value = []
+        repo.notes_file.return_value = Path("/nonexistent")
+        repo.load_ai_data.return_value = {}
+
+        rec = _make_record(
+            fields={
+                "title": "Test Paper",
+                "author": "Hu, Huiqian and Zhao, Huanbin",
+                "year": "2024",
+            }
+        )
+        result = to_api_dict(rec, repo)
+        assert result["authors"] == [
+            {"family": "Hu", "given": "Huiqian"},
+            {"family": "Zhao", "given": "Huanbin"},
+        ]
+        # Raw string is kept for backward compatibility.
+        assert result["author"] == "Hu, Huiqian and Zhao, Huanbin"
 
     def test_includes_labels(self) -> None:
         repo = MagicMock()
@@ -131,3 +152,27 @@ class TestToApiDictFromRow:
         result = to_api_dict(row, repo)
         assert len(result["files"]) == 1
         assert result["files"][0]["name"] == "(files)"
+
+
+class TestApplyStructuredAuthors:
+    """Conversion of the structured ``authors`` payload into a BibTeX author field."""
+
+    def test_list_overrides_author_string(self) -> None:
+        fields = {"title": "T", "author": "Old, Author"}
+        out = _apply_structured_authors(
+            {"authors": [{"family": "Hu", "given": "Huiqian"}, {"name": "WHO"}]},
+            fields,
+        )
+        assert out["author"] == "Hu, Huiqian and {WHO}"
+        assert out["title"] == "T"
+
+    def test_empty_list_clears_author(self) -> None:
+        fields = {"title": "T", "author": "Old, Author"}
+        out = _apply_structured_authors({"authors": []}, fields)
+        assert out["author"] == ""
+
+    def test_missing_authors_returns_fields_unchanged(self) -> None:
+        fields = {"title": "T", "author": "Old, Author"}
+        out = _apply_structured_authors({}, fields)
+        assert out is fields
+        assert out["author"] == "Old, Author"
