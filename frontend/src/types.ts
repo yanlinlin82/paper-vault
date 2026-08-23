@@ -51,6 +51,9 @@ export interface Paper {
   import_title_matched?: boolean | null;
   /** Error message when attaching the PDF to the record failed. */
   import_file_error?: string;
+
+  /** Set on update when a metadata edit re-keyed the paper (old key). */
+  previous_key?: string | null;
 }
 
 export interface FileInfo {

@@ -1289,6 +1289,25 @@ export default function App() {
     [handleRefreshAll, activeTabId, allPapers, setCheckedKeys],
   );
 
+  // A metadata edit can re-key a paper (author/year/title change). Re-point
+  // any open tab and the active tab so the UI keeps tracking the same record.
+  const handlePaperKeyChange = useCallback(
+    (oldKey: string, newKey: string, paper?: Paper) => {
+      setOpenTabs((prev) =>
+        prev.map((t) =>
+          t.key === oldKey
+            ? { ...t, key: newKey, title: paper?.title || newKey, paper: paper || t.paper }
+            : t,
+        ),
+      );
+      if (activeTabId === oldKey) {
+        setActiveTabId(newKey);
+      }
+      setSelectedKey((prev) => (prev === oldKey ? newKey : prev));
+    },
+    [activeTabId],
+  );
+
   const handleDeleteForever = useCallback(
     async (key: string) => {
       if (
@@ -3203,16 +3222,24 @@ export default function App() {
                                           );
                                           setPreviewPaper(updated);
                                           setPreviewEditing(false);
+                                          // The backend re-keys the paper when
+                                          // author/year/title change.
+                                          const oldKey = updated?.previous_key ?? p.key;
                                           setAllPapers((prev) =>
                                             prev.map((pp) =>
-                                              pp.key === p.key ? updated : pp,
+                                              pp.key === oldKey ? updated : pp,
                                             ),
                                           );
                                           setPapers((prev) =>
                                             prev.map((pp) =>
-                                              pp.key === p.key ? updated : pp,
+                                              pp.key === oldKey ? updated : pp,
                                             ),
                                           );
+                                          if (oldKey !== updated.key) {
+                                            setSelectedKey((prev) =>
+                                              prev === oldKey ? updated.key : prev,
+                                            );
+                                          }
                                         } catch (e: unknown) {
                                           setPreviewEditError(
                                             e instanceof Error
@@ -3299,6 +3326,7 @@ export default function App() {
                   }
                   onStarChange={handleStarChange}
                   onRefresh={handleRefreshAll}
+                  onPaperKeyChange={handlePaperKeyChange}
                   onClose={() => handleCloseTab(tab.key)}
                   initialSidebarTab={paperTabHint.sidebarTab}
                   {...(activeTabId === tab.key

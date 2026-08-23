@@ -33,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 from paper_vault.bibtex import parse_entries  # noqa: E402
-from paper_vault.repository import build_key  # noqa: E402
+from paper_vault.repository import build_key, surname_of, year_of  # noqa: E402
 
 _FIELD_RE = re.compile(r"^\s*(\w+)\s*=\s*\{?([^}]*)\}?\s*,", re.MULTILINE)
 
@@ -62,60 +62,7 @@ def is_id_key(k: str) -> bool:
     return bool(_ID_KEY_RE.fullmatch(k)) or k.startswith("k_")
 
 
-def _given_family_surname(name: str) -> str:
-    """Family name from a 'Given ... Family' segment.
 
-    The last token is normally the family; a single-letter last token is
-    an initial, so the preceding token(s) are the family (e.g. ``Tanaka K``
-    -> ``Tanaka``).
-    """
-    tokens = name.split()
-    if not tokens:
-        return ""
-    if len(tokens) >= 2 and len(tokens[-1]) == 1:
-        return " ".join(tokens[:-1])
-    return tokens[-1]
-
-
-def surname_of(author: str) -> str:
-    """First author's family name.
-
-    Handles ``Family, Given and ...`` (BibTeX standard), single-author
-    ``Family, Given``, and legacy comma-separated lists without ``and``
-    (e.g. ``K Thorlund, J Haggstrom, ...`` where each segment is
-    ``Given Family``).  A single-letter "family" (e.g. ``K, Nakai``) is
-    almost always an initial-swap artifact, so the given name is used
-    instead.  (Multi-word families in ``Family, Given`` like ``van der
-    Waals`` are only disambiguated from comma-lists when no space is
-    present in the first segment.)
-    """
-    author = (author or "").strip()
-    if not author:
-        return ""
-    first = re.split(r"\s+and\s+", author)[0].strip() if " and " in author else author
-    if "," not in first:
-        return _given_family_surname(first)
-    seg = first.split(",")[0].strip()
-    if " " in seg:
-        # Comma-separated list segment ("Given Family, ...") rather than
-        # "Family, Given" with a multi-word family; the observed legacy
-        # files use this form (e.g. "K Cibulskis, MS Lawrence, ...").
-        return _given_family_surname(seg)
-    # "Family, Given" with a one-word family.
-    if len(seg) == 1:
-        given = first.split(",", 1)[1].strip()
-        return given or seg
-    return seg
-
-
-def year_of(fields: dict[str, str]) -> str:
-    y = (fields.get("year") or "").strip()
-    m = re.match(r"(\d{4})", y)
-    if m:
-        return m.group(1)
-    d = (fields.get("date") or "").strip()
-    m = re.match(r"(\d{4})", d)
-    return m.group(1) if m else ""
 
 
 def parse_args() -> argparse.Namespace:

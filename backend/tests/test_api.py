@@ -547,6 +547,65 @@ class TestCreatePaperApi:
         assert repo.save_fields.call_args[0][0] == "k_2024paper"
 
 
+class TestUpdatePaperApi:
+    """PUT /api/papers/{key} re-keys the paper when author/year/title change."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_update_rekeys_and_reports_previous_key(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        old = "unknown_unknown_programming_paradigm_spatiotemporal"
+        repo.save_fields(old, "article", {"title": "Programming Paradigm Spatiotemporal"})
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.put(
+            f"/api/papers/{old}",
+            json={
+                "fields": {
+                    "title": "Programming Paradigm Spatiotemporal",
+                    "author": "Smith, John",
+                    "year": "2024",
+                }
+            },
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["key"] == "smith_2024_programming_paradigm_spatiotemporal"
+        assert data["previous_key"] == old
+        assert not repo.exists(old)
+        assert repo.exists(data["key"])
+
+    @patch("paper_vault.api.get_repo")
+    def test_update_no_rekey_when_key_fields_unchanged(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        key = "smith_2024_programming"
+        repo.save_fields(
+            key, "article", {"title": "Programming", "author": "Smith", "year": "2024"}
+        )
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.put(
+            f"/api/papers/{key}",
+            json={"fields": {"journal": "Nature"}},
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["key"] == key
+        assert data["previous_key"] is None
+        assert repo.exists(key)
+
+
 class TestInboxKeySanitization:
     """Inbox-to-library key generation must never emit a slash key.
 
