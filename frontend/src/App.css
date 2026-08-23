@@ -4415,6 +4415,65 @@ body,
     border-color: #4a9eff;
 }
 
+.ai-chat-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.ai-chat-attachment {
+    position: relative;
+}
+
+.ai-chat-attachment img {
+    display: block;
+    height: 72px;
+    max-width: 140px;
+    object-fit: cover;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+}
+
+.ai-chat-attachment-remove {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: #c0392b;
+    color: #fff;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.85;
+}
+
+.ai-chat-attachment-remove:hover {
+    opacity: 1;
+}
+
+.ai-chat-image-btn {
+    flex-shrink: 0;
+}
+
+.ai-chat-msg-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.ai-chat-msg-images img {
+    max-width: 240px;
+    max-height: 160px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+}
+
 /* ── Unified interpret & chat tab ─────────────────────────── */
 
 .ai-panel-toolbar {

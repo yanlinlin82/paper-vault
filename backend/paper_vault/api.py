@@ -1434,6 +1434,7 @@ class ChatRequest(BaseModel):
     mode: str = "free"  # free | figure | table | rewrite | verify
     strict: bool = False
     attached_text: str = ""  # figure legend / table text pasted by the user
+    images: list[dict] = []  # [{"mime": "image/png", "data": "<base64>"}] sent to the vision model
     style_examples: list[str] = []  # rewrite mode: style reference examples
     constraints: str = ""  # rewrite mode: length / wording constraints
 
@@ -1451,6 +1452,7 @@ def ai_chat(req: ChatRequest):
         mode=req.mode,
         strict=req.strict,
         attached_text=req.attached_text,
+        images=req.images or None,
         style_examples=tuple(req.style_examples),
         constraints=req.constraints,
     )
