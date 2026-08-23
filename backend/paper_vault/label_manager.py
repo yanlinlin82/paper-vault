@@ -329,6 +329,22 @@ class LabelManager:
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         return paper_labels.get(key, [])
 
+    def remap_paper_key(self, old_key: str, new_key: str) -> None:
+        """Re-map a paper-label association from *old_key* to *new_key*.
+
+        Used when a paper is re-keyed so ``labels.json`` stays consistent
+        with the filesystem.  No-op when the old key has no association.
+        """
+        if old_key == new_key:
+            return
+        with self._write_lock:
+            data = self.load_labels_data()
+            paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+            if old_key in paper_labels:
+                paper_labels[new_key] = paper_labels.pop(old_key)
+                data["paper_labels"] = paper_labels
+                self._save_labels_data(data)
+
     def add_paper_label(self, key: str, label: str) -> bool:
         """Add a label to a paper.
 

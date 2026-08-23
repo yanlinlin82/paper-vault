@@ -977,17 +977,25 @@ def update_paper(key: str, data: dict) -> dict:
     entry_type = data.get("entry_type")
     fields = data.get("fields")
     if entry_type and fields:
-        repo.save_fields(key, entry_type, fields, overwrite=True)
+        final_key = repo.save_fields_auto_key(key, entry_type, fields)
     elif fields:
         rec = repo.load(key)
         if rec:
             merged = dict(rec.fields)
             merged.update(fields)
-            repo.save_fields(key, rec.entry_type, merged, overwrite=True)
+            final_key = repo.save_fields_auto_key(key, rec.entry_type, merged)
+        else:
+            return JSONResponse({"error": "Paper not found"}, status_code=404)
+    else:
+        final_key = key
 
-    rec = repo.load(key)
-    repo.db_index.upsert(key, repo)
-    return to_api_dict(rec, repo)
+    rec = repo.load(final_key)
+    if rec is None:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    result = to_api_dict(rec, repo)
+    # Signal a re-key to the frontend so open tabs can be re-pointed.
+    result["previous_key"] = key if final_key != key else None
+    return result
 
 
 # ── Labels ─────────────────────────────────────────────────────

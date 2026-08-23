@@ -63,6 +63,8 @@ interface Props {
   onDeleteForever?: () => void;
   onRefresh: () => void;
   onStarChange?: (key: string, star: string | null) => void;
+  /** Called when a metadata edit re-keys the paper (old key → new key). */
+  onPaperKeyChange?: (oldKey: string, newKey: string, paper?: Paper) => void;
   onClose?: () => void;
   sidebarWidth?: number;
   onSidebarResize?: (delta: number) => void;
@@ -78,6 +80,7 @@ export default function PaperDetail({
   onDeleteForever,
   onRefresh,
   onStarChange,
+  onPaperKeyChange,
   onClose,
   sidebarWidth = 380,
   onSidebarResize,
@@ -131,7 +134,6 @@ export default function PaperDetail({
   const lastStarClickRef = useRef<Record<string, number>>({});
   const [activeLeftFile, setActiveLeftFile] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState("info");
-  const [editing, setEditing] = useState(false);
   const [editFields, setEditFields] = useState<Record<string, string>>({});
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
@@ -167,9 +169,9 @@ export default function PaperDetail({
     }
   }, [paper?.key]);
 
-  // Populate editFields when entering edit mode
-  useEffect(() => {
-    if (editing && paper) {
+  // Reset the edit form to the paper's current field values.
+  const populateEditFields = useCallback(
+    (rec: Paper) => {
       const fields: Record<string, string> = {};
       const keyNames = [
         "title",
@@ -185,13 +187,23 @@ export default function PaperDetail({
         "abstract",
       ];
       for (const k of keyNames) {
-        const v = (paper as any)[k];
+        const v = (rec as any)[k];
         if (v) fields[k] = String(v);
       }
       setEditFields(fields);
       setEditError("");
+    },
+    [],
+  );
+
+  // Populate the edit form when the paper changes or the Edit tab is opened,
+  // so both the Edit tab and the Info tab's inline editor show the current
+  // metadata.
+  useEffect(() => {
+    if (paper) {
+      populateEditFields(paper);
     }
-  }, [editing, paper?.key]);
+  }, [paper?.key, sidebarTab, populateEditFields]);
 
   // Reset state when paper changes
   useEffect(() => {
@@ -579,8 +591,13 @@ export default function PaperDetail({
     setEditSaving(true);
     setEditError("");
     try {
-      await updatePaper(paper.key, { fields: editFields });
-      setEditing(false);
+      const updated = await updatePaper(paper.key, { fields: editFields });
+      // The backend re-keys the paper when author/year/title change; re-point
+      // the open tab (and its cached paper) so it keeps tracking the same
+      // record even before the next full refresh.
+      if (updated?.previous_key && updated.key !== paper.key) {
+        onPaperKeyChange?.(paper.key, updated.key, updated);
+      }
       setInfoEditing(false);
       onRefresh();
     } catch (e: unknown) {
@@ -588,13 +605,15 @@ export default function PaperDetail({
     } finally {
       setEditSaving(false);
     }
-  }, [paper, editFields, onRefresh]);
+  }, [paper, editFields, onRefresh, onPaperKeyChange]);
 
   const handleCancelEdit = useCallback(() => {
-    setEditing(false);
     setInfoEditing(false);
     setEditError("");
-  }, []);
+    if (paper) {
+      populateEditFields(paper);
+    }
+  }, [paper, populateEditFields]);
 
   /* ---- body file detection (before early return for hooks) ---- */
   const bodyFile = paper ? getBodyFile(paper.files) : undefined;
@@ -1132,26 +1151,9 @@ export default function PaperDetail({
             <button
               className="btn btn-small"
               onClick={() => {
-                const fields: Record<string, string> = {};
-                const keyNames = [
-                  "title",
-                  "author",
-                  "year",
-                  "journal",
-                  "doi",
-                  "url",
-                  "volume",
-                  "number",
-                  "pages",
-                  "publisher",
-                  "abstract",
-                ];
-                for (const k of keyNames) {
-                  const v = (paper as any)[k];
-                  if (v) fields[k] = String(v);
+                if (paper) {
+                  populateEditFields(paper);
                 }
-                setEditFields(fields);
-                setEditError("");
                 setInfoEditing(true);
               }}
             >
@@ -1209,22 +1211,7 @@ export default function PaperDetail({
             <div className="sidebar-actions" style={{ gap: "8px" }}>
               <button
                 className="btn btn-primary"
-                onClick={async () => {
-                  if (!paper) return;
-                  setEditSaving(true);
-                  setEditError("");
-                  try {
-                    await updatePaper(paper.key, { fields: editFields });
-                    setInfoEditing(false);
-                    onRefresh();
-                  } catch (e: unknown) {
-                    setEditError(
-                      e instanceof Error ? e.message : "Failed to save",
-                    );
-                  } finally {
-                    setEditSaving(false);
-                  }
-                }}
+                onClick={handleSaveEdit}
                 disabled={editSaving}
                 style={{ flex: 1 }}
               >
@@ -1712,10 +1699,17 @@ export default function PaperDetail({
     </div>
   );
 
-  const editContent = !paper ? null : editing ? (
+  // The Edit tab shows the form directly plus the paper key, so the user
+  // can see the identifier that will be regenerated when author/year/title
+  // are saved (per docs/key-conventions.md §5).
+  const editContent = !paper ? null : (
     <div className="detail-info">
       <div className="detail-section">
         <div className="detail-section-title">Edit Fields</div>
+        <div className="detail-field">
+          <span className="field-label">Key</span>
+          <span className="field-value">{paper.key}</span>
+        </div>
         {editError && <div className="dialog-error">{editError}</div>}
         {[
           ["title", "Title"],
@@ -1776,30 +1770,6 @@ export default function PaperDetail({
           style={{ flex: 1 }}
         >
           Cancel
-        </button>
-      </div>
-    </div>
-  ) : (
-    <div className="detail-info">
-      <div className="detail-section">
-        <div className="detail-section-title">Edit</div>
-        <p
-          style={{
-            fontSize: "13px",
-            color: "var(--text-secondary)",
-            margin: 0,
-          }}
-        >
-          Edit the paper&apos;s metadata fields.
-        </p>
-      </div>
-      <div className="sidebar-actions">
-        <button
-          className="btn btn-primary"
-          onClick={() => setEditing(true)}
-          style={{ width: "100%" }}
-        >
-          Edit fields
         </button>
       </div>
     </div>

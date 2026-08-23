@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
@@ -79,6 +80,60 @@ def finalize_key(raw_key: str, max_len: int = 100) -> str:
     if key and key[0].isdigit():
         key = "k_" + key
     return key
+
+
+def _given_family_surname(name: str) -> str:
+    """Family name from a 'Given ... Family' segment.
+
+    The last token is normally the family; a single-letter last token is
+    an initial, so the preceding token(s) are the family (e.g. ``Tanaka K``
+    -> ``Tanaka``).
+    """
+    tokens = name.split()
+    if not tokens:
+        return ""
+    if len(tokens) >= 2 and len(tokens[-1]) == 1:
+        return " ".join(tokens[:-1])
+    return tokens[-1]
+
+
+def surname_of(author: str) -> str:
+    """First author's family name for``build_key``.
+
+    Handles ``Family, Given and ...`` (BibTeX standard), single-author
+    ``Family, Given``, and legacy comma-separated lists without ``and``
+    (e.g. ``K Thorlund, J Haggstrom, ...`` where each segment is
+    ``Given Family``).  A single-letter "family" (e.g. ``K, Nakai``) is
+    almost always an initial-swap artifact, so the given name is used
+    instead.
+    """
+    author = (author or "").strip()
+    if not author:
+        return ""
+    first = re.split(r"\s+and\s+", author)[0].strip() if " and " in author else author
+    if "," not in first:
+        return _given_family_surname(first)
+    seg = first.split(",")[0].strip()
+    if " " in seg:
+        # Comma-separated list segment ("Given Family, ...") rather than
+        # "Family, Given" with a multi-word family.
+        return _given_family_surname(seg)
+    # "Family, Given" with a one-word family.
+    if len(seg) == 1:
+        given = first.split(",", 1)[1].strip()
+        return given or seg
+    return seg
+
+
+def year_of(fields: dict[str, str]) -> str:
+    """Extract the publication year from bib fields (``year`` or ``date``)."""
+    y = (fields.get("year") or "").strip()
+    m = re.match(r"(\d{4})", y)
+    if m:
+        return m.group(1)
+    d = (fields.get("date") or "").strip()
+    m = re.match(r"(\d{4})", d)
+    return m.group(1) if m else ""
 
 
 def _validate_key(key: str) -> None:
@@ -275,6 +330,75 @@ class PaperRepository:
         self.db_index.upsert(key, self)
 
         return True
+
+    def save_fields_auto_key(
+        self, key: str, entry_type: str, fields: dict[str, str]
+    ) -> str:
+        """Write *fields* and re-key the paper when author/year/title change.
+
+        The key is regenerated via :func:`build_key` from the (merged) fields.
+        When the new key differs, the paper directory is renamed and every
+        association is re-synced (bib entry key, labels.json, inbox.db
+        ``library_key`` and the SQLite index) per ``docs/key-conventions.md``
+        §5.  Returns the final (possibly new) key.
+
+        The rename is a single atomic directory move within ``papers/``; the
+        record content (bib, notes, files, ai-data, meta.json) moves intact.
+        Label/inbox/index remaps happen after the move, so a failure there
+        leaves the record at the new path but with a stale reference — the
+        caller's ``db_index.upsert``-on-read and the next edit reconcile it.
+        """
+        _validate_key(key)
+        new_key = build_key(
+            surname_of(fields.get("author", "")), year_of(fields), fields.get("title", "")
+        )
+        if not new_key or new_key == key:
+            self.save_fields(key, entry_type, fields, overwrite=True)
+            return key
+
+        final_key = _resolve_unique_key(new_key, self.papers_dir)
+        if final_key == key:
+            # Collision resolution swallowed the change (e.g. old key already
+            # had a ``_N`` suffix); just write in place.
+            self.save_fields(key, entry_type, fields, overwrite=True)
+            return key
+
+        # Move the whole paper directory (atomic within the same parent dir).
+        old_dir = self.key_dir(key)
+        new_dir = self.key_dir(final_key)
+        old_dir.rename(new_dir)
+
+        # Rewrite meta.bib with the new key + merged fields.
+        self.save_fields(final_key, entry_type, fields, overwrite=True)
+
+        # Re-sync associations.  save_fields above already upserted the new
+        # key into the index; drop the stale old-key row.
+        self.labels.remap_paper_key(key, final_key)
+        self._remap_inbox_library_key(key, final_key)
+        self.db_index.delete(key)
+        return final_key
+
+    def _remap_inbox_library_key(self, old_key: str, new_key: str) -> None:
+        """Update ``inbox.db`` rows that reference *old_key* to *new_key*."""
+        inbox_db = self.root / "inbox.db"
+        if not inbox_db.exists():
+            return
+        try:
+            conn = sqlite3.connect(str(inbox_db))
+            conn.execute("PRAGMA busy_timeout=30000")
+            conn.execute(
+                "UPDATE entries SET library_key=? WHERE library_key=?",
+                (new_key, old_key),
+            )
+            conn.commit()
+            conn.close()
+        except sqlite3.Error as exc:
+            logging.warning(
+                "rekey: failed to remap inbox.db library_key %s -> %s: %s",
+                old_key,
+                new_key,
+                exc,
+            )
 
     def load(self, key: str) -> PaperRecord | None:
         bib_path = self.bib_file_path(key)

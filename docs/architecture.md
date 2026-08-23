@@ -161,7 +161,7 @@ FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixe
 | `GET` | `/api/papers/calendar` | Day-level `added_at` counts (`source`: papers/inbox/archived, year, label) |
 | `GET` | `/api/papers/{key}` | Get one paper |
 | `POST` | `/api/papers` | Create paper from bib data (optional `download_pdf`) |
-| `PUT` | `/api/papers/{key}` | Update paper (`entry_type` / merge `fields`) |
+| `PUT` | `/api/papers/{key}` | Update paper (merge `fields`). When author/year/title change, re-keys the paper (renames dir + syncs bib key, labels, inbox, index) and returns `previous_key` |
 | `POST` | `/api/papers/{key}/touch` | Mark paper as recently read |
 | `POST` | `/api/papers/lookup` | Lookup metadata by DOI/arXiv/PMID/PMCID/URL; may return `candidates`, `requires_browser`, or `url_fallback` |
 | `POST` | `/api/papers/import-pdf` | Import a PDF file as a new paper record (extract first-page text → find/lookup DOI → verify title, optionally with DeepSeek → attach the PDF). Returns the paper dict plus `import_source`/`import_title_matched` |

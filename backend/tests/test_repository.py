@@ -765,3 +765,124 @@ class TestKeyConventions:
         assert finalize_key("  Hello!!  ") == "hello"
         assert finalize_key("!!!") == ""
         assert finalize_key("My Paper 2024") == "my_paper_2024"
+
+
+class TestRekey:
+    """Automatic re-keying when author/year/title change (key conventions §5)."""
+
+    def _make_repo(self, tmp_path: Path) -> PaperRepository:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        return repo
+
+    def test_rekeys_when_author_added(self, tmp_path: Path) -> None:
+        repo = self._make_repo(tmp_path)
+        old = "unknown_unknown_programming_paradigm_spatiotemporal"
+        repo.save_fields(old, "article", {"title": "Programming Paradigm Spatiotemporal"})
+
+        final = repo.save_fields_auto_key(
+            old,
+            "article",
+            {
+                "title": "Programming Paradigm Spatiotemporal",
+                "author": "Smith, John",
+                "year": "2024",
+            },
+        )
+
+        assert final == "smith_2024_programming_paradigm_spatiotemporal"
+        assert not repo.exists(old)
+        assert repo.exists(final)
+        assert repo.load(final).key == final
+
+    def test_no_rekey_when_fields_unchanged(self, tmp_path: Path) -> None:
+        repo = self._make_repo(tmp_path)
+        old = "smith_2024_programming"
+        repo.save_fields(
+            old, "article", {"title": "Programming", "author": "Smith", "year": "2024"}
+        )
+
+        final = repo.save_fields_auto_key(
+            old,
+            "article",
+            {"title": "Programming", "author": "Smith", "year": "2024"},
+        )
+
+        assert final == old
+        assert repo.exists(old)
+
+    def test_rekey_remaps_labels_and_index(self, tmp_path: Path) -> None:
+        repo = self._make_repo(tmp_path)
+        old = "unknown_unknown_programming"
+        repo.save_fields(old, "article", {"title": "Programming"})
+        repo.create_label("METHODS")
+        repo.add_paper_label(old, "METHODS")
+
+        final = repo.save_fields_auto_key(
+            old,
+            "article",
+            {"title": "Programming", "author": "Smith", "year": "2024"},
+        )
+
+        assert repo.get_paper_labels(final) == ["METHODS"]
+        assert repo.get_paper_labels(old) == []
+        hits = repo.search(query="programming")
+        assert [r.key for r in hits] == [final]
+
+    def test_rekey_preserves_added_at_and_notes(self, tmp_path: Path) -> None:
+        repo = self._make_repo(tmp_path)
+        old = "unknown_unknown_programming"
+        repo.save_fields(old, "article", {"title": "Programming"})
+        repo.save_notes(old, "my note")
+        before = repo.load(old)
+        assert before is not None
+        added_at = before.added_at
+
+        final = repo.save_fields_auto_key(
+            old, "article", {"title": "Programming", "author": "Smith", "year": "2024"}
+        )
+
+        after = repo.load(final)
+        assert after is not None
+        assert after.added_at == added_at
+        assert (repo.key_dir(final) / "notes.md").read_text(encoding="utf-8") == "my note"
+
+    def test_rekey_resolves_conflict_with_suffix(self, tmp_path: Path) -> None:
+        repo = self._make_repo(tmp_path)
+        repo.save_fields(
+            "smith_2024_programming",
+            "article",
+            {"title": "Programming", "author": "Smith", "year": "2024"},
+        )
+        old = "unknown_unknown_programming"
+        repo.save_fields(old, "article", {"title": "Programming"})
+
+        final = repo.save_fields_auto_key(
+            old, "article", {"title": "Programming", "author": "Smith", "year": "2024"}
+        )
+
+        assert final == "smith_2024_programming_1"
+        assert repo.exists(final)
+        assert not repo.exists(old)
+
+    def test_rekey_same_surviving_author_year_title_stays(self, tmp_path: Path) -> None:
+        repo = self._make_repo(tmp_path)
+        old = "smith_2024_programming_paradigm"
+        repo.save_fields(
+            old, "article", {"title": "Programming Paradigm", "author": "Smith", "year": "2024"}
+        )
+
+        # Editing a non-key field (journal) must not trigger a re-key.
+        final = repo.save_fields_auto_key(
+            old,
+            "article",
+            {
+                "title": "Programming Paradigm",
+                "author": "Smith",
+                "year": "2024",
+                "journal": "Nature",
+            },
+        )
+
+        assert final == old
+        assert repo.exists(old)
