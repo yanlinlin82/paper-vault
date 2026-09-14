@@ -32,6 +32,7 @@ from paper_vault.ai import (
 from paper_vault.ai_routes import ai_router
 from paper_vault.authors import format_authors, from_payload, parse_authors
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
+from paper_vault.citation_routes import citation_router
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf, set_download_cookies
 from paper_vault.file_manager import FileConflictError
@@ -70,6 +71,7 @@ app.add_middleware(
 )
 
 app.include_router(ai_router)
+app.include_router(citation_router)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)

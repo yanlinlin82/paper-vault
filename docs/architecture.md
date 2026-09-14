@@ -49,6 +49,7 @@ paper-vault/
 │   ├── papers/               # One subdirectory per paper
 │   ├── trash/                # Trashed papers
 │   ├── labels.json           # Global label definitions
+│   ├── citations.json        # Citation graph between papers (PMID/DOI → refs/cited-by)
 │   ├── index.db              # SQLite FTS5 search index
 │   └── inbox.db              # Inbox rules, entries, scan records
 ├── docs/
@@ -93,6 +94,7 @@ data/papers/<citekey>/
 | `files.json` | Per-file display names, descriptions, sort_order. | JSON |
 | `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`; PDF annotations under `annotations`; PDF translation notes under `pdfNotes`. | JSON |
 | `labels.json` | Global label store: list of label names + paper-key-to-labels mapping. | JSON |
+| `citations.json` | Citation graph over the whole library: one node per work (keyed by PMID, else DOI) holding its ``references`` and ``citations`` lists. Rebuildable cache — deleting it only forces the next refresh to re-query OpenAlex. | JSON |
 
 ### 2.3 Records layer (`models.py`)
 
@@ -151,6 +153,8 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429/503 |
 | `pdf_import.py` | PDF import: first-page text → DOI extraction → verified DOI lookup (DeepSeek-assisted) → record + file attach |
 | `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
+| `citations.py` | `CitationStore` — citation graph (references / cited-by) persisted in `data/citations.json`; OpenAlex lookup + identifier normalization |
+| `citation_routes.py` | Citation + identifier-locate REST endpoints (`/api/citations/*`), included by `api.py` |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
 | `_version.py` | Dynamic version computation from git tags |
@@ -161,7 +165,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 
 FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds.
 
-**Endpoints (65 total):**
+**Endpoints (69 total):**
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -248,8 +252,13 @@ FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixe
 | `GET` | `/api/inbox/fetch-progress/{task_id}` | Scan progress + logs |
 | `POST` | `/api/inbox/fetch-cleanup/{task_id}` | Discard task state |
 | `GET` | `/api/inbox/scan-records` | Recent scan records |
-| **Page extraction** | | |
+| **Page extraction** | |
 | `POST` | `/api/pages/extract` | Extract metadata from a web page |
+| **Citations** | |
+| `GET` | `/api/citations/locate` | Find a library paper by `pmid` or `doi` (404 when absent) |
+| `GET` | `/api/citations/stats` | Node/link counters for the stored citation graph |
+| `GET` | `/api/citations/{key}` | Stored references/citations for a paper, with library `key` resolved per related work |
+| `POST` | `/api/citations/{key}/refresh` | Fetch fresh references/citations from OpenAlex and persist them |
 | **Config / Stats** | | |
 | `GET` | `/api/config` | Frontend config (data dirs, version, pubmed dir) |
 | `POST` | `/api/config/pubmed-data-dir` | Set pubmed data dir (writes `config.json`) |
@@ -377,6 +386,65 @@ editing a rule re-matches the whole PubMed history (baseline + updates) on
 the next full-range fetch and floods the inbox with old papers. An explicit
 `force_rescan` fetch bypasses the cutoff.
 
+### 3.9 Citation graph (`citations.py`)
+
+Records what each paper cites (**references**) and what cites it (**citations**),
+so the UI can show related work for any paper without re-querying an external
+service. The graph lives in its own file, `data/citations.json`, rather than
+inside each paper directory, so it can be mirrored into SQLite later without
+touching the per-paper layout.
+
+**Node keys.** A work is keyed by its PMID when it has one, otherwise by its
+normalized DOI (lower-cased, DOI URL prefix and trailing dot stripped). PMIDs
+are digits only while DOIs always contain a `/`, so the two key spaces cannot
+collide and no extra prefix is needed. Because a library paper often carries
+fewer identifiers than the external record (a DOI-only paper comes back with a
+PMID too), lookups use `CitationStore.find(pmid, doi)`, which matches on
+*either* identifier rather than by exact key.
+
+```json
+{
+  "version": 1,
+  "updated_at": "2026-09-14T08:00:00+00:00",
+  "nodes": {
+    "12345678": {
+      "id": "12345678", "pmid": "12345678", "doi": "10.1000/example",
+      "title": "Example paper", "year": 2024,
+      "reference_count": 59, "citation_count": 0,
+      "references": [{"id": "87654321", "pmid": "87654321", "doi": ""}],
+      "citations": [],
+      "source": "openalex",
+      "fetched_at": "2026-09-14T08:00:00+00:00"
+    }
+  }
+}
+```
+
+**Data source.** Relations come from the **OpenAlex** API
+(`api.openalex.org/works/…`). The target work is resolved by `pmid:` / `doi:` /
+arXiv DOI and yields `referenced_works` (OpenAlex IDs, hydrated to DOI/PMID in
+batches of 50) and `cited_by_count` (citing works fetched with
+`filter=cites:` and walked by cursor). Requests go through the shared
+`http_client` (retry on 429/503).
+
+OpenAlex is used rather than Semantic Scholar because its references come from
+publisher/Crossref deposits, which for recent papers is often the only source
+(e.g. a 2026 *Cell* paper had 0 references in Semantic Scholar but 59 in
+OpenAlex). Each direction is capped at `MAX_RELATIONS` (500) so a frequently
+cited paper stays usable; the true totals are kept as `reference_count` /
+`citation_count`.
+
+**Reading back.** `GET /api/citations/{key}` returns the stored lists with each
+related work decorated with the library `key` it maps to (`null` when the work
+is not in the library), so the UI can navigate straight to a related paper.
+The identifier maps come from `PaperDbIndex.identifier_index()`; the index must
+be ready for the links to resolve.
+
+**Re-keying / trashing.** The file is keyed by identifier, not by citekey, so
+a paper that is re-keyed (see `docs/key-conventions.md` §5) keeps its relations.
+A trashed paper's node is simply left in place (it costs nothing and is reused
+if the paper is restored).
+
 ---
 
 ## 4. Frontend
@@ -400,7 +468,7 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
 │   │   Close Tab / Close Others / Close to the Right / Close All /
 │   │   Locate in Library) → TabContextMenu
-│   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, reindex
+│   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, locate, reindex
 ├── Sidebar                            # Navigation tree
 │   ├── Inbox / Archived (unread counts)
 │   ├── Library presets: All / Starred / Recent Added / Recent Read / Unlabeled
@@ -420,11 +488,12 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 │   │   └── (libraryShowCalendar → CalendarView)
 │   ├── Paper tabs → PaperDetail       # Per-paper detail
 │   │   ├── Left: PdfViewer / image / TextViewer
-│   │   ├── Right sidebar tabs: Abstract / Info / Edit / Files / Notes / AI / BibTeX
+│   │   ├── Right sidebar tabs: Abstract / Info / Edit / Files / Notes / AI / Citations / BibTeX
 │   │   │   ├── PaperAbstract          # en/zh abstract tabs + AI translate
 │   │   │   ├── AuthorEditor           # structured author list editor (Info / Edit tabs)
 │   │   │   ├── TranslatableTitle
 │   │   │   ├── AiPanel                # Translate / Summarize / Chat
+│   │   │   ├── CitationPanel          # References / Cited by (citation graph)
 │   │   │   └── Tabs (keepMounted panes)
 │   ├── Inbox view (Inbox.tsx)         # PubMed scan results table
 │   │   ├── RulesEditor (full-page or dialog)
@@ -438,25 +507,25 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 │   ├── LabelManagerDialog / LabelFormDialog / CreateLabelDialog /
 │   │   EditLabelDialog / LabelSearchDialog / BatchLabelDialog
 │   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
-│   │   KeyboardShortcutsDialog
+│   │   KeyboardShortcutsDialog / LocateDialog
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle / ThemeToggle
 ```
 
-Key component files in `frontend/src/components/` (34):
+Key component files in `frontend/src/components/` (36):
 
 ```
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
 AiPanel.tsx             AuthorEditor.tsx        BatchDownloadDialog.tsx
 BatchLabelDialog.tsx    CalendarView.tsx        CreateLabelDialog.tsx
-EditLabelDialog.tsx     FetchDialog.tsx         FilterChip.tsx
-Inbox.tsx               KeyboardShortcutsDialog.tsx LabelContextMenu.tsx
-LabelFormDialog.tsx     LabelManagerDialog.tsx  LabelSearchDialog.tsx
-PaperAbstract.tsx       PaperDetail.tsx         PaperList.tsx
-PaperListContextMenu.tsx PdfViewer.tsx          PreviewToggle.tsx
-RebuildIndexDialog.tsx  ResizableHandle.tsx     RulesEditor.tsx
-Sidebar.tsx             SplitDetailLayout.tsx   Tabs.tsx
-TabContextMenu.tsx      ThemeToggle.tsx         TextViewer.tsx
-TranslatableTitle.tsx
+CitationPanel.tsx       EditLabelDialog.tsx     FetchDialog.tsx
+FilterChip.tsx          Inbox.tsx               KeyboardShortcutsDialog.tsx
+LabelContextMenu.tsx    LabelFormDialog.tsx     LabelManagerDialog.tsx
+LabelSearchDialog.tsx   LocateDialog.tsx        PaperAbstract.tsx
+PaperDetail.tsx         PaperList.tsx           PaperListContextMenu.tsx
+PdfViewer.tsx           PreviewToggle.tsx        RebuildIndexDialog.tsx
+ResizableHandle.tsx     RulesEditor.tsx         Sidebar.tsx
+SplitDetailLayout.tsx   Tabs.tsx                TabContextMenu.tsx
+ThemeToggle.tsx         TextViewer.tsx          TranslatableTitle.tsx
 ```
 
 Structured-author helpers live in `frontend/src/authorNames.ts` (parse

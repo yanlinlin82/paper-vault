@@ -1,6 +1,7 @@
 import type {
   AnnotationStore,
   AuthorName,
+  CitationRelations,
   FileInfo,
   InboxEntry,
   InboxRule,
@@ -1179,4 +1180,52 @@ export interface DownloadResult {
   auth_url?: { url: string; source: string; label: string };
   message: string;
   errors?: string[];
+}
+
+/* ===== Citation graph ===== */
+
+/**
+ * Find the library paper identified by a PMID or DOI.
+ *
+ * Returns ``null`` when no paper in the library matches (HTTP 404); throws on
+ * other errors.
+ */
+export async function locatePaper(params: {
+  pmid?: string;
+  doi?: string;
+}): Promise<Paper | null> {
+  const search = new URLSearchParams();
+  if (params.pmid) search.set("pmid", params.pmid);
+  if (params.doi) search.set("doi", params.doi);
+
+  const res = await fetch(`${BASE}/citations/locate?${search}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+  const data = await res.json();
+  return data.paper ?? null;
+}
+
+/** Read the stored references/citations for a library paper. */
+export async function fetchCitationRelations(
+  key: string,
+): Promise<CitationRelations> {
+  const res = await fetch(`${BASE}/citations/${encodeURIComponent(key)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Fetch fresh relations for a library paper from Semantic Scholar. */
+export async function refreshCitationRelations(
+  key: string,
+): Promise<CitationRelations> {
+  const res = await fetch(
+    `${BASE}/citations/${encodeURIComponent(key)}/refresh`,
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
 }

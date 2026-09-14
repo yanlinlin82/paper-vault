@@ -176,3 +176,29 @@ export interface Stats {
   recent_added?: number;
   recent_read?: number;
 }
+
+/* ===== Citation graph ===== */
+
+export interface CitationNode {
+  id: string;
+  pmid: string;
+  doi: string;
+  title?: string;
+  year?: number;
+  /** Citekey when the related work is also in the library, else null. */
+  key: string | null;
+}
+
+export interface CitationRelations {
+  key: string;
+  node: string;
+  pmid: string;
+  doi: string;
+  has_data: boolean;
+  fetched_at: string | null;
+  /** Totals reported by the data source (may exceed the stored lists). */
+  reference_count: number;
+  citation_count: number;
+  references: CitationNode[];
+  citations: CitationNode[];
+}

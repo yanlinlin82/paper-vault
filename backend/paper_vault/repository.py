@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .bibtex import BibEntry, build_entry_text, parse_entries
+from .citations import CitationStore, normalize_doi
 from .db_index import PaperDbIndex
 from .file_manager import FileManager
 from .label_manager import LabelManager
@@ -182,6 +183,7 @@ class PaperRepository:
         self.files = FileManager(self)
         self.trash = TrashManager(self)
         self.search_svc = SearchService(self)
+        self.citations = CitationStore(self.root)
 
     # ── Paper metadata (meta.json) ────────────────────────────
 
@@ -442,6 +444,54 @@ class PaperRepository:
             added_at=added_at,
             last_read_at=meta.get("last_read_at"),
         )
+
+    def find_key_by_identifier(
+        self, pmid: str | None = None, doi: str | None = None
+    ) -> str | None:
+        """Return the key of the library paper matching *pmid* or *doi*.
+
+        PMIDs are matched exactly; DOIs are normalized (lower-cased, trailing
+        dot and DOI URL prefix stripped) before comparison.  The SQLite
+        identity index is used when it is ready, with a filesystem scan as a
+        fallback so the lookup also works while the index is rebuilding.
+
+        Returns ``None`` when neither identifier is given or no paper matches.
+        """
+        pmid_clean = (pmid or "").strip()
+        doi_clean = normalize_doi(doi)
+        if not pmid_clean and not doi_clean:
+            return None
+
+        if self.db_index.is_ready():
+            pmids, dois = self.db_index.identifier_index()
+            if pmid_clean and pmid_clean in pmids:
+                return pmids[pmid_clean]
+            if doi_clean:
+                # Re-normalize indexed DOIs so a stored URL prefix cannot hide
+                # a match against a bare DOI.
+                return {normalize_doi(d): k for d, k in dois.items()}.get(doi_clean)
+            return None
+
+        for key in self.list_keys():
+            fields = self._read_fields(key)
+            if fields is None:
+                continue
+            if pmid_clean and (fields.get("pmid") or "").strip() == pmid_clean:
+                return key
+            if doi_clean and normalize_doi(fields.get("doi")) == doi_clean:
+                return key
+        return None
+
+    def _read_fields(self, key: str) -> dict | None:
+        """Read only the BibTeX fields of a paper (cheap, no label/meta I/O)."""
+        bib_path = self.bib_file_path(key)
+        if not bib_path.exists():
+            return None
+        try:
+            entries = parse_entries(bib_path.read_text(encoding="utf-8"))
+        except OSError:
+            return None
+        return entries[0].fields if entries else None
 
     def iter_records(self) -> list[PaperRecord]:
         result: list[PaperRecord] = []

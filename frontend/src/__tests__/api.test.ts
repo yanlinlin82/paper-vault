@@ -6,6 +6,9 @@ import {
   trashPaper,
   restorePaper,
   importPdfFile,
+  locatePaper,
+  fetchCitationRelations,
+  refreshCitationRelations,
 } from "../api";
 
 // Mock global fetch
@@ -180,6 +183,83 @@ describe("importPdfFile", () => {
 
     await expect(importPdfFile(new File(["x"], "a.txt"))).rejects.toThrow(
       "Only PDF files are supported",
+    );
+  });
+});
+
+describe("locatePaper", () => {
+  it("returns the matching paper for a PMID", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({ found: true, key: "k1", paper: { key: "k1" } }),
+    });
+
+    const paper = await locatePaper({ pmid: "12345678" });
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      "/api/citations/locate?pmid=12345678",
+    );
+    expect(paper).toEqual({ key: "k1" });
+  });
+
+  it("returns null when the paper is not in the library", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 404 });
+
+    expect(await locatePaper({ doi: "10.1/x" })).toBeNull();
+  });
+
+  it("throws on other errors", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 500 });
+
+    await expect(locatePaper({ pmid: "1" })).rejects.toThrow("HTTP 500");
+  });
+});
+
+describe("fetchCitationRelations", () => {
+  it("GETs the relations for a paper key", async () => {
+    const relations = {
+      key: "k1",
+      node: "111",
+      pmid: "111",
+      doi: "",
+      has_data: false,
+      fetched_at: null,
+      references: [],
+      citations: [],
+    };
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve(relations),
+    });
+
+    const result = await fetchCitationRelations("k1");
+    expect(mockFetch).toHaveBeenCalledWith("/api/citations/k1");
+    expect(result).toEqual(relations);
+  });
+});
+
+describe("refreshCitationRelations", () => {
+  it("POSTs to the refresh endpoint", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ key: "k1", has_data: true }),
+    });
+
+    await refreshCitationRelations("k1");
+    expect(mockFetch).toHaveBeenCalledWith("/api/citations/k1/refresh", {
+      method: "POST",
+    });
+  });
+
+  it("throws the backend error message on failure", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      json: () => Promise.resolve({ error: "Network error" }),
+    });
+
+    await expect(refreshCitationRelations("k1")).rejects.toThrow(
+      "Network error",
     );
   });
 });
