@@ -9,8 +9,8 @@
 
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
-| Python backend | pytest | 19 | 493 | 2026-08-07 |
-| Frontend unit | vitest | 21 | 270 | 2026-08-07 |
+| Python backend | pytest | 21 | 624 | 2026-09-14 |
+| Frontend unit | vitest | 26 | 313 | 2026-09-14 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-08-02 |
 
 ---
@@ -44,7 +44,7 @@
 | `PaperListContextMenu` | 14 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
 | `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
-| `api.ts` | 10 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, error handling | `src/__tests__/api.test.ts` |
+| `api.ts` | 16 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, error handling | `src/__tests__/api.test.ts` |
 
 ---
 

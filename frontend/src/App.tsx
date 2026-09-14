@@ -47,6 +47,7 @@ import TabContextMenu from "./components/TabContextMenu";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
 import KeyboardShortcutsDialog from "./components/KeyboardShortcutsDialog";
+import LocateDialog from "./components/LocateDialog";
 import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
 import {
@@ -176,6 +177,7 @@ export default function App() {
   const [showReindexDialog, setShowReindexDialog] = useState(false);
   const [showAboutDialog, setShowAboutDialog] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+  const [showLocateDialog, setShowLocateDialog] = useState(false);
   const [showRulesDialog, setShowRulesDialog] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [previewPanelPos, setPreviewPanelPos] = useState<"right" | "bottom">(
@@ -1492,6 +1494,20 @@ export default function App() {
     [handleViewChange, fullTextQuery],
   );
 
+  // Open a paper by key (e.g. from the citation panel), reusing the cached
+  // allPapers entry; fall back to locating it in the library list.
+  const handleOpenPaperByKey = useCallback(
+    (key: string) => {
+      const paper = allPapers.find((p) => p.key === key);
+      if (paper) {
+        handleOpenPaper(paper);
+      } else {
+        handleLocateInLibrary(key);
+      }
+    },
+    [allPapers, handleOpenPaper, handleLocateInLibrary],
+  );
+
   // ── Keyboard shortcuts ──────────────────────────────────────────
 
   useEffect(() => {
@@ -2111,6 +2127,15 @@ export default function App() {
                   }}
                 >
                   Manage Rules
+                </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setShowLocateDialog(true);
+                  }}
+                >
+                  Locate by PMID / DOI
                 </button>
                 <button
                   className="gear-menu-item"
@@ -3341,6 +3366,7 @@ export default function App() {
                   onStarChange={handleStarChange}
                   onRefresh={handleRefreshAll}
                   onPaperKeyChange={handlePaperKeyChange}
+                  onOpenPaper={handleOpenPaperByKey}
                   onClose={() => handleCloseTab(tab.key)}
                   initialSidebarTab={paperTabHint.sidebarTab}
                   {...(activeTabId === tab.key
@@ -3424,6 +3450,16 @@ export default function App() {
 
       {showShortcutsHelp && (
         <KeyboardShortcutsDialog onClose={() => setShowShortcutsHelp(false)} />
+      )}
+
+      {showLocateDialog && (
+        <LocateDialog
+          onClose={() => setShowLocateDialog(false)}
+          onFound={(paper) => {
+            setShowLocateDialog(false);
+            handleOpenPaper(paper);
+          }}
+        />
       )}
 
       {showBatchDownload && checkedKeys.size > 0 && (

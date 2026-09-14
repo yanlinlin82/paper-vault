@@ -35,6 +35,7 @@ import type { LabelInfo, FileInfo, PdfNote } from "../types";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import AiPanel from "./AiPanel";
+import CitationPanel from "./CitationPanel";
 import PdfViewer from "./PdfViewer";
 import { isTextFile, TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
@@ -69,6 +70,8 @@ interface Props {
   /** Called when a metadata edit re-keys the paper (old key → new key). */
   onPaperKeyChange?: (oldKey: string, newKey: string, paper?: Paper) => void;
   onClose?: () => void;
+  /** Open a related paper (from the citation panel) in the library. */
+  onOpenPaper?: (key: string) => void;
   sidebarWidth?: number;
   onSidebarResize?: (delta: number) => void;
   onSidebarToggle?: () => void;
@@ -85,6 +88,7 @@ export default function PaperDetail({
   onStarChange,
   onPaperKeyChange,
   onClose,
+  onOpenPaper,
   sidebarWidth = 380,
   onSidebarResize,
   onSidebarToggle,
@@ -1813,6 +1817,11 @@ export default function PaperDetail({
     { id: "files", label: "Files", content: filesContent },
     { id: "notes", label: "Notes", content: notesTabContent },
     { id: "ai", label: "AI", content: <AiPanel paper={paper} /> },
+    {
+      id: "citations",
+      label: "Citations",
+      content: <CitationPanel paperKey={paper.key} onOpenPaper={onOpenPaper} />,
+    },
     { id: "bibtex", label: "BibTeX", content: bibtexContent },
   ];
 
