@@ -127,6 +127,17 @@ def parse_entries(content: str) -> list[BibEntry]:
     return [parse_entry(chunk) for chunk in split_entries(content)]
 
 
+def arxiv_from_fields(fields: dict[str, str]) -> str:
+    """Return the arXiv ID of a field dict (``archiveprefix`` + ``eprint``).
+
+    Returns ``""`` when the entry is not an arXiv preprint.  Shared by the
+    identifier index and the citation graph so both agree on the rule.
+    """
+    if (fields.get("archiveprefix") or "").strip().lower() != "arxiv":
+        return ""
+    return (fields.get("eprint") or "").strip()
+
+
 def build_entry_text(entry_type: str, key: str, fields: dict[str, str]) -> str:
     lines = [f"@{entry_type}{{{key},"]
 

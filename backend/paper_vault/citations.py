@@ -53,10 +53,13 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
+import urllib.error
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .http_client import fetch_json
+from .task_progress import TaskProgress
 
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
 
@@ -72,6 +75,14 @@ _CITATION_PAGE = 200
 # true totals are kept as ``reference_count`` / ``citation_count``.
 MAX_RELATIONS = 500
 
+# OpenAlex asks the polite pool to stay under ~10 requests/s; pace every
+# request so a batch refresh is not rate-limited.
+_MIN_REQUEST_INTERVAL = 0.1
+
+# Batch refresh: persist every N papers instead of once per paper (a full
+# rewrite of citations.json per paper would be quadratic).
+_FLUSH_EVERY = 50
+
 SCHEMA_VERSION = 1
 CITATIONS_FILE = "citations.json"
 
@@ -85,9 +96,30 @@ _DOI_URL_PREFIXES = (
     "doi:",
 )
 
+_throttle_lock = threading.Lock()
+_last_request_at = 0.0
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _throttle() -> None:
+    """Sleep just enough to keep OpenAlex requests under ~10/s."""
+    global _last_request_at
+    with _throttle_lock:
+        now = time.monotonic()
+        wait = _last_request_at + _MIN_REQUEST_INTERVAL - now
+        if wait > 0:
+            time.sleep(wait)
+            now = time.monotonic()
+        _last_request_at = now
+
+
+def _fetch(url: str) -> dict:
+    """Throttled ``fetch_json``, used for every external request."""
+    _throttle()
+    return fetch_json(url)
 
 
 def normalize_doi(doi: str | None) -> str:
@@ -218,7 +250,7 @@ def _fetch_referenced_works(openalex_ids: list[str]) -> list[dict]:
             f"{OPENALEX_WORKS_URL}?filter=openalex_id:{'|'.join(chunk)}"
             f"&select={_OPENALEX_SELECT}&per-page={_REFERENCE_BATCH}"
         )
-        nodes.extend(_nodes_from_results(fetch_json(url).get("results")))
+        nodes.extend(_nodes_from_results(_fetch(url).get("results")))
     return nodes
 
 
@@ -231,7 +263,7 @@ def _fetch_citing_works(openalex_id: str) -> list[dict]:
             f"{OPENALEX_WORKS_URL}?filter=cites:{openalex_id}"
             f"&select={_OPENALEX_SELECT}&per-page={_CITATION_PAGE}&cursor={cursor}"
         )
-        data = fetch_json(url)
+        data = _fetch(url)
         nodes.extend(_nodes_from_results(data.get("results")))
         cursor = (data.get("meta") or {}).get("next_cursor") or ""
 
@@ -263,7 +295,7 @@ def fetch_relations(
     if path_id is None:
         raise ValueError("No PMID, DOI, or arXiv ID available for citation lookup")
 
-    work = fetch_json(f"{OPENALEX_WORKS_URL}/{path_id}")
+    work = _fetch(f"{OPENALEX_WORKS_URL}/{path_id}")
     node = _work_to_node(work)
     if node is None:
         raise ValueError("OpenAlex returned no PMID or DOI for this work")
@@ -363,9 +395,21 @@ class CitationStore:
 
     def put(self, record: dict) -> None:
         """Insert or replace one node record."""
+        self.put_many([record])
+
+    def put_many(self, records: list[dict]) -> None:
+        """Insert or replace several node records in one write.
+
+        Re-reading the file first (rather than trusting an in-memory copy)
+        keeps a concurrent single-paper refresh from being overwritten by the
+        batch, at the cost of one read per flush.
+        """
+        if not records:
+            return
         with self._write_lock:
             data = self.load()
-            data["nodes"][record["id"]] = record
+            for record in records:
+                data["nodes"][record["id"]] = record
             self._save(data)
 
     def refresh(
@@ -389,3 +433,145 @@ class CitationStore:
             "citation_links": sum(len(n.get("citations", [])) for n in nodes.values()),
             "updated_at": data.get("updated_at"),
         }
+
+
+class CitationBatchJob:
+    """Refresh the citation graph for every paper that has an identifier.
+
+    Runs in a background thread and reports progress through :meth:`snapshot`
+    (``TaskProgress`` plus per-outcome counters).  Papers that already have a
+    stored node are skipped unless *force* is set, which makes a re-run after
+    an interrupted job cheap.
+    """
+
+    def __init__(self, store: CitationStore) -> None:
+        self._store = store
+        self.progress = TaskProgress()
+        self._counts_lock = threading.Lock()
+        self.updated = 0
+        self.skipped = 0
+        self.failed = 0
+        self.last_error: str | None = None
+        self._cancel = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    def snapshot(self) -> dict:
+        snap = self.progress.snapshot()
+        with self._counts_lock:
+            snap.update(
+                updated=self.updated,
+                skipped=self.skipped,
+                failed=self.failed,
+                last_error=self.last_error,
+            )
+        return snap
+
+    def cancel(self) -> None:
+        """Ask the running job to stop after the current paper."""
+        self._cancel.set()
+
+    def start(self, repo, force: bool = False) -> bool:
+        """Start the batch in a background thread.
+
+        Returns ``False`` when a run is already in flight.
+        """
+        if self.is_running:
+            return False
+
+        self._cancel.clear()
+        with self._counts_lock:
+            self.updated = 0
+            self.skipped = 0
+            self.failed = 0
+            self.last_error = None
+        self.progress.reset()
+
+        self._thread = threading.Thread(
+            target=self._run, args=(repo, force), daemon=True
+        )
+        self._thread.start()
+        return True
+
+    # ── Worker ────────────────────────────────────────────────────
+
+    def _run(self, repo, force: bool) -> None:
+        try:
+            candidates = repo.citation_candidates()
+            self.progress.start(len(candidates))
+            # Identifiers already stored, so the skip test stays O(1) instead
+            # of re-reading the graph file for every paper.
+            known = self._known_identifiers()
+            pending: list[dict] = []
+
+            for candidate in candidates:
+                if self._cancel.is_set():
+                    break
+                self.progress.set_phase(candidate["key"])
+
+                already = (candidate["pmid"] and candidate["pmid"] in known) or (
+                    candidate["doi"] and candidate["doi"] in known
+                )
+                if not force and already:
+                    self._mark("skipped")
+                else:
+                    record = self._fetch_one(candidate)
+                    if record is None:
+                        self._mark("failed")
+                    else:
+                        pending.append(record)
+                        known.add(record["id"])
+                        known.add(record["pmid"])
+                        known.add(record["doi"])
+                        self._mark("updated")
+                        if len(pending) >= _FLUSH_EVERY:
+                            self._store.put_many(pending)
+                            pending.clear()
+
+                self.progress.advance()
+
+            self._store.put_many(pending)
+            if self._cancel.is_set():
+                self.progress.stop()
+            else:
+                self.progress.finish()
+        except Exception as exc:  # noqa: BLE001 - reported via the progress snapshot
+            self.progress.fail(str(exc))
+            raise
+
+    def _fetch_one(self, candidate: dict) -> dict | None:
+        """Fetch one paper's relations; ``None`` means it failed (see last_error)."""
+        try:
+            return fetch_relations(
+                pmid=candidate.get("pmid") or None,
+                doi=candidate.get("doi") or None,
+                arxiv=candidate.get("arxiv") or None,
+            )
+        except (urllib.error.URLError, ValueError) as exc:
+            with self._counts_lock:
+                self.last_error = f"{candidate['key']}: {exc}"
+            return None
+
+    def _known_identifiers(self) -> set[str]:
+        """Return every identifier already stored (node id, PMID, and DOI)."""
+        known: set[str] = set()
+        for record in self._store.load()["nodes"].values():
+            pmid = (record.get("pmid") or "").strip()
+            doi = normalize_doi(record.get("doi"))
+            if pmid:
+                known.add(pmid)
+            if doi:
+                known.add(doi)
+        return known
+
+    def _mark(self, outcome: str) -> None:
+        with self._counts_lock:
+            if outcome == "updated":
+                self.updated += 1
+            elif outcome == "skipped":
+                self.skipped += 1
+            else:
+                self.failed += 1

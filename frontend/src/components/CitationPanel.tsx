@@ -51,7 +51,7 @@ export default function CitationPanel({ paperKey, onOpenPaper }: Props) {
       .finally(() => setRefreshing(false));
   }, [paperKey]);
 
-  const hasIdentifier = !!data && (!!data.pmid || !!data.doi);
+  const hasIdentifier = !!data && (!!data.pmid || !!data.doi || !!data.arxiv);
 
   const renderList = (title: string, nodes: CitationNode[], total: number) => (
     <div className="detail-section">
@@ -115,7 +115,8 @@ export default function CitationPanel({ paperKey, onOpenPaper }: Props) {
         {error && <div className="ai-panel-error">{error}</div>}
         {!loading && data && !hasIdentifier && (
           <p className="detail-empty-hint">
-            This paper has no PMID or DOI, so no citation data can be fetched.
+            This paper has no PMID, DOI, or arXiv ID, so no citation data can be
+            fetched.
           </p>
         )}
         {!loading && data?.fetched_at && (

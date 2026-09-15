@@ -14,6 +14,7 @@ from urllib.error import HTTPError, URLError
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
+from paper_vault.bibtex import arxiv_from_fields
 from paper_vault.citations import (
     annotate_library_keys,
     identifiers_from_fields,
@@ -41,16 +42,10 @@ def _library_identifier_maps(repo) -> tuple[dict[str, str], dict[str, str]]:
     return {}, {}
 
 
-def _arxiv_id(fields: dict) -> str | None:
-    """Return the arXiv ID of a paper, if it has one."""
-    if (fields.get("archiveprefix") or "").strip().lower() != "arxiv":
-        return None
-    return (fields.get("eprint") or "").strip() or None
-
-
 def _relation_payload(repo, rec: PaperRecord) -> dict:
     """Build the relations response for one library paper."""
     pmid, doi = identifiers_from_fields(rec.fields)
+    arxiv = arxiv_from_fields(rec.fields)
     record = repo.citations.find(pmid, doi)
     pmid_to_key, doi_to_key = _library_identifier_maps(repo)
 
@@ -70,6 +65,7 @@ def _relation_payload(repo, rec: PaperRecord) -> dict:
         "node": node_id(pmid, doi),
         "pmid": pmid,
         "doi": doi,
+        "arxiv": arxiv,
         "has_data": record is not None,
         "fetched_at": (record or {}).get("fetched_at"),
         # Totals from the data source may exceed the stored (capped) lists.
@@ -111,6 +107,34 @@ def citation_stats():
     return _get_repo().citations.stats()
 
 
+@citation_router.post("/refresh-all")
+def refresh_all(force: bool = Query(False)):
+    """Start a background refresh of the citation graph for the whole library.
+
+    Papers that already have stored data are skipped unless ``force`` is set.
+    """
+    repo = _get_repo()
+    started = repo.citation_job.start(repo, force=force)
+    return {
+        "status": "started" if started else "already_running",
+        "progress": repo.citation_job.snapshot(),
+    }
+
+
+@citation_router.get("/refresh-all/progress")
+def refresh_all_progress():
+    """Return a snapshot of the batch refresh (total/current/percent/counters)."""
+    return _get_repo().citation_job.snapshot()
+
+
+@citation_router.post("/refresh-all/cancel")
+def refresh_all_cancel():
+    """Ask the running batch refresh to stop after the current paper."""
+    repo = _get_repo()
+    repo.citation_job.cancel()
+    return {"status": "cancelling", "progress": repo.citation_job.snapshot()}
+
+
 @citation_router.get("/{key}")
 def get_relations(key: str):
     """Return the stored references/citations for a library paper.
@@ -135,7 +159,7 @@ def refresh_relations(key: str):
         return JSONResponse({"error": "Paper not found"}, status_code=404)
 
     pmid, doi = identifiers_from_fields(rec.fields)
-    arxiv = _arxiv_id(rec.fields)
+    arxiv = arxiv_from_fields(rec.fields) or None
     if not pmid and not doi and not arxiv:
         return JSONResponse(
             {"error": "Paper has no PMID, DOI, or arXiv ID to look up"}, status_code=400

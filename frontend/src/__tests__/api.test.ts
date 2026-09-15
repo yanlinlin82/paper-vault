@@ -9,6 +9,9 @@ import {
   locatePaper,
   fetchCitationRelations,
   refreshCitationRelations,
+  startCitationRefresh,
+  fetchCitationRefreshProgress,
+  cancelCitationRefresh,
 } from "../api";
 
 // Mock global fetch
@@ -260,6 +263,77 @@ describe("refreshCitationRelations", () => {
 
     await expect(refreshCitationRelations("k1")).rejects.toThrow(
       "Network error",
+    );
+  });
+});
+
+describe("startCitationRefresh", () => {
+  it("POSTs to refresh-all with the force flag", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ status: "started", progress: {} }),
+    });
+
+    await startCitationRefresh(true);
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/citations/refresh-all?force=true",
+      { method: "POST" },
+    );
+  });
+
+  it("defaults to a non-forced run", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ status: "started", progress: {} }),
+    });
+
+    await startCitationRefresh();
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/citations/refresh-all?force=false",
+      { method: "POST" },
+    );
+  });
+});
+
+describe("fetchCitationRefreshProgress", () => {
+  it("GETs the progress endpoint", async () => {
+    const snapshot = {
+      status: "building",
+      total: 4,
+      current: 1,
+      percent: 25,
+      phase: "k1",
+      error: null,
+      elapsed: 2.5,
+      updated: 1,
+      skipped: 0,
+      failed: 0,
+      last_error: null,
+    };
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve(snapshot),
+    });
+
+    const result = await fetchCitationRefreshProgress();
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/citations/refresh-all/progress",
+    );
+    expect(result).toEqual(snapshot);
+  });
+});
+
+describe("cancelCitationRefresh", () => {
+  it("POSTs to the cancel endpoint", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ status: "cancelling" }),
+    });
+
+    await cancelCitationRefresh();
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/citations/refresh-all/cancel",
+      { method: "POST" },
     );
   });
 });

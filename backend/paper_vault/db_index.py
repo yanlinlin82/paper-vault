@@ -15,84 +15,11 @@ import re
 import sqlite3
 import sys
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-
-class RebuildProgress:
-    """Thread-safe progress tracker for index rebuild."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self.status = "idle"  # idle | building | ready | error
-        self.total = 0
-        self.current = 0
-        self.phase = ""
-        self.error: str | None = None
-        self.started_at: float | None = None
-        self.elapsed: float = 0.0
-
-    def snapshot(self) -> dict:
-        with self._lock:
-            pct = round(self.current / self.total * 100, 1) if self.total > 0 else 0.0
-            return {
-                "status": self.status,
-                "total": self.total,
-                "current": self.current,
-                "percent": pct,
-                "phase": self.phase,
-                "error": self.error,
-                "elapsed": round(self.elapsed, 1),
-            }
-
-    def _update(self, status=None, total=None, current=None, phase=None):
-        with self._lock:
-            if status is not None:
-                self.status = status
-            if total is not None:
-                self.total = total
-            if current is not None:
-                self.current = current
-            if phase is not None:
-                self.phase = phase
-            if self.started_at is not None:
-                self.elapsed = time.time() - self.started_at
-
-    def reset(self) -> None:
-        """Reset progress to idle, clearing any previous state."""
-        with self._lock:
-            self.status = "idle"
-            self.total = 0
-            self.current = 0
-            self.phase = ""
-            self.error = None
-            self.started_at = None
-            self.elapsed = 0.0
-
-    def start(self, total: int) -> None:
-        with self._lock:
-            self.status = "building"
-            self.total = total
-            self.current = 0
-            self.phase = "scanning"
-            self.error = None
-            self.started_at = time.time()
-            self.elapsed = 0.0
-
-    def advance(self, n: int = 1) -> None:
-        self._update(current=self.current + n)
-
-    def finish(self) -> None:
-        self._update(status="ready", current=self.total, phase="done")
-
-    def fail(self, msg: str) -> None:
-        with self._lock:
-            self.status = "error"
-            self.error = msg
-            if self.started_at is not None:
-                self.elapsed = time.time() - self.started_at
-
+from .bibtex import arxiv_from_fields
+from .task_progress import TaskProgress
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS _meta (
@@ -174,7 +101,7 @@ class PaperDbIndex:
         self._db_path = root / "index.db"
         self._conn: sqlite3.Connection | None = None
         self._conn_lock = threading.RLock()
-        self.progress = RebuildProgress()
+        self.progress = TaskProgress()
         self._ready = False
         self._needs_reconnect = threading.Event()
 
@@ -1066,31 +993,49 @@ class PaperDbIndex:
         rows = conn.execute(full_sql, params).fetchall()
         return {row["day"]: row["cnt"] for row in rows}
 
-    def identifier_index(self) -> tuple[dict[str, str], dict[str, str]]:
-        """Build identity maps for deduplicating new inbox entries.
+    def identifier_rows(self) -> list[dict]:
+        """Return ``[{key, pmid, doi, arxiv}]`` for every paper in the index.
 
-        Returns ``(pmid_to_key, doi_to_key)`` for every paper in the index.
-        DOIs are normalized (lowercase, trailing dot stripped) so inbox
-        entries can be matched against them reliably. On any database
-        error both maps are empty (caller decides how to degrade).
+        One pass over the papers table (``fields_json``), so callers avoid
+        reading every ``meta.bib``.  DOIs are normalized (lowercase, trailing
+        dot stripped) to match how inbox entries and the citation graph are
+        keyed.  On a database error an empty list is returned (the caller
+        decides how to degrade).
         """
-        pmids: dict[str, str] = {}
-        dois: dict[str, str] = {}
+        out: list[dict] = []
         try:
             rows = self._exec("SELECT key, fields_json FROM papers").fetchall()
         except sqlite3.OperationalError:
-            return pmids, dois
+            return out
         for row in rows:
             try:
                 fields = json.loads(row["fields_json"] or "{}")
             except (json.JSONDecodeError, TypeError):
                 continue
-            pmid = (fields.get("pmid") or "").strip()
-            if pmid:
-                pmids.setdefault(pmid, row["key"])
-            doi = (fields.get("doi") or "").strip().lower().rstrip(".")
-            if doi:
-                dois.setdefault(doi, row["key"])
+            out.append(
+                {
+                    "key": row["key"],
+                    "pmid": (fields.get("pmid") or "").strip(),
+                    "doi": (fields.get("doi") or "").strip().lower().rstrip("."),
+                    "arxiv": arxiv_from_fields(fields),
+                }
+            )
+        return out
+
+    def identifier_index(self) -> tuple[dict[str, str], dict[str, str]]:
+        """Build identity maps for deduplicating new inbox entries.
+
+        Returns ``(pmid_to_key, doi_to_key)`` for every paper in the index.
+        On any database error both maps are empty (caller decides how to
+        degrade).
+        """
+        pmids: dict[str, str] = {}
+        dois: dict[str, str] = {}
+        for row in self.identifier_rows():
+            if row["pmid"]:
+                pmids.setdefault(row["pmid"], row["key"])
+            if row["doi"]:
+                dois.setdefault(row["doi"], row["key"])
         return pmids, dois
 
     def get_stats(self) -> dict:

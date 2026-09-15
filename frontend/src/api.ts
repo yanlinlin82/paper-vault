@@ -1229,3 +1229,49 @@ export async function refreshCitationRelations(
   }
   return res.json();
 }
+
+/** Progress snapshot of the library-wide citation refresh. */
+export interface CitationRefreshProgress {
+  status: "idle" | "building" | "ready" | "error";
+  total: number;
+  current: number;
+  percent: number;
+  phase: string;
+  error: string | null;
+  elapsed: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  last_error: string | null;
+}
+
+/**
+ * Start refreshing the citation graph for every paper with an identifier.
+ *
+ * Without ``force`` papers that already have stored relations are skipped.
+ */
+export async function startCitationRefresh(force = false): Promise<{
+  status: string;
+  progress: CitationRefreshProgress;
+}> {
+  const res = await fetch(`${BASE}/citations/refresh-all?force=${force}`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchCitationRefreshProgress(): Promise<CitationRefreshProgress> {
+  const res = await fetch(`${BASE}/citations/refresh-all/progress`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Ask the running refresh to stop after the current paper. */
+export async function cancelCitationRefresh(): Promise<{ status: string }> {
+  const res = await fetch(`${BASE}/citations/refresh-all/cancel`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}

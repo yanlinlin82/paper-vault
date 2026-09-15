@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
 import pytest
 
+import paper_vault.citations
 from paper_vault.citations import (
+    CitationBatchJob,
     CitationStore,
     _fetch_citing_works,
     _fetch_referenced_works,
     _nodes_from_results,
+    _throttle,
     _work_to_node,
     annotate_library_keys,
     fetch_relations,
@@ -22,6 +27,41 @@ from paper_vault.citations import (
     normalize_doi,
 )
 from paper_vault.repository import PaperRepository
+
+
+@pytest.fixture(autouse=True)
+def _reset_throttle() -> None:
+    """Reset request pacing so tests never sleep unexpectedly long."""
+    paper_vault.citations._last_request_at = 0.0
+    yield
+
+
+def _wait_for(job: CitationBatchJob, timeout: float = 5.0) -> None:
+    """Wait until the background batch job reports it is no longer running."""
+    deadline = time.time() + timeout
+    while job.is_running and time.time() < deadline:
+        time.sleep(0.01)
+    assert not job.is_running, "batch job did not finish in time"
+
+
+def _node_record(pmid: str = "", doi: str = "") -> dict:
+    return {
+        "id": pmid or doi,
+        "pmid": pmid,
+        "doi": doi,
+        "references": [],
+        "citations": [],
+    }
+
+
+class _FakeRepo:
+    """Minimal stand-in exposing only what ``CitationBatchJob`` needs."""
+
+    def __init__(self, candidates: list[dict]) -> None:
+        self._candidates = candidates
+
+    def citation_candidates(self) -> list[dict]:
+        return self._candidates
 
 
 class TestNormalizeDoi:
@@ -418,3 +458,184 @@ class TestFindKeyByIdentifier:
 
         assert repo.find_key_by_identifier(pmid="25532226") == "hill_2014_x"
         assert repo.find_key_by_identifier(doi="10.1000/def") == "mei_2020_y"
+
+
+class TestThrottle:
+    """OpenAlex requests are paced so a batch refresh is not rate-limited."""
+
+    @patch("paper_vault.citations.time.sleep")
+    def test_paces_consecutive_requests(self, mock_sleep) -> None:
+        _throttle()  # first request: nothing to wait for
+        _throttle()  # immediately after: must wait out the interval
+        mock_sleep.assert_called()
+
+
+class TestCitationBatchJob:
+    """Background refresh of the whole library."""
+
+    def test_updates_every_candidate_and_finishes(self, tmp_path: Path) -> None:
+        store = CitationStore(tmp_path)
+        job = CitationBatchJob(store)
+        repo = _FakeRepo(
+            [
+                {"key": "k1", "pmid": "1", "doi": "", "arxiv": ""},
+                {"key": "k2", "pmid": "", "doi": "10.1/a", "arxiv": ""},
+            ]
+        )
+
+        with patch(
+            "paper_vault.citations.fetch_relations",
+            side_effect=[_node_record(pmid="1"), _node_record(doi="10.1/a")],
+        ) as mock_fetch:
+            assert job.start(repo) is True
+            _wait_for(job)
+
+        snap = job.snapshot()
+        assert snap["status"] == "ready"
+        assert (snap["total"], snap["current"]) == (2, 2)
+        assert snap["updated"] == 2
+        assert (snap["skipped"], snap["failed"]) == (0, 0)
+        assert mock_fetch.call_count == 2
+        assert store.get("1") is not None
+        assert store.get("10.1/a") is not None
+
+    def test_no_candidates_finishes_ready(self, tmp_path: Path) -> None:
+        job = CitationBatchJob(CitationStore(tmp_path))
+        job.start(_FakeRepo([]))
+        _wait_for(job)
+
+        snap = job.snapshot()
+        assert snap["status"] == "ready"
+        assert (snap["total"], snap["current"]) == (0, 0)
+
+    def test_skips_stored_papers_unless_forced(self, tmp_path: Path) -> None:
+        store = CitationStore(tmp_path)
+        store.put(_node_record(pmid="1"))
+        repo = _FakeRepo([{"key": "k1", "pmid": "1", "doi": "", "arxiv": ""}])
+        job = CitationBatchJob(store)
+
+        with patch("paper_vault.citations.fetch_relations") as mock_fetch:
+            job.start(repo)
+            _wait_for(job)
+
+        assert job.snapshot()["skipped"] == 1
+        mock_fetch.assert_not_called()
+
+        with patch(
+            "paper_vault.citations.fetch_relations",
+            return_value=_node_record(pmid="1"),
+        ) as mock_fetch:
+            job.start(repo, force=True)
+            _wait_for(job)
+
+        assert mock_fetch.call_count == 1
+        assert job.snapshot()["updated"] == 1
+
+    def test_records_failures_and_keeps_going(self, tmp_path: Path) -> None:
+        store = CitationStore(tmp_path)
+        repo = _FakeRepo(
+            [
+                {"key": "bad", "pmid": "1", "doi": "", "arxiv": ""},
+                {"key": "good", "pmid": "2", "doi": "", "arxiv": ""},
+            ]
+        )
+        job = CitationBatchJob(store)
+
+        def fake_fetch(pmid=None, doi=None, arxiv=None):
+            if pmid == "1":
+                raise ValueError("boom")
+            return _node_record(pmid="2")
+
+        with patch("paper_vault.citations.fetch_relations", side_effect=fake_fetch):
+            job.start(repo)
+            _wait_for(job)
+
+        snap = job.snapshot()
+        assert snap["status"] == "ready"
+        assert (snap["updated"], snap["failed"]) == (1, 1)
+        assert "bad" in (snap["last_error"] or "")
+        assert store.get("2") is not None
+
+    def test_cancel_stops_early(self, tmp_path: Path) -> None:
+        store = CitationStore(tmp_path)
+        repo = _FakeRepo(
+            [
+                {"key": f"k{i}", "pmid": str(i), "doi": "", "arxiv": ""}
+                for i in range(30)
+            ]
+        )
+        job = CitationBatchJob(store)
+
+        def cancel_during_first(pmid=None, doi=None, arxiv=None):
+            job.cancel()
+            return _node_record(pmid=str(pmid))
+
+        with patch(
+            "paper_vault.citations.fetch_relations", side_effect=cancel_during_first
+        ):
+            job.start(repo)
+            _wait_for(job)
+
+        snap = job.snapshot()
+        assert snap["status"] == "ready"
+        assert snap["phase"] == "cancelled"
+        assert snap["total"] == 30
+        assert snap["current"] == 1  # stopped after the paper in flight
+
+    def test_start_rejects_concurrent_run(self, tmp_path: Path) -> None:
+        job = CitationBatchJob(CitationStore(tmp_path))
+        repo = _FakeRepo([{"key": "k1", "pmid": "1", "doi": "", "arxiv": ""}])
+        entered = threading.Event()
+        release = threading.Event()
+
+        def blocking_fetch(pmid=None, doi=None, arxiv=None):
+            entered.set()
+            release.wait(timeout=5)
+            return _node_record(pmid="1")
+
+        with patch("paper_vault.citations.fetch_relations", side_effect=blocking_fetch):
+            assert job.start(repo) is True
+            assert entered.wait(timeout=5)
+            try:
+                assert job.start(repo) is False
+            finally:
+                release.set()
+            _wait_for(job)
+
+
+class TestCitationCandidates:
+    """Repository-side candidate list for the batch refresh."""
+
+    def _repo(self, tmp_path: Path) -> PaperRepository:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        repo.save_fields(
+            "aaa_2024_x",
+            "article",
+            {"title": "A", "pmid": "111", "doi": "10.1/a"},
+        )
+        repo.save_fields("bbb_2024_y", "article", {"title": "B"})  # no identifier
+        repo.save_fields(
+            "ccc_2024_z",
+            "article",
+            {"title": "C", "eprint": "2105.1", "archiveprefix": "arXiv"},
+        )
+        return repo
+
+    def test_filesystem_scan(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        by_key = {c["key"]: c for c in repo.citation_candidates()}
+
+        assert set(by_key) == {"aaa_2024_x", "ccc_2024_z"}
+        assert by_key["aaa_2024_x"]["pmid"] == "111"
+        assert by_key["aaa_2024_x"]["doi"] == "10.1/a"
+        assert by_key["ccc_2024_z"]["arxiv"] == "2105.1"
+
+    def test_index_path_agrees_with_filesystem(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        repo.db_index.rebuild(repo)
+        assert repo.db_index.is_ready()
+
+        by_key = {c["key"]: c for c in repo.citation_candidates()}
+        assert set(by_key) == {"aaa_2024_x", "ccc_2024_z"}
+        assert by_key["ccc_2024_z"]["arxiv"] == "2105.1"
