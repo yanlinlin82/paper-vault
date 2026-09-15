@@ -21,12 +21,15 @@ import {
   removeStar,
   startReindex,
   fetchReindexProgress,
+  startCitationRefresh,
+  fetchCitationRefreshProgress,
+  cancelCitationRefresh,
   fetchConfig,
   fetchInboxStats,
   addPaperLabel,
   importPdfFile,
 } from "./api";
-import type { ReindexProgress } from "./api";
+import type { CitationRefreshProgress, ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
 import Sidebar from "./components/Sidebar";
@@ -46,6 +49,7 @@ import SplitDetailLayout from "./components/SplitDetailLayout";
 import TabContextMenu from "./components/TabContextMenu";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
+import CitationRefreshDialog from "./components/CitationRefreshDialog";
 import KeyboardShortcutsDialog from "./components/KeyboardShortcutsDialog";
 import LocateDialog from "./components/LocateDialog";
 import Inbox from "./components/Inbox";
@@ -171,10 +175,13 @@ export default function App() {
   const [pageInput, setPageInput] = useState<string | null>(null);
   const [reindexProgress, setReindexProgress] =
     useState<ReindexProgress | null>(null);
+  const [citationProgress, setCitationProgress] =
+    useState<CitationRefreshProgress | null>(null);
   const [showGearMenu, setShowGearMenu] = useState(false);
   const [showSettingsSubmenu, setShowSettingsSubmenu] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [showReindexDialog, setShowReindexDialog] = useState(false);
+  const [showCitationDialog, setShowCitationDialog] = useState(false);
   const [showAboutDialog, setShowAboutDialog] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showLocateDialog, setShowLocateDialog] = useState(false);
@@ -225,6 +232,7 @@ export default function App() {
   const [showSplitMenu, setShowSplitMenu] = useState(false);
   const [toolbarWidth, setToolbarWidth] = useState(0);
   const stopReindexPollRef = useRef<(() => void) | null>(null);
+  const stopCitationPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   const papersRef = useRef<Paper[]>([]);
   const initialLoadRetriesRef = useRef(0);
@@ -864,6 +872,95 @@ export default function App() {
     const cleanup = startReindexPolling();
     return cleanup;
   }, [startReindexPolling]);
+
+  // ── Citation refresh progress polling (on-demand) ─────────────
+
+  const startCitationPolling = useCallback(
+    (keepOnIdle = false) => {
+      if (stopCitationPollRef.current) {
+        stopCitationPollRef.current();
+        stopCitationPollRef.current = null;
+      }
+
+      let mounted = true;
+      let pollTimer: ReturnType<typeof setTimeout>;
+
+      const poll = async () => {
+        try {
+          const progress = await fetchCitationRefreshProgress();
+          if (!mounted) return;
+          if (progress.status !== "idle") {
+            setCitationProgress(progress);
+          }
+          if (progress.status === "building") {
+            pollTimer = setTimeout(poll, 1500);
+          } else if (keepOnIdle && progress.status === "idle") {
+            // A run was just started — give the backend thread a moment.
+            pollTimer = setTimeout(poll, 1000);
+          }
+        } catch {
+          // Network error: stop polling.
+        }
+      };
+
+      poll();
+
+      const cleanup = () => {
+        mounted = false;
+        clearTimeout(pollTimer);
+      };
+      stopCitationPollRef.current = cleanup;
+      return cleanup;
+    },
+    [],
+  );
+
+  // Reattach to a citation refresh still running in the backend process.
+  useEffect(() => {
+    fetchCitationRefreshProgress()
+      .then((progress) => {
+        if (progress.status === "building" || progress.status === "error") {
+          setCitationProgress(progress);
+          setShowCitationDialog(true);
+          startCitationPolling(true);
+        }
+      })
+      .catch(() => {});
+  }, [startCitationPolling]);
+
+  const openCitationDialog = useCallback(() => {
+    setShowCitationDialog(true);
+    fetchCitationRefreshProgress()
+      .then(setCitationProgress)
+      .catch(() => setCitationProgress(null));
+    startCitationPolling();
+  }, [startCitationPolling]);
+
+  const handleStartCitationRefresh = useCallback(
+    (force: boolean) => {
+      // Show a starting state immediately; the first poll replaces it.
+      setCitationProgress({
+        status: "building",
+        total: 0,
+        current: 0,
+        percent: 0,
+        phase: "Starting...",
+        error: null,
+        elapsed: 0,
+        updated: 0,
+        skipped: 0,
+        failed: 0,
+        last_error: null,
+      });
+      startCitationRefresh(force).catch(() => {});
+      startCitationPolling(true);
+    },
+    [startCitationPolling],
+  );
+
+  const handleCancelCitationRefresh = useCallback(() => {
+    cancelCitationRefresh().catch(() => {});
+  }, []);
 
   /* ── Batch actions ──────────────────────────────────────────── */
   const handleBatchTrash = useCallback(async () => {
@@ -2167,6 +2264,15 @@ export default function App() {
                 >
                   Rebuild index
                 </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    openCitationDialog();
+                  }}
+                >
+                  Refresh citations
+                </button>
               </div>
             )}
             {showGearMenu && showSettingsSubmenu && (
@@ -3436,6 +3542,22 @@ export default function App() {
             if (stopReindexPollRef.current) {
               stopReindexPollRef.current();
               stopReindexPollRef.current = null;
+            }
+          }}
+        />
+      )}
+
+      {showCitationDialog && (
+        <CitationRefreshDialog
+          progress={citationProgress}
+          onStart={handleStartCitationRefresh}
+          onCancel={handleCancelCitationRefresh}
+          onClose={() => {
+            setShowCitationDialog(false);
+            setCitationProgress(null);
+            if (stopCitationPollRef.current) {
+              stopCitationPollRef.current();
+              stopCitationPollRef.current = null;
             }
           }}
         />

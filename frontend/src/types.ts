@@ -194,6 +194,7 @@ export interface CitationRelations {
   node: string;
   pmid: string;
   doi: string;
+  arxiv: string;
   has_data: boolean;
   fetched_at: string | null;
   /** Totals reported by the data source (may exceed the stored lists). */

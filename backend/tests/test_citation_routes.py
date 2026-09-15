@@ -238,3 +238,81 @@ class TestCitationStatsEndpoint:
 
         assert resp.status_code == 200
         assert resp.json()["nodes"] == 2
+
+
+class TestRelationsArxiv:
+    @patch("paper_vault.api.get_repo")
+    def test_reports_arxiv_id(self, mock_get_repo: MagicMock) -> None:
+        repo = _repo_mock()
+        repo.load.return_value = _record("k1", eprint="2105.1", archiveprefix="arXiv")
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).get("/api/citations/k1")
+
+        assert resp.status_code == 200
+        assert resp.json()["arxiv"] == "2105.1"
+
+
+class TestRefreshAllEndpoints:
+    """POST/GET /api/citations/refresh-all* — library-wide background refresh."""
+
+    def _repo_with_job(self) -> MagicMock:
+        repo = _repo_mock()
+        repo.citation_job.snapshot.return_value = {
+            "status": "building",
+            "total": 5,
+            "current": 1,
+        }
+        return repo
+
+    @patch("paper_vault.api.get_repo")
+    def test_start_returns_started(self, mock_get_repo: MagicMock) -> None:
+        repo = self._repo_with_job()
+        repo.citation_job.start.return_value = True
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).post("/api/citations/refresh-all")
+
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "started"
+        repo.citation_job.start.assert_called_once_with(repo, force=False)
+
+    @patch("paper_vault.api.get_repo")
+    def test_start_passes_force(self, mock_get_repo: MagicMock) -> None:
+        repo = self._repo_with_job()
+        repo.citation_job.start.return_value = True
+        mock_get_repo.return_value = repo
+
+        TestClient(app).post("/api/citations/refresh-all?force=true")
+
+        repo.citation_job.start.assert_called_once_with(repo, force=True)
+
+    @patch("paper_vault.api.get_repo")
+    def test_start_reports_already_running(self, mock_get_repo: MagicMock) -> None:
+        repo = self._repo_with_job()
+        repo.citation_job.start.return_value = False
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).post("/api/citations/refresh-all")
+
+        assert resp.json()["status"] == "already_running"
+
+    @patch("paper_vault.api.get_repo")
+    def test_progress_returns_snapshot(self, mock_get_repo: MagicMock) -> None:
+        repo = self._repo_with_job()
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).get("/api/citations/refresh-all/progress")
+
+        assert resp.status_code == 200
+        assert resp.json()["current"] == 1
+
+    @patch("paper_vault.api.get_repo")
+    def test_cancel_signals_the_job(self, mock_get_repo: MagicMock) -> None:
+        repo = self._repo_with_job()
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).post("/api/citations/refresh-all/cancel")
+
+        assert resp.status_code == 200
+        repo.citation_job.cancel.assert_called_once_with()

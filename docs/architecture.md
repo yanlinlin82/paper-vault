@@ -153,8 +153,9 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429/503 |
 | `pdf_import.py` | PDF import: first-page text → DOI extraction → verified DOI lookup (DeepSeek-assisted) → record + file attach |
 | `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
-| `citations.py` | `CitationStore` — citation graph (references / cited-by) persisted in `data/citations.json`; OpenAlex lookup + identifier normalization |
+| `citations.py` | `CitationStore` — citation graph (references / cited-by) persisted in `data/citations.json`; OpenAlex lookup + identifier normalization. `CitationBatchJob` — library-wide background refresh |
 | `citation_routes.py` | Citation + identifier-locate REST endpoints (`/api/citations/*`), included by `api.py` |
+| `task_progress.py` | `TaskProgress` — thread-safe progress tracker shared by the index rebuild and the citation batch refresh |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
 | `_version.py` | Dynamic version computation from git tags |
@@ -165,7 +166,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 
 FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds.
 
-**Endpoints (69 total):**
+**Endpoints (72 total):**
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -259,6 +260,9 @@ FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixe
 | `GET` | `/api/citations/stats` | Node/link counters for the stored citation graph |
 | `GET` | `/api/citations/{key}` | Stored references/citations for a paper, with library `key` resolved per related work |
 | `POST` | `/api/citations/{key}/refresh` | Fetch fresh references/citations from OpenAlex and persist them |
+| `POST` | `/api/citations/refresh-all` | Start a background refresh for the whole library (`force=true` re-fetches papers that already have data) |
+| `GET` | `/api/citations/refresh-all/progress` | Batch refresh progress (total/current/percent + updated/skipped/failed) |
+| `POST` | `/api/citations/refresh-all/cancel` | Stop the batch refresh after the current paper |
 | **Config / Stats** | | |
 | `GET` | `/api/config` | Frontend config (data dirs, version, pubmed dir) |
 | `POST` | `/api/config/pubmed-data-dir` | Set pubmed data dir (writes `config.json`) |
@@ -445,6 +449,16 @@ a paper that is re-keyed (see `docs/key-conventions.md` §5) keeps its relations
 A trashed paper's node is simply left in place (it costs nothing and is reused
 if the paper is restored).
 
+**Batch refresh.** `CitationBatchJob` walks every paper that has a PMID, DOI,
+or arXiv ID (`PaperRepository.citation_candidates()`, taken from the identity
+index when it is ready) in a background thread. Papers that already have a
+stored node are skipped unless `force` is set, so an interrupted run can be
+resumed cheaply. Progress and per-outcome counters (updated / skipped /
+failed) are exposed through `TaskProgress`; results are flushed to disk every
+50 papers, and the run can be cancelled between papers. Requests are paced to
+OpenAlex's polite-pool limit (~10 req/s), and the skip test uses an in-memory
+identifier set so it does not re-read the graph file per paper.
+
 ---
 
 ## 4. Frontend
@@ -468,7 +482,7 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
 │   │   Close Tab / Close Others / Close to the Right / Close All /
 │   │   Locate in Library) → TabContextMenu
-│   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, locate, reindex
+│   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, locate, reindex, refresh citations
 ├── Sidebar                            # Navigation tree
 │   ├── Inbox / Archived (unread counts)
 │   ├── Library presets: All / Starred / Recent Added / Recent Read / Unlabeled
@@ -507,25 +521,26 @@ App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
 │   ├── LabelManagerDialog / LabelFormDialog / CreateLabelDialog /
 │   │   EditLabelDialog / LabelSearchDialog / BatchLabelDialog
 │   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
-│   │   KeyboardShortcutsDialog / LocateDialog
+│   │   KeyboardShortcutsDialog / LocateDialog / CitationRefreshDialog
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle / ThemeToggle
 ```
 
-Key component files in `frontend/src/components/` (36):
+Key component files in `frontend/src/components/` (37):
 
 ```
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
 AiPanel.tsx             AuthorEditor.tsx        BatchDownloadDialog.tsx
-BatchLabelDialog.tsx    CalendarView.tsx        CreateLabelDialog.tsx
-CitationPanel.tsx       EditLabelDialog.tsx     FetchDialog.tsx
-FilterChip.tsx          Inbox.tsx               KeyboardShortcutsDialog.tsx
-LabelContextMenu.tsx    LabelFormDialog.tsx     LabelManagerDialog.tsx
-LabelSearchDialog.tsx   LocateDialog.tsx        PaperAbstract.tsx
-PaperDetail.tsx         PaperList.tsx           PaperListContextMenu.tsx
-PdfViewer.tsx           PreviewToggle.tsx        RebuildIndexDialog.tsx
-ResizableHandle.tsx     RulesEditor.tsx         Sidebar.tsx
-SplitDetailLayout.tsx   Tabs.tsx                TabContextMenu.tsx
-ThemeToggle.tsx         TextViewer.tsx          TranslatableTitle.tsx
+BatchLabelDialog.tsx    CalendarView.tsx        CitationPanel.tsx
+CitationRefreshDialog.tsx CreateLabelDialog.tsx EditLabelDialog.tsx
+FetchDialog.tsx         FilterChip.tsx          Inbox.tsx
+KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
+LabelManagerDialog.tsx  LabelSearchDialog.tsx   LocateDialog.tsx
+PaperAbstract.tsx       PaperDetail.tsx         PaperList.tsx
+PaperListContextMenu.tsx PdfViewer.tsx          PreviewToggle.tsx
+RebuildIndexDialog.tsx  ResizableHandle.tsx     RulesEditor.tsx
+Sidebar.tsx             SplitDetailLayout.tsx   Tabs.tsx
+TabContextMenu.tsx      ThemeToggle.tsx         TextViewer.tsx
+TranslatableTitle.tsx
 ```
 
 Structured-author helpers live in `frontend/src/authorNames.ts` (parse

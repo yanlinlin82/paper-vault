@@ -8,8 +8,12 @@ import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .bibtex import BibEntry, build_entry_text, parse_entries
-from .citations import CitationStore, normalize_doi
+from .bibtex import BibEntry, arxiv_from_fields, build_entry_text, parse_entries
+from .citations import (
+    CitationBatchJob,
+    CitationStore,
+    normalize_doi,
+)
 from .db_index import PaperDbIndex
 from .file_manager import FileManager
 from .label_manager import LabelManager
@@ -184,6 +188,7 @@ class PaperRepository:
         self.trash = TrashManager(self)
         self.search_svc = SearchService(self)
         self.citations = CitationStore(self.root)
+        self.citation_job = CitationBatchJob(self.citations)
 
     # ── Paper metadata (meta.json) ────────────────────────────
 
@@ -492,6 +497,32 @@ class PaperRepository:
         except OSError:
             return None
         return entries[0].fields if entries else None
+
+    def citation_candidates(self) -> list[dict]:
+        """Return ``[{key, pmid, doi, arxiv}]`` for papers that can be refreshed.
+
+        Only papers carrying a PMID, DOI, or arXiv ID can be looked up.  The
+        SQLite identity index is used when it is ready (one pass, no file I/O),
+        with a filesystem scan as a fallback.
+        """
+        if self.db_index.is_ready():
+            rows = self.db_index.identifier_rows()
+            return sorted(
+                (row for row in rows if row["pmid"] or row["doi"] or row["arxiv"]),
+                key=lambda cand: cand["key"],
+            )
+
+        candidates: list[dict] = []
+        for key in self.list_keys():
+            fields = self._read_fields(key) or {}
+            pmid = (fields.get("pmid") or "").strip()
+            doi = normalize_doi(fields.get("doi"))
+            arxiv = arxiv_from_fields(fields)
+            if pmid or doi or arxiv:
+                candidates.append(
+                    {"key": key, "pmid": pmid, "doi": doi, "arxiv": arxiv}
+                )
+        return candidates
 
     def iter_records(self) -> list[PaperRecord]:
         result: list[PaperRecord] = []
