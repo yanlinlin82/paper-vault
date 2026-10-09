@@ -284,7 +284,7 @@ app.whenReady()
   ├── Add --reload --reload-dir <backend> in dev mode
   ├── Spawn subprocess (cwd = project root, env + PAPER_VAULT_DATA_DIR etc.)
   ├── Forward stdout/stderr to console
-  └── Wait until ready: "Uvicorn running on" log line or GET /api/config → 200
+  └── Wait until ready: poll GET /api/config until → 200 (not the "Uvicorn running on" log line — in --reload the parent prints it before the child serves)
 
 createWindow()
   ├── Pass --api-port and --scale-factor to renderer (via additionalArguments)
