@@ -594,7 +594,7 @@ electron/main.ts
   2. Resolve app icon and scale factor (GDK_SCALE / QT_SCALE_FACTOR / ELM_SCALE, then screen)
   3. Resolve the Python command and backend port (dev: fixed 8000; packaged: findFreePort())
   4. Start Python backend: uvicorn on 127.0.0.1:<port> (dev adds --reload)
-  5. Wait for backend: "Uvicorn running on" log line or GET /api/config → 200
+  5. Wait for backend: poll GET /api/config until → 200 (the "Uvicorn running on" log line is NOT used — in dev, uvicorn's --reload parent prints it before the serving child is up)
   6. Restore saved window state (position, size, maximized) + URL hash
   7. Create BrowserWindow (contextIsolation, preload); dev: inject CSP, load Vite dev server
 ```

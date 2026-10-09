@@ -278,13 +278,16 @@ async function startPythonBackend(): Promise<void> {
 
     let started = false;
 
+    // NOTE: do not treat the "Uvicorn running on" log line as readiness.
+    // In dev mode uvicorn runs with --reload, and the reloader *parent*
+    // process prints that line before it even spawns the child server, so
+    // resolving on it opens the window while the app is still running its
+    // startup (repository init) and the renderer's first API calls fail
+    // with "Failed to fetch". Readiness is decided solely by the HTTP probe
+    // below, which only answers 200 once the serving child is up.
     const onData = (data: Buffer): void => {
       const text = data.toString().trimEnd();
       if (text) console.log(`[python] ${text}`);
-      if (!started && text.includes("Uvicorn running on")) {
-        started = true;
-        resolve();
-      }
     };
 
     pythonProcess.stdout!.on("data", onData);
