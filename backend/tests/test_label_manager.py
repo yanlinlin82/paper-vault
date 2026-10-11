@@ -7,8 +7,11 @@ normalisation work correctly independently of PaperRepository.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NamedTuple
 
+from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.label_manager import LabelManager
+from paper_vault.repository import PaperRepository
 
 
 def _make_repo(tmp_path: Path, name: str = "data") -> LabelManager:
@@ -26,6 +29,33 @@ def _make_repo(tmp_path: Path, name: str = "data") -> LabelManager:
     repo.root = root
     repo.db_index = MagicMock()
     return LabelManager(repo)
+
+
+def _make_real_repo(tmp_path: Path) -> PaperRepository:
+    """Create a real PaperRepository over tmp_path with an initialised layout."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    return repo
+
+
+def _save_paper(repo: PaperRepository, key: str, title: str = "Paper") -> None:
+    fields = {"title": title, "author": "Smith", "year": "2024"}
+    repo.save_entry(
+        BibEntry(
+            entry_type="article",
+            key=key,
+            fields=fields,
+            raw=build_entry_text("article", key, fields),
+        )
+    )
+
+
+class _Op(NamedTuple):
+    """A single batch-label operation (same shape as the API request)."""
+
+    key: str
+    label: str
+    action: str
 
 
 class TestLabelCrud:
@@ -454,3 +484,116 @@ class TestConcurrentSafety:
         raw = mgr._labels_file().read_text(encoding="utf-8")
         data = json.loads(raw)
         assert "paper_labels" in data
+
+
+class TestRenameLabelIndexSync:
+    """rename_label must keep the SQLite index in sync with labels.json."""
+
+    def test_rename_label_updates_index(self, tmp_path: Path) -> None:
+        repo = _make_real_repo(tmp_path)
+        _save_paper(repo, "smith2024")
+        repo.create_label("old-name")
+        repo.add_paper_label("smith2024", "old-name")
+        repo.db_index.rebuild(repo)
+
+        _, old_total = repo.db_index.search(label="old-name")
+        assert old_total == 1
+
+        assert repo.rename_label("old-name", "new-name")
+
+        _, new_total = repo.db_index.search(label="new-name")
+        assert new_total == 1
+
+        _, old_total = repo.db_index.search(label="old-name")
+        assert old_total == 0
+
+    def test_rename_label_syncs_every_affected_paper(self, tmp_path: Path) -> None:
+        repo = _make_real_repo(tmp_path)
+        _save_paper(repo, "k1", "One")
+        _save_paper(repo, "k2", "Two")
+        repo.create_label("old")
+        repo.add_paper_label("k1", "old")
+        repo.add_paper_label("k2", "old")
+        repo.db_index.rebuild(repo)
+
+        assert repo.rename_label("old", "new")
+
+        _, new_total = repo.db_index.search(label="new")
+        assert new_total == 2
+
+        _, old_total = repo.db_index.search(label="old")
+        assert old_total == 0
+
+
+class TestApplyBatch:
+    """apply_batch performs the whole read-modify-write under the lock."""
+
+    def test_apply_batch_add(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+        mgr.create_label("b")
+
+        results = mgr.apply_batch([_Op("k1", "a", "add"), _Op("k2", "b", "add")])
+
+        assert results == {"k1/a": "ok", "k2/b": "ok"}
+        assert mgr.get_paper_labels("k1") == ["a"]
+        assert mgr.get_paper_labels("k2") == ["b"]
+
+    def test_apply_batch_remove(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+        mgr.add_paper_label("k1", "a")
+
+        results = mgr.apply_batch([_Op("k1", "a", "remove")])
+
+        assert results["k1/a"] == "ok"
+        assert mgr.get_paper_labels("k1") == []
+
+    def test_apply_batch_unknown_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+
+        results = mgr.apply_batch([_Op("k1", "nonexistent", "add")])
+
+        assert "error" in results["k1/nonexistent"]
+        assert mgr.get_paper_labels("k1") == []
+
+    def test_apply_batch_unknown_action(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+
+        results = mgr.apply_batch([_Op("k1", "a", "frobnicate")])
+
+        assert "unknown action" in results["k1/a"]
+        assert mgr.get_paper_labels("k1") == []
+
+    def test_apply_batch_saves_once(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+        mgr.create_label("b")
+
+        saves: list[dict] = []
+        original = mgr._save_labels_data
+
+        def counting_save(data):
+            saves.append(data)
+            original(data)
+
+        mgr._save_labels_data = counting_save
+
+        mgr.apply_batch(
+            [
+                _Op("k1", "a", "add"),
+                _Op("k2", "b", "add"),
+                _Op("k1", "b", "add"),
+            ]
+        )
+
+        assert len(saves) == 1
+
+    def test_apply_batch_syncs_index(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+
+        mgr.apply_batch([_Op("k1", "a", "add")])
+
+        mgr._repo.db_index.upsert.assert_called_once()

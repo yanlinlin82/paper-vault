@@ -193,3 +193,29 @@ class TestPermanentDelete:
         tm._repo.db_index.delete.assert_any_call("a")
         tm._repo.db_index.delete.assert_any_call("b")
         tm._repo.db_index.delete.assert_any_call("c")
+
+
+def _tmp_files(directory: Path) -> list[Path]:
+    """Return leftover atomic-write temp files in *directory*."""
+    return [p for p in directory.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_trash_paper_leaves_no_temp_files(tmp_path: Path) -> None:
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+    tm.trash_paper("abc")
+    assert _tmp_files(tm._repo.trash_dir / "abc") == []
+
+
+def test_restore_bib_rewrite_leaves_no_temp_files(tmp_path: Path) -> None:
+    """Restoring under a new key rewrites meta.bib atomically, leaving no temp."""
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+    tm.trash_paper("abc")
+    _create_paper_on_disk(tm._repo, "abc", "New Title")  # forces a suffix on restore
+
+    result = tm.restore_paper("abc")
+
+    assert result is not None
+    assert result != "abc"
+    assert _tmp_files(tm._repo.key_dir(result)) == []

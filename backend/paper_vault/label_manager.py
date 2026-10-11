@@ -261,8 +261,13 @@ class LabelManager:
 
             # Update paper-label associations
             paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+            affected_keys: list[str] = []
             for key in list(paper_labels):
-                paper_labels[key] = [renamed.get(lab, lab) for lab in paper_labels[key]]
+                original = paper_labels[key]
+                updated = [renamed.get(lab, lab) for lab in original]
+                if updated != original:
+                    affected_keys.append(key)
+                    paper_labels[key] = updated
 
             # Update color mapping
             label_colors: dict[str, str] = data.get("label_colors", {})
@@ -271,6 +276,14 @@ class LabelManager:
                     label_colors[new_lbl] = label_colors.pop(old_lbl)
 
             self._save_labels_data(data)
+
+        # Sync DB index for all affected papers (outside lock to avoid deadlock)
+        for key in affected_keys:
+            try:
+                self._repo.db_index.upsert(key, self._repo)
+            except Exception:
+                logging.warning("rename_label: failed to update index for %s", key)
+
         return True
 
     def delete_label(self, name: str) -> bool:
@@ -320,6 +333,65 @@ class LabelManager:
                 logging.warning("delete_label: failed to update index for %s", key)
 
         return True
+
+    def apply_batch(self, operations) -> dict[str, str]:
+        """Apply a batch of label add/remove operations atomically.
+
+        ``operations`` is an iterable of objects exposing ``key``,
+        ``label`` and ``action`` (``"add"`` or ``"remove"``).  The whole
+        read-modify-write of ``labels.json`` happens under
+        ``self._write_lock`` and is persisted once, so concurrent batch
+        requests cannot lose each other's writes.
+
+        Returns a mapping of ``"{key}/{label}"`` to a per-operation
+        result string (``"ok"`` or an ``"error: ..."`` message).
+        """
+        results: dict[str, str] = {}
+        affected_keys: set[str] = set()
+
+        with self._write_lock:
+            data = self.load_labels_data()
+            labels_list: list[str] = data.get("labels", [])
+            paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+
+            for op in operations:
+                key = op.key
+                label = op.label
+                current = paper_labels.get(key, [])
+
+                if op.action == "add":
+                    if label not in labels_list:
+                        results[f"{key}/{label}"] = "error: label not found"
+                        continue
+                    if label not in current:
+                        new_list = list(current)
+                        new_list.append(label)
+                        paper_labels[key] = new_list
+                        affected_keys.add(key)
+                    results[f"{key}/{label}"] = "ok"
+                elif op.action == "remove":
+                    if label in current:
+                        new_list = [x for x in current if x != label]
+                        if new_list:
+                            paper_labels[key] = new_list
+                        else:
+                            paper_labels.pop(key, None)
+                        affected_keys.add(key)
+                    results[f"{key}/{label}"] = "ok"
+                else:
+                    results[f"{key}/{label}"] = f"error: unknown action '{op.action}'"
+
+            data["paper_labels"] = paper_labels
+            self._save_labels_data(data)
+
+        # Sync DB index for all affected papers (outside lock to avoid deadlock)
+        for key in affected_keys:
+            try:
+                self._repo.db_index.upsert(key, self._repo)
+            except Exception:
+                logging.warning("apply_batch: failed to update index for %s", key)
+
+        return results
 
     # ── Paper-label association ───────────────────────────────────
 

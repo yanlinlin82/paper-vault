@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .bibtex import parse_entries
+from .file_io import atomic_write_text, write_json
 from .models import PaperRecord
 
 
@@ -77,10 +78,7 @@ class TrashManager:
             except (json.JSONDecodeError, OSError):
                 pass
         trash_meta["deleted_at"] = now
-        trash_meta_path.write_text(
-            json.dumps(trash_meta, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        write_json(trash_meta_path, trash_meta)
 
         self._repo.db_index.delete(key)
         return trash_key
@@ -133,7 +131,7 @@ class TrashManager:
                 bib_key = entries[0].key
                 if bib_key != target_key:
                     raw = raw.replace(f"{{{bib_key},", f"{{{target_key},", 1)
-                    bib_file.write_text(raw, encoding="utf-8")
+                    atomic_write_text(bib_file, raw)
 
         shutil.move(str(src), str(dst))
         self._repo.db_index.upsert(target_key, self._repo)

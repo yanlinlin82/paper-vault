@@ -886,3 +886,172 @@ class TestRekey:
 
         assert final == old
         assert repo.exists(old)
+
+
+# ── Atomic writes and corrupt-file preservation ────────────────────
+
+
+def _tmp_files(directory: Path) -> list[Path]:
+    """Return leftover atomic-write temp files in *directory*."""
+    return [p for p in directory.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_load_meta_preserves_corrupt_file(tmp_path: Path, caplog) -> None:
+    """A corrupt meta.json must be renamed aside, not silently overwritten."""
+    import logging
+
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    key_dir = repo.key_dir("corrupt2024")
+    key_dir.mkdir(parents=True, exist_ok=True)
+    meta_path = key_dir / "meta.json"
+    original = b'{"added_at": "2024-01-01T00:00:00+00:00", "star": tr'
+    meta_path.write_bytes(original)
+
+    with caplog.at_level(logging.WARNING):
+        result = repo._load_meta("corrupt2024")
+
+    assert result == {}
+    assert not meta_path.exists(), "corrupt meta.json must be moved aside"
+    backups = list(key_dir.glob("meta.json.corrupt-*"))
+    assert len(backups) == 1, "corrupt file must be preserved as meta.json.corrupt-*"
+    assert backups[0].read_bytes() == original
+    assert "corrupt" in caplog.text.lower()
+
+
+def test_load_meta_missing_file_returns_empty(tmp_path: Path) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    assert repo._load_meta("nope") == {}
+
+
+def test_save_entry_leaves_no_temp_files(tmp_path: Path) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("smith2024", "Transformers", "Smith", "2024"))
+
+    assert _tmp_files(repo.key_dir("smith2024")) == []
+
+
+def test_save_fields_leaves_no_temp_files(tmp_path: Path) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_fields("lee2023", "article", {"title": "T", "author": "A", "year": "2023"})
+
+    assert _tmp_files(repo.key_dir("lee2023")) == []
+
+
+def test_save_notes_and_ai_data_leave_no_temp_files(tmp_path: Path) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("smith2024", "Transformers", "Smith", "2024"))
+    repo.save_notes("smith2024", "# Notes\n")
+    repo.save_ai_data("smith2024", {"translate": {"result": {}}})
+
+    assert _tmp_files(repo.key_dir("smith2024")) == []
+
+
+def test_load_ai_data_preserves_corrupt_file(tmp_path: Path, caplog) -> None:
+    """A corrupt ai-data.json is preserved so a merge-write cannot destroy it."""
+    import logging
+
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    key_dir = repo.key_dir("corrupt2024")
+    key_dir.mkdir(parents=True, exist_ok=True)
+    ai_path = key_dir / "ai-data.json"
+    original = b'{"translate": {"result": '
+    ai_path.write_bytes(original)
+
+    with caplog.at_level(logging.WARNING):
+        result = repo.load_ai_data("corrupt2024")
+
+    assert result == {}
+    assert not ai_path.exists()
+    backups = list(key_dir.glob("ai-data.json.corrupt-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    assert "corrupt" in caplog.text.lower()
+
+
+def test_save_ai_data_after_corrupt_keeps_backup(tmp_path: Path) -> None:
+    """A merge-write after corruption must not destroy the corrupt original."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    key_dir = repo.key_dir("corrupt2024")
+    key_dir.mkdir(parents=True, exist_ok=True)
+    ai_path = key_dir / "ai-data.json"
+    original = b"{not json"
+    ai_path.write_bytes(original)
+
+    repo.save_ai_data("corrupt2024", {"translate": {"result": {"title": "T"}}})
+
+    backups = list(key_dir.glob("ai-data.json.corrupt-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    assert repo.load_ai_data("corrupt2024")["translate"]["result"]["title"] == "T"
+
+
+def test_save_meta_write_failure_keeps_old_content(tmp_path: Path, monkeypatch) -> None:
+    """A failed meta write must leave the previous meta.json intact."""
+    import paper_vault.file_io as file_io
+
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("smith2024", "T", "Smith", "2024"))
+    meta_path = repo._meta_json_path("smith2024")
+    before = meta_path.read_text(encoding="utf-8")
+
+    def boom(*args, **kwargs):
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(file_io.os, "replace", boom)
+
+    assert repo._save_meta("smith2024", {"star": "yellow"}) is False
+    assert meta_path.read_text(encoding="utf-8") == before
+
+
+def test_save_entry_write_failure_keeps_old_bib(tmp_path: Path, monkeypatch) -> None:
+    """A failed bib write must leave the previous bib intact and not claim success."""
+    import paper_vault.file_io as file_io
+
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("smith2024", "First", "Smith", "2024"))
+    bib_path = repo.bib_file_path("smith2024")
+    before = bib_path.read_text(encoding="utf-8")
+
+    def boom(*args, **kwargs):
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(file_io.os, "replace", boom)
+
+    with pytest.raises(OSError):
+        repo.save_entry(_make_entry("smith2024", "Second", "Smith", "2024"))
+
+    assert bib_path.read_text(encoding="utf-8") == before
+
+
+def test_save_notes_write_failure_raises(tmp_path: Path, monkeypatch) -> None:
+    """A failed notes write must raise OSError and keep the previous notes."""
+    import paper_vault.file_io as file_io
+
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("smith2024", "T", "Smith", "2024"))
+    repo.save_notes("smith2024", "original")
+    notes_path = repo.notes_file("smith2024")
+    before = notes_path.read_text(encoding="utf-8")
+
+    def boom(*args, **kwargs):
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(file_io.os, "replace", boom)
+
+    with pytest.raises(OSError):
+        repo.save_notes("smith2024", "replacement")
+
+    assert notes_path.read_text(encoding="utf-8") == before

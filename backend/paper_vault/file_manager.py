@@ -21,6 +21,8 @@ import os
 import shutil
 from pathlib import Path
 
+from .file_io import write_json
+
 
 class FileConflictError(ValueError):
     """Raised when an uploaded file duplicates an existing file by content.
@@ -63,15 +65,7 @@ class FileManager:
 
     def _save_files_meta(self, key: str, data: dict[str, dict]) -> None:
         path = self._files_meta_file(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        try:
-            path.chmod(0o666)
-        except PermissionError:
-            pass
+        write_json(path, data)
 
     @staticmethod
     def _md5_hash(data: bytes) -> str:
