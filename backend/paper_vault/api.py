@@ -35,6 +35,7 @@ from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.citation_routes import citation_router
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf, set_download_cookies
+from paper_vault.file_io import write_json
 from paper_vault.file_manager import FileConflictError
 from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
@@ -507,50 +508,13 @@ class BatchLabelRequest(BaseModel):
 def batch_label(body: BatchLabelRequest):
     """Apply multiple label add/remove operations atomically.
 
-    Reads ``labels.json`` once, applies all operations, and writes back
-    once, avoiding the concurrent read-modify-write race that can occur
-    when individual label API calls are made in parallel.
+    Delegates to ``LabelManager.apply_batch``, which performs the whole,
+    lock-protected read-modify-write of ``labels.json`` -- avoiding the
+    concurrent read-modify-write race that individual parallel label
+    calls can suffer -- and syncs the DB index for affected papers.
     """
     repo = get_repo()
-    results: dict[str, str] = {}
-
-    data = repo.labels.load_labels_data()
-    labels_list: list[str] = data.get("labels", [])
-    paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-
-    for op in body.operations:
-        key = op.key
-        label = op.label
-        current = paper_labels.get(key, [])
-
-        if op.action == "add":
-            if label not in labels_list:
-                results[f"{key}/{label}"] = "error: label not found"
-                continue
-            if label not in current:
-                current = list(current)
-                current.append(label)
-                paper_labels[key] = current
-            results[f"{key}/{label}"] = "ok"
-        elif op.action == "remove":
-            if label in current:
-                current = [x for x in current if x != label]
-                if current:
-                    paper_labels[key] = current
-                else:
-                    paper_labels.pop(key, None)
-            results[f"{key}/{label}"] = "ok"
-        else:
-            results[f"{key}/{label}"] = f"error: unknown action '{op.action}'"
-
-    data["paper_labels"] = paper_labels
-    repo.labels._save_labels_data(data)
-
-    # Update index for all affected papers
-    affected_keys = list({op.key for op in body.operations})
-    for key in affected_keys:
-        repo.db_index.upsert(key, repo)
-
+    results = repo.labels.apply_batch(body.operations)
     return {"results": results}
 
 
@@ -1350,7 +1314,7 @@ def set_pubmed_data_dir(data: dict):
 
     new_dir = (data.get("pubmed_data_dir") or "").strip()
     raw["pubmed_data_dir"] = new_dir
-    config_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json(config_path, raw)
     return {"success": True, "pubmed_data_dir": new_dir}
 
 
@@ -1374,7 +1338,7 @@ def set_inbox_max_age(data: dict):
     inbox_cfg = dict(raw.get("inbox") or {})
     inbox_cfg["max_age_years"] = years
     raw["inbox"] = inbox_cfg
-    config_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json(config_path, raw)
     return {"success": True, "max_age_years": years}
 
 

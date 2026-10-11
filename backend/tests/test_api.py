@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -1272,3 +1273,40 @@ class TestTrashWritesExclusionBlacklist:
         resp = client.post("/api/papers/missing/trash")
         assert resp.status_code == 404
         store.add_excluded_ids.assert_not_called()
+
+
+class TestConfigWriteEndpoints:
+    """Config write endpoints persist via atomic file_io.write_json."""
+
+    def test_set_pubmed_data_dir_writes_config(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        config_path = tmp_path / "config.json"
+        config_path.write_text('{"existing": true}\n', encoding="utf-8")
+        monkeypatch.setenv("PAPER_VAULT_CONFIG_PATH", str(config_path))
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/config/pubmed-data-dir", json={"pubmed_data_dir": "/data/pubmed"}
+        )
+
+        assert resp.status_code == 200
+        assert resp.json() == {"success": True, "pubmed_data_dir": "/data/pubmed"}
+        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        assert saved["pubmed_data_dir"] == "/data/pubmed"
+        assert saved["existing"] is True
+
+    def test_set_inbox_max_age_writes_config(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        config_path = tmp_path / "config.json"
+        config_path.write_text("{}\n", encoding="utf-8")
+        monkeypatch.setenv("PAPER_VAULT_CONFIG_PATH", str(config_path))
+
+        client = TestClient(app)
+        resp = client.post("/api/config/inbox-max-age", json={"max_age_years": 5})
+
+        assert resp.status_code == 200
+        assert resp.json() == {"success": True, "max_age_years": 5}
+        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        assert saved["inbox"]["max_age_years"] == 5

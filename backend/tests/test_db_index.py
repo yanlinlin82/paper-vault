@@ -285,6 +285,27 @@ class TestEnsureIndex:
         db2 = PaperDbIndex(repo.root)
         assert db2.ensure_index(repo) is True  # stale
 
+    def test_ensure_corrupt_db_returns_rebuild_needed(self, tmp_path: Path) -> None:
+        """A corrupt index.db must not crash startup; it signals a rebuild."""
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        (repo.root / "index.db").write_bytes(b"this is not a sqlite database" * 200)
+        db = PaperDbIndex(repo.root)
+        assert db.ensure_index(repo) is True
+
+    def test_rebuild_recovers_from_corrupt_db(self, tmp_path: Path) -> None:
+        """After corruption is detected, a rebuild recreates a usable index."""
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        (repo.root / "index.db").write_bytes(b"this is not a sqlite database" * 200)
+        db = PaperDbIndex(repo.root)
+        assert db.ensure_index(repo) is True
+        db.rebuild(repo)
+        assert db.is_ready()
+        rows, total = db.search()
+        assert total == 1
+        assert rows[0]["key"] == "k1"
+
 
 class TestOrphanDirectories:
     """Directories without meta.bib must not affect index counts.

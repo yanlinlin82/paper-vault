@@ -148,6 +148,24 @@ class PaperDbIndex:
             self._conn.close()
             self._conn = None
 
+    def _discard_index_db(self) -> None:
+        """Delete a corrupt index.db so a rebuild can recreate it.
+
+        The index is a rebuildable cache over the filesystem, so deleting it is
+        safe.  Sidecars are removed too: a stale ``-wal``/``-shm`` paired with
+        the recreated database would confuse SQLite's recovery.
+        """
+        for suffix in ("", "-wal", "-shm"):
+            path = Path(f"{self._db_path}{suffix}")
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                print(
+                    f"  [index] could not remove {path.name}: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
     # ── Schema ─────────────────────────────────────────────────
 
     def _create_schema(self) -> None:
@@ -196,7 +214,8 @@ class PaperDbIndex:
         Only reads schema info — does NOT create or lock tables, to
         avoid conflicts with the async rebuild thread.
 
-        Returns True if a full rebuild is needed.
+        Returns True if a full rebuild is needed.  A corrupt file is discarded
+        so the rebuild can recreate it.
         """
         if self._ready:
             return False
@@ -226,6 +245,21 @@ class PaperDbIndex:
             self._ready = True
             return False
         except sqlite3.OperationalError:
+            # Transient (e.g. locked, or tables dropped by a concurrent
+            # rebuild).  Leave the file in place and just ask for a rebuild.
+            return True
+        except sqlite3.DatabaseError as exc:
+            # The index file itself is unreadable (e.g. "file is not a
+            # database").  The connection is bad and a rebuild against the
+            # same file would fail too, so discard the corrupt cache and
+            # request a full rebuild instead of crashing startup.
+            self._needs_reconnect.set()
+            print(
+                f"  [index] index.db is unreadable ({exc}); discarding and rebuilding.",
+                file=sys.stderr,
+                flush=True,
+            )
+            self._discard_index_db()
             return True
 
     # ── Rebuild (full) ──────────────────────────────────────────

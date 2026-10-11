@@ -15,6 +15,7 @@ from .citations import (
     normalize_doi,
 )
 from .db_index import PaperDbIndex
+from .file_io import atomic_write_text, write_json
 from .file_manager import FileManager
 from .label_manager import LabelManager
 from .models import ImportResult, LabelInfo, PaperRecord
@@ -195,32 +196,40 @@ class PaperRepository:
     def _meta_json_path(self, key: str) -> Path:
         return self.key_dir(key) / "meta.json"
 
-    def _load_meta(self, key: str) -> dict:
-        path = self._meta_json_path(key)
+    def _preserve_corrupt_file(self, path: Path) -> Path | None:
+        """Rename a corrupt data file aside so its bytes stay recoverable.
+
+        Without this, the reader would return ``{}`` and the next merge-write
+        would overwrite the (possibly manually recoverable) contents.
+        """
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        backup = path.with_name(f"{path.name}.corrupt-{stamp}")
+        try:
+            path.rename(backup)
+        except OSError:
+            logging.warning("failed to preserve corrupt file %s", path, exc_info=True)
+            return None
+        return backup
+
+    def _load_json_guarded(self, path: Path) -> dict:
+        """Load JSON, preserving a corrupt file instead of silently returning {}."""
         if not path.exists():
             return {}
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError:
+            logging.warning("corrupt JSON in %s; renamed aside as .corrupt-*", path)
+            self._preserve_corrupt_file(path)
             return {}
+        except OSError:
+            return {}
+
+    def _load_meta(self, key: str) -> dict:
+        return self._load_json_guarded(self._meta_json_path(key))
 
     def _save_meta(self, key: str, data: dict) -> bool:
         """Save meta.json for a paper. Returns True on success."""
-        path = self._meta_json_path(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            path.write_text(
-                json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-            # Make file readable/writable by all users
-            try:
-                path.chmod(0o666)
-            except PermissionError:
-                pass  # Non-fatal: can't chmod file owned by another user
-            return True
-        except PermissionError:
-            return False
+        return write_json(self._meta_json_path(key), data)
 
     # ───────────────────────────────────────────────────────────
 
@@ -247,8 +256,8 @@ class PaperRepository:
         flag in the DB index. Raises ``OSError`` on write failure.
         """
         notes_path = self.notes_file(key)
-        notes_path.parent.mkdir(parents=True, exist_ok=True)
-        notes_path.write_text(content, encoding="utf-8")
+        if not atomic_write_text(notes_path, content):
+            raise OSError(f"Failed to write notes for {key}")
         self.db_index.sync_file_info(key, self)
 
     def list_keys(self) -> list[str]:
@@ -290,7 +299,8 @@ class PaperRepository:
         if bib_path.exists() and not overwrite:
             return False
 
-        bib_path.write_text(entry.raw.strip() + "\n", encoding="utf-8")
+        if not atomic_write_text(bib_path, entry.raw.strip() + "\n"):
+            raise OSError(f"Failed to write bib file for {entry.key}")
 
         # Set added_at timestamp for new papers
         if is_new:
@@ -326,7 +336,8 @@ class PaperRepository:
             return False
 
         text = build_entry_text(entry_type=entry_type, key=key, fields=fields)
-        bib_path.write_text(text + "\n", encoding="utf-8")
+        if not atomic_write_text(bib_path, text + "\n"):
+            raise OSError(f"Failed to write bib file for {key}")
 
         if is_new:
             now = datetime.now(UTC).isoformat()
@@ -707,33 +718,16 @@ class PaperRepository:
 
     def load_ai_data(self, key: str) -> dict:
         """Load persisted AI data (translations, summaries, chat)."""
-        path = self.ai_data_file(key)
-        if not path.exists():
-            return {}
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return {}
+        return self._load_json_guarded(self.ai_data_file(key))
 
     def save_ai_data(self, key: str, data: dict) -> bool:
         """Save AI data for a paper. Merges with existing data."""
         existing = self.load_ai_data(key)
         existing.update(data)
-        path = self.ai_data_file(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            path.write_text(
-                json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-            try:
-                path.chmod(0o666)
-            except PermissionError:
-                pass
-            self.db_index.sync_ai_data(key, self)
-            return True
-        except PermissionError:
+        if not write_json(self.ai_data_file(key), existing):
             return False
+        self.db_index.sync_ai_data(key, self)
+        return True
 
     def import_bib_file(self, bib_file: Path, overwrite: bool = False) -> ImportResult:
         if not bib_file.exists() or not bib_file.is_file():
@@ -791,7 +785,7 @@ class PaperRepository:
         else:
             selected = self.search(query=query, year=year, author=author, title=title, label=label)
 
-        output_file.parent.mkdir(parents=True, exist_ok=True)
         text = "\n\n".join(rec.raw_bib.strip() for rec in selected).strip()
-        output_file.write_text((text + "\n") if text else "", encoding="utf-8")
+        if not atomic_write_text(output_file, (text + "\n") if text else ""):
+            raise OSError(f"Failed to write bib export: {output_file}")
         return len(selected)

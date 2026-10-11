@@ -283,3 +283,25 @@ class TestPersistence:
         fm2 = _make_fm(tmp_path)
         names = [f["name"] for f in fm2.list_files("p1")]
         assert names == ["b.pdf", "a.pdf"]
+
+
+def _tmp_files(directory: Path) -> list[Path]:
+    """Return leftover atomic-write temp files in *directory*."""
+    return [p for p in directory.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_save_files_meta_leaves_no_temp_files(tmp_path: Path) -> None:
+    fm = _make_fm(tmp_path)
+    fm.save_file("p1", "doc.pdf", b"%PDF")
+    key_dir = tmp_path / "data" / "papers" / "p1"
+    assert _tmp_files(key_dir) == []
+
+
+def test_update_and_reorder_leave_no_temp_files(tmp_path: Path) -> None:
+    fm = _make_fm(tmp_path)
+    fm.save_file("p1", "a.pdf", b"%PDF-A")
+    fm.save_file("p1", "b.pdf", b"%PDF-B")
+    fm.update_file_meta("p1", "a.pdf", display_name="Renamed")
+    fm.reorder_files("p1", ["b.pdf", "a.pdf"])
+    key_dir = tmp_path / "data" / "papers" / "p1"
+    assert _tmp_files(key_dir) == []
