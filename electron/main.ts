@@ -350,6 +350,11 @@ function makeCSP(devServerUrl?: string): string[] {
 function createWindow(scaleFactor: number): void {
   const saved = loadWindowState();
   const viteDevUrl = process.env.VITE_DEV_SERVER_URL;
+  const devUrl = viteDevUrl || "http://localhost:5173";
+  // Packaged builds load the renderer over file://; keep the set of "internal"
+  // file URLs bounded to the renderer directory rather than trusting any
+  // file: path.
+  const rendererDir = path.resolve(__dirname, "..", "renderer");
 
   console.log(`[electron] VITE_DEV_SERVER_URL: ${viteDevUrl}`);
   console.log(`[electron] isPackaged: ${isPackaged}`);
@@ -357,14 +362,51 @@ function createWindow(scaleFactor: number): void {
   function isInternalURL(url: string): boolean {
     try {
       const parsed = new URL(url);
-      if (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") {
+      // The app's own backend (a random free port in packaged builds, 8000
+      // in dev). Only that exact port counts as internal, not every local.
+      if (
+        parsed.protocol === "http:" &&
+        (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") &&
+        parsed.port === String(apiPort)
+      ) {
         return true;
       }
-      if (parsed.protocol === "file:") return true;
+      // The Vite dev server (dev mode only).
+      if (parsed.origin === new URL(devUrl).origin) {
+        return true;
+      }
+      // The packaged renderer's own files, and nothing else under file:.
+      if (parsed.protocol === "file:") {
+        const filePath = decodeURIComponent(parsed.pathname);
+        return (
+          filePath === rendererDir ||
+          filePath.startsWith(rendererDir + path.sep)
+        );
+      }
       return false;
     } catch {
       return false;
     }
+  }
+
+  // Handing an arbitrary URL to shell.openExternal lets a page launch local
+  // handlers (file:, mailto:, custom schemes). Restrict it to real web URLs.
+  function openExternalSafe(url: string): void {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        console.warn(
+          `[electron] Refusing to open external URL (scheme ${parsed.protocol}): ${url}`,
+        );
+        return;
+      }
+    } catch {
+      console.warn(`[electron] Refusing to open invalid external URL: ${url}`);
+      return;
+    }
+    shell
+      .openExternal(url)
+      .catch((err) => console.error(`[electron] openExternal failed: ${err}`));
   }
 
   const windowOpts: Electron.BrowserWindowConstructorOptions = {
@@ -437,7 +479,7 @@ function createWindow(scaleFactor: number): void {
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isInternalURL(url)) {
       event.preventDefault();
-      shell.openExternal(url);
+      openExternalSafe(url);
     }
   });
 
@@ -445,7 +487,7 @@ function createWindow(scaleFactor: number): void {
     if (isInternalURL(url)) {
       return { action: "allow" };
     }
-    shell.openExternal(url);
+    openExternalSafe(url);
     return { action: "deny" };
   });
 
@@ -457,12 +499,25 @@ function createWindow(scaleFactor: number): void {
     // In production, the renderer is inside the app package
     const indexHtml = path.join(__dirname, "..", "renderer", "index.html");
     console.log(`[electron] Loading production file: ${indexHtml}`);
+    // The dev branch injects a CSP; packaged builds previously had none.
+    // Reuse makeCSP() with no dev-server URL so no ws:// origin is allowed.
+    // NOTE: webRequest.onHeadersReceived may not fire for file:// in every
+    // Electron version; if it does not, this is a no-op (no worse than before).
+    mainWindow.webContents.session.webRequest.onHeadersReceived(
+      (details, callback) => {
+        callback({
+          responseHeaders: {
+            ...details.responseHeaders,
+            "Content-Security-Policy": makeCSP(),
+          },
+        });
+      },
+    );
     mainWindow.loadFile(indexHtml);
   } else {
     // In dev mode, use the Vite dev server URL.
     // Forge's Vite plugin should set VITE_DEV_SERVER_URL, but as a
     // fallback we default to http://localhost:5173.
-    const devUrl = viteDevUrl || "http://localhost:5173";
     console.log(`[electron] Loading dev URL: ${devUrl}`);
     mainWindow.webContents.session.webRequest.onHeadersReceived(
       (details, callback) => {
@@ -483,25 +538,34 @@ function createWindow(scaleFactor: number): void {
   // Intentionally not auto-opening here to avoid focus-stealing on startup.
 
   mainWindow.on("close", async (e) => {
-    if (!isQuitting) {
-      e.preventDefault();
-      isQuitting = true;
+    if (isQuitting) {
+      return;
+    }
+    e.preventDefault();
+    isQuitting = true;
 
-      const { x, y, width, height } = mainWindow!.getBounds();
-      const isMaximized = mainWindow!.isMaximized();
-      const state: WindowState = { x, y, width, height, isMaximized };
+    const { x, y, width, height } = mainWindow!.getBounds();
+    const isMaximized = mainWindow!.isMaximized();
+    const state: WindowState = { x, y, width, height, isMaximized };
 
-      try {
-        const hash = await mainWindow!.webContents.executeJavaScript(
-          "window.location.hash",
-        );
-        if (hash) state.hash = hash;
-      } catch {
-        // Renderer may already be gone
-      }
+    try {
+      const hash = await mainWindow!.webContents.executeJavaScript(
+        "window.location.hash",
+      );
+      if (hash) state.hash = hash;
+    } catch {
+      // Renderer may already be gone
+    }
 
-      saveWindowState(state);
-      mainWindow!.destroy();
+    saveWindowState(state);
+    mainWindow!.destroy();
+
+    if (process.platform === "darwin") {
+      // macOS keeps the app (and its backend) running after the last window
+      // closes; "activate" recreates the window. Reset the flag so the next
+      // window's close handler can save state and run again.
+      isQuitting = false;
+    } else {
       cleanup();
       app.quit();
     }
@@ -861,9 +925,32 @@ function cleanup(): void {
 
 app.setName("paper-vault");
 
+// Enforce a single running instance. Two instances would share one data
+// directory and race on labels.json / files.json / index.db, losing writes.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
+
+app.on("second-instance", () => {
+  if (!mainWindow) {
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.focus();
+});
+
 app
   .whenReady()
   .then(async () => {
+    // A second instance failed to get the lock and is quitting; never start
+    // a backend or a window for it.
+    if (!gotSingleInstanceLock) {
+      return;
+    }
+
     const scaleFactor = detectScaleFactorFromScreen();
 
     // Replace the default menu (which binds Ctrl+W to Close Window) so
@@ -884,12 +971,23 @@ app
   })
   .catch((err) => {
     console.error("[electron] Fatal error during startup:", err);
+    // Surface the failure instead of exiting silently; the most common cause
+    // in a packaged build is a missing `uv` (or no network on first launch).
+    dialog.showErrorBox(
+      "Paper Vault could not start",
+      `The backend could not be started.\n\n${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
     cleanup();
     app.quit();
   });
 
 app.on("window-all-closed", () => {
-  cleanup();
+  // Do NOT kill the backend here: on macOS the app keeps running with no
+  // window, and "activate" recreates the window expecting a live backend.
+  // cleanup() still runs on before-quit and on the startup-failure path,
+  // and it is idempotent, so the extra call here is not needed.
   if (process.platform !== "darwin") {
     app.quit();
   }
