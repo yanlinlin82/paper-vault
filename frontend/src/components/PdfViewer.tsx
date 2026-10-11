@@ -16,6 +16,7 @@ import type {
   PdfNote,
 } from "../types";
 import { fetchAnnotations, saveAnnotations, translateText } from "../api";
+import { useDebouncedSave } from "../useDebouncedSave";
 
 /* ================================================================
    pdf.js web viewer URL resolution
@@ -136,7 +137,6 @@ export default function PdfViewer({
   });
   const [annLoaded, setAnnLoaded] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Popup state
   const [popup, setPopup] = useState<PopupState | null>(null);
@@ -436,19 +436,21 @@ export default function PdfViewer({
     postMessage("SET_ANNOTATIONS", store);
   }, [annLoaded, readerReady, store, postMessage]);
 
-  /* ---- Debounced auto-save ---- */
-  useEffect(() => {
-    if (!dirty || !annLoaded) return;
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
+  /* ---- Debounced auto-save (flushes pending edits on unmount / target change) ---- */
+  const saveAnnotationsNow = useCallback(
+    () =>
       saveAnnotations(paperKey, filename, store).then((ok) => {
         if (ok) setDirty(false);
-      });
-    }, 800);
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, [store, dirty, annLoaded, paperKey, filename]);
+      }),
+    [paperKey, filename, store],
+  );
+
+  useDebouncedSave({
+    dirty: dirty && annLoaded,
+    delayMs: 800,
+    save: saveAnnotationsNow,
+    identity: [paperKey, filename],
+  });
 
   /* ---- Listen to messages from iframe ---- */
   useEffect(() => {
