@@ -57,8 +57,17 @@ Electron Forge bundles the following into the application resources:
 | `pyproject.toml`, `uv.lock` | Extra resources |
 
 At runtime, the Python backend is started by the Electron shell (see
-`electron/main.ts`). The backend source is loaded from extra resources
-and executed via `uv run` or a bundled virtual environment.
+`electron/main.ts`). The backend source is loaded from extra resources and
+executed via `uv run --extra server` (or the project-local `.venv/bin/python3`
+when present).
+
+> **Packaging caveat:** Forge does **not** ship a virtual environment — only
+> `backend/paper_vault/`, `pyproject.toml` and `uv.lock` are bundled. A packaged
+> build therefore requires `uv` on `PATH`, and the first launch needs network
+> access (or a pre-populated `UV_PROJECT_ENVIRONMENT`) to sync dependencies into
+> `userData/.venv`. Offline first launch will fail; the shell now surfaces that
+> as an error dialog. Bundling a venv or a self-contained binary remains the
+> tracked fix.
 
 ### Distribution channels
 

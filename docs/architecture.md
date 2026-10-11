@@ -27,7 +27,7 @@ paper-vault/
 │       ├── paperListUtils.ts # Paper list sort/format helpers
 │       ├── App.tsx           # Main app component (all state)
 │       ├── App.css           # All styles (light/dark theme)
-│       └── components/       # 31 components (see §4.2)
+│       ├── components/       # 37 components (see §4.2)
 ├── electron/                 # Electron desktop shell
 │   ├── main.ts               # Main process (spawns backend)
 │   ├── preload.js            # Context bridge
@@ -133,7 +133,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 
 | Module | Responsibility |
 |---|---|
-| `api.py` | FastAPI REST API server (2015 loc, 65 endpoints). Entry: `app` |
+| `api.py` | FastAPI REST API server (2192 loc, 80 endpoints). Entry: `app` |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `authors.py` | Structured author-name parsing / formatting (BibTeX ``and``-string ↔ list of names; display + ``et al.``) |
@@ -151,6 +151,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 | `inbox_store.py` | `InboxStore` — SQLite-backed inbox for PubMed scan results |
 | `inbox_scanner.py` | `InboxScanner` — PubMed XML file scanner with rule matching |
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429/503 |
+| `file_io.py` | Atomic file writes (temp file + `os.replace`) and corrupt-JSON-safe reads |
 | `pdf_import.py` | PDF import: first-page text → DOI extraction → verified DOI lookup (DeepSeek-assisted) → record + file attach |
 | `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
 | `citations.py` | `CitationStore` — citation graph (references / cited-by) persisted in `data/citations.json`; OpenAlex lookup + identifier normalization. `CitationBatchJob` — library-wide background refresh |
@@ -166,7 +167,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 
 FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds.
 
-**Endpoints (72 total):**
+**Endpoints (89 total: 80 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -292,6 +293,8 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 - **Permissions**: All written files get `chmod 0o666` for shared access. Errors are non-fatal.
 - **Key deduplication**: Letter suffixes (`a`, `b`, …, `z`, `aa`, …) for conflict resolution, with numeric suffixes (`-1`, `-2`, …) as a terminal fallback.
 - **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild.
+- **Durability**: every metadata write (`meta.json`, `files.json`, `ai-data.json`, `meta.bib`, `config.json`) goes through `file_io.atomic_write_text` / `write_json` (temp file + `os.replace`), so a crash cannot truncate a file. A corrupt `meta.json` / `ai-data.json` is renamed aside as `*.corrupt-<timestamp>` instead of being silently reset to `{}` and overwritten.
+- **Deduplication**: JSON writes always use the `file_io` helpers rather than inline `json.dumps(...).write_text(...)`, so formatting and file mode stay consistent.
 
 ### 3.4 Metadata lookup (`lookup.py`)
 
@@ -476,7 +479,7 @@ identifier set so it does not re-read the graph file per paper.
 All state lives in `App.tsx`; components are mostly controlled/presentational.
 
 ```
-App (App.tsx — all state, ~60 useState/useRef, ~30 useEffect)
+App (App.tsx — all state, ~40 useState, ~40 useEffect, no useMemo/context)
 ├── Tab bar                            # Home tab + paper tabs + gear menu
 │   ├── Home tab (logo + "Paper Vault") + right-click context menu (Close All)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
@@ -555,7 +558,8 @@ preview dialog.
 All state lives in `App.tsx` via `useState`. No Redux/Zustand.
 
 - **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar)
-- **Search**: `fullTextQuery` — debounced 300 ms, auto-fires backend FTS5 search (no Enter-to-search, no client-side filter)
+- **Search**: `fullTextQuery` (input value, immediate) is debounced 300 ms into `debouncedQuery`; the filtered fetch reads the debounced value, so a keystroke burst fires one backend FTS5 search (no Enter-to-search, no client-side filter)
+- **Request arbitration**: paper-list fetches are sequenced via `loadGuard.ts`; only the newest request may apply its result or clear the loading state, so a slow stale response cannot overwrite a newer one
 - **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `trashPapers`
 - **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `calendarYear`
 - **Preview panel**: `previewVisible` (persisted, manually toggled — NOT auto-triggered by selection), `previewPaper`, `previewPanelPos` (right/bottom), `previewPanelSize`; detail pane also shows a multi-select summary or an inline edit form
@@ -584,7 +588,9 @@ Multi-color stars (Gmail-style) with cycling order: yellow → orange → red �
 
 ## 5. Electron Desktop App
 
-Source files: `electron/main.ts` (main process, 618 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
+Source files: `electron/main.ts` (main process, 1005 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
+
+The app enforces a **single instance** via `app.requestSingleInstanceLock()`; a second launch focuses the existing window and exits, preventing two processes from racing on `labels.json` / `files.json` / `index.db`.
 
 ### 5.1 Startup flow
 
@@ -689,7 +695,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (17 test files, 406 tests)
+- **Location**: `backend/tests/` (24 test files, 672 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
@@ -699,13 +705,18 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_api.py` | Batch download endpoint with mocked repo/downloader |
 | `test_api_serializers.py` | `to_api_dict` and `_trashed_record_to_dict` |
 | `test_ai.py` | DeepSeek API client (translate, summarize, chat) |
+| `test_authors.py` | Structured author parsing/formatting (`and`-string ↔ names, `et al.`) |
 | `test_bibtex.py` | BibTeX parsing, entry splitting, text building |
+| `test_citation_routes.py` | Citation / identifier-locate REST endpoints |
+| `test_citations.py` | Citation graph store, OpenAlex lookup, batch refresh |
 | `test_config.py` | Config file loading and DeepSeek key resolution |
 | `test_db_index.py` | SQLite schema, upsert, search, rebuild |
 | `test_doi.py` | DOI validation, CrossRef metadata (deprecated module) |
 | `test_downloader.py` | Source detection, download success/failure/auth |
+| `test_file_io.py` | Atomic writes and corrupt-JSON-safe reads |
 | `test_file_manager.py` | File save/delete/list/reorder/metadata |
-| `test_label_manager.py` | Label CRUD, paper-label association, normalisation |
+| `test_inbox_scanner.py` | PubMed XML scan + five-layer dedup |
+| `test_label_manager.py` | Label CRUD, paper-label association, normalisation, rename/apply-batch index sync |
 | `test_lookup.py` | Metadata lookup for DOI, arXiv, PMID, PMCID |
 | `test_pdf_util.py` | PDF text extraction |
 | `test_pdf_import.py` | PDF import: DOI extraction, title comparison, fallback chain, DeepSeek-assisted verification |
@@ -719,7 +730,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (19 test files, 248 tests)
+- **Location**: `frontend/src/__tests__/` (28 test files, 329 tests)
 - **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)

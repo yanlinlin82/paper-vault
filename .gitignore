@@ -22,6 +22,7 @@ electron/dist/
 .vite/
 config.json
 backup/
+logs/
 
 # E2E test artifacts
 tests/e2e/test-results/
