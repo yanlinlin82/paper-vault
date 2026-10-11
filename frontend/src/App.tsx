@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { Paper, Stats } from "./types";
 import type { AuthorName } from "./types";
 import { paperAuthors } from "./authorNames";
@@ -32,6 +32,8 @@ import {
 import type { CitationRefreshProgress, ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
+import { createLoadGuard } from "./loadGuard";
+import type { LoadGuard } from "./loadGuard";
 import Sidebar from "./components/Sidebar";
 import CalendarView from "./components/CalendarView";
 import PaperList from "./components/PaperList";
@@ -106,6 +108,9 @@ export default function App() {
     initialURL.filterLabel ? [initialURL.filterLabel] : [],
   );
   const [fullTextQuery, setFullTextQuery] = useState("");
+  // The input reflects `fullTextQuery` immediately; fetches read the debounced
+  // value below, so a burst of keystrokes yields exactly one search request.
+  const [debouncedQuery, setDebouncedQuery] = useState("");
 
   const handleFilterLabelChange = useCallback(
     (label: string | string[] | null) => {
@@ -236,6 +241,8 @@ export default function App() {
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   const papersRef = useRef<Paper[]>([]);
   const initialLoadRetriesRef = useRef(0);
+  // Monotonic guard that arbitrates racing paper fetches (see `goToPage`).
+  const loadGuardRef = useRef<LoadGuard>(createLoadGuard());
   const allPapersRef = useRef(allPapers);
   useEffect(() => {
     papersRef.current = papers;
@@ -428,36 +435,38 @@ export default function App() {
 
   // ── Load active papers (filtered for library) ────────────────
 
-  const getFilterParams = useCallback((): Record<
-    string,
-    string | number | boolean
-  > => {
-    const params: Record<string, string | number | boolean> = {};
-    if (fullTextQuery) params.query = fullTextQuery;
-    if (filterLabel.length > 0) {
-      params.label = filterLabel.join(",");
-      if (labelIncludeSub) params.label_include_sub = true;
-    }
-    if (filterYear) params.year = filterYear;
-    if (filterType) params.type = filterType;
-    params.sort_by = sortColumn;
-    params.sort_dir = sortDirection;
-    if (filterPreset) params.preset = filterPreset;
-    if (dateFrom) params.date_from = dateFrom;
-    if (dateTo) params.date_to = dateTo;
-    return params;
-  }, [
-    fullTextQuery,
-    filterLabel,
-    filterYear,
-    filterType,
-    labelIncludeSub,
-    sortColumn,
-    sortDirection,
-    filterPreset,
-    dateFrom,
-    dateTo,
-  ]);
+  // Memoized so `goToPage` (and therefore `loadPapers`) keep a stable
+  // identity between renders; it only changes when a filter/sort value does.
+  const filterParams = useMemo<Record<string, string | number | boolean>>(
+    () => {
+      const params: Record<string, string | number | boolean> = {};
+      if (debouncedQuery) params.query = debouncedQuery;
+      if (filterLabel.length > 0) {
+        params.label = filterLabel.join(",");
+        if (labelIncludeSub) params.label_include_sub = true;
+      }
+      if (filterYear) params.year = filterYear;
+      if (filterType) params.type = filterType;
+      params.sort_by = sortColumn;
+      params.sort_dir = sortDirection;
+      if (filterPreset) params.preset = filterPreset;
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      return params;
+    },
+    [
+      debouncedQuery,
+      filterLabel,
+      filterYear,
+      filterType,
+      labelIncludeSub,
+      sortColumn,
+      sortDirection,
+      filterPreset,
+      dateFrom,
+      dateTo,
+    ],
+  );
 
   const goToPage = useCallback(
     async (
@@ -467,18 +476,23 @@ export default function App() {
       overridePageSize?: number,
     ) => {
       if (page < 0) return;
+      const token = loadGuardRef.current.next();
       const effectivePageSize = overridePageSize ?? pageSize;
       setCurrentPage(page);
       setLoading(true);
       try {
         const offset = page * effectivePageSize;
-        const filterParams = getFilterParams();
+        // Copy before deleting so the memoized `filterParams` is not mutated.
+        const filteredParams: Record<string, string | number | boolean> = {
+          ...filterParams,
+        };
         if (skipSearch) {
-          delete filterParams.query;
+          delete filteredParams.query;
         }
-        const params = { ...filterParams, limit: effectivePageSize, offset };
-        console.log("[App] goToPage fetching with params:", params);
+        const params = { ...filteredParams, limit: effectivePageSize, offset };
         const result = await fetchPapers(params);
+        // A newer request superseded this one — discard the stale response.
+        if (!loadGuardRef.current.isCurrent(token)) return;
         setPapers(result.items);
         initialLoadRetriesRef.current = 0;
         setPaperTotal(result.total);
@@ -488,6 +502,7 @@ export default function App() {
           setSelectedKey(result.items[result.items.length - 1].key);
         }
       } catch (e) {
+        if (!loadGuardRef.current.isCurrent(token)) return;
         console.error("Failed to load papers:", e);
         // Keep last known good state instead of showing empty list
         // On the very first load there is no previous state to fall back to,
@@ -510,10 +525,14 @@ export default function App() {
           );
         }
       } finally {
-        setLoading(false);
+        // Only the current request may clear the spinner; a superseded one
+        // must not hide the newer request's loading state.
+        if (loadGuardRef.current.isCurrent(token)) {
+          setLoading(false);
+        }
       }
     },
-    [getFilterParams, pageSize],
+    [filterParams, pageSize],
   );
 
   const loadPapers = useCallback(async () => {
@@ -532,16 +551,22 @@ export default function App() {
     }
   }, []);
 
-  // ── Debounced search: auto-search when fullTextQuery changes ──
   const goToPageRef = useRef(goToPage);
   goToPageRef.current = goToPage;
 
+  // Latest `loadPapers`, for effects that must not re-run on filter changes.
+  const loadPapersRef = useRef(loadPapers);
+  loadPapersRef.current = loadPapers;
+
+  // Drop any outstanding fetch when the app unmounts.
+  useEffect(() => () => loadGuardRef.current.invalidate(), []);
+
+  // ── Debounced search term ───────────────────────────────────────
+  // `filterParams` (and therefore `loadPapers`) only changes once typing
+  // pauses, so the single filtered-fetch effect below fires one request.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      goToPageRef.current(0);
-    }, 300);
+    const timer = setTimeout(() => setDebouncedQuery(fullTextQuery), 300);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullTextQuery]);
 
   // Locate a paper in the library: clear filters/sort, jump to the page
@@ -577,7 +602,7 @@ export default function App() {
   useEffect(() => {
     setCurrentPage(0);
   }, [
-    fullTextQuery,
+    debouncedQuery,
     filterLabel,
     filterYear,
     filterType,
@@ -722,8 +747,9 @@ export default function App() {
 
   // ── Initial loads ───────────────────────────────────────────────
 
+  // Mount-only: load the view-independent data once. The filtered library
+  // list is fetched by the query effect below, so it is not loaded twice.
   useEffect(() => {
-    loadPapers();
     loadAllPapers();
     loadStats();
     // Refresh restored tabs so their Files lists show the current state
@@ -731,18 +757,30 @@ export default function App() {
     for (const t of openTabsRef.current) {
       refreshTabPaper(t.key);
     }
-  }, [loadPapers, loadAllPapers, loadStats, refreshTabPaper]);
+  }, [loadAllPapers, loadStats, refreshTabPaper]);
 
-  // Refresh data when switching views
+  // Single owner of the filtered-paper fetch: reloads on mount and whenever
+  // the query (filters, sort, search term) or page size changes. This is the
+  // effect that used to drag the whole initial load along on every filter
+  // change, so a filter change now fires exactly one reload.
   useEffect(() => {
+    void loadPapers();
+  }, [loadPapers]);
+
+  // Refresh data when switching views. Keyed on the previous view so it does
+  // not re-run on mount (the mount-only effect above already loaded).
+  const prevViewForLoadRef = useRef(view);
+  useEffect(() => {
+    if (prevViewForLoadRef.current === view) return;
+    prevViewForLoadRef.current = view;
     if (view === "inbox" || view === "inbox-archived") {
       refreshInboxStats();
     } else if (view === "library") {
-      loadPapers();
+      loadPapersRef.current();
       loadAllPapers();
       loadStats();
     }
-  }, [view, loadPapers, loadAllPapers, loadStats, refreshInboxStats]);
+  }, [view, loadAllPapers, loadStats, refreshInboxStats]);
 
   useEffect(() => {
     fetchConfig()
