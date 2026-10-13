@@ -297,3 +297,49 @@ class TestRuleCutoff:
         assert _rule_active_for_file("2024-06-10T00:00:00+00:00", mtime) is False
         # Malformed cutoff degrades to "active"
         assert _rule_active_for_file("not-a-date", mtime) is True
+
+
+class TestCorruptSource:
+    """A truncated .xml.gz is skipped so the rest of the scan can continue."""
+
+    def _write_truncated_source(self, tmp_path: Path, source: str) -> None:
+        """Write a gz whose XML is cut off before it closes (mid-stream).
+
+        Mimics an interrupted download: the gzip stream is intact but the
+        XML ends inside a tag, which makes libxml2 raise XMLSyntaxError.
+        """
+        folder = tmp_path / "updatefiles"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{source}.xml.gz"
+        body = _article_body()
+        with gzip.open(path, "wt", encoding="utf-8") as fh:
+            # Cut inside the final closing tag
+            fh.write(body[: body.index("</PubmedArticleSet>") + 5])
+
+    def test_scan_file_reports_corrupt(self, tmp_path: Path) -> None:
+        store = InboxStore(tmp_path / "data")
+        self._write_truncated_source(tmp_path, "pubmed26n0001")
+        scanner = InboxScanner(store)
+        logs: list[str] = []
+        result = scanner.scan_file(
+            str(tmp_path),
+            "pubmed26n0001",
+            [_rule(1)],
+            log_callback=logs.append,
+        )
+        assert result["corrupt"] is True
+        assert result["skipped"] is False
+        assert result["matched"] == 0
+        assert any("unreadable" in line for line in logs)
+        # No scan record is written, so a later run retries once re-downloaded
+        assert store.get_rule_file_scans("pubmed26n0001", [1]) == {}
+
+    def test_scan_all_continues_past_corrupt_file(self, tmp_path: Path) -> None:
+        store = InboxStore(tmp_path / "data")
+        self._write_truncated_source(tmp_path, "pubmed26n0001")
+        _write_source(tmp_path, "pubmed26n0002", _article_body(), datetime.now())
+        scanner = InboxScanner(store)
+        result = scanner.scan_all(str(tmp_path), [_rule(1)], rule_hashes={1: "hash"})
+        assert result["corrupt_files"] == 1
+        assert result["matched"] == 1
+        assert store.list_entries(limit=10)[1] == 1
