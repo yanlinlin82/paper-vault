@@ -73,6 +73,35 @@ def normalize_pubmed_root(pubmed_dir: str) -> str:
     return pubmed_dir
 
 
+def _empty_result(*, skipped: bool = False, corrupt: bool = False) -> dict:
+    """Build a no-op scan result for a file that was not processed.
+
+    ``skipped`` marks a source that is missing or already recorded; ``corrupt``
+    marks a source whose .xml.gz could not be parsed (e.g. a truncated
+    download). Both keep the same key set as a normal scan result so callers
+    (``scan_all``, the API's ``run_scan``) do not need to special-case them.
+    """
+    return {
+        "total": 0,
+        "matched": 0,
+        "skipped": skipped,
+        "skipped_in_library": 0,
+        "skipped_excluded": 0,
+        "skipped_old": 0,
+        "cancelled": False,
+        "corrupt": corrupt,
+    }
+
+
+def _log_corrupt_files(count: int, log: callable) -> None:
+    """Emit a summary line when one or more source files could not be parsed."""
+    if count:
+        log(
+            f"    {count} file(s) skipped as unreadable "
+            f"(likely truncated downloads; re-download and verify the .md5)"
+        )
+
+
 def collect_xml_sources(
     pubmed_root: str,
     prefer: str = "updatefiles",
@@ -541,15 +570,7 @@ class InboxScanner:
         ]
         xml_gz_path = next((p for p in candidates if os.path.exists(p)), None)
         if xml_gz_path is None:
-            return {
-                "total": 0,
-                "matched": 0,
-                "skipped": True,
-                "skipped_in_library": 0,
-                "skipped_excluded": 0,
-                "skipped_old": 0,
-                "cancelled": False,
-            }
+            return _empty_result(skipped=True)
 
         # A rule only applies to files downloaded after the rule was created
         # or last modified, unless the user explicitly force-rescans. This
@@ -583,15 +604,7 @@ class InboxScanner:
                     pending_rule_ids.add(rid)
 
         if not pending_rule_ids:
-            return {
-                "total": 0,
-                "matched": 0,
-                "skipped": True,
-                "skipped_in_library": 0,
-                "skipped_excluded": 0,
-                "skipped_old": 0,
-                "cancelled": False,
-            }
+            return _empty_result(skipped=True)
 
         def log(msg: str) -> None:
             if log_callback:
@@ -604,8 +617,22 @@ class InboxScanner:
         else:
             log(f"Loading '{xml_gz_path}'...")
 
-        tree = etree.parse(xml_gz_path)
-        root = tree.getroot()
+        try:
+            tree = etree.parse(xml_gz_path)
+            root = tree.getroot()
+        except (etree.XMLSyntaxError, etree.ParserError, OSError) as exc:
+            # A truncated or corrupted download (e.g. an interrupted fetch)
+            # makes libxml2 fail part-way through the file. Skip this source
+            # so the rest of the scan can continue instead of aborting the
+            # whole batch, and log an actionable message. No scan record is
+            # written, so a later run picks the file up once it is intact.
+            name = os.path.basename(xml_gz_path)
+            log(f"  !! Skipping unreadable file '{name}': {exc}")
+            log(
+                f"     Likely an incomplete download; re-download {name} "
+                f"and verify it against the published '{name}.md5'."
+            )
+            return _empty_result(corrupt=True)
 
         total_articles = int(root.xpath("count(/PubmedArticleSet/PubmedArticle)"))
 
@@ -716,6 +743,7 @@ class InboxScanner:
             "skipped_excluded": skipped_excluded,
             "skipped_old": skipped_old,
             "cancelled": cancelled,
+            "corrupt": False,
         }
 
     def scan_all(
@@ -768,6 +796,7 @@ class InboxScanner:
             "skipped_in_library": 0,
             "skipped_excluded": 0,
             "skipped_old": 0,
+            "corrupt_files": 0,
             "cancelled": False,
         }
 
@@ -794,6 +823,8 @@ class InboxScanner:
             totals["skipped_old"] += result["skipped_old"]
             if result["skipped"]:
                 totals["skipped_files"] += 1
+            if result.get("corrupt"):
+                totals["corrupt_files"] += 1
             if result["cancelled"]:
                 totals["cancelled"] = True
                 break
@@ -806,6 +837,7 @@ class InboxScanner:
                 f"{totals['skipped_excluded']} skipped (previously trashed), "
                 f"{totals['skipped_old']} skipped (older than max age) ==="
             )
+            _log_corrupt_files(totals["corrupt_files"], log)
         else:
             log(
                 f"\n=== Done: {totals['total']} articles scanned, "
@@ -814,4 +846,5 @@ class InboxScanner:
                 f"{totals['skipped_excluded']} skipped (previously trashed), "
                 f"{totals['skipped_old']} skipped (older than max age) ==="
             )
+            _log_corrupt_files(totals["corrupt_files"], log)
         return totals
