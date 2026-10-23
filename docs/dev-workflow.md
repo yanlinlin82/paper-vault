@@ -54,7 +54,7 @@ npm install
 # Install frontend-specific dependencies (postinstall hook)
 npm run setup
 
-# Download the pdf.js viewer (one-time; vendor assets are not in git)
+# Install the pinned pdf.js viewer (vendor assets are not in git)
 bash scripts/setup-pdfjs.sh
 ```
 
@@ -62,6 +62,16 @@ The injected `pdf-enhancer` bundle (`frontend/public/vendor/pdfjs/inject/`) is
 rebuilt automatically by `npm start` via the `prestart` hook. `npm run make` /
 `npm run package` additionally regenerate `backend/paper_vault/static/vendor/pdfjs/`
 for the packaged app; that copy is generated output and must not be edited by hand.
+
+### Upgrading pdf.js
+
+The pdf.js version is pinned in `scripts/setup-pdfjs.sh` (`PDFJS_VERSION` / `PDFJS_SHA256`); the vendor tree itself is untracked. To move to the latest stable release:
+
+```bash
+bash scripts/upgrade-pdfjs.sh
+```
+
+It rewrites the pin, downloads and checksum-verifies the release, then rebuilds the enhancer bundle and refreshes `backend/paper_vault/static/vendor/pdfjs/`. Commit the resulting `scripts/setup-pdfjs.sh` change — that diff is the recorded version bump. `--no-sync` skips the rebuild/sync, `--force` reinstalls the pinned version.
 
 ### Verify setup
 

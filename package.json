@@ -14,6 +14,7 @@
     "setup": "npm install && uv sync",
     "postinstall": "npm --prefix frontend install && npm --prefix frontend/pdf-enhancer install",
     "build:pdf-enhancer": "npm --prefix frontend/pdf-enhancer run build",
+    "upgrade:pdfjs": "bash scripts/upgrade-pdfjs.sh",
     "prestart": "sh scripts/prepare-pdfjs.sh",
     "start": "electron-forge start",
     "make": "bash scripts/forge.sh make",
