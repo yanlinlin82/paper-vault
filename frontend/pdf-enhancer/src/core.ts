@@ -32,6 +32,7 @@ export class PDFCore {
   private messageHandlers: Map<string, (data: any) => void> = new Map();
   private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
   private visibilityHandler: (() => void) | null = null;
+  private zoomHandler: ((event: any) => void) | null = null;
 
   init(): void {
     this.waitForPdfApp();
@@ -102,6 +103,34 @@ export class PDFCore {
       });
     }
     this.setupTextSelectionListener();
+    this.setupZoomTracking();
+  }
+
+  /**
+   * Report the effective zoom back to the parent.
+   *
+   * Zoom can be set as a preset (e.g. "page-width") whose numeric scale the
+   * parent cannot derive. Without this, clicking "fit width" resizes the page
+   * while the toolbar percentage stays stale. pdf.js fires "scalechanging"
+   * for both preset and numeric changes, including a preset that resolves to
+   * the current scale.
+   */
+  private setupZoomTracking(): void {
+    const eventBus = this.pdfApp?.eventBus;
+    if (!eventBus || this.zoomHandler) return;
+    this.zoomHandler = (event: any): void => {
+      if (typeof event?.scale === "number") {
+        this.notifyParent("ZOOM_CHANGED", { scale: event.scale });
+      }
+    };
+    eventBus.on("scalechanging", this.zoomHandler);
+  }
+
+  private teardownZoomTracking(): void {
+    if (this.zoomHandler) {
+      this.pdfApp?.eventBus?.off?.("scalechanging", this.zoomHandler);
+      this.zoomHandler = null;
+    }
   }
 
   /**
@@ -153,6 +182,7 @@ export class PDFCore {
       document.removeEventListener("visibilitychange", this.visibilityHandler);
       this.visibilityHandler = null;
     }
+    this.teardownZoomTracking();
   }
 
   private setupTextSelectionListener(): void {
