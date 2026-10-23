@@ -12,6 +12,16 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+case "$1" in
+    make|package)
+        # The packaged app loads pdf.js from the backend's static directory, so
+        # build the enhancer bundle and regenerate that copy before packaging.
+        sh "$SCRIPT_DIR/prepare-pdfjs.sh" --package
+        ;;
+esac
+
 for var in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
     eval "value=\${$var:-}"
     case "$value" in

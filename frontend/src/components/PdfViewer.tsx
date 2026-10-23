@@ -121,6 +121,7 @@ export default function PdfViewer({
   const [zoom, setZoom] = useState(1.0);
   const [rotation, setRotation] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showAnnotations, setShowAnnotations] = useState(true);
 
   // Search state
@@ -403,6 +404,15 @@ export default function PdfViewer({
       const base = apiUrl.replace(/\/api\/?$/, "");
       script.src = `${base}/static/vendor/pdfjs/inject/pdf-enhancer.iife.js`;
     }
+    // Without the enhancer the viewer never sends PDF_VIEWER_READY, so the
+    // iframe stays hidden behind an endless "Loading PDF...". Surface the
+    // failure instead of leaving it unexplained.
+    script.onerror = () => {
+      console.error(
+        "[PdfViewer] failed to load pdf-enhancer; run 'npm run build:pdf-enhancer'",
+      );
+      setLoadError("Failed to initialize the PDF viewer.");
+    };
     iframe.contentDocument.head.appendChild(script);
   }, []);
 
@@ -481,6 +491,7 @@ export default function PdfViewer({
     setZoom(savedZoom ? Number(savedZoom) : 1.0);
     setRotation(0);
     setLoading(true);
+    setLoadError(null);
     setPopup(null);
     setTranslation(null);
     setPopupTab("translation");
@@ -1040,8 +1051,14 @@ export default function PdfViewer({
       <div className="pdf-iframe-wrapper">
         {loading && (
           <div className="pdf-loading">
-            <div className="pdf-loading-spinner" />
-            <span>Loading PDF...</span>
+            {loadError ? (
+              <span>{loadError}</span>
+            ) : (
+              <>
+                <div className="pdf-loading-spinner" />
+                <span>Loading PDF...</span>
+              </>
+            )}
           </div>
         )}
         <iframe

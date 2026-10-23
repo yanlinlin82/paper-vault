@@ -53,7 +53,15 @@ npm install
 
 # Install frontend-specific dependencies (postinstall hook)
 npm run setup
+
+# Download the pdf.js viewer (one-time; vendor assets are not in git)
+bash scripts/setup-pdfjs.sh
 ```
+
+The injected `pdf-enhancer` bundle (`frontend/public/vendor/pdfjs/inject/`) is
+rebuilt automatically by `npm start` via the `prestart` hook. `npm run make` /
+`npm run package` additionally regenerate `backend/paper_vault/static/vendor/pdfjs/`
+for the packaged app; that copy is generated output and must not be edited by hand.
 
 ### Verify setup
 
