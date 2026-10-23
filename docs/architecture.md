@@ -43,7 +43,8 @@ paper-vault/
 │   ├── import-zotero.py      # Zotero → Paper Vault migration
 │   ├── install-icon.sh       # .desktop launcher entry
 │   ├── merge-duplicate-labels.py
-│   └── setup-pdfjs.sh        # Downloads pdf.js into frontend/public/vendor
+│   ├── setup-pdfjs.sh        # Installs the pinned pdf.js into frontend/public/vendor
+│   └── upgrade-pdfjs.sh      # Bumps the pdf.js pin to the latest stable release
 ├── assets/                   # App icons (.svg, .png, .desktop)
 ├── data/
 │   ├── papers/               # One subdirectory per paper
@@ -626,6 +627,8 @@ UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`
 ### 5.5 Content Security Policy
 
 In dev, strict CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data: blob:` (`blob:` is needed for pdf.js sidebar thumbnails); `worker-src 'self' blob:`. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
+
+pdf.js 6 ships its own CSP `<meta>` in `web/viewer.html` (5.x had none) with `style-src 'self'`, which blocks the inline `<style>` elements the app injects into the viewer (toolbar-button hiding in `PdfViewer.tsx`, highlight overlays in `pdf-enhancer`). `scripts/setup-pdfjs.sh` relaxes only `style-src` to `'self' 'unsafe-inline'` right after extraction; the rest of the viewer policy stays strict. The PDF iframe applies the intersection of this meta policy and the session CSP above.
 
 ### 5.6 Packaging (Electron Forge)
 
