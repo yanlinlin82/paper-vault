@@ -12,7 +12,9 @@
   "main": ".vite/build/index.cjs",
   "scripts": {
     "setup": "npm install && uv sync",
-    "postinstall": "npm --prefix frontend install",
+    "postinstall": "npm --prefix frontend install && npm --prefix frontend/pdf-enhancer install",
+    "build:pdf-enhancer": "npm --prefix frontend/pdf-enhancer run build",
+    "prestart": "sh scripts/prepare-pdfjs.sh",
     "start": "electron-forge start",
     "make": "bash scripts/forge.sh make",
     "package": "bash scripts/forge.sh package",
