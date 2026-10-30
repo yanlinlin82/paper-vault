@@ -48,6 +48,12 @@ interface Props {
   onBatchLabel?: () => void;
   onBatchDownload?: () => void;
   onBatchStar?: (keys: string[], star: string | null) => void;
+  /** Batch translate the selected papers */
+  onBatchTranslate?: () => void;
+  /** Move the selected papers to trash (library view) */
+  onBatchTrash?: () => void;
+  /** Permanently delete the selected papers (trash view) */
+  onBatchDeleteForever?: () => void;
   onFilesAttached?: () => void;
   onOpen?: (paper: Paper) => void;
   onPreview?: (paper: Paper) => void;
@@ -87,6 +93,9 @@ export default function PaperList({
   onBatchLabel,
   onBatchDownload,
   onBatchStar,
+  onBatchTranslate,
+  onBatchTrash,
+  onBatchDeleteForever,
   onFilesAttached,
   onOpen,
   onPreview,
@@ -341,6 +350,21 @@ export default function PaperList({
   const handleContextDownload = () => {
     setContextMenu(null);
     onBatchDownload?.();
+  };
+
+  const handleContextTranslate = () => {
+    setContextMenu(null);
+    onBatchTranslate?.();
+  };
+
+  const handleContextTrash = () => {
+    setContextMenu(null);
+    onBatchTrash?.();
+  };
+
+  const handleContextDeleteForever = () => {
+    setContextMenu(null);
+    onBatchDeleteForever?.();
   };
 
   const handleContextOpenDoi = () => {
@@ -1315,6 +1339,11 @@ export default function PaperList({
           papers={sortedPapers}
           onStar={handleContextStar}
           onDownload={handleContextDownload}
+          onTranslate={onBatchTranslate ? handleContextTranslate : undefined}
+          onMoveToTrash={onBatchTrash ? handleContextTrash : undefined}
+          onDeleteForever={
+            onBatchDeleteForever ? handleContextDeleteForever : undefined
+          }
           onOpenDoi={handleContextOpenDoi}
           onOpenPdf={handleContextOpenPdf}
           onShowInFolder={handleContextShowInFolder}

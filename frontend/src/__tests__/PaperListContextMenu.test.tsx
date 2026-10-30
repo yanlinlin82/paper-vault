@@ -171,6 +171,61 @@ describe("PaperListContextMenu", () => {
     expect(onDownload).toHaveBeenCalledTimes(1);
   });
 
+  it("renders Translate and calls onTranslate when a handler is provided", async () => {
+    const onTranslate = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <PaperListContextMenu {...defaultProps} onTranslate={onTranslate} />,
+    );
+    await user.click(screen.getByText("Translate"));
+    expect(onTranslate).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Move to Trash and calls onMoveToTrash when provided", async () => {
+    const onMoveToTrash = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <PaperListContextMenu {...defaultProps} onMoveToTrash={onMoveToTrash} />,
+    );
+    const item = screen.getByText("Move to Trash").closest("div");
+    expect(item?.className).toContain("context-menu-item--danger");
+    await user.click(screen.getByText("Move to Trash"));
+    expect(onMoveToTrash).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Delete Permanently and calls onDeleteForever when provided", async () => {
+    const onDeleteForever = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <PaperListContextMenu
+        {...defaultProps}
+        onDeleteForever={onDeleteForever}
+      />,
+    );
+    await user.click(screen.getByText("Delete Permanently"));
+    expect(onDeleteForever).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides Translate and delete items when no handlers are provided", () => {
+    render(<PaperListContextMenu {...defaultProps} />);
+    expect(screen.queryByText("Translate")).not.toBeInTheDocument();
+    expect(screen.queryByText("Move to Trash")).not.toBeInTheDocument();
+    expect(screen.queryByText("Delete Permanently")).not.toBeInTheDocument();
+  });
+
+  it("shows the selected count on translate and delete items for multi-select", () => {
+    const props = {
+      ...defaultProps,
+      paperKeys: ["paper-1", "paper-2"],
+      papers: [basePaper({ key: "paper-1" }), basePaper({ key: "paper-2" })],
+      onTranslate: vi.fn(),
+      onMoveToTrash: vi.fn(),
+    };
+    render(<PaperListContextMenu {...props} />);
+    // Star, Fetch full text, Translate and Move to Trash each show "(2)".
+    expect(screen.getAllByText("(2)")).toHaveLength(4);
+  });
+
   it("renders 'Copy paper ID' for a single paper", () => {
     render(<PaperListContextMenu {...defaultProps} />);
     expect(screen.getByText("Copy paper ID")).toBeInTheDocument();

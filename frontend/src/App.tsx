@@ -3128,6 +3128,17 @@ export default function App() {
                           onBatchStar={
                             view !== "trash" ? handleBatchStar : undefined
                           }
+                          onBatchTranslate={
+                            view !== "trash" ? handleBatchTranslate : undefined
+                          }
+                          onBatchTrash={
+                            view !== "trash" ? handleBatchTrash : undefined
+                          }
+                          onBatchDeleteForever={
+                            view === "trash"
+                              ? handleBatchDeleteForever
+                              : undefined
+                          }
                           onFilesAttached={handleRefreshAll}
                           onOpen={handleOpenPaper}
                           onPreview={(paper) => {

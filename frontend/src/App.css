@@ -5376,6 +5376,14 @@ body,
     font-weight: 600;
 }
 
+.context-menu-item--danger {
+    color: var(--danger);
+}
+
+.context-menu-item--danger:hover {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
 .context-menu-icon {
     width: 18px;
     text-align: center;
