@@ -9,6 +9,9 @@ interface Props {
   papers: Paper[];
   onStar: (color: string | null) => void;
   onDownload: () => void;
+  onTranslate?: () => void;
+  onMoveToTrash?: () => void;
+  onDeleteForever?: () => void;
   onOpenDoi: () => void;
   onOpenPdf: () => void;
   onShowInFolder: () => void;
@@ -78,6 +81,9 @@ export default function PaperListContextMenu({
   papers,
   onStar,
   onDownload,
+  onTranslate,
+  onMoveToTrash,
+  onDeleteForever,
   onOpenDoi,
   onOpenPdf,
   onShowInFolder,
@@ -197,6 +203,17 @@ export default function PaperListContextMenu({
         </span>
       </div>
 
+      {/* Translate titles — always shown when a handler is provided */}
+      {onTranslate && (
+        <div className="context-menu-item" onClick={onTranslate}>
+          <span className="context-menu-icon">{"\u6587"}</span>
+          Translate
+          <span className="context-menu-hint">
+            {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+          </span>
+        </div>
+      )}
+
       {/* Single-paper-only items */}
       {isSingle && <div className="context-menu-divider" />}
 
@@ -309,6 +326,35 @@ export default function PaperListContextMenu({
             </div>
           </ContextSubmenu>
         </>
+      )}
+
+      {/* Delete / move to trash — shown when a handler is provided */}
+      {(onMoveToTrash || onDeleteForever) && (
+        <div className="context-menu-divider" />
+      )}
+      {onMoveToTrash && (
+        <div
+          className="context-menu-item context-menu-item--danger"
+          onClick={onMoveToTrash}
+        >
+          <span className="context-menu-icon">{"\u2716"}</span>
+          Move to Trash
+          <span className="context-menu-hint">
+            {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+          </span>
+        </div>
+      )}
+      {onDeleteForever && (
+        <div
+          className="context-menu-item context-menu-item--danger"
+          onClick={onDeleteForever}
+        >
+          <span className="context-menu-icon">{"\u2716"}</span>
+          Delete Permanently
+          <span className="context-menu-hint">
+            {paperKeys.length > 1 ? ` (${paperKeys.length})` : ""}
+          </span>
+        </div>
       )}
     </div>
   );
