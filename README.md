@@ -90,7 +90,7 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - **AI assistant** — translation, summarization, Q&A chat
 - **Inbox** — scan PubMed XML dumps, auto-import matching papers
 - **Trash** — paper lifecycle with restore and permanent delete
-- **Backup** — `scripts/backup.sh` creates 7z snapshots of the data directory
+- **Backup** — `scripts/backup-split.sh` writes core/attachment/aux `.tar.zst` archives that preserve POSIX metadata, or rsync hardlink snapshots on POSIX filesystems; see `--help`
 - **Import/Export** — BibTeX import/export, Zotero library migration (`scripts/import-zotero.py`)
 
 ## Docs

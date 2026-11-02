@@ -35,7 +35,8 @@ paper-vault/
 ├── tests/
 │   └── e2e/                  # Playwright E2E tests (Electron mode)
 ├── scripts/                  # Utility scripts
-│   ├── backup.sh             # 7z data snapshot
+│   ├── backup-split.sh       # Split core/attachment backup (archive or snapshot)
+│   ├── backup.sh             # Legacy single-archive helper (not functional)
 │   ├── check.sh              # Lint + tsc + vitest CI check
 │   ├── clean.sh
 │   ├── explore-zotero.py     # Zotero sqlite explorer
@@ -686,8 +687,12 @@ Structure:
 
 ## 8. Backup System
 
-- `scripts/backup.sh` — creates a 7z archive (`7z a -mx=9 backup/data.<timestamp>.7z data/`) of the entire data directory
-- **Restore is manual**: extract the archive back into the data directory
+- `scripts/backup-split.sh` — the supported backup tool. Default root: `/mnt/d/Backup/paper-vault` (`archive/` and `snapshot/` subdirectories); override with `--backup-root` or `PAPER_VAULT_BACKUP_ROOT`.
+  - `--mode archive` writes three independent archives: `core.tar.zst` (paper metadata, `labels.json`, `citations.json`, `inbox.db`, and optionally legacy data), `attachments.tar.zst` (`papers/*/files`, `trash/*/files`), and `aux.tar.zst` (`config.json`/encrypted config and Electron state, mode 600 inside the tar). GNU tar stores POSIX mode/owner/mtime and, when supported, xattrs/ACLs in the archive headers, so metadata survives an NTFS/exFAT/CIFS destination.
+  - `--mode snapshot` creates `rsync -aHAX` hardlink snapshots, so unchanged files share inodes between runs. It requires a POSIX filesystem and is refused on NTFS/exFAT/CIFS, where POSIX attributes cannot be preserved.
+  - `index.db*` is excluded by default because it is a rebuildable cache. `--help` covers config encryption, Electron state, legacy exclusions, space checks and dry-run.
+- **Restore is manual**: extract `core.tar.zst`, `attachments.tar.zst`, and the optional `aux.tar.zst` into the data directory with `tar --xattrs --acls -xf`, or rsync both snapshot trees back; `index.db` is rebuilt on the next start.
+- `scripts/backup.sh` is the legacy single-archive helper; it targets a non-existent `data/` directory and should not be used.
 - The CLI `backup`/`restore` commands and the automatic pre-import snapshot were removed together with the CLI (commit `78be890`); the API layer currently performs **no pre-operation snapshot** before destructive operations (`empty_trash`, permanent delete)
 
 ---
