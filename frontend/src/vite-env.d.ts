@@ -6,6 +6,7 @@ declare global {
       platform: string;
       isElectron: boolean;
       apiUrl: string;
+      apiToken?: string;
       scaleFactor: number;
       showItemInFolder: (filePath: string) => void;
       openFile: (filePath: string) => void;

@@ -167,7 +167,7 @@ When a paper is trashed, the entire key directory is moved from `data/papers/<ke
 
 ### 3.2 REST API (`api.py`)
 
-FastAPI server with CORS enabled for all origins. Bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds.
+FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`; `/api/files/*` also accepts `?token=` because direct PDF/image loads cannot attach headers.
 
 **Endpoints (89 total: 80 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
 
@@ -656,11 +656,13 @@ Makers handle platform-specific distributables: Squirrel (Windows), ZIP (macOS),
 | Variable | Purpose | Default |
 |---|---|---|
 | `PAPER_VAULT_DATA_DIR` | Data directory path | `~/.local/share/paper-vault` (XDG data home) |
+| `PAPER_VAULT_API_TOKEN` | Per-launch API token (set by Electron; required when present) | (unset) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
 | `PAPER_VAULT_VERSION` | Version string override (set by Electron in packaged builds) | (git-derived via `_version.py`) |
 | `DEV_PORT` / `VITE_PORT` | Standalone frontend dev port (`frontend/vite.config.ts`) | `5173` |
 | `VITE_API_URL` | Backend API URL for the standalone Vite proxy | `http://localhost:8000` |
+| `VITE_API_TOKEN` | Optional token for a standalone frontend talking to a token-protected backend | (unset) |
 
 In the Electron dev flow, Electron Forge sets `VITE_DEV_SERVER_URL`; the renderer proxy (`vite.renderer.config.ts`) always targets `http://localhost:8000` because dev mode uses the fixed backend port 8000.
 

@@ -11,7 +11,16 @@ export default defineConfig({
       fileName: () => "index.cjs",
     },
     rollupOptions: {
-      external: ["electron"],
+      external: [
+        "electron",
+        "child_process",
+        "crypto",
+        "fs",
+        "http",
+        "net",
+        "os",
+        "path",
+      ],
     },
   },
 });

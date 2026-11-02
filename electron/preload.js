@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ? `http://127.0.0.1:${parseArg("--api-port=")}/api`
     : "/api",
 
+  /** Per-launch bearer token required by the Python API. */
+  apiToken: parseArg("--api-token="),
+
   /** Display scale factor detected by the main process. */
   scaleFactor: Number(parseArg("--scale-factor=")) || 1,
 

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, screen, Menu } from "electron";
+import { randomBytes } from "crypto";
 import fs from "fs";
 import { spawn, type ChildProcess } from "child_process";
 import os from "os";
@@ -127,6 +128,7 @@ const APP_ICON = resolveAppIcon();
 let mainWindow: BrowserWindow | null = null;
 let pythonProcess: ChildProcess | null = null;
 let apiPort = 0;
+const apiToken = randomBytes(32).toString("hex");
 let isQuitting = false;
 
 /* ------------------------------------------------------------------ */
@@ -183,15 +185,19 @@ function waitForURL200(url: string, maxRetries = 60): Promise<void> {
       if (remaining <= 0) {
         return reject(new Error(`Timed out waiting for ${url}`));
       }
-      const req = http.get(url, (res) => {
-        res.resume();
-        if (res.statusCode === 200) {
-          resolve();
-        } else {
-          req.destroy();
-          setTimeout(() => attempt(remaining - 1), 500);
-        }
-      });
+      const req = http.get(
+        url,
+        { headers: { "X-Paper-Vault-Token": apiToken } },
+        (res) => {
+          res.resume();
+          if (res.statusCode === 200) {
+            resolve();
+          } else {
+            req.destroy();
+            setTimeout(() => attempt(remaining - 1), 500);
+          }
+        },
+      );
       req.on("error", () => {
         req.destroy();
         setTimeout(() => attempt(remaining - 1), 500);
@@ -261,6 +267,7 @@ async function startPythonBackend(): Promise<void> {
       ...process.env,
       PAPER_VAULT_DATA_DIR: dataDir,
       PAPER_VAULT_LOCAL_DATA_DIR: dataDir,
+      PAPER_VAULT_API_TOKEN: apiToken,
       // In packaged builds, pass the correct version from Electron
       // so the Python backend doesn't need git to compute it.
       ...(isPackaged ? { PAPER_VAULT_VERSION: app.getVersion() } : {}),
@@ -429,6 +436,7 @@ function createWindow(scaleFactor: number): void {
 
   windowOpts.webPreferences!.additionalArguments = [
     `--api-port=${apiPort}`,
+    `--api-token=${apiToken}`,
     `--scale-factor=${scaleFactor}`,
   ];
 
