@@ -1055,3 +1055,16 @@ def test_save_notes_write_failure_raises(tmp_path: Path, monkeypatch) -> None:
         repo.save_notes("smith2024", "replacement")
 
     assert notes_path.read_text(encoding="utf-8") == before
+
+
+def test_key_paths_reject_traversal(tmp_path: Path) -> None:
+    """Keys are URL path components; they must not escape the papers root."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    for key in ("..", "../escape", "a/b", "a\\b", "\x00bad"):
+        with pytest.raises(ValueError):
+            repo.key_dir(key)
+
+    with pytest.raises(ValueError):
+        repo.files_dir("..")

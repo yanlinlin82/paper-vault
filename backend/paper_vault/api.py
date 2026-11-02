@@ -40,6 +40,7 @@ from paper_vault.file_manager import FileConflictError
 from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
+from paper_vault.paths import InvalidPathError, safe_join
 from paper_vault.pdf_import import import_pdf as import_pdf_service
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository, _validate_key, build_key, finalize_key
@@ -63,6 +64,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Paper Vault API", lifespan=lifespan)
+
+
+@app.exception_handler(InvalidPathError)
+async def invalid_path_handler(_request, exc: InvalidPathError):
+    return JSONResponse({"error": str(exc)}, status_code=400)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -626,8 +633,8 @@ def list_files(key: str) -> list[dict]:
 @app.get("/api/files/{key}/{filename:path}")
 def serve_file(key: str, filename: str):
     repo = get_repo()
-    file_path = repo.files_dir(key) / filename
-    if not file_path.exists() or not file_path.is_file():
+    file_path = safe_join(repo.files_dir(key), filename)
+    if not file_path.is_file():
         return JSONResponse({"error": "File not found"}, status_code=404)
     media_type = _guess_media_type(filename)
     return FileResponse(file_path, media_type=media_type)
