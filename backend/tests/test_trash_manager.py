@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from paper_vault.trash_manager import TrashManager
 
 
@@ -219,3 +221,25 @@ def test_restore_bib_rewrite_leaves_no_temp_files(tmp_path: Path) -> None:
     assert result is not None
     assert result != "abc"
     assert _tmp_files(tm._repo.key_dir(result)) == []
+
+
+class TestPathSafety:
+    """Trash keys from URLs must never escape the trash directory."""
+
+    def test_trash_key_dir_rejects_traversal(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+
+        with pytest.raises(ValueError):
+            tm.trash_key_dir("..")
+
+    def test_delete_permanently_rejects_traversal_key(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        keeper = tmp_path / "data" / "papers" / "keep"
+        keeper.mkdir(parents=True)
+        (keeper / "meta.bib").write_text("@article{keep,\n  title = {K},\n}\n", encoding="utf-8")
+
+        with pytest.raises(ValueError):
+            tm.delete_paper_permanently("..")
+
+        assert keeper.exists()
+        assert (tmp_path / "data" / "trash").exists()

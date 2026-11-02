@@ -19,6 +19,7 @@ from .file_io import atomic_write_text, write_json
 from .file_manager import FileManager
 from .label_manager import LabelManager
 from .models import ImportResult, LabelInfo, PaperRecord
+from .paths import validate_key
 from .search_service import SearchService
 from .trash_manager import TrashManager
 
@@ -143,20 +144,14 @@ def year_of(fields: dict[str, str]) -> str:
 
 
 def _validate_key(key: str) -> None:
-    """Raise ValueError if *key* is unsafe as a paper directory name.
+    """Raise InvalidPathError if *key* is unsafe as a paper directory name.
 
     Keys are materialised as ``papers/<key>/`` directories, so path
     separators would create nested directories (the historical
     ``author_year_title/word`` corruption), ``..`` / absolute paths would
     escape the papers directory, and NUL bytes are invalid everywhere.
     """
-    stripped = (key or "").strip()
-    if not stripped or stripped in (".", ".."):
-        raise ValueError(f"Invalid paper key: {key!r}")
-    if "/" in key or "\\" in key:
-        raise ValueError(f"Invalid paper key (contains path separator): {key!r}")
-    if "\x00" in key:
-        raise ValueError(f"Invalid paper key (contains NUL byte): {key!r}")
+    validate_key(key)
 
 
 def _resolve_unique_key(base_key: str, parent_dir: Path) -> str:
@@ -237,6 +232,8 @@ class PaperRepository:
         self.papers_dir.mkdir(parents=True, exist_ok=True)
 
     def key_dir(self, key: str) -> Path:
+        """Return ``papers/<key>`` after validating the URL-controlled key."""
+        validate_key(key)
         return self.papers_dir / key
 
     def bib_file_path(self, key: str) -> Path:

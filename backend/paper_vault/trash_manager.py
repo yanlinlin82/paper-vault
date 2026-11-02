@@ -22,6 +22,7 @@ from pathlib import Path
 from .bibtex import parse_entries
 from .file_io import atomic_write_text, write_json
 from .models import PaperRecord
+from .paths import InvalidPathError, validate_key
 
 
 class TrashManager:
@@ -40,11 +41,21 @@ class TrashManager:
         """Return sorted list of directory keys in the trash."""
         if not self._repo.trash_dir.exists():
             return []
-        return sorted(item.name for item in self._repo.trash_dir.iterdir() if item.is_dir())
+
+        keys: list[str] = []
+        for item in self._repo.trash_dir.iterdir():
+            if not item.is_dir():
+                continue
+            try:
+                validate_key(item.name)
+            except InvalidPathError:
+                continue
+            keys.append(item.name)
+        return sorted(keys)
 
     def trash_key_dir(self, key: str) -> Path:
-        """Return the trash directory path for a key."""
-        return self._repo.trash_dir / key
+        """Return the trash directory path for a validated key."""
+        return self._repo.trash_dir / validate_key(key)
 
     # ── Trash ─────────────────────────────────────────────────────
 
@@ -65,12 +76,12 @@ class TrashManager:
 
         trash_key = _resolve_unique_key(key, self._repo.trash_dir)
 
-        dst = self._repo.trash_dir / trash_key
+        dst = self.trash_key_dir(trash_key)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dst))
 
         now = datetime.now(UTC).isoformat()
-        trash_meta_path = self._repo.trash_dir / trash_key / "meta.json"
+        trash_meta_path = dst / "meta.json"
         trash_meta: dict[str, object] = {}
         if trash_meta_path.exists():
             try:
@@ -108,13 +119,13 @@ class TrashManager:
 
         Returns the (possibly modified) key on success, or None on failure.
         """
-        src = self._repo.trash_dir / key
+        src = self.trash_key_dir(key)
         if not src.exists():
             resolved = self._resolve_trash_key_by_bib_key(key)
             if resolved is None:
                 return None
             key = resolved
-            src = self._repo.trash_dir / key
+            src = self.trash_key_dir(key)
 
         from .repository import _resolve_unique_key
 
@@ -141,7 +152,8 @@ class TrashManager:
 
     def load_trashed(self, key: str) -> PaperRecord | None:
         """Load a trashed paper record."""
-        meta = self._repo.trash_dir / key / "meta.bib"
+        base = self.trash_key_dir(key)
+        meta = base / "meta.bib"
         if not meta.exists():
             return None
         raw = meta.read_text(encoding="utf-8")
@@ -152,7 +164,7 @@ class TrashManager:
 
         star = None
         deleted_at = None
-        trash_meta_file = self._repo.trash_dir / key / "meta.json"
+        trash_meta_file = base / "meta.json"
         if trash_meta_file.exists():
             try:
                 trash_meta = json.loads(trash_meta_file.read_text(encoding="utf-8"))
@@ -166,7 +178,7 @@ class TrashManager:
             entry_type=entry.entry_type,
             fields=entry.fields,
             raw_bib=entry.raw,
-            directory=self._repo.trash_dir / key,
+            directory=base,
             star=star,
             deleted_at=deleted_at,
         )
@@ -185,12 +197,26 @@ class TrashManager:
     def delete_paper_permanently(self, key: str) -> bool:
         """Permanently delete a paper from ``trash/``.
 
-        Returns True on success.
+        The key is validated and the resolved target must stay below the
+        trash directory; this guards against ``rmtree`` escaping via ``..``
+        or a symlinked trash entry.
         """
-        src = self._repo.trash_dir / key
-        if not src.exists():
+        src = self.trash_key_dir(key)
+        trash_root = self._repo.trash_dir.resolve()
+        resolved = src.resolve()
+
+        try:
+            resolved.relative_to(trash_root)
+        except ValueError as exc:
+            raise InvalidPathError(f"Trash entry escapes trash directory: {key!r}") from exc
+        if resolved == trash_root:
+            raise InvalidPathError(f"Refusing to delete the trash directory itself: {key!r}")
+        if src.is_symlink():
+            raise InvalidPathError(f"Refusing to delete a symlinked trash entry: {key!r}")
+        if not resolved.exists():
             return False
-        shutil.rmtree(src)
+
+        shutil.rmtree(resolved)
         self._repo.db_index.delete(key)
         return True
 
@@ -201,7 +227,6 @@ class TrashManager:
         """
         count = 0
         for key in self.list_trashed_keys():
-            shutil.rmtree(self._repo.trash_dir / key)
-            self._repo.db_index.delete(key)
-            count += 1
+            if self.delete_paper_permanently(key):
+                count += 1
         return count

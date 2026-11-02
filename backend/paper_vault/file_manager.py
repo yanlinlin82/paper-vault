@@ -22,6 +22,7 @@ import shutil
 from pathlib import Path
 
 from .file_io import write_json
+from .paths import safe_join, validate_component
 
 
 class FileConflictError(ValueError):
@@ -95,6 +96,7 @@ class FileManager:
         among the paper's files (MD5 match).
         """
         md5 = self._md5_hash(data)
+        filename = validate_component(filename, "filename")
 
         # Check for MD5 duplicate against files already tracked in metadata
         meta = self.load_files_meta(key)
@@ -114,14 +116,14 @@ class FileManager:
 
         # Handle filename collision — rename to avoid overwrite
         original_name = filename
-        target = files_dir / filename
+        target = safe_join(files_dir, filename)
         if target.exists():
             base, ext = os.path.splitext(filename)
             counter = 1
             while (files_dir / f"{base} ({counter}){ext}").exists():
                 counter += 1
             filename = f"{base} ({counter}){ext}"
-            target = files_dir / filename
+            target = safe_join(files_dir, filename)
 
         target.write_bytes(data)
 
@@ -158,8 +160,9 @@ class FileManager:
 
         Returns the updated file info, or None if not found.
         """
+        filename = validate_component(filename, "filename")
         files_dir = self._repo.files_dir(key)
-        target = files_dir / filename
+        target = safe_join(files_dir, filename)
         if not target.exists():
             return None
         meta = self.load_files_meta(key)
@@ -183,8 +186,9 @@ class FileManager:
 
     def delete_file(self, key: str, filename: str) -> bool:
         """Delete a file and its metadata."""
+        filename = validate_component(filename, "filename")
         files_dir = self._repo.files_dir(key)
-        target = files_dir / filename
+        target = safe_join(files_dir, filename)
         if not target.exists():
             return False
         target.unlink()
@@ -287,6 +291,7 @@ class FileManager:
         files_dir.mkdir(parents=True, exist_ok=True)
 
         target_name = output_name or source_path.name
-        target = files_dir / target_name
+        target_name = validate_component(target_name, "filename")
+        target = safe_join(files_dir, target_name)
         shutil.copy2(source_path, target)
         return target

@@ -305,3 +305,48 @@ def test_update_and_reorder_leave_no_temp_files(tmp_path: Path) -> None:
     fm.reorder_files("p1", ["b.pdf", "a.pdf"])
     key_dir = tmp_path / "data" / "papers" / "p1"
     assert _tmp_files(key_dir) == []
+
+
+class TestPathSafety:
+    """Filenames from uploads/URLs must never escape the files directory."""
+
+    def test_save_file_rejects_traversal_filename(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+
+        with pytest.raises(ValueError):
+            fm.save_file("p1", "../../escape.txt", b"payload")
+
+        assert not (tmp_path / "data" / "papers" / "escape.txt").exists()
+        assert not (tmp_path / "escape.txt").exists()
+
+    def test_update_file_meta_rejects_traversal_filename(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+        (tmp_path / "data" / "papers").mkdir(parents=True, exist_ok=True)
+        outside = tmp_path / "data" / "papers" / "outside.txt"
+        outside.write_text("existing", encoding="utf-8")
+
+        with pytest.raises(ValueError):
+            fm.update_file_meta("p1", "../../outside.txt", display_name="x")
+
+        assert outside.read_text(encoding="utf-8") == "existing"
+
+    def test_delete_file_rejects_traversal_filename(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+        (tmp_path / "data" / "papers").mkdir(parents=True, exist_ok=True)
+        outside = tmp_path / "data" / "papers" / "outside.txt"
+        outside.write_text("existing", encoding="utf-8")
+
+        with pytest.raises(ValueError):
+            fm.delete_file("p1", "../../outside.txt")
+
+        assert outside.exists()
+
+    def test_attach_file_rejects_traversal_output_name(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+        source = tmp_path / "source.pdf"
+        source.write_bytes(b"%PDF")
+
+        with pytest.raises(ValueError):
+            fm.attach_file("p1", source, "../../outside.pdf")
+
+        assert not (tmp_path / "data" / "papers" / "outside.pdf").exists()
