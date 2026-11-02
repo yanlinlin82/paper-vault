@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -66,6 +67,38 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Paper Vault API", lifespan=lifespan)
 
 
+_LOCAL_ORIGIN_RE = re.compile(r"^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?$")
+_API_TOKEN_HEADER = "X-Paper-Vault-Token"
+_ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+
+
+@app.middleware("http")
+async def api_security(request, call_next):
+    """Reject untrusted Host/Origin headers and require the launch token."""
+    host = request.headers.get("host", "").split(":", 1)[0].lower()
+    allowed_hosts = set(_ALLOWED_HOSTS)
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        allowed_hosts.add("testserver")
+    if host not in allowed_hosts:
+        return JSONResponse({"error": "Invalid Host header"}, status_code=403)
+
+    origin = request.headers.get("origin")
+    if origin and origin != "null" and not _LOCAL_ORIGIN_RE.match(origin):
+        return JSONResponse({"error": "Origin not allowed"}, status_code=403)
+
+    token = os.getenv("PAPER_VAULT_API_TOKEN")
+    if token and request.url.path.startswith("/api") and request.method != "OPTIONS":
+        supplied = request.headers.get(_API_TOKEN_HEADER, "")
+        # Direct <img>/<iframe>/download URLs cannot attach a custom header;
+        # only the file-serving route may carry the token in the query string.
+        if not supplied and request.url.path.startswith("/api/files/"):
+            supplied = request.query_params.get("token", "")
+        if not hmac.compare_digest(supplied, token):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+
+    return await call_next(request)
+
+
 @app.exception_handler(InvalidPathError)
 async def invalid_path_handler(_request, exc: InvalidPathError):
     return JSONResponse({"error": str(exc)}, status_code=400)
@@ -73,9 +106,11 @@ async def invalid_path_handler(_request, exc: InvalidPathError):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["null"],
+    allow_origin_regex=r"^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?$",
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", _API_TOKEN_HEADER],
+    allow_credentials=False,
 )
 
 app.include_router(ai_router)

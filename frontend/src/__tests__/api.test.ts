@@ -12,6 +12,7 @@ import {
   startCitationRefresh,
   fetchCitationRefreshProgress,
   cancelCitationRefresh,
+  fileUrl,
 } from "../api";
 
 // Mock global fetch
@@ -335,5 +336,39 @@ describe("cancelCitationRefresh", () => {
       "/api/citations/refresh-all/cancel",
       { method: "POST" },
     );
+  });
+});
+
+describe("API token", () => {
+  it("sends X-Paper-Vault-Token when the Electron bridge provides one", async () => {
+    (window as any).electronAPI.apiToken = "secret-token";
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ items: [], total: 0 }),
+    });
+
+    try {
+      await fetchPapers();
+    } finally {
+      delete (window as any).electronAPI.apiToken;
+    }
+
+    const init = mockFetch.mock.calls[0][1];
+    expect(init).toBeDefined();
+    expect(new Headers(init.headers).get("X-Paper-Vault-Token")).toBe(
+      "secret-token",
+    );
+  });
+
+  it("appends the token to direct file URLs", () => {
+    (window as any).electronAPI.apiToken = "secret-token";
+
+    try {
+      expect(fileUrl("demo", "paper.pdf")).toBe(
+        "/api/files/demo/paper.pdf?token=secret-token",
+      );
+    } finally {
+      delete (window as any).electronAPI.apiToken;
+    }
   });
 });

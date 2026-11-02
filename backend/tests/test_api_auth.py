@@ -1,0 +1,158 @@
+"""Regression tests for API authentication and origin/host restrictions."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from paper_vault.api import app
+from paper_vault.repository import PaperRepository
+
+TOKEN_HEADER = "X-Paper-Vault-Token"
+
+
+@pytest.fixture
+def client() -> TestClient:
+    repo = MagicMock()
+    repo.list_trashed_keys.return_value = []
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        yield TestClient(app)
+
+
+def test_requires_token_when_configured(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+
+    assert client.get("/api/trash/stats").status_code == 401
+    assert (
+        client.get(
+            "/api/trash/stats", headers={TOKEN_HEADER: "wrong"}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            "/api/trash/stats", headers={TOKEN_HEADER: "secret"}
+        ).status_code
+        == 200
+    )
+
+
+def test_no_token_env_keeps_local_requests_working(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PAPER_VAULT_API_TOKEN", raising=False)
+
+    assert client.get("/api/trash/stats").status_code == 200
+
+
+def test_rejects_untrusted_host(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+
+    response = client.get(
+        "/api/trash/stats",
+        headers={"Host": "evil.example", TOKEN_HEADER: "secret"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_rejects_untrusted_origin(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+
+    response = client.get(
+        "/api/trash/stats",
+        headers={"Origin": "http://evil.example", TOKEN_HEADER: "secret"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_allows_local_origin_with_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+    origin = "http://localhost:5173"
+
+    response = client.get(
+        "/api/trash/stats",
+        headers={"Origin": origin, TOKEN_HEADER: "secret"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+
+
+def test_preflight_does_not_require_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+    origin = "http://localhost:5173"
+
+    response = client.options(
+        "/api/trash/stats",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": TOKEN_HEADER,
+        },
+    )
+
+    assert response.status_code in (200, 204)
+    assert response.headers["access-control-allow-origin"] == origin
+
+
+def test_file_route_accepts_query_token(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Direct PDF/image URLs cannot send headers, so /api/files accepts ?token."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    key_dir = repo.key_dir("demo")
+    key_dir.mkdir()
+    (key_dir / "meta.bib").write_text("@article{demo,\n  title = {T},\n}\n", encoding="utf-8")
+    files_dir = repo.files_dir("demo")
+    files_dir.mkdir()
+    (files_dir / "paper.pdf").write_bytes(b"%PDF-1.4 test")
+
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        client = TestClient(app)
+        assert client.get("/api/files/demo/paper.pdf").status_code == 401
+        assert (
+            client.get("/api/files/demo/paper.pdf?token=secret").status_code
+            == 200
+        )
+
+
+def test_query_token_is_only_accepted_for_file_route(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+
+    assert client.get("/api/trash/stats?token=secret").status_code == 401
+
+
+def test_preflight_allows_file_origin(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "secret")
+
+    response = client.options(
+        "/api/trash/stats",
+        headers={
+            "Origin": "null",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": TOKEN_HEADER,
+        },
+    )
+
+    assert response.status_code in (200, 204)
+    assert response.headers["access-control-allow-origin"] == "null"

@@ -14,6 +14,31 @@ import type {
 // In browser/Vite dev, fall back to /api (proxied by Vite).
 const BASE = (window as any).electronAPI?.apiUrl || "/api";
 
+function apiToken(): string | undefined {
+  return (
+    window.electronAPI?.apiToken ||
+    (import.meta.env.VITE_API_TOKEN as string | undefined)
+  );
+}
+
+// Shadow the global fetch so every API call in this module carries the
+// per-launch token.  With no token, preserve the original call signature.
+function fetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const token = apiToken();
+  if (!token) {
+    return init === undefined
+      ? globalThis.fetch(input)
+      : globalThis.fetch(input, init);
+  }
+
+  const headers = new Headers(init?.headers);
+  headers.set("X-Paper-Vault-Token", token);
+  return globalThis.fetch(input, { ...(init ?? {}), headers });
+}
+
 export interface PaginatedPapers {
   items: Paper[];
   total: number;
@@ -216,7 +241,9 @@ export async function deleteFile(key: string, filename: string): Promise<void> {
 }
 
 export function fileUrl(key: string, filename: string): string {
-  return `${BASE}/files/${key}/${filename}`;
+  const url = `${BASE}/files/${key}/${filename}`;
+  const token = apiToken();
+  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
 }
 
 export async function touchPaper(key: string): Promise<void> {
