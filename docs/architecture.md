@@ -32,6 +32,7 @@ paper-vault/
 │   ├── main.ts               # Main process (spawns backend)
 │   ├── preload.js            # Context bridge
 │   └── electron-wrapper.sh   # .desktop file launcher
+├── shared/                   # Cross-runtime helpers (Electron main + tests)
 ├── tests/
 │   └── e2e/                  # Playwright E2E tests (Electron mode)
 ├── scripts/                  # Utility scripts
@@ -621,13 +622,13 @@ Window bounds and maximized state are saved to `userData/window-state.json` on c
 
 ### 5.4 IPC
 
-File operations: `showItemInFolder`, `openFile`, `openFileDialog`, `openFolderDialog`.
+File operations: `showItemInFolder`, `openFile`, `openFileDialog`, `openFolderDialog`. `showItemInFolder`/`openFile` only accept paths that resolve inside the data directory; `openAuthWindow` returns only cookies for the requested host and its parent domains.
 App lifecycle: `quitApp`.
 UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`, survives port changes across restarts).
 
 ### 5.5 Content Security Policy
 
-In dev, strict CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data: blob:` (`blob:` is needed for pdf.js sidebar thumbnails); `worker-src 'self' blob:`. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
+In dev, CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data: blob:` (`blob:` is needed for pdf.js sidebar thumbnails); `worker-src 'self' blob:`. Packaged builds omit `'unsafe-inline'` from `script-src` and set `base-uri 'self'`. Markdown rendered in notes, AI output, and translated abstracts is sanitized with DOMPurify. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
 
 pdf.js 6 ships its own CSP `<meta>` in `web/viewer.html` (5.x had none) with `style-src 'self'`, which blocks the inline `<style>` elements the app injects into the viewer (toolbar-button hiding in `PdfViewer.tsx`, highlight overlays in `pdf-enhancer`). `scripts/setup-pdfjs.sh` relaxes only `style-src` to `'self' 'unsafe-inline'` right after extraction; the rest of the viewer policy stays strict. The PDF iframe applies the intersection of this meta policy and the session CSP above.
 

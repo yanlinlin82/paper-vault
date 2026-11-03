@@ -6,7 +6,7 @@ import {
   type ClipboardEvent,
   type FormEvent,
 } from "react";
-import { marked } from "marked";
+import { renderMarkdown } from "../markdown";
 import type { Paper } from "../types";
 import {
   fetchAiConfig,
@@ -17,7 +17,7 @@ import {
 } from "../api";
 
 function md(text: string): { __html: string } {
-  return { __html: marked.parse(text, { async: false }) as string };
+  return { __html: renderMarkdown(text) };
 }
 
 function MdBlock({ text }: { text: string }) {
