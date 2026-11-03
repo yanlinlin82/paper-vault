@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { marked } from "marked";
+import { renderMarkdown } from "../markdown";
 import type { Paper } from "../types";
 import type { AuthorName } from "../types";
 import { paperAuthors, formatAuthorsDisplay } from "../authorNames";
@@ -42,7 +42,7 @@ import Tabs from "./Tabs";
 import ResizableHandle from "./ResizableHandle";
 
 function md(text: string | null | undefined): { __html: string } {
-  return { __html: marked.parse(text ?? "", { async: false }) as string };
+  return { __html: renderMarkdown(text) };
 }
 
 function getBodyFile(atts?: FileInfo[]): FileInfo | undefined {

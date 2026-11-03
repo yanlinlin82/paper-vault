@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
-import { marked } from "marked";
+import { renderMarkdown } from "../markdown";
 import type { Paper } from "../types";
 import { translatePaper, fetchAiData } from "../api";
 import TranslatableTitle from "./TranslatableTitle";
 
 function md(text: string | null | undefined): { __html: string } {
-  return { __html: marked.parse(text ?? "", { async: false }) as string };
+  return { __html: renderMarkdown(text) };
 }
 
 function formatAuthorName(name: string): string {

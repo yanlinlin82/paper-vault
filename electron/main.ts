@@ -7,6 +7,8 @@ import path from "path";
 import http from "http";
 import net from "net";
 
+import { cookieMatchesHost, isPathInside } from "../shared/security";
+
 /* ------------------------------------------------------------------ */
 /*  Adaptive display scaling                                          */
 /* ------------------------------------------------------------------ */
@@ -124,6 +126,12 @@ function resolveAppIcon(): string | undefined {
 }
 
 const APP_ICON = resolveAppIcon();
+
+function resolveDataDir(): string {
+  const xdgDataHome =
+    process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
+  return process.env.PAPER_VAULT_DATA_DIR || path.join(xdgDataHome, "paper-vault");
+}
 
 let mainWindow: BrowserWindow | null = null;
 let pythonProcess: ChildProcess | null = null;
@@ -259,10 +267,7 @@ async function startPythonBackend(): Promise<void> {
     }
 
     // Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
-    const xdgDataHome =
-      process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
-    const defaultDataDir = path.join(xdgDataHome, "paper-vault");
-    const dataDir = process.env.PAPER_VAULT_DATA_DIR || defaultDataDir;
+    const dataDir = resolveDataDir();
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PAPER_VAULT_DATA_DIR: dataDir,
@@ -338,10 +343,15 @@ async function startPythonBackend(): Promise<void> {
 function makeCSP(devServerUrl?: string): string[] {
   const viteWSPort = devServerUrl ? new URL(devServerUrl).port : "";
   const wsDirective = viteWSPort ? `ws://127.0.0.1:${viteWSPort} ` : "";
+  // Vite's dev server needs inline bootstrap scripts; packaged builds do not.
+  const scriptDirective = devServerUrl
+    ? "script-src 'self' 'unsafe-inline'; "
+    : "script-src 'self'; ";
   return [
     "default-src 'self'; " +
-      "script-src 'self' 'unsafe-inline'; " +
+      scriptDirective +
       "style-src 'self' 'unsafe-inline'; " +
+      "base-uri 'self'; " +
       `connect-src 'self' ${wsDirective}http://127.0.0.1:${apiPort}; ` +
       "img-src 'self' data: blob:; " +
       "worker-src 'self' blob:; " +
@@ -588,11 +598,31 @@ function createWindow(scaleFactor: number): void {
 /*  IPC handlers                                                      */
 /* ------------------------------------------------------------------ */
 
+function isAllowedDataPath(filePath: unknown): boolean {
+  if (typeof filePath !== "string" || !filePath) {
+    return false;
+  }
+  const roots = new Set<string>([resolveDataDir()]);
+  const localDataDir = process.env.PAPER_VAULT_LOCAL_DATA_DIR;
+  if (localDataDir) {
+    roots.add(localDataDir);
+  }
+  return [...roots].some((root) => isPathInside(filePath, root));
+}
+
 ipcMain.handle("show-item-in-folder", async (_event, filePath: string) => {
+  if (!isAllowedDataPath(filePath)) {
+    console.warn(`[electron] Refusing to reveal path outside data dir: ${filePath}`);
+    return;
+  }
   shell.showItemInFolder(filePath);
 });
 
 ipcMain.handle("open-file", async (_event, filePath: string) => {
+  if (!isAllowedDataPath(filePath)) {
+    console.warn(`[electron] Refusing to open path outside data dir: ${filePath}`);
+    return;
+  }
   shell.openPath(filePath);
 });
 
@@ -633,10 +663,25 @@ ipcMain.handle("open-file-dialog", async (_event, defaultPath?: string) => {
  */
 ipcMain.handle("open-auth-window", async (_event, url: string) => {
   return new Promise((resolve) => {
-    if (!url || typeof url !== "string" || !/^https?:\/\//i.test(url)) {
+    if (!url || typeof url !== "string") {
       resolve([]);
       return;
     }
+
+    let target: URL;
+    try {
+      target = new URL(url);
+    } catch {
+      resolve([]);
+      return;
+    }
+    if (target.protocol !== "http:" && target.protocol !== "https:") {
+      resolve([]);
+      return;
+    }
+    const targetUrl = target.toString();
+    const targetHost = target.hostname;
+
     const authWindow = new BrowserWindow({
       width: 1000,
       height: 800,
@@ -715,18 +760,19 @@ ipcMain.handle("open-auth-window", async (_event, url: string) => {
       settled = true;
       if (checkTimer) clearInterval(checkTimer);
       authSession.cookies
-        .get({})
+        .get({ url: targetUrl })
         .then((cookies) => {
           resolve(
             cookies
               .filter((c) => {
                 const d = (c.domain || "").replace(/^\./, "").toLowerCase();
-                // Skip the app's own local cookies
+                // Return only cookies for the requested publisher host.
                 return (
                   d !== "" &&
                   d !== "localhost" &&
                   !d.startsWith("127.0.0.1") &&
-                  !d.endsWith(".local")
+                  !d.endsWith(".local") &&
+                  cookieMatchesHost(d, targetHost)
                 );
               })
               .map((c) => ({
@@ -834,8 +880,8 @@ ipcMain.handle("open-auth-window", async (_event, url: string) => {
     proxyReady
       .then(() => authSession.clearStorageData({ storages: ["cookies"] }))
       .then(() =>
-        authWindow.loadURL(url).catch((err) => {
-          console.error(`[electron] Auth window failed to load ${url}: ${err}`);
+        authWindow.loadURL(targetUrl).catch((err) => {
+          console.error(`[electron] Auth window failed to load ${targetUrl}: ${err}`);
         }),
       )
       .catch((err) => {
