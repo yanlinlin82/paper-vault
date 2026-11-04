@@ -138,7 +138,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 | Module | Responsibility |
 |---|---|
-| `api.py` | FastAPI REST API server (2192 loc, 80 endpoints). Entry: `app` |
+| `api.py` | FastAPI REST API server (2321 loc, 80 endpoints). Entry: `app` |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `authors.py` | Structured author-name parsing / formatting (BibTeX ``and``-string ↔ list of names; display + ``et al.``) |
@@ -170,7 +170,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 ### 3.2 REST API (`api.py`)
 
-FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`; `/api/files/*` also accepts `?token=` because direct PDF/image loads cannot attach headers.
+FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`; `/api/files/*` also accepts `?token=` because direct PDF/image loads cannot attach headers. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
 **Endpoints (89 total: 80 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
 
@@ -565,8 +565,9 @@ All state lives in `App.tsx` via `useState`. No Redux/Zustand.
 - **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar)
 - **Search**: `fullTextQuery` (input value, immediate) is debounced 300 ms into `debouncedQuery`; the filtered fetch reads the debounced value, so a keystroke burst fires one backend FTS5 search (no Enter-to-search, no client-side filter)
 - **Request arbitration**: paper-list fetches are sequenced via `loadGuard.ts`; only the newest request may apply its result or clear the loading state, so a slow stale response cannot overwrite a newer one
-- **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `trashPapers`
-- **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `calendarYear`
+- **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `currentPage`, `trashPapers`, `stats`, `trashCount`, `inboxUnreadCount`/`inboxArchivedCount`, `checkedKeys` (multi-select)
+- **Sorting**: `sortColumn` (default `added_at`) and `sortDirection` (`asc`/`desc`), sent to the API as `sort`
+- **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `libraryShowCalendar`/`inboxShowCalendar` + `calendarYear`
 - **Preview panel**: `previewVisible` (persisted, manually toggled — NOT auto-triggered by selection), `previewPaper`, `previewPanelPos` (right/bottom), `previewPanelSize`; detail pane also shows a multi-select summary or an inline edit form
 - **Multi-tab**: `openTabs` (persisted in localStorage with cached `paper` objects) and `activeTabId` (also persisted in localStorage, so the app reopens on the same tab — including the library tab — after a restart)
 - **URL sync**: `parseHash()` / `buildHash()` in `urlState.ts` — bi-directional sync with `window.location.hash` (encodes view + one filter + `selectedKey`)
@@ -708,7 +709,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (24 test files, 672 tests)
+- **Location**: `backend/tests/` (30 test files, 742 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
@@ -716,6 +717,10 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | Test file | What it covers |
 |---|---|
 | `test_api.py` | Batch download endpoint with mocked repo/downloader |
+| `test_api_auth.py` | Host/Origin allowlist, launch token, loopback-only no-token mode |
+| `test_api_concurrency.py` | Concurrent API writes against shared JSON state |
+| `test_api_fallback.py` | Filesystem search fallback with all filters |
+| `test_api_path_security.py` | Path traversal rejection at the API boundary |
 | `test_api_serializers.py` | `to_api_dict` and `_trashed_record_to_dict` |
 | `test_ai.py` | DeepSeek API client (translate, summarize, chat) |
 | `test_authors.py` | Structured author parsing/formatting (`and`-string ↔ names, `et al.`) |
@@ -729,6 +734,8 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_file_io.py` | Atomic writes and corrupt-JSON-safe reads |
 | `test_file_manager.py` | File save/delete/list/reorder/metadata |
 | `test_inbox_scanner.py` | PubMed XML scan + five-layer dedup |
+| `test_inbox_store.py` | Inbox SQLite connections, busy timeout, concurrent writes |
+| `test_paths.py` | `validate_component` / `validate_key` / `safe_join` |
 | `test_label_manager.py` | Label CRUD, paper-label association, normalisation, rename/apply-batch index sync |
 | `test_lookup.py` | Metadata lookup for DOI, arXiv, PMID, PMCID |
 | `test_pdf_util.py` | PDF text extraction |
@@ -743,7 +750,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (28 test files, 329 tests)
+- **Location**: `frontend/src/__tests__/` (28 files) plus `frontend/pdf-enhancer/tests/` (3 files); one `npx vitest run` reports 31 files / 345 tests
 - **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
@@ -755,6 +762,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 - **Run**:
   - `tests/e2e/scripts/test-electron.sh` orchestrates the run: finds the latest AppImage in `release/`, creates an isolated temp data dir (`/tmp/paper-vault-e2e-electron-*`) seeded by `tests/e2e/fixtures/seed-data.sh`, sets `E2E_APPIMAGE`/`E2E_DATA_DIR`, and invokes `npx playwright test` (pass `--keep-data` to preserve the data dir for debugging)
   - `npm run test:e2e` runs the same Playwright spec directly, but the tests self-skip unless `E2E_APPIMAGE`/`E2E_DATA_DIR` are set
+  - `CHECK_E2E=1 sh scripts/check.sh` also runs the Playwright suite after the unit checks (opt-in because it needs a prebuilt AppImage and a display)
   - Note: the `build:electron` / `test:e2e:electron` npm scripts referenced by older docs no longer exist; an AppImage must come from a prior build (current Forge makers produce DEB/RPM/ZIP)
 - **Scenarios covered**: app loads and shows core layout, search bar functional, static assets load without 404s, trash view loads, seeded paper visible, window size reasonable, backend API accessible, IPC bridge works (if exposed)
 
