@@ -6,12 +6,14 @@ PaperRepository.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from paper_vault.bibtex import parse_entries
+from paper_vault.paths import InvalidPathError
 from paper_vault.trash_manager import TrashManager
 
 
@@ -313,3 +315,84 @@ def test_restore_by_bib_key_when_trash_dir_renamed(tmp_path: Path) -> None:
     restored_bib = tmp_path / "data" / "papers" / "abca" / "meta.bib"
     assert restored_bib.exists()
     assert parse_entries(restored_bib.read_text(encoding="utf-8"))[0].key == "abca"
+
+
+class TestDeleteSnapshot:
+    """Permanent deletion keeps a small pre-delete snapshot."""
+
+    def _trashed_paper_with_metadata(self, tmp_path: Path):
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        trash = tm._repo.trash_dir / "abc"
+        (trash / "meta.json").write_text('{"star": "red"}', encoding="utf-8")
+        (trash / "notes.md").write_text("# notes", encoding="utf-8")
+        (trash / "files").mkdir()
+        (trash / "files" / "paper.pdf").write_bytes(b"%PDF-1.4 test")
+        return tm, trash
+
+    def test_delete_snapshots_metadata(self, tmp_path: Path) -> None:
+        tm, trash = self._trashed_paper_with_metadata(tmp_path)
+
+        assert tm.delete_paper_permanently("abc") is True
+        assert not trash.exists()
+
+        snapshots = list((tm._repo.trash_dir / ".snapshots").iterdir())
+        assert len(snapshots) == 1
+        snap = snapshots[0]
+        assert snap.name.endswith("-abc")
+        assert (snap / "meta.bib").exists()
+        assert (snap / "meta.json").read_text(encoding="utf-8") == '{"star": "red"}'
+        assert (snap / "notes.md").read_text(encoding="utf-8") == "# notes"
+
+        manifest = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["key"] == "abc"
+        assert manifest["deleted_at"]
+        assert manifest["attachments"] == [{"name": "paper.pdf", "size": 13}]
+
+    def test_empty_trash_snapshots_each_entry(self, tmp_path: Path) -> None:
+        tm = _make_tm(tmp_path)
+        for key in ("a", "b"):
+            _create_paper_on_disk(tm._repo, key)
+            tm.trash_paper(key)
+
+        assert tm.empty_trash() == 2
+
+        snapshots = list((tm._repo.trash_dir / ".snapshots").iterdir())
+        assert {p.name.rsplit("-", 1)[1] for p in snapshots} == {"a", "b"}
+
+    def test_snapshot_failure_keeps_entry(self, tmp_path: Path, monkeypatch) -> None:
+        tm, trash = self._trashed_paper_with_metadata(tmp_path)
+
+        def failing(src: Path, key: str) -> Path:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(tm, "_snapshot_before_delete", failing)
+
+        with pytest.raises(OSError):
+            tm.delete_paper_permanently("abc")
+        assert trash.exists()
+
+    def test_snapshot_retention_is_bounded(self, tmp_path: Path, monkeypatch) -> None:
+        tm = _make_tm(tmp_path)
+        monkeypatch.setattr("paper_vault.trash_manager._MAX_SNAPSHOTS", 2)
+
+        for key in ("a", "b", "c"):
+            _create_paper_on_disk(tm._repo, key)
+            tm.trash_paper(key)
+            tm.delete_paper_permanently(key)
+
+        snapshots = sorted(p.name for p in (tm._repo.trash_dir / ".snapshots").iterdir())
+        assert len(snapshots) == 2
+        assert snapshots[0].endswith("-b")
+        assert snapshots[1].endswith("-c")
+
+    def test_snapshot_root_is_not_a_trash_entry(self, tmp_path: Path) -> None:
+        """The internal snapshot root can neither be listed nor deleted."""
+        tm = _make_tm(tmp_path)
+        (tm._repo.trash_dir / ".snapshots").mkdir()
+
+        assert tm.list_trashed_keys() == []
+        with pytest.raises(InvalidPathError):
+            tm.delete_paper_permanently(".snapshots")
+        assert (tm._repo.trash_dir / ".snapshots").exists()

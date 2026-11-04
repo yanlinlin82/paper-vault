@@ -1314,3 +1314,22 @@ class TestConfigWriteEndpoints:
         assert resp.json() == {"success": True, "max_age_years": 5}
         saved = json.loads(config_path.read_text(encoding="utf-8"))
         assert saved["inbox"]["max_age_years"] == 5
+
+
+class TestPermanentDelete:
+    """The DELETE /api/trash/{key} endpoint."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_snapshot_failure_returns_500(
+        self, mock_get_repo: MagicMock
+    ) -> None:
+        """A failed pre-delete snapshot aborts the delete with a clear error."""
+        repo = MagicMock()
+        repo.delete_paper_permanently.side_effect = OSError("disk full")
+        mock_get_repo.return_value = repo
+        client = TestClient(app)
+
+        response = client.delete("/api/trash/abc")
+
+        assert response.status_code == 500
+        assert "nothing was deleted" in response.json()["error"]

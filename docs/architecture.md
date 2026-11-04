@@ -50,7 +50,7 @@ paper-vault/
 ├── assets/                   # App icons (.svg, .png, .desktop)
 ├── data/
 │   ├── papers/               # One subdirectory per paper
-│   ├── trash/                # Trashed papers
+│   ├── trash/                # Trashed papers (plus .snapshots/ deletion safety net)
 │   ├── labels.json           # Global label definitions
 │   ├── citations.json        # Citation graph between papers (PMID/DOI → refs/cited-by)
 │   ├── index.db              # SQLite FTS5 search index
@@ -127,6 +127,8 @@ the UI render/edit authors as people rather than the raw BibTeX string.
 ### 2.4 Trash system
 
 When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. If the same key already exists in trash (e.g. trash+restore cycle), a letter suffix is appended (e.g. `keya`, `keyb`, ..., `keyz`, `keyaa`). Restore moves it back, adjusting the key if a paper with the same key already exists in the library.
+
+Before a permanent delete (single or `empty_trash`), `TrashManager` copies the small per-paper metadata (`meta.bib`, `meta.json`, `files.json`, `notes.md`, `ai-data.json`) into `data/trash/.snapshots/<timestamp>-<key>/` and writes a `manifest.json` listing the attachments that were **not** copied. Attachments are excluded on purpose: duplicating multi-gigabyte PDFs on every delete would silently double disk usage, so full attachment protection stays with the external backup. A failed snapshot aborts the delete (`OSError`, HTTP 500), leaving the trash entry untouched; `empty_trash` continues with the other entries. The newest 200 snapshots are kept and older ones pruned; `.snapshots` is hidden from the trash API by the dot-prefix guard.
 
 ---
 
@@ -696,7 +698,7 @@ Structure:
   - `index.db*` is excluded by default because it is a rebuildable cache. `--help` covers config encryption, Electron state, legacy exclusions, space checks and dry-run.
 - **Restore is manual**: extract `core.tar.zst`, `attachments.tar.zst`, and the optional `aux.tar.zst` into the data directory with `tar --xattrs --acls -xf`, or rsync both snapshot trees back; `index.db` is rebuilt on the next start.
 - `scripts/backup.sh` is the legacy single-archive helper; it targets a non-existent `data/` directory and should not be used.
-- The CLI `backup`/`restore` commands and the automatic pre-import snapshot were removed together with the CLI (commit `78be890`); the API layer currently performs **no pre-operation snapshot** before destructive operations (`empty_trash`, permanent delete)
+- The CLI `backup`/`restore` commands and the automatic pre-import snapshot were removed together with the CLI (commit `78be890`). The API now takes a bounded, metadata-only snapshot before destructive operations (see §2.4); attachments remain covered by this external backup.
 
 ---
 
