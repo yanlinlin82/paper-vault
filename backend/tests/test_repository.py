@@ -1199,3 +1199,30 @@ def test_concurrent_meta_updates_merge(
     assert data["star"] == "red"
     assert data["last_read_at"] == "x"
     assert max_active == 1
+
+
+def test_load_uses_directory_key_over_bib_key(tmp_path: Path) -> None:
+    """The directory name is the authoritative paper key.
+
+    Legacy or externally imported records may carry a bib entry key that
+    drifted from the directory name.  Reads must address the directory key
+    so that labels, the search index and API routes stay consistent.
+    """
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    repo.save_entry(_make_entry("smith2024", "Transformers", "Smith", "2024"))
+    bib_path = repo.bib_file_path("smith2024")
+    fields = {"title": "Transformers", "author": "Smith", "year": "2024"}
+    bib_path.write_text(
+        build_entry_text("article", "stale_key", fields) + "\n", encoding="utf-8"
+    )
+    assert repo.create_label("physics")
+    assert repo.add_paper_label("smith2024", "physics")
+
+    rec = repo.load("smith2024")
+    assert rec is not None
+    assert rec.key == "smith2024"
+    assert rec.directory.name == "smith2024"
+    assert rec.fields["title"] == "Transformers"
+    assert rec.labels == ["physics"]
