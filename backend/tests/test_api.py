@@ -375,7 +375,9 @@ class TestListPapers:
         repo = MagicMock()
         repo.db_index.is_ready.return_value = False
         repo.list_keys.return_value = ["k1"]
-        repo.load.return_value = _make_record("k1", "Paper One", "Alice", "2024")
+        record = _make_record("k1", "Paper One", "Alice", "2024")
+        repo.load.return_value = record
+        repo.search_svc.search_filesystem.return_value = [record]
         repo.key_dir.return_value = Path("/nonexistent")
         mock_get_repo.return_value = repo
 
@@ -398,7 +400,9 @@ class TestListPapers:
             "no such table: papers"
         )
         repo.list_keys.return_value = ["k1"]
-        repo.load.return_value = _make_record("k1", "Paper One", "Alice", "2024")
+        record = _make_record("k1", "Paper One", "Alice", "2024")
+        repo.load.return_value = record
+        repo.search_svc.search_filesystem.return_value = [record]
         repo.key_dir.return_value = Path("/nonexistent")
         mock_get_repo.return_value = repo
 

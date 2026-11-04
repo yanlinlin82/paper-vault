@@ -349,32 +349,90 @@ def _key_added_at(repo, key: str) -> str:
     return ""
 
 
-def _list_papers_from_filesystem(repo, limit: int, offset: int) -> dict:
+def _list_papers_from_filesystem(
+    repo,
+    limit: int,
+    offset: int,
+    *,
+    query: str | None = None,
+    year: str | None = None,
+    entry_type: str | None = None,
+    author: str | None = None,
+    title: str | None = None,
+    label: str | None = None,
+    label_include_sub: bool = False,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
+    preset: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> dict:
     """List papers directly from the filesystem (index unavailable).
 
     The file system is the source of truth and the SQLite index is only a
     cache, so this path is used both while the index is still building and
     whenever the index hit a transient error (e.g. tables being dropped and
-    recreated by a concurrent rebuild). Without this fallback the library
-    would return 500 (and the frontend would show an empty list) purely
-    because the cache was momentarily unavailable.
-
-    Only loads the first page worth (limit + offset) to avoid iterating all
-    30K papers on every request. A single corrupt paper directory must not
-    fail the whole request, so per-paper errors are logged and skipped.
+    recreated by a concurrent rebuild). It must honour the same filters as
+    the indexed path.
     """
-    keys = repo.list_keys()
-    keys.sort(key=lambda k: _key_added_at(repo, k), reverse=True)
-    total = len(keys)
-    page_keys = keys[offset : offset + limit]
+    records = repo.search_svc.search_filesystem(
+        query=query,
+        year=year,
+        entry_type=entry_type,
+        author=author,
+        title=title,
+        preset=preset,
+    )
+
+    if label:
+        targets = [item.strip() for item in label.split(",") if item.strip()]
+
+        def has_labels(rec) -> bool:
+            for target in targets:
+                if label_include_sub:
+                    if not any(
+                        current == target or current.startswith(f"{target}/")
+                        for current in rec.labels
+                    ):
+                        return False
+                elif target not in rec.labels:
+                    return False
+            return True
+
+        records = [rec for rec in records if has_labels(rec)]
+
+    if date_from or date_to:
+        filtered = []
+        for rec in records:
+            added = (rec.added_at or "")[:10]
+            if not added:
+                continue
+            if date_from and added < date_from:
+                continue
+            if date_to and added > date_to:
+                continue
+            filtered.append(rec)
+        records = filtered
+
+    sort_key = sort_by or "added_at"
+    key_functions = {
+        "title": lambda rec: (rec.fields.get("title") or "").lower(),
+        "author": lambda rec: (rec.fields.get("author") or "").lower(),
+        "year": lambda rec: (rec.fields.get("year") or "").lower(),
+        "last_read_at": lambda rec: rec.last_read_at or "",
+        "star": lambda rec: rec.star or "",
+    }
+    key_function = key_functions.get(sort_key, lambda rec: rec.added_at or "")
+    records.sort(key=key_function, reverse=(sort_dir or "desc").lower() != "asc")
+
+    total = len(records)
+    page = records[offset : offset + limit]
     items = []
-    for k in page_keys:
+    for rec in page:
         try:
-            rec = repo.load(k)
-            if rec is not None:
-                items.append(to_api_dict(rec, repo))
+            items.append(to_api_dict(rec, repo))
         except (OSError, json.JSONDecodeError, LookupError):
-            logging.exception("Skipping corrupt paper %s", k)
+            logging.exception("Skipping corrupt paper %s", rec.key)
     return {"items": items, "total": total}
 
 
@@ -402,8 +460,23 @@ def list_papers(
     repo = get_repo()
     db = repo.db_index
 
+    fallback_kwargs = {
+        "query": query,
+        "year": year,
+        "entry_type": entry_type,
+        "author": author,
+        "title": title,
+        "label": label,
+        "label_include_sub": label_include_sub,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir,
+        "preset": preset,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+
     if not db.is_ready():
-        return _list_papers_from_filesystem(repo, limit, offset)
+        return _list_papers_from_filesystem(repo, limit, offset, **fallback_kwargs)
 
     try:
         rows, total = db.search(
@@ -432,10 +505,10 @@ def list_papers(
             "(query=%r, sort_by=%r, sort_dir=%r, limit=%d, offset=%d)",
             query, sort_by, sort_dir, limit, offset,
         )
-        return _list_papers_from_filesystem(repo, limit, offset)
+        return _list_papers_from_filesystem(repo, limit, offset, **fallback_kwargs)
     except Exception:
         logging.exception("Unexpected error in list_papers")
-        return _list_papers_from_filesystem(repo, limit, offset)
+        return _list_papers_from_filesystem(repo, limit, offset, **fallback_kwargs)
 
     items = []
     for row in rows:

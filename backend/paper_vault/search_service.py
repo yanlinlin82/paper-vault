@@ -66,6 +66,8 @@ class SearchService:
             records = self.search_recent_added()
         elif preset == "recent_read":
             records = self.search_recent_read()
+        elif preset == "unlabeled":
+            records = [rec for rec in self._repo.iter_records() if not rec.labels]
         else:
             records = self._repo.iter_records()
 
