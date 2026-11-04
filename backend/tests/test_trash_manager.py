@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from paper_vault.bibtex import parse_entries
 from paper_vault.trash_manager import TrashManager
 
 
@@ -243,3 +244,20 @@ class TestPathSafety:
 
         assert keeper.exists()
         assert (tmp_path / "data" / "trash").exists()
+
+
+def test_restore_rewrites_nonstandard_bib_key(tmp_path: Path) -> None:
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+    tm.trash_paper("abc")
+    trash_bib = tm._repo.trash_dir / "abc" / "meta.bib"
+    raw = trash_bib.read_text(encoding="utf-8").replace("@article{abc,", "@article{abc ,", 1)
+    trash_bib.write_text(raw, encoding="utf-8")
+
+    _create_paper_on_disk(tm._repo, "abc", "New Title")
+    restored = tm.restore_paper("abc")
+
+    assert restored is not None
+    assert restored != "abc"
+    entries = parse_entries((tmp_path / "data" / "papers" / restored / "meta.bib").read_text())
+    assert entries[0].key == restored

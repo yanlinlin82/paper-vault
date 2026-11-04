@@ -19,7 +19,7 @@ import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .bibtex import parse_entries
+from .bibtex import build_entry_text, parse_entries
 from .file_io import atomic_write_text, write_json
 from .models import PaperRecord
 from .paths import InvalidPathError, validate_key
@@ -139,10 +139,12 @@ class TrashManager:
             raw = bib_file.read_text(encoding="utf-8")
             entries = parse_entries(raw)
             if entries:
-                bib_key = entries[0].key
-                if bib_key != target_key:
-                    raw = raw.replace(f"{{{bib_key},", f"{{{target_key},", 1)
-                    atomic_write_text(bib_file, raw)
+                entry = entries[0]
+                if entry.key != target_key:
+                    atomic_write_text(
+                        bib_file,
+                        build_entry_text(entry.entry_type, target_key, entry.fields) + "\n",
+                    )
 
         shutil.move(str(src), str(dst))
         self._repo.db_index.upsert(target_key, self._repo)
