@@ -156,3 +156,43 @@ def test_preflight_allows_file_origin(
 
     assert response.status_code in (200, 204)
     assert response.headers["access-control-allow-origin"] == "null"
+
+
+def _request_as(addr: tuple[str, int], headers: dict[str, str] | None = None):
+    """Issue GET /api/trash/stats from a specific client address."""
+    import asyncio
+
+    import httpx
+
+    transport = httpx.ASGITransport(app=app, client=addr)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://127.0.0.1"
+        ) as client:
+            return await client.get("/api/trash/stats", headers=headers or {})
+
+    return asyncio.run(run())
+
+
+def test_no_token_rejects_non_loopback_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a token, a forged Host header must not admit remote clients."""
+    monkeypatch.delenv("PAPER_VAULT_API_TOKEN", raising=False)
+    repo = MagicMock()
+    repo.list_trashed_keys.return_value = []
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        response = _request_as(("10.0.0.5", 4444))
+
+    assert response.status_code == 401
+
+
+def test_no_token_allows_loopback_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PAPER_VAULT_API_TOKEN", raising=False)
+    repo = MagicMock()
+    repo.list_trashed_keys.return_value = []
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        response = _request_as(("127.0.0.1", 4444))
+
+    assert response.status_code == 200

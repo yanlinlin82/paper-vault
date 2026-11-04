@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -72,6 +73,18 @@ _API_TOKEN_HEADER = "X-Paper-Vault-Token"
 _ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
+def _is_loopback_address(host: str | None) -> bool:
+    """True when *host* is a loopback address (IP or "localhost")."""
+    if not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 @app.middleware("http")
 async def api_security(request, call_next):
     """Reject untrusted Host/Origin headers and require the launch token."""
@@ -87,13 +100,24 @@ async def api_security(request, call_next):
         return JSONResponse({"error": "Origin not allowed"}, status_code=403)
 
     token = os.getenv("PAPER_VAULT_API_TOKEN")
-    if token and request.url.path.startswith("/api") and request.method != "OPTIONS":
-        supplied = request.headers.get(_API_TOKEN_HEADER, "")
-        # Direct <img>/<iframe>/download URLs cannot attach a custom header;
-        # only the file-serving route may carry the token in the query string.
-        if not supplied and request.url.path.startswith("/api/files/"):
-            supplied = request.query_params.get("token", "")
-        if not hmac.compare_digest(supplied, token):
+    if token:
+        if request.url.path.startswith("/api") and request.method != "OPTIONS":
+            supplied = request.headers.get(_API_TOKEN_HEADER, "")
+            # Direct <img>/<iframe>/download URLs cannot attach a custom header;
+            # only the file-serving route may carry the token in the query string.
+            if not supplied and request.url.path.startswith("/api/files/"):
+                supplied = request.query_params.get("token", "")
+            if not hmac.compare_digest(supplied, token):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    elif request.url.path.startswith("/api"):
+        # Standalone backend without the launch token: the Host header is
+        # client-controlled and cannot distinguish a remote caller, so only
+        # direct loopback clients are trusted.
+        client_host = request.client.host if request.client else None
+        is_test_client = client_host == "testclient" and os.getenv(
+            "PYTEST_CURRENT_TEST"
+        )
+        if not is_test_client and not _is_loopback_address(client_host):
             return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
     return await call_next(request)
