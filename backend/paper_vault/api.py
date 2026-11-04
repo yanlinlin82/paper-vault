@@ -587,7 +587,7 @@ def batch_download_pdfs(body: BatchDownloadRequest):
 
 
 @app.post("/api/papers/{key}/files")
-async def upload_file(
+def upload_file(
     key: str,
     file: UploadFile,
     display_name: str | None = Form(None),
@@ -596,7 +596,7 @@ async def upload_file(
     repo = get_repo()
     if not repo.exists(key):
         return JSONResponse({"error": "Paper not found"}, status_code=404)
-    data = await file.read()
+    data = file.file.read()
     try:
         result = repo.save_file(key, file.filename or "file", data, display_name, description)
         return {
@@ -614,7 +614,7 @@ async def upload_file(
 
 
 @app.post("/api/papers/import-pdf")
-async def import_pdf_paper(file: UploadFile):
+def import_pdf_paper(file: UploadFile):
     """Import a PDF file as a new paper record.
 
     Extracts text from the first page, tries to find and look up a DOI,
@@ -624,7 +624,7 @@ async def import_pdf_paper(file: UploadFile):
     ``import_title_matched`` fields describing how the metadata was derived.
     """
     repo = get_repo()
-    data = await file.read()
+    data = file.file.read()
     if not data:
         return JSONResponse({"error": "Empty file"}, status_code=400)
     if data.lstrip()[:4] != b"%PDF":
