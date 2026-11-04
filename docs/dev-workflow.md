@@ -33,7 +33,7 @@ and UI-state persistence.
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Node.js | 22.12+ (LTS recommended) | Frontend build, Electron (electron 43 requires >= 22.12) |
+| Node.js | 22.13+ (LTS recommended) | Frontend build, Electron (electron 43 requires >= 22.12; electron-forge 8 requires >= 22.13) |
 | npm | 10+ | Frontend package manager |
 | Python | 3.12+ | Backend runtime |
 | uv | 0.5+ | Python package manager (by Astral) |
@@ -208,7 +208,7 @@ npm run make
         ├── Vite compiles main + preload (library builds)
         ├── Vite builds renderer (frontend)
         └── Packages with electron-forge makers
-              └── Output: out/make/*.deb, *.rpm (Linux), *.zip (macOS), Squirrel .exe (Windows)
+              └── Output: out/make/*.deb, *.rpm (Linux), *.zip (macOS)
 ```
 
 (`npm run make` does not run the E2E suite; E2E is triggered separately via
