@@ -22,12 +22,11 @@ paper-vault/
 │       ├── appUtils.ts       # Theme + localStorage helpers
 │       ├── labelColors.ts    # Deterministic label color hashing
 │       ├── starColors.ts     # Multi-color star definitions
-│       ├── inboxUtils.ts     # Inbox pagination/filter helpers
 │       ├── listNav.ts        # j/k keyboard list navigation
 │       ├── paperListUtils.ts # Paper list sort/format helpers
 │       ├── App.tsx           # Main app component (all state)
 │       ├── App.css           # All styles (light/dark theme)
-│       ├── components/       # 37 components (see §4.2)
+│       ├── components/       # 36 components (see §4.2)
 ├── electron/                 # Electron desktop shell
 │   ├── main.ts               # Main process (spawns backend)
 │   ├── preload.js            # Context bridge
@@ -528,10 +527,10 @@ App (App.tsx — all state, ~40 useState, ~40 useEffect, no useMemo/context)
 │   │   EditLabelDialog / LabelSearchDialog / BatchLabelDialog
 │   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
 │   │   KeyboardShortcutsDialog / LocateDialog / CitationRefreshDialog
-├── ResizableHandle / SplitDetailLayout / PreviewToggle / ThemeToggle
+├── ResizableHandle / SplitDetailLayout / PreviewToggle
 ```
 
-Key component files in `frontend/src/components/` (37):
+Key component files in `frontend/src/components/` (36):
 
 ```
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
@@ -545,7 +544,7 @@ PaperAbstract.tsx       PaperDetail.tsx         PaperList.tsx
 PaperListContextMenu.tsx PdfViewer.tsx          PreviewToggle.tsx
 RebuildIndexDialog.tsx  ResizableHandle.tsx     RulesEditor.tsx
 Sidebar.tsx             SplitDetailLayout.tsx   Tabs.tsx
-TabContextMenu.tsx      ThemeToggle.tsx         TextViewer.tsx
+TabContextMenu.tsx      TextViewer.tsx
 TranslatableTitle.tsx
 ```
 
@@ -577,7 +576,7 @@ All REST API calls go through `BASE = window.electronAPI?.apiUrl || "/api"` — 
 ### 4.5 Theming
 
 - Two CSS themes: `[data-theme="light"]` and `[data-theme="dark"]`
-- `ThemeToggle` component manages `localStorage` persistence
+- Theme helpers live in `appUtils.ts` (`loadTheme`/`applyTheme`); `App.tsx` applies the choice and persists it to `localStorage` under `paper-vault:theme`
 - "system" mode listens to `prefers-color-scheme` media query
 
 ### 4.6 Label colors
@@ -746,7 +745,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (28 files) plus `frontend/pdf-enhancer/tests/` (3 files); one `npx vitest run` reports 31 files / 345 tests
+- **Location**: `frontend/src/__tests__/` (27 files) plus `frontend/pdf-enhancer/tests/` (3 files); one `npx vitest run` reports 30 files / 328 tests
 - **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
