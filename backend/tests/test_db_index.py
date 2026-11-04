@@ -6,6 +6,7 @@ build the index, and verify search/query results.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from paper_vault.bibtex import build_entry_text
@@ -41,6 +42,38 @@ def _make_repo(tmp_path: Path) -> PaperRepository:
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     return repo
+
+
+def test_rebuild_preserves_nested_braces_and_multiline_fields(
+    tmp_path: Path,
+) -> None:
+    repo = _make_repo(tmp_path)
+    key = "smith_2024_dna"
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True)
+    (key_dir / "meta.bib").write_text(
+        "@article{smith_2024_dna,\n"
+        "  title = {{DNA} sequencing in {C. elegans}},\n"
+        "  author = {Smith, Jane},\n"
+        "  year = {2024},\n"
+        "  abstract = {A study of {DNA}.\n"
+        "    Second line with {RNA}.},\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    db = PaperDbIndex(repo.root)
+    db.rebuild(repo)
+
+    rows, total = db.search()
+    assert total == 1
+    row = rows[0]
+    assert row["title"] == "{DNA} sequencing in {C. elegans}"
+
+    fields = json.loads(row["fields_json"])
+    assert fields["title"] == "{DNA} sequencing in {C. elegans}"
+    assert "{DNA}" in fields["abstract"]
+    assert "Second line with {RNA}." in fields["abstract"]
 
 
 class TestRebuild:
