@@ -76,6 +76,47 @@ def test_rebuild_preserves_nested_braces_and_multiline_fields(
     assert "Second line with {RNA}." in fields["abstract"]
 
 
+def test_rebuild_falls_back_to_bib_mtime_for_added_at(tmp_path: Path) -> None:
+    """Legacy papers without meta.json still get an added_at from the bib mtime."""
+    repo = _make_repo(tmp_path)
+    key = "legacy_without_meta"
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True)
+    (key_dir / "meta.bib").write_text(
+        "@article{legacy_without_meta,\n  title = {Legacy},\n}\n",
+        encoding="utf-8",
+    )
+
+    db = PaperDbIndex(repo.root)
+    db.rebuild(repo)
+
+    rows, total = db.search()
+    assert total == 1
+    assert rows[0]["added_at"]
+
+
+def test_rebuild_excludes_reserved_starred_label(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    key = "legacy_starred"
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True)
+    (key_dir / "meta.bib").write_text(
+        "@article{legacy_starred,\n  title = {Legacy},\n}\n",
+        encoding="utf-8",
+    )
+    (repo.root / "labels.json").write_text(
+        json.dumps({"labels": ["starred"], "paper_labels": {key: ["starred"]}}),
+        encoding="utf-8",
+    )
+
+    db = PaperDbIndex(repo.root)
+    db.rebuild(repo)
+
+    rows, total = db.search()
+    assert total == 1
+    assert "starred" not in rows[0]["labels"].split(",")
+
+
 class TestRebuild:
     """Full index rebuild from scratch."""
 

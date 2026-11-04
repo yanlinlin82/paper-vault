@@ -295,8 +295,17 @@ class PaperDbIndex:
             except (json.JSONDecodeError, OSError):
                 pass
 
-        # Labels (normalise path segments to strip spaces around /)
-        paper_labels = labels.get(key, [])
+        added_at = meta.get("added_at")
+        if not added_at:
+            try:
+                added_at = datetime.fromtimestamp(bib_path.stat().st_mtime, tz=UTC).isoformat()
+            except OSError:
+                added_at = None
+
+        # Labels (normalise path segments to strip spaces around /).  The
+        # reserved legacy "starred" label is translated to the star field on
+        # read and must not re-enter the index.
+        paper_labels = [lbl for lbl in labels.get(key, []) if lbl != "starred"]
         labels_str = ",".join(
             "/".join(s.strip() for s in lbl.split("/") if s.strip()) for lbl in paper_labels
         )
@@ -338,7 +347,7 @@ class PaperDbIndex:
             "raw_bib": raw,
             "fields_json": json.dumps(fields, ensure_ascii=False),
             "star": meta.get("star"),
-            "added_at": meta.get("added_at"),
+            "added_at": added_at,
             "last_read_at": meta.get("last_read_at"),
             "labels_str": labels_str,
             "has_pdf": has_pdf,

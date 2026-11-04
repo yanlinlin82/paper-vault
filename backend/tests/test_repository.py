@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -1068,3 +1069,43 @@ def test_key_paths_reject_traversal(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         repo.files_dir("..")
+
+
+def test_load_backfills_added_at_without_writing(tmp_path: Path) -> None:
+    """GET/read paths must derive added_at from mtime without creating meta.json."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    key = "smith2024"
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True)
+    (key_dir / "meta.bib").write_text("@article{smith2024,\n  title = {T},\n}\n", encoding="utf-8")
+
+    record = repo.load(key)
+
+    assert record is not None
+    assert record.added_at is not None
+    assert not (key_dir / "meta.json").exists()
+
+
+def test_load_does_not_rewrite_legacy_starred_label(tmp_path: Path) -> None:
+    """Legacy starred labels are translated in memory, not mutated on read."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    key = "smith2024"
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True)
+    (key_dir / "meta.bib").write_text("@article{smith2024,\n  title = {T},\n}\n", encoding="utf-8")
+    labels_file = repo.root / "labels.json"
+    labels_file.write_text(
+        json.dumps({"labels": ["starred"], "paper_labels": {key: ["starred"]}}),
+        encoding="utf-8",
+    )
+    before = labels_file.read_text(encoding="utf-8")
+
+    record = repo.load(key)
+
+    assert record is not None
+    assert record.star == "yellow"
+    assert "starred" not in record.labels
+    assert labels_file.read_text(encoding="utf-8") == before
+    assert not (key_dir / "meta.json").exists()
