@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from paper_vault.bibtex import build_entry_text
 from paper_vault.db_index import PaperDbIndex
@@ -115,6 +116,29 @@ def test_rebuild_excludes_reserved_starred_label(tmp_path: Path) -> None:
     rows, total = db.search()
     assert total == 1
     assert "starred" not in rows[0]["labels"].split(",")
+
+
+def test_sync_file_info_holds_connection_lock(tmp_path: Path) -> None:
+    db = PaperDbIndex(tmp_path / "data")
+    db._ready = True
+    lock = db._conn_lock
+    files_dir = tmp_path / "files"
+    files_dir.mkdir()
+
+    class FakeConnection:
+        def execute(self, *args, **kwargs):
+            assert lock._is_owned()
+            return self
+
+        def commit(self) -> None:
+            assert lock._is_owned()
+
+    db._get_conn = lambda: FakeConnection()
+    repo = MagicMock()
+    repo.files_dir.return_value = files_dir
+    repo.notes_file.return_value = tmp_path / "notes.md"
+
+    db.sync_file_info("k1", repo)
 
 
 class TestRebuild:

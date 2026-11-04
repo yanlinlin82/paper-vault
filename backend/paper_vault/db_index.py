@@ -10,6 +10,7 @@ Architecture
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import sqlite3
@@ -77,6 +78,17 @@ CREATE TRIGGER IF NOT EXISTS papers_fts_au AFTER UPDATE ON papers BEGIN
     VALUES (new.rowid, new.key, new.title, new.author, new.year, new.raw_bib, new.labels);
 END;
 """
+
+
+def _locked(method):
+    """Serialize access to the shared SQLite connection."""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._conn_lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 class PaperDbIndex:
@@ -549,6 +561,7 @@ class PaperDbIndex:
 
     # ── Incremental sync ───────────────────────────────────────
 
+    @_locked
     def upsert(self, key: str, repo) -> None:
         """Insert or update a single paper in the index."""
         if not self._ready:
@@ -626,6 +639,7 @@ class PaperDbIndex:
         except sqlite3.OperationalError:
             pass  # Index may not be ready yet
 
+    @_locked
     def delete(self, key: str) -> None:
         """Remove a paper from the index."""
         if not self._ready:
@@ -640,6 +654,7 @@ class PaperDbIndex:
 
     # ── Batch file/notes sync (lightweight updates) ────────────
 
+    @_locked
     def sync_file_info(self, key: str, repo) -> None:
         """Update only file counts and has_pdf for a paper."""
         if not self._ready:
@@ -669,6 +684,7 @@ class PaperDbIndex:
         except sqlite3.OperationalError:
             pass
 
+    @_locked
     def sync_ai_data(self, key: str, repo) -> None:
         """Update translated_title and has_ai_data for a paper."""
         if not self._ready:
@@ -1002,6 +1018,7 @@ class PaperDbIndex:
             matched.append(row)
         return matched
 
+    @_locked
     def calendar_counts(self, year: str | None = None, label: str | None = None) -> dict[str, int]:
         """Return a map of YYYY-MM-DD -> count for papers added on each day.
 
@@ -1028,6 +1045,7 @@ class PaperDbIndex:
         rows = conn.execute(full_sql, params).fetchall()
         return {row["day"]: row["cnt"] for row in rows}
 
+    @_locked
     def identifier_rows(self) -> list[dict]:
         """Return ``[{key, pmid, doi, arxiv}]`` for every paper in the index.
 
@@ -1057,6 +1075,7 @@ class PaperDbIndex:
             )
         return out
 
+    @_locked
     def identifier_index(self) -> tuple[dict[str, str], dict[str, str]]:
         """Build identity maps for deduplicating new inbox entries.
 
@@ -1073,6 +1092,7 @@ class PaperDbIndex:
                 dois.setdefault(row["doi"], row["key"])
         return pmids, dois
 
+    @_locked
     def get_stats(self) -> dict:
         """Return aggregate stats from the index."""
         conn = self._get_conn()
