@@ -41,9 +41,8 @@
     "vite": "^6.4.2"
   },
   "allowScripts": {
-    "electron-winstaller@5.4.0": true,
-    "esbuild@0.28.2": true,
-    "esbuild@0.25.12": true
+    "electron-winstaller": true,
+    "esbuild": true
   },
   "overrides": {
     "yauzl": "^3.4.0"
