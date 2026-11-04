@@ -19,6 +19,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()  # noqa: UP017
 
 
+# Wait up to 30 s for a competing writer instead of SQLite's 5 s default;
+# matches ``repository._remap_inbox_library_key``.
+_BUSY_TIMEOUT_MS = 30_000
+
+
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS _meta (
     key   TEXT PRIMARY KEY,
@@ -133,8 +138,13 @@ class InboxStore:
     # ── Connection helpers ──────────────────────────────────────
 
     def _conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._db_path_str, check_same_thread=False)
+        conn = sqlite3.connect(
+            self._db_path_str,
+            timeout=_BUSY_TIMEOUT_MS / 1000,
+            check_same_thread=False,
+        )
         conn.row_factory = sqlite3.Row
+        conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         return conn
