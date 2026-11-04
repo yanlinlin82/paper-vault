@@ -15,10 +15,12 @@ Usage::
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
 import shutil
+import threading
 from pathlib import Path
 
 from .file_io import write_json
@@ -39,6 +41,17 @@ class FileConflictError(ValueError):
         super().__init__(f"Duplicate content: '{existing_file}' already exists (MD5: {md5})")
 
 
+def _serialized(method):
+    """Serialize a FileManager mutation under its files.json lock."""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
 class FileManager:
     """Manage file attachments and metadata for papers.
 
@@ -48,6 +61,7 @@ class FileManager:
 
     def __init__(self, repo) -> None:
         self._repo = repo
+        self._lock = threading.RLock()
 
     # ── File I/O ──────────────────────────────────────────────────
 
@@ -75,6 +89,7 @@ class FileManager:
 
     # ── CRUD ──────────────────────────────────────────────────────
 
+    @_serialized
     def save_file(
         self,
         key: str,
@@ -149,6 +164,7 @@ class FileManager:
             "was_renamed": filename != original_name,
         }
 
+    @_serialized
     def update_file_meta(
         self,
         key: str,
@@ -184,6 +200,7 @@ class FileManager:
             "size": target.stat().st_size,
         }
 
+    @_serialized
     def delete_file(self, key: str, filename: str) -> bool:
         """Delete a file and its metadata."""
         filename = validate_component(filename, "filename")
@@ -210,25 +227,19 @@ class FileManager:
         if not files_dir.exists():
             return []
         meta = self.load_files_meta(key)
-        needs_save = False
         files: list[dict] = []
         for item in sorted(files_dir.iterdir()):
             if item.is_file() and item.name != "notes.md":
                 info = meta.get(item.name, {})
-                if "sort_order" not in info:
-                    info["sort_order"] = 0
-                    needs_save = True
                 files.append(
                     {
                         "name": item.name,
                         "size": item.stat().st_size,
                         "display_name": info.get("display_name", item.name),
-                        "sort_order": info["sort_order"],
+                        "sort_order": info.get("sort_order", 0),
                         "description": info.get("description", ""),
                     }
                 )
-        if needs_save:
-            self._save_files_meta(key, meta)
         files.sort(key=lambda f: (f["sort_order"], f["name"]))
         return files
 
@@ -243,6 +254,7 @@ class FileManager:
         """List files sorted by sort_order, then filename."""
         return self._sorted_files(key)
 
+    @_serialized
     def reorder_files(self, key: str, ordered_names: list[str]) -> list[dict]:
         """Reorder files by the given list of filenames.
 

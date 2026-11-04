@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -1109,3 +1111,91 @@ def test_load_does_not_rewrite_legacy_starred_label(tmp_path: Path) -> None:
     assert "starred" not in record.labels
     assert labels_file.read_text(encoding="utf-8") == before
     assert not (key_dir / "meta.json").exists()
+
+
+def test_concurrent_ai_data_updates_merge(
+    tmp_path: Path, monkeypatch
+) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    original_load = repo.load_ai_data
+    barrier = threading.Barrier(2)
+    active = 0
+    max_active = 0
+
+    def slow_load(key: str) -> dict:
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            time.sleep(0.1)
+            return original_load(key)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(repo, "load_ai_data", slow_load)
+    errors: list[BaseException] = []
+
+    def worker(payload: dict) -> None:
+        try:
+            barrier.wait()
+            repo.save_ai_data("p1", payload)
+        except BaseException as exc:
+            errors.append(exc)
+
+    first = threading.Thread(target=worker, args=({"a": 1},))
+    second = threading.Thread(target=worker, args=({"b": 2},))
+    first.start()
+    second.start()
+    first.join()
+    second.join()
+
+    assert errors == []
+    data = original_load("p1")
+    assert data["a"] == 1
+    assert data["b"] == 2
+    assert max_active == 1
+
+
+def test_concurrent_meta_updates_merge(
+    tmp_path: Path, monkeypatch
+) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    original_load = repo._load_meta
+    barrier = threading.Barrier(2)
+    active = 0
+    max_active = 0
+
+    def slow_load(key: str) -> dict:
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            time.sleep(0.1)
+            return original_load(key)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(repo, "_load_meta", slow_load)
+    errors: list[BaseException] = []
+
+    def worker(payload: dict) -> None:
+        try:
+            barrier.wait()
+            repo.update_meta("p1", payload)
+        except BaseException as exc:
+            errors.append(exc)
+
+    first = threading.Thread(target=worker, args=({"star": "red"},))
+    second = threading.Thread(target=worker, args=({"last_read_at": "x"},))
+    first.start()
+    second.start()
+    first.join()
+    second.join()
+
+    assert errors == []
+    data = original_load("p1")
+    assert data["star"] == "red"
+    assert data["last_read_at"] == "x"
+    assert max_active == 1
