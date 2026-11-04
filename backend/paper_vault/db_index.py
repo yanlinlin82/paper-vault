@@ -18,7 +18,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .bibtex import arxiv_from_fields
+from .bibtex import arxiv_from_fields, parse_entries
 from .task_progress import TaskProgress
 
 SCHEMA_SQL = """
@@ -264,16 +264,11 @@ class PaperDbIndex:
 
     # ── Rebuild (full) ──────────────────────────────────────────
 
-    _FIELD_RE = re.compile(
-        r"""^\s*(\w+)\s*=\s*\{?([^}]*)\}?\s*,""",
-        re.MULTILINE,
-    )
-    _TYPE_RE = re.compile(r"^@(\w+)\s*\{\s*(\S+)", re.MULTILINE)
-
     def _load_for_index(self, key: str, repo, labels: dict[str, list[str]]) -> dict | None:
         """Load a paper's index data directly from the filesystem.
 
-        Much faster than repo.load() because it avoids the full BibTeX parser.
+        Uses the canonical BibTeX parser so nested braces and multiline field
+        values are indexed exactly as the rest of the application sees them.
         """
         key_dir = repo.key_dir(key)
         bib_path = key_dir / "meta.bib"
@@ -281,18 +276,15 @@ class PaperDbIndex:
             return None
 
         raw = bib_path.read_text(encoding="utf-8")
-
-        # Entry type and key
-        m = self._TYPE_RE.search(raw)
-        if not m:
+        try:
+            entries = parse_entries(raw)
+        except ValueError:
             return None
-        entry_type = m.group(1).lower()
-        _ = m.group(2)  # not used, just validating
-
-        # Extract fields with regex (much faster than full BibTeX parser)
-        fields: dict[str, str] = {}
-        for m in self._FIELD_RE.finditer(raw):
-            fields[m.group(1).lower()] = m.group(2).strip()
+        if not entries:
+            return None
+        entry = entries[0]
+        entry_type = entry.entry_type
+        fields = entry.fields
 
         # Read extra metadata from meta.json
         meta_path = key_dir / "meta.json"
