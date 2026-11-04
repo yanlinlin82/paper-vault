@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
@@ -176,6 +177,8 @@ def _resolve_unique_key(base_key: str, parent_dir: Path) -> str:
 class PaperRepository:
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._meta_lock = threading.RLock()
+        self._ai_lock = threading.RLock()
         self.papers_dir = self.root / "papers"
         self.trash_dir = self.root / "trash"
         self.db_index = PaperDbIndex(self.root)
@@ -312,9 +315,10 @@ class PaperRepository:
 
     def update_meta(self, key: str, data: dict) -> bool:
         """Merge data into the paper's meta.json."""
-        meta = self._load_meta(key)
-        meta.update(data)
-        saved = self._save_meta(key, meta)
+        with self._meta_lock:
+            meta = self._load_meta(key)
+            meta.update(data)
+            saved = self._save_meta(key, meta)
         if saved:
             self.db_index.upsert(key, self)
         return saved
@@ -597,24 +601,27 @@ class PaperRepository:
 
     def set_star(self, key: str, color: str) -> bool:
         """Set the star color for a paper. Returns True if saved."""
-        meta = self._load_meta(key)
-        if not meta and not self._meta_json_path(key).parent.exists():
-            return False
-        meta["star"] = color
-        saved = self._save_meta(key, meta)
-        # Also remove legacy "starred" label if present
+        with self._meta_lock:
+            meta = self._load_meta(key)
+            if not meta and not self._meta_json_path(key).parent.exists():
+                return False
+            meta["star"] = color
+            saved = self._save_meta(key, meta)
+            # Also remove legacy "starred" label if present
+            if saved:
+                self.remove_paper_label(key, "starred")
         if saved:
-            self.remove_paper_label(key, "starred")
             self.db_index.upsert(key, self)
         return saved
 
     def remove_star(self, key: str) -> bool:
         """Remove the star from a paper. Returns True if saved."""
-        meta = self._load_meta(key)
-        if not meta:
-            return False
-        meta.pop("star", None)
-        saved = self._save_meta(key, meta)
+        with self._meta_lock:
+            meta = self._load_meta(key)
+            if not meta:
+                return False
+            meta.pop("star", None)
+            saved = self._save_meta(key, meta)
         if saved:
             self.db_index.upsert(key, self)
         return saved
@@ -627,15 +634,16 @@ class PaperRepository:
 
     def update_last_read(self, key: str) -> bool:
         """Update the last_read_at timestamp for a paper. Returns True on success."""
-        meta = self._load_meta(key)
-        meta["last_read_at"] = datetime.now(UTC).isoformat()
-        # Backfill added_at from bib file before saving, so we never lose it
-        if "added_at" not in meta:
-            bib_path = self.bib_file_path(key)
-            if bib_path.exists():
-                mtime = datetime.fromtimestamp(bib_path.stat().st_mtime, tz=UTC)
-                meta["added_at"] = mtime.isoformat()
-        saved = self._save_meta(key, meta)
+        with self._meta_lock:
+            meta = self._load_meta(key)
+            meta["last_read_at"] = datetime.now(UTC).isoformat()
+            # Backfill added_at from bib file before saving, so we never lose it
+            if "added_at" not in meta:
+                bib_path = self.bib_file_path(key)
+                if bib_path.exists():
+                    mtime = datetime.fromtimestamp(bib_path.stat().st_mtime, tz=UTC)
+                    meta["added_at"] = mtime.isoformat()
+            saved = self._save_meta(key, meta)
         if saved:
             self.db_index.upsert(key, self)
         return saved
@@ -713,12 +721,13 @@ class PaperRepository:
 
     def save_ai_data(self, key: str, data: dict) -> bool:
         """Save AI data for a paper. Merges with existing data."""
-        existing = self.load_ai_data(key)
-        existing.update(data)
-        if not write_json(self.ai_data_file(key), existing):
-            return False
-        self.db_index.sync_ai_data(key, self)
-        return True
+        with self._ai_lock:
+            existing = self.load_ai_data(key)
+            existing.update(data)
+            saved = write_json(self.ai_data_file(key), existing)
+        if saved:
+            self.db_index.sync_ai_data(key, self)
+        return saved
 
     def import_bib_file(self, bib_file: Path, overwrite: bool = False) -> ImportResult:
         if not bib_file.exists() or not bib_file.is_file():

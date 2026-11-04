@@ -6,6 +6,8 @@ and reorder operations independently of PaperRepository.
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -350,3 +352,56 @@ class TestPathSafety:
             fm.attach_file("p1", source, "../../outside.pdf")
 
         assert not (tmp_path / "data" / "papers" / "outside.pdf").exists()
+
+
+def test_list_files_does_not_write_files_meta(tmp_path: Path) -> None:
+    fm = _make_fm(tmp_path)
+    files_dir = tmp_path / "data" / "papers" / "p1" / "files"
+    files_dir.mkdir(parents=True)
+    (files_dir / "a.pdf").write_bytes(b"%PDF")
+
+    fm.list_files("p1")
+
+    assert not (tmp_path / "data" / "papers" / "p1" / "files.json").exists()
+
+
+def test_concurrent_saves_keep_both_entries(
+    tmp_path: Path, monkeypatch
+) -> None:
+    fm = _make_fm(tmp_path)
+    original_load = fm.load_files_meta
+    barrier = threading.Barrier(2)
+    active = 0
+    max_active = 0
+
+    def slow_load(key: str):
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            time.sleep(0.1)
+            return original_load(key)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(fm, "load_files_meta", slow_load)
+    errors: list[BaseException] = []
+
+    def worker(name: str) -> None:
+        try:
+            barrier.wait()
+            fm.save_file("p1", name, b"%PDF-" + name.encode())
+        except BaseException as exc:
+            errors.append(exc)
+
+    first = threading.Thread(target=worker, args=("a.pdf",))
+    second = threading.Thread(target=worker, args=("b.pdf",))
+    first.start()
+    second.start()
+    first.join()
+    second.join()
+
+    assert errors == []
+    names = {entry["name"] for entry in fm.list_files("p1")}
+    assert {"a.pdf", "b.pdf"} <= names
+    assert max_active == 1
