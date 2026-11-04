@@ -25,6 +25,22 @@ from .file_io import atomic_write_text, write_json
 from .models import PaperRecord
 from .paths import InvalidPathError, validate_key
 
+# Root for metadata snapshots taken right before permanent deletion.  It lives
+# inside ``trash/`` but starts with a dot, so ``list_trashed_keys`` (which
+# validates names) never treats it as a trashed paper.
+_SNAPSHOT_DIRNAME = ".snapshots"
+
+# Small per-paper files copied into the snapshot.  Attachments are listed in
+# ``manifest.json`` but not copied: duplicating multi-gigabyte PDFs on every
+# delete would silently double the data directory's disk usage.  Full
+# attachment protection remains the job of the external backup
+# (``scripts/backup.sh``).
+_SNAPSHOT_FILES = ("meta.bib", "meta.json", "files.json", "notes.md", "ai-data.json")
+
+# Keep the most recent deletion snapshots; older ones are pruned so the
+# safety net cannot grow without bound.
+_MAX_SNAPSHOTS = 200
+
 
 class TrashManager:
     """Manage the trash lifecycle for papers.
@@ -47,6 +63,10 @@ class TrashManager:
         for item in self._repo.trash_dir.iterdir():
             if not item.is_dir():
                 continue
+            # Dot-prefixed directories are internal state (e.g. the
+            # ``.snapshots`` deletion safety net), never trashed papers.
+            if item.name.startswith("."):
+                continue
             try:
                 validate_key(item.name)
             except InvalidPathError:
@@ -56,7 +76,11 @@ class TrashManager:
 
     def trash_key_dir(self, key: str) -> Path:
         """Return the trash directory path for a validated key."""
-        return self._repo.trash_dir / validate_key(key)
+        validated = validate_key(key)
+        # Keep internal dot-prefixed directories out of the trash API.
+        if validated.startswith("."):
+            raise InvalidPathError(f"Invalid trash key: {key!r}")
+        return self._repo.trash_dir / validated
 
     # ── Trash ─────────────────────────────────────────────────────
 
@@ -206,6 +230,63 @@ class TrashManager:
 
     # ── Permanent deletion ────────────────────────────────────────
 
+    def _snapshot_root(self) -> Path:
+        return self._repo.trash_dir / _SNAPSHOT_DIRNAME
+
+    def _snapshot_before_delete(self, src: Path, key: str) -> Path:
+        """Copy the small per-paper metadata before *src* is removed.
+
+        Raises ``OSError`` when the snapshot cannot be written so that the
+        caller can abort the delete rather than removing data unprotected.
+        """
+        root = self._snapshot_root()
+        root.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        dest = root / f"{stamp}-{key}"
+        suffix = 1
+        while dest.exists():
+            dest = root / f"{stamp}-{key}-{suffix}"
+            suffix += 1
+        dest.mkdir()
+
+        for name in _SNAPSHOT_FILES:
+            source = src / name
+            if source.is_file():
+                shutil.copy2(source, dest / name)
+
+        attachments: list[dict[str, object]] = []
+        files_dir = src / "files"
+        if files_dir.exists():
+            for item in sorted(files_dir.iterdir()):
+                if item.is_file():
+                    attachments.append({"name": item.name, "size": item.stat().st_size})
+
+        write_json(
+            dest / "manifest.json",
+            {
+                "key": key,
+                "deleted_at": datetime.now(UTC).isoformat(),
+                "attachments": attachments,
+            },
+        )
+        self._prune_snapshots()
+        return dest
+
+    def _prune_snapshots(self) -> None:
+        """Keep only the newest ``_MAX_SNAPSHOTS`` deletion snapshots."""
+        root = self._snapshot_root()
+        if not root.exists():
+            return
+        snapshots = sorted(p for p in root.iterdir() if p.is_dir())
+        excess = len(snapshots) - _MAX_SNAPSHOTS
+        if excess <= 0:
+            return
+        for old in snapshots[:excess]:
+            try:
+                shutil.rmtree(old)
+            except OSError:
+                logging.exception("Failed to prune deletion snapshot %s", old)
+
     def delete_paper_permanently(self, key: str) -> bool:
         """Permanently delete a paper from ``trash/``.
 
@@ -227,6 +308,9 @@ class TrashManager:
             raise InvalidPathError(f"Refusing to delete a symlinked trash entry: {key!r}")
         if not resolved.exists():
             return False
+
+        # Protect against accidental deletion before removing anything.
+        self._snapshot_before_delete(resolved, key)
 
         shutil.rmtree(resolved)
         self._repo.db_index.delete(key)

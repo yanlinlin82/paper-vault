@@ -1290,7 +1290,21 @@ def restore_paper(key: str):
 @app.delete("/api/trash/{key}")
 def delete_paper_permanently(key: str):
     repo = get_repo()
-    ok = repo.delete_paper_permanently(key)
+    try:
+        ok = repo.delete_paper_permanently(key)
+    except OSError:
+        logging.exception(
+            "Pre-delete snapshot failed for trashed paper %s; nothing deleted", key
+        )
+        return JSONResponse(
+            {
+                "error": (
+                    "Could not back up the paper before deletion; "
+                    "nothing was deleted"
+                )
+            },
+            status_code=500,
+        )
     if not ok:
         return JSONResponse({"error": "Paper not found in trash"}, status_code=404)
     return {"status": "ok"}
