@@ -37,7 +37,6 @@ paper-vault/
 │   └── e2e/                  # Playwright E2E tests (Electron mode)
 ├── scripts/                  # Utility scripts
 │   ├── backup-split.sh       # Split core/attachment backup (archive or snapshot)
-│   ├── backup.sh             # Legacy single-archive helper (not functional)
 │   ├── check.sh              # Lint + tsc + vitest CI check
 │   ├── clean.sh
 │   ├── explore-zotero.py     # Zotero sqlite explorer
@@ -165,7 +164,6 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
 | `_version.py` | Dynamic version computation from git tags |
-| `doi.py` | **Deprecated** — use `lookup.lookup_doi()` instead |
 | `static/` | pdf.js viewer assets (web viewer + `pdf-enhancer`), served at `/static` |
 
 ### 3.2 REST API (`api.py`)
@@ -698,7 +696,6 @@ Structure:
   - `--mode snapshot` creates `rsync -aHAX` hardlink snapshots, so unchanged files share inodes between runs. It requires a POSIX filesystem and is refused on NTFS/exFAT/CIFS, where POSIX attributes cannot be preserved.
   - `index.db*` is excluded by default because it is a rebuildable cache. `--help` covers config encryption, Electron state, legacy exclusions, space checks and dry-run.
 - **Restore is manual**: extract `core.tar.zst`, `attachments.tar.zst`, and the optional `aux.tar.zst` into the data directory with `tar --xattrs --acls -xf`, or rsync both snapshot trees back; `index.db` is rebuilt on the next start.
-- `scripts/backup.sh` is the legacy single-archive helper; it targets a non-existent `data/` directory and should not be used.
 - The CLI `backup`/`restore` commands and the automatic pre-import snapshot were removed together with the CLI (commit `78be890`). The API now takes a bounded, metadata-only snapshot before destructive operations (see §2.4); attachments remain covered by this external backup.
 
 ---
@@ -709,7 +706,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (30 test files, 742 tests)
+- **Location**: `backend/tests/` (29 test files, 731 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
@@ -729,7 +726,6 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_citations.py` | Citation graph store, OpenAlex lookup, batch refresh |
 | `test_config.py` | Config file loading and DeepSeek key resolution |
 | `test_db_index.py` | SQLite schema, upsert, search, rebuild |
-| `test_doi.py` | DOI validation, CrossRef metadata (deprecated module) |
 | `test_downloader.py` | Source detection, download success/failure/auth |
 | `test_file_io.py` | Atomic writes and corrupt-JSON-safe reads |
 | `test_file_manager.py` | File save/delete/list/reorder/metadata |

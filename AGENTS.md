@@ -19,7 +19,7 @@
 These rules are derived from the 2026 Q2 code review and must be followed for all data-modifying code:
 
 1. **Index consistency**: Any operation that removes or moves paper data (trash, permanent delete, label removal) MUST update the SQLite FTS5 index (`db_index.delete()` or `db_index.upsert()`). The index must always reflect the filesystem state. Tests must verify this.
-2. **Pre-operation backup for destructive API endpoints**: Before `empty_trash()`, `delete_paper_permanently()`, or any batch-delete operation, consider whether a timestamped snapshot of the affected data should be created. The CLI (with its `_auto_backup()`) was removed in 2026 — `scripts/backup.sh` (7z archive) is now the only backup mechanism, so the API should offer its own protection.
+2. **Pre-operation backup for destructive API endpoints**: Before `empty_trash()`, `delete_paper_permanently()`, or any batch-delete operation, consider whether a timestamped snapshot of the affected data should be created. The API takes a bounded, metadata-only snapshot under `trash/.snapshots/` before permanent deletion (see `docs/architecture.md` §2.4); `scripts/backup-split.sh` (tar.zst archives) remains the only full backup mechanism.
 3. **Never ignore `_save_meta()` return value**: If meta.json write fails (disk full, permissions), the caller must handle it — at minimum log a warning, and consider whether the primary operation (save_entry, set_star) should be rolled back.
 4. **Concurrent write awareness**: `labels.json` and per-paper `files.json` are read-then-written without locking. When adding new shared-state files or modifying existing ones, be aware that concurrent API requests or multiple processes (e.g. two app instances) can lose writes. Consider advisory file locking for critical shared state.
 5. **Filesystem safety**: `shutil.rmtree()` must only be called on paths under the data/trash directory after validation. Never construct rmtree targets from unsanitized user input.
@@ -34,7 +34,7 @@ These rules are derived from the 2026 Q2 code review and must be followed for al
 
 ### Deduplication
 
-- Do NOT add logic to `doi.py` — it is deprecated and will be removed. All DOI lookup must go through `lookup.py`.
+- Do NOT reintroduce `doi.py`; it was removed. All DOI lookup must go through `lookup.py`.
 - When adding HTTP calls for external APIs, use the shared `http_client.py` (or extend it with a new fetch method) rather than bare `urllib.request`.
 - When writing JSON files, prefer a shared helper over inline `json.dumps(...).write_text(...)` — this ensures consistent formatting and chmod handling across all data files.
 

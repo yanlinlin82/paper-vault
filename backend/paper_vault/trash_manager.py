@@ -34,7 +34,7 @@ _SNAPSHOT_DIRNAME = ".snapshots"
 # ``manifest.json`` but not copied: duplicating multi-gigabyte PDFs on every
 # delete would silently double the data directory's disk usage.  Full
 # attachment protection remains the job of the external backup
-# (``scripts/backup.sh``).
+# (``scripts/backup-split.sh``).
 _SNAPSHOT_FILES = ("meta.bib", "meta.json", "files.json", "notes.md", "ai-data.json")
 
 # Keep the most recent deletion snapshots; older ones are pruned so the
