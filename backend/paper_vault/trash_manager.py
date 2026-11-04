@@ -107,8 +107,15 @@ class TrashManager:
         find the right one.
         """
         for candidate in self.list_trashed_keys():
-            rec = self.load_trashed(candidate)
-            if rec is not None and rec.key == bib_key:
+            bib_path = self.trash_key_dir(candidate) / "meta.bib"
+            if not bib_path.exists():
+                continue
+            try:
+                raw = bib_path.read_text(encoding="utf-8")
+                entries = parse_entries(raw)
+            except (OSError, ValueError):
+                continue
+            if entries and entries[0].key == bib_key:
                 return candidate
         return None
 
@@ -176,8 +183,10 @@ class TrashManager:
             except (json.JSONDecodeError, OSError):
                 pass
 
+        # The trash directory name is authoritative so that the record
+        # key always addresses the on-disk location.
         return PaperRecord(
-            key=entry.key,
+            key=key,
             entry_type=entry.entry_type,
             fields=entry.fields,
             raw_bib=entry.raw,

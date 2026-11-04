@@ -45,6 +45,32 @@ def _make_repo(tmp_path: Path) -> PaperRepository:
     return repo
 
 
+def test_rebuild_keys_follow_directory_names(tmp_path: Path) -> None:
+    """Index rows are keyed by the directory name, not the bib entry key.
+
+    A drifted bib key must not create a duplicate or mis-addressed row:
+    the directory name is authoritative (docs/key-conventions.md).
+    """
+    repo = _make_repo(tmp_path)
+    key = "smith_2024_dna"
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True)
+    (key_dir / "meta.bib").write_text(
+        build_entry_text(
+            "article", "stale_key", {"title": "DNA", "author": "Smith", "year": "2024"}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    db = PaperDbIndex(repo.root)
+    db.rebuild(repo)
+
+    rows, total = db.search()
+    assert total == 1
+    assert rows[0]["key"] == key
+
+
 def test_rebuild_preserves_nested_braces_and_multiline_fields(
     tmp_path: Path,
 ) -> None:
@@ -309,6 +335,27 @@ class TestFtsSearch:
 
 class TestUpsert:
     """Incremental index updates."""
+
+    def test_upsert_keys_follow_directory_names(self, tmp_path: Path) -> None:
+        """An incremental upsert never inserts a row under the bib key."""
+        repo = _make_repo(tmp_path)
+        key = "smith_2024_dna"
+        _add_paper(repo, _make_entry(key, "DNA", "Smith", "2024"))
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+
+        (repo.key_dir(key) / "meta.bib").write_text(
+            build_entry_text(
+                "article", "stale_key", {"title": "DNA", "author": "Smith", "year": "2024"}
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        db.upsert(key, repo)
+
+        rows, total = db.search()
+        assert total == 1
+        assert rows[0]["key"] == key
 
     def test_upsert_after_save(self, tmp_path: Path) -> None:
         repo = _make_repo(tmp_path)

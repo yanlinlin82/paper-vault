@@ -440,12 +440,16 @@ class PaperRepository:
         # Backward compat: translate the legacy "starred" label in memory.
         # The underlying labels.json/meta.json are left untouched on read.
         star = meta.get("star")
-        labels = self.get_paper_labels(entry.key)
+        # The directory name is authoritative.  A legacy/externally imported
+        # bib entry key may drift from it; addressing by the bib key here
+        # would desync labels and the SQLite index from the API routes
+        # (docs/key-conventions.md).
+        labels = self.get_paper_labels(key)
         if star is None and "starred" in labels:
             star = "yellow"
         labels = [label for label in labels if label != "starred"]
         return PaperRecord(
-            key=entry.key,
+            key=key,
             entry_type=entry.entry_type,
             fields=entry.fields,
             raw_bib=entry.raw,

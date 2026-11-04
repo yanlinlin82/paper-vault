@@ -282,3 +282,34 @@ def test_empty_trash_continues_after_one_failure(
     assert tm.empty_trash() == 1
     assert (tm._repo.trash_dir / "a").exists()
     assert not (tm._repo.trash_dir / "b").exists()
+
+
+def test_load_trashed_key_is_directory_name(tmp_path: Path) -> None:
+    """Trashed records expose the trash directory name as their key."""
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+    tm.trash_paper("abc")
+    (tm._repo.trash_dir / "abc").rename(tm._repo.trash_dir / "abca")
+
+    rec = tm.load_trashed("abca")
+    assert rec is not None
+    assert rec.key == "abca"
+    assert rec.directory.name == "abca"
+
+
+def test_restore_by_bib_key_when_trash_dir_renamed(tmp_path: Path) -> None:
+    """Restoring by the bib key still finds a renamed trash directory.
+
+    The trash directory name is authoritative: the record is restored under
+    it and its bib entry key is rewritten to match.
+    """
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+    tm.trash_paper("abc")
+    (tm._repo.trash_dir / "abc").rename(tm._repo.trash_dir / "abca")
+
+    restored = tm.restore_paper("abc")
+    assert restored == "abca"
+    restored_bib = tmp_path / "data" / "papers" / "abca" / "meta.bib"
+    assert restored_bib.exists()
+    assert parse_entries(restored_bib.read_text(encoding="utf-8"))[0].key == "abca"
