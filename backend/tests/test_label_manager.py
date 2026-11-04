@@ -6,6 +6,7 @@ normalisation work correctly independently of PaperRepository.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import NamedTuple
 
@@ -64,6 +65,23 @@ class TestLabelCrud:
     def test_empty_list(self, tmp_path: Path) -> None:
         mgr = _make_repo(tmp_path)
         assert mgr.list_labels() == []
+
+    def test_list_labels_is_read_only(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        labels_file = mgr._repo.root / "labels.json"
+        labels_file.write_text(
+            json.dumps(
+                {"labels": [" foo "], "paper_labels": {"k": [" foo "]}}
+            ),
+            encoding="utf-8",
+        )
+        before = labels_file.read_text(encoding="utf-8")
+
+        infos = mgr.list_labels(repo=mgr._repo)
+
+        assert [info.name for info in infos] == ["foo"]
+        assert labels_file.read_text(encoding="utf-8") == before
+        mgr._repo.db_index.rebuild.assert_not_called()
 
     def test_create_label(self, tmp_path: Path) -> None:
         mgr = _make_repo(tmp_path)
