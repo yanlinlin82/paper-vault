@@ -639,7 +639,7 @@ Packaging is configured in `forge.config.ts` using `@electron-forge/plugin-vite`
 - **Preload** (`electron/preload.js`) — library build via `vite.preload.config.ts`
 - **Renderer** (frontend) — full Vite build via `vite.renderer.config.ts` (`base: "./"` for `file://` loading)
 
-Makers handle platform-specific distributables: Squirrel (Windows), ZIP (macOS), DEB/RPM (Linux). The Python package (`backend/paper_vault`, `pyproject.toml`, `uv.lock`) ships as `extraResource`. Note: there is no AppImage maker in the current Forge config — the `.AppImage` artifacts in `release/` are leftovers from the earlier electron-builder toolchain.
+Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Windows is not a build target (no Windows maker is configured). The Python package (`backend/paper_vault`, `pyproject.toml`, `uv.lock`) ships as `extraResource`. Note: there is no AppImage maker in the current Forge config — the `.AppImage` artifacts in `release/` are leftovers from the earlier electron-builder toolchain.
 
 ### 5.7 Preload script
 
