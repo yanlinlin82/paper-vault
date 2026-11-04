@@ -9,8 +9,9 @@
 
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
-| Python backend | pytest | 24 | 672 | 2026-10-10 |
-| Frontend unit | vitest | 28 | 329 | 2026-10-10 |
+| Python backend | pytest | 29 | 731 | 2026-11-04 |
+| Frontend unit (src) | vitest | 27 | 322 | 2026-11-04 |
+| Frontend enhancer | vitest | 3 | 6 | 2026-11-04 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-08-02 |
 
 ---
@@ -26,7 +27,6 @@
 | `listNav.ts` — `computeListNavAction` | 19 | `src/__tests__/listNav.test.ts` |
 | `paperListUtils.ts` — `hasPdfFile`, `hasNotes`, `firstLabel`, `sortPapers`, `truncateText`, `formatDate`, constants | 38 | `src/__tests__/paperListUtils.test.ts` |
 | `appUtils.ts` — `loadTheme`, `applyTheme`, `loadNumber`, `loadOpenTabs`, `saveOpenTabs`, constants | 25 | `src/__tests__/appUtils.test.ts` |
-| `inboxUtils.ts` — `loadStatusFilter`, `saveStatusFilter`, `computePaginationInfo` | 17 | `src/__tests__/inboxUtils.test.ts` |
 | `starColors.ts` — `STAR_COLORS`, `getStarDef`, `nextStarColor`, `starChar` | 17 | `src/__tests__/starColors.test.ts` |
 
 ### Fully covered (component tests)
