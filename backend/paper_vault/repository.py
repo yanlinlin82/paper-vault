@@ -428,24 +428,18 @@ class PaperRepository:
         entry = entries[0]
         meta = self._load_meta(key)
         added_at = meta.get("added_at")
-        # Backfill added_at for papers created before tracking was added.
-        # Use the .bib file mtime — it reflects the original creation time
-        # and is never touched by update_last_read.
-        if added_at is None:
-            if bib_path.exists():
-                mtime = datetime.fromtimestamp(bib_path.stat().st_mtime, tz=UTC)
-                added_at = mtime.isoformat()
-                meta["added_at"] = added_at
-                self._save_meta(key, meta)
-        # Backward compat: if paper has "starred" label, migrate to star field
+        # Legacy papers may predate added_at tracking.  Derive it from the
+        # .bib mtime without writing meta.json on a read path.
+        if added_at is None and bib_path.exists():
+            added_at = datetime.fromtimestamp(bib_path.stat().st_mtime, tz=UTC).isoformat()
+
+        # Backward compat: translate the legacy "starred" label in memory.
+        # The underlying labels.json/meta.json are left untouched on read.
         star = meta.get("star")
         labels = self.get_paper_labels(entry.key)
         if star is None and "starred" in labels:
             star = "yellow"
-            meta["star"] = star
-            self._save_meta(key, meta)
-            self.remove_paper_label(key, "starred")
-            labels = self.get_paper_labels(entry.key)
+        labels = [label for label in labels if label != "starred"]
         return PaperRecord(
             key=entry.key,
             entry_type=entry.entry_type,
