@@ -114,24 +114,13 @@ class LabelManager:
     def list_labels(self, repo=None) -> list[LabelInfo]:
         """List all labels with paper counts.
 
-        Excludes the reserved label ``starred``.
-
-        When *repo* is provided (a ``PaperRepository`` instance) and
-        data normalisation occurs, triggers an async index rebuild
-        so that stored label names match the normalised versions.
+        Excludes the reserved label ``starred``.  Legacy whitespace is
+        normalised in memory only; listing a label must not rewrite
+        ``labels.json`` or start an index rebuild.
         """
         with self._write_lock:
             data = self.load_labels_data()
-            if self.normalise_labels(data):
-                logging.warning("list_labels: normalised whitespace in label data, saving.")
-                self._save_labels_data(data)
-                if repo is not None:
-
-                    def _rebuild_worker():
-                        repo.db_index.rebuild(repo)
-
-                    t = threading.Thread(target=_rebuild_worker, daemon=True)
-                    t.start()
+            self.normalise_labels(data)
 
         label_names: list[str] = data.get("labels", [])
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
