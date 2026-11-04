@@ -15,6 +15,7 @@ Usage::
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -229,6 +230,9 @@ class TrashManager:
         """
         count = 0
         for key in self.list_trashed_keys():
-            if self.delete_paper_permanently(key):
-                count += 1
+            try:
+                if self.delete_paper_permanently(key):
+                    count += 1
+            except (OSError, InvalidPathError):
+                logging.exception("Failed to delete trashed paper %s", key)
         return count

@@ -261,3 +261,24 @@ def test_restore_rewrites_nonstandard_bib_key(tmp_path: Path) -> None:
     assert restored != "abc"
     entries = parse_entries((tmp_path / "data" / "papers" / restored / "meta.bib").read_text())
     assert entries[0].key == restored
+
+
+def test_empty_trash_continues_after_one_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    tm = _make_tm(tmp_path)
+    for key in ("a", "b"):
+        (tm._repo.trash_dir / key).mkdir()
+
+    original = tm.delete_paper_permanently
+
+    def flaky(key: str) -> bool:
+        if key == "a":
+            raise OSError("simulated failure")
+        return original(key)
+
+    monkeypatch.setattr(tm, "delete_paper_permanently", flaky)
+
+    assert tm.empty_trash() == 1
+    assert (tm._repo.trash_dir / "a").exists()
+    assert not (tm._repo.trash_dir / "b").exists()
