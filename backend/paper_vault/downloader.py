@@ -20,6 +20,14 @@ USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 _RETRYABLE_STATUS = (429, 503)
 _RETRY_DELAYS = (1, 2, 4)  # seconds, exponential backoff
 
+# Completeness checks for downloaded PDFs. A connection that drops mid-transfer
+# can still deliver more than any error page; writing that body would store a
+# PDF that no reader can open.
+_PDF_HEADER = b"%PDF-"
+_PDF_TRAILER = b"%%EOF"
+_PDF_HEADER_SCAN = 1024  # readers tolerate junk before the %PDF- header
+_PDF_TRAILER_SCAN = 4096  # %%EOF may be followed by a little trailing junk
+
 # Cookies captured from the Electron auth window after the user signs in.
 # Keyed by the domain the cookies belong to; applied to matching download
 # URLs on subsequent attempts. In-memory only: session cookies naturally
@@ -275,6 +283,26 @@ def download_pmc_pdf(pmcid: str, target_dir: Path) -> tuple[bool, str | None]:
     return try_download(pdf_url, target_dir)
 
 
+def _content_length(headers: Any) -> int | None:
+    """Return the declared body length, or None when absent or malformed."""
+    raw = headers.get("Content-Length") if headers else None
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _validate_pdf(data: bytes, declared_length: int | None) -> str | None:
+    """Return an error message when *data* is not a complete PDF, else None."""
+    if declared_length is not None and len(data) != declared_length:
+        return f"Truncated download ({len(data)} of {declared_length} bytes)"
+    if _PDF_HEADER not in data[:_PDF_HEADER_SCAN]:
+        return "Not a valid PDF (missing %PDF header)"
+    if _PDF_TRAILER not in data[-_PDF_TRAILER_SCAN:]:
+        return "Not a valid PDF (truncated: missing %%EOF trailer)"
+    return None
+
+
 def try_download(
     url: str,
     target_dir: Path,
@@ -319,6 +347,13 @@ def try_download(
                     data = resp.read()
                     if len(data) < 200:
                         return (False, "File too small (likely an error page)")
+
+                    error = _validate_pdf(data, _content_length(resp.headers))
+                    if error:
+                        logger.warning(
+                            "Rejected incomplete PDF from %s: %s", current_url, error
+                        )
+                        return (False, error)
 
                     target.write_bytes(data)
                     return (True, str(target))

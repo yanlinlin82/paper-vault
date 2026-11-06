@@ -121,6 +121,11 @@ class TestDetectSources:
         assert "crossref" in sources_by_type
 
 
+# Smallest body that passes the completeness checks: the %PDF- header, more
+# than 200 bytes of content, and a trailing %%EOF trailer.
+VALID_PDF = b"%PDF-1.4\ncontent\n" + b"x" * 200 + b"\n%%EOF\n"
+
+
 class TestTryDownload:
     """Individual URL download (mocked URL open)."""
 
@@ -128,7 +133,7 @@ class TestTryDownload:
     def test_download_success(self, mock_urlopen, tmp_path: Path) -> None:
         mock_resp = MagicMock()
         mock_resp.headers = {"Content-Type": "application/pdf"}
-        mock_resp.read.return_value = b"%PDF-1.4\ncontent\n" + b"x" * 200
+        mock_resp.read.return_value = VALID_PDF
         mock_resp.status = 200
         mock_urlopen.return_value.__enter__.return_value = mock_resp
 
@@ -142,7 +147,7 @@ class TestTryDownload:
         """S3-hosted PDFs report binary/octet-stream; they should download."""
         mock_resp = MagicMock()
         mock_resp.headers = {"Content-Type": "binary/octet-stream"}
-        mock_resp.read.return_value = b"%PDF-1.4\ncontent\n" + b"x" * 200
+        mock_resp.read.return_value = VALID_PDF
         mock_resp.status = 200
         mock_urlopen.return_value.__enter__.return_value = mock_resp
 
@@ -177,6 +182,66 @@ class TestTryDownload:
         assert "too small" in (result or "").lower()
 
     @patch("paper_vault.downloader._open")
+    def test_truncated_download_rejected(self, mock_urlopen, tmp_path: Path) -> None:
+        """A short body against a larger Content-Length is a failed download."""
+        mock_resp = MagicMock()
+        mock_resp.headers = {
+            "Content-Type": "application/pdf",
+            "Content-Length": str(len(VALID_PDF) + 1000),
+        }
+        mock_resp.read.return_value = VALID_PDF
+        mock_resp.status = 200
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        ok, result = try_download("https://example.com/paper.pdf", tmp_path)
+        assert not ok
+        assert "truncated" in (result or "").lower()
+        assert not (tmp_path / "paper.pdf").exists()
+
+    @patch("paper_vault.downloader._open")
+    def test_matching_content_length_accepted(self, mock_urlopen, tmp_path: Path) -> None:
+        """A body whose length matches Content-Length is complete."""
+        mock_resp = MagicMock()
+        mock_resp.headers = {
+            "Content-Type": "application/pdf",
+            "Content-Length": str(len(VALID_PDF)),
+        }
+        mock_resp.read.return_value = VALID_PDF
+        mock_resp.status = 200
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        ok, _result = try_download("https://example.com/paper.pdf", tmp_path)
+        assert ok
+
+    @patch("paper_vault.downloader._open")
+    def test_missing_eof_trailer_rejected(self, mock_urlopen, tmp_path: Path) -> None:
+        """Without a %%EOF trailer the stream was cut off mid-transfer."""
+        mock_resp = MagicMock()
+        mock_resp.headers = {"Content-Type": "application/pdf"}
+        mock_resp.read.return_value = b"%PDF-1.4\ncontent\n" + b"x" * 200
+        mock_resp.status = 200
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        ok, result = try_download("https://example.com/paper.pdf", tmp_path)
+        assert not ok
+        assert "%%EOF" in (result or "")
+        assert not (tmp_path / "paper.pdf").exists()
+
+    @patch("paper_vault.downloader._open")
+    def test_missing_pdf_header_rejected(self, mock_urlopen, tmp_path: Path) -> None:
+        """An error page with a PDF content type is not a PDF."""
+        mock_resp = MagicMock()
+        mock_resp.headers = {"Content-Type": "application/pdf"}
+        mock_resp.read.return_value = b"x" * 300
+        mock_resp.status = 200
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        ok, result = try_download("https://example.com/paper.pdf", tmp_path)
+        assert not ok
+        assert "not a valid pdf" in (result or "").lower()
+        assert not (tmp_path / "paper.pdf").exists()
+
+    @patch("paper_vault.downloader._open")
     def test_http_error(self, mock_urlopen, tmp_path: Path) -> None:
         from urllib.error import HTTPError
 
@@ -199,7 +264,7 @@ class TestTryDownload:
 
         ok_resp = MagicMock()
         ok_resp.headers = {"Content-Type": "application/pdf"}
-        ok_resp.read.return_value = b"%PDF-1.4\ncontent\n" + b"x" * 200
+        ok_resp.read.return_value = VALID_PDF
         ok_resp.status = 200
         ok_ctx = MagicMock()
         ok_ctx.__enter__.return_value = ok_resp
@@ -358,7 +423,7 @@ class TestAuthCookies:
     def _ok_resp() -> MagicMock:
         mock_resp = MagicMock()
         mock_resp.headers = {"Content-Type": "application/pdf"}
-        mock_resp.read.return_value = b"%PDF-1.4\n" + b"x" * 200
+        mock_resp.read.return_value = VALID_PDF
         mock_resp.status = 200
         return mock_resp
 
