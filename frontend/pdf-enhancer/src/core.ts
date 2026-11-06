@@ -15,6 +15,25 @@ interface PDFApplication {
   };
   pdfSidebar?: any;
   eventBus?: any;
+  pdfLoadingTask?: { promise?: Promise<any> };
+}
+
+const DEFAULT_LOAD_ERROR = "Failed to load the PDF document.";
+
+/** Compose a readable message from a `documenterror` event or load rejection. */
+function loadErrorMessage(source: any): string {
+  if (typeof source === "string") {
+    return source;
+  }
+  const localized = typeof source?.message === "string" ? source.message : "";
+  const reason = source?.reason;
+  const detail =
+    typeof reason === "string"
+      ? reason
+      : typeof reason?.message === "string"
+        ? reason.message
+        : "";
+  return [localized, detail].filter(Boolean).join(" — ") || DEFAULT_LOAD_ERROR;
 }
 
 declare global {
@@ -33,8 +52,14 @@ export class PDFCore {
   private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
   private visibilityHandler: (() => void) | null = null;
   private zoomHandler: ((event: any) => void) | null = null;
+  private errorHandler: ((event: any) => void) | null = null;
+  private errorBus: any = null;
+  private _errorHookAttached: boolean = false;
+  private _reportedError: boolean = false;
+  private _isFailed: boolean = false;
 
   init(): void {
+    this.attachLoadErrorHandling();
     this.waitForPdfApp();
     this.setupMessageListener();
     this.setupKeyForwarding();
@@ -42,7 +67,8 @@ export class PDFCore {
   }
 
   private checkPdfReady(): void {
-    if (this._isReady) return;
+    if (this._isReady || this._isFailed) return;
+    this.attachLoadErrorHandling();
     try {
       if (
         window.PDFViewerApplication?.initialized &&
@@ -73,11 +99,50 @@ export class PDFCore {
    * leave the parent stuck on "Loading PDF...".
    */
   private waitForPdfApp(): void {
-    if (this._isReady || this._readyPoller !== null) return;
+    if (this._isReady || this._isFailed || this._readyPoller !== null) return;
     this.checkPdfReady();
-    if (!this._isReady) {
+    if (!this._isReady && !this._isFailed) {
       this._readyPoller = window.setInterval(() => this.checkPdfReady(), 200);
     }
+  }
+
+  private stopReadyPoller(): void {
+    if (this._readyPoller !== null) {
+      window.clearInterval(this._readyPoller);
+      this._readyPoller = null;
+    }
+  }
+
+  /**
+   * Report a failed document load to the parent.
+   *
+   * pdf.js 6 dispatches `documenterror` but its own viewer renders no error
+   * UI, so a corrupt or truncated PDF leaves a blank iframe. Without this
+   * signal the parent keeps its "Loading PDF..." overlay forever.
+   */
+  private attachLoadErrorHandling(): void {
+    if (this._errorHookAttached) return;
+    const app = window.PDFViewerApplication;
+    if (!app) return;
+    this._errorHookAttached = true;
+
+    this.errorHandler = (event: any) => this.reportLoadError(event);
+    this.errorBus = app.eventBus ?? null;
+    this.errorBus?.on?.("documenterror", this.errorHandler);
+
+    // A failure that happened before this hook was attached is still
+    // observable as a rejected loading-task promise.
+    app.pdfLoadingTask?.promise?.catch?.((reason: unknown) =>
+      this.reportLoadError({ reason }),
+    );
+  }
+
+  private reportLoadError(source: any): void {
+    if (this._reportedError || this._isReady) return;
+    this._reportedError = true;
+    this._isFailed = true;
+    this.stopReadyPoller();
+    this.notifyParent("PDF_VIEWER_ERROR", { message: loadErrorMessage(source) });
   }
 
   private setupVisibilityResume(): void {
@@ -174,10 +239,13 @@ export class PDFCore {
       document.removeEventListener("keydown", this.keydownHandler);
       this.keydownHandler = null;
     }
-    if (this._readyPoller !== null) {
-      window.clearInterval(this._readyPoller);
-      this._readyPoller = null;
+    this.stopReadyPoller();
+    if (this.errorBus && this.errorHandler) {
+      this.errorBus.off?.("documenterror", this.errorHandler);
     }
+    this.errorBus = null;
+    this.errorHandler = null;
+    this._errorHookAttached = false;
     if (this.visibilityHandler) {
       document.removeEventListener("visibilitychange", this.visibilityHandler);
       this.visibilityHandler = null;

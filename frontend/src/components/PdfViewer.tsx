@@ -221,6 +221,16 @@ export default function PdfViewer({
           setLoading(false);
           break;
 
+        case "PDF_VIEWER_ERROR":
+          // Keep `loading` true so the overlay shows this message instead of
+          // leaving the spinner on a PDF that will never render.
+          setLoadError(
+            data?.message
+              ? `Failed to load PDF: ${data.message}`
+              : "Failed to load PDF.",
+          );
+          break;
+
         case "PAGE_CHANGED":
           setCurrentPage(data?.pageNumber || 1);
           setPageInput(String(data?.pageNumber || 1));
