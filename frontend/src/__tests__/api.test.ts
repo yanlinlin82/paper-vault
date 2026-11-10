@@ -379,6 +379,27 @@ describe("API token", () => {
   });
 });
 
+describe("fileUrl", () => {
+  it("prefers the file-scoped token", () => {
+    (window as any).electronAPI.fileToken = "file-token";
+
+    try {
+      expect(fileUrl("demo", "paper.pdf")).toBe(
+        "/api/files/demo/paper.pdf?token=file-token",
+      );
+    } finally {
+      delete (window as any).electronAPI.fileToken;
+    }
+  });
+
+  it("encodes path segments", () => {
+    delete (window as any).electronAPI.fileToken;
+    delete (window as any).electronAPI.apiToken;
+
+    expect(fileUrl("demo", "a #1.pdf")).toBe("/api/files/demo/a%20%231.pdf");
+  });
+});
+
 describe("error handling", () => {
   // A non-2xx response must reject: resolving as success makes the UI clear
   // its dirty flag and can overwrite real data with an empty value.

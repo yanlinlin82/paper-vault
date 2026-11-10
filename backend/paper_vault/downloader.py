@@ -28,6 +28,9 @@ _PDF_TRAILER = b"%%EOF"
 _PDF_HEADER_SCAN = 1024  # readers tolerate junk before the %PDF- header
 _PDF_TRAILER_SCAN = 4096  # %%EOF may be followed by a little trailing junk
 
+# Reject implausibly large downloads before buffering them in memory.
+MAX_PDF_BYTES = 200 * 1024 * 1024
+
 # Cookies captured from the Electron auth window after the user signs in.
 # Keyed by the domain the cookies belong to; applied to matching download
 # URLs on subsequent attempts. In-memory only: session cookies naturally
@@ -344,11 +347,17 @@ def try_download(
                     if resp.status == 200 and "pdf" not in ct and not is_binary:
                         return (False, f"Not a PDF (Content-Type: {ct})")
 
-                    data = resp.read()
+                    data = resp.read(MAX_PDF_BYTES + 1)
+                    if len(data) > MAX_PDF_BYTES:
+                        return (False, f"PDF too large (> {MAX_PDF_BYTES} bytes)")
                     if len(data) < 200:
                         return (False, "File too small (likely an error page)")
 
-                    error = _validate_pdf(data, _content_length(resp.headers))
+                    declared = _content_length(resp.headers)
+                    if declared is not None and declared > MAX_PDF_BYTES:
+                        return (False, f"PDF too large ({declared} bytes)")
+
+                    error = _validate_pdf(data, declared)
                     if error:
                         logger.warning(
                             "Rejected incomplete PDF from %s: %s", current_url, error

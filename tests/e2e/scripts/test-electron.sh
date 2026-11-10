@@ -1,40 +1,56 @@
 #!/bin/sh
-# End-to-end test for the built Electron app.
+# End-to-end test for the packaged Electron app.
 #
 # Prerequisites:
-#   - Electron has been built (run "npm run build:electron"), producing
-#     an AppImage in release/ (Linux) / dmg (macOS) / nsis (Windows).
-#   - Python dependencies are available (uv sync --extra server)
+#   - A packaged build: `npm run package` on Linux produces
+#     out/Paper Vault-linux-x64/paper-vault.  A legacy release/*.AppImage
+#     (from an older electron-builder toolchain) is also accepted.
+#   - Python dependencies available to the packaged backend.
 #
 # What it does:
-#   1. Finds the latest AppImage in release/
+#   1. Finds a packaged executable (out/*/paper-vault, else release/*.AppImage)
 #   2. Creates an isolated temporary data directory with test data
-#   3. Launches the AppImage with PAPER_VAULT_DATA_DIR set to the temp dir
+#   3. Launches the app with PAPER_VAULT_DATA_DIR set to the temp dir
 #   4. Runs Playwright Electron tests against the app
 #   5. Cleans up
 #
-# This script currently supports Linux (AppImage).  On macOS/Windows the
-# packaged app path would differ.
-set -e
+# This script currently supports Linux.  On macOS/Windows the packaged app
+# path differs.
+set -eu
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$PROJECT_ROOT"
 
 # ── Parse flags ──────────────────────────────────────────────────────
 KEEP_DATA=0
+PLAYWRIGHT_ARGS=""
 for arg in "$@"; do
   case "$arg" in
     --keep-data) KEEP_DATA=1 ;;
+    *) PLAYWRIGHT_ARGS="$PLAYWRIGHT_ARGS $arg" ;;
   esac
 done
 
-# ── Find the latest AppImage ────────────────────────────────────────
-APPIMAGE="$(ls -t "$PROJECT_ROOT/release/"*".AppImage" 2>/dev/null | head -1)"
-if [ -z "$APPIMAGE" ]; then
-  echo "[test-electron] ERROR: No AppImage found in release/. Run 'npm run build:electron' first."
+# ── Find the packaged executable ────────────────────────────────────
+EXECUTABLE=""
+for candidate in "$PROJECT_ROOT"/out/*/paper-vault; do
+  if [ -x "$candidate" ]; then
+    EXECUTABLE="$candidate"
+  fi
+done
+if [ -z "$EXECUTABLE" ]; then
+  for candidate in "$PROJECT_ROOT"/release/*.AppImage; do
+    if [ -x "$candidate" ]; then
+      EXECUTABLE="$candidate"
+    fi
+  done
+fi
+if [ -z "$EXECUTABLE" ]; then
+  echo "[test-electron] ERROR: no packaged executable found." >&2
+  echo "[test-electron] Run 'npm run package' first (expects out/*/paper-vault)." >&2
   exit 1
 fi
-echo "[test-electron] Using AppImage: $APPIMAGE"
+echo "[test-electron] Using executable: $EXECUTABLE"
 
 # ── Create isolated data directory ──────────────────────────────────
 DATA_DIR="$(mktemp -d /tmp/paper-vault-e2e-electron-XXXXXXXX)"
@@ -45,12 +61,14 @@ echo "[test-electron] Isolated data dir: $DATA_DIR"
 
 # ── Run Playwright Electron tests ───────────────────────────────────
 echo "[test-electron] Running Playwright tests..."
-E2E_APPIMAGE="$APPIMAGE" \
+set +e
+E2E_EXECUTABLE="$EXECUTABLE" \
 E2E_DATA_DIR="$DATA_DIR" \
 E2E_ELECTRON="1" \
   npx playwright test --config=tests/e2e/playwright.config.ts tests/e2e/electron/ \
-    "$@"
+    $PLAYWRIGHT_ARGS
 EXIT_CODE=$?
+set -e
 
 # ── Cleanup ─────────────────────────────────────────────────────────
 if [ "$KEEP_DATA" -eq 1 ]; then

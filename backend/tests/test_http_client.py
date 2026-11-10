@@ -17,8 +17,10 @@ class _Response:
     def __init__(self, body: bytes) -> None:
         self._body = body
 
-    def read(self) -> bytes:
-        return self._body
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            return self._body
+        return self._body[:size]
 
     def __enter__(self) -> _Response:
         return self
@@ -107,3 +109,17 @@ class TestRetryExhaustion:
             assert http_client.fetch_json("https://example.com") == {"ok": True}
 
         assert [call.args[0] for call in sleep.call_args_list] == [1]
+
+
+class TestResponseSizeCap:
+    def test_oversized_response_is_rejected(self) -> None:
+        oversized = b"x" * (http_client.MAX_RESPONSE_BYTES + 1)
+        with (
+            patch(
+                "paper_vault.http_client.urllib.request.urlopen",
+                side_effect=[_Response(oversized)],
+            ),
+            patch("paper_vault.http_client.time.sleep"),
+        ):
+            with pytest.raises(ValueError, match="exceeds"):
+                http_client.fetch_json("https://example.com")

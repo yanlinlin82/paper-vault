@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, call, patch
 
 from paper_vault.bibtex import BibEntry
 from paper_vault.downloader import (
+    MAX_PDF_BYTES,
     _convert_pmid_to_pmc,
     clear_download_cookies,
     detect_sources,
@@ -599,3 +600,24 @@ class TestPmidToPmcConversion:
 
         mock_fetch.side_effect = URLError("timeout")
         assert _convert_pmid_to_pmc("35047814") == ""
+
+
+class TestDownloadSizeCap:
+    @patch("paper_vault.downloader._open")
+    def test_declared_oversized_pdf_is_rejected(
+        self, mock_urlopen, tmp_path: Path
+    ) -> None:
+        mock_resp = MagicMock()
+        mock_resp.headers = {
+            "Content-Type": "application/pdf",
+            "Content-Length": str(MAX_PDF_BYTES + 1),
+        }
+        mock_resp.read.return_value = VALID_PDF
+        mock_resp.status = 200
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        ok, result = try_download("https://example.com/huge.pdf", tmp_path)
+
+        assert not ok
+        assert result is not None
+        assert "too large" in result

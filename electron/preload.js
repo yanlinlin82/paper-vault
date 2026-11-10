@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   /** Per-launch bearer token required by the Python API. */
   apiToken: parseArg("--api-token="),
 
+  /** File-scoped token for direct /api/files/* URLs (iframes, images, downloads). */
+  fileToken: parseArg("--file-token="),
+
   /** Display scale factor detected by the main process. */
   scaleFactor: Number(parseArg("--scale-factor=")) || 1,
 

@@ -23,9 +23,9 @@ from typing import Any
 
 logger = logging.getLogger("paper_vault.file_io")
 
-# All data files are written world-readable/writable for shared access,
-# matching the historical 0o666 behaviour of the repository layer.
-DEFAULT_FILE_MODE = 0o666
+# Data files are readable by the owning user's group but not world-writable.
+# Sensitive files (config.json) are written with a narrower mode by their caller.
+DEFAULT_FILE_MODE = 0o644
 
 
 def atomic_write_text(

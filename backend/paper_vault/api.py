@@ -100,14 +100,21 @@ async def api_security(request, call_next):
         return JSONResponse({"error": "Origin not allowed"}, status_code=403)
 
     token = os.getenv("PAPER_VAULT_API_TOKEN")
+    file_token = os.getenv("PAPER_VAULT_FILE_TOKEN", "")
     if token:
         if request.url.path.startswith("/api") and request.method != "OPTIONS":
-            supplied = request.headers.get(_API_TOKEN_HEADER, "")
-            # Direct <img>/<iframe>/download URLs cannot attach a custom header;
-            # only the file-serving route may carry the token in the query string.
-            if not supplied and request.url.path.startswith("/api/files/"):
-                supplied = request.query_params.get("token", "")
-            if not hmac.compare_digest(supplied, token):
+            is_file_route = request.url.path.startswith("/api/files/")
+            header_token = request.headers.get(_API_TOKEN_HEADER, "")
+            query_token = request.query_params.get("token", "") if is_file_route else ""
+
+            authorized = hmac.compare_digest(header_token, token)
+            if not authorized and is_file_route:
+                # Direct <img>/<iframe>/download URLs cannot attach a header.
+                # They carry a file-scoped token instead of the full API token,
+                # so a leaked URL cannot call the rest of the API.
+                expected = file_token or token
+                authorized = hmac.compare_digest(query_token, expected)
+            if not authorized:
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
     elif request.url.path.startswith("/api"):
         # Standalone backend without the launch token: the Host header is
@@ -769,7 +776,14 @@ def serve_file(key: str, filename: str):
     if not file_path.is_file():
         return JSONResponse({"error": "File not found"}, status_code=404)
     media_type = _guess_media_type(filename)
-    return FileResponse(file_path, media_type=media_type)
+    return FileResponse(
+        file_path,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 
 @app.put("/api/papers/{key}/files/reorder")
@@ -1490,7 +1504,7 @@ def set_pubmed_data_dir(data: dict):
 
     new_dir = (data.get("pubmed_data_dir") or "").strip()
     raw["pubmed_data_dir"] = new_dir
-    if not write_json(config_path, raw):
+    if not write_json(config_path, raw, mode=0o600):
         return JSONResponse({"error": "Failed to write config.json"}, status_code=500)
     return {"success": True, "pubmed_data_dir": new_dir}
 
@@ -1514,7 +1528,7 @@ def set_inbox_max_age(data: dict):
     inbox_cfg = dict(raw.get("inbox") or {})
     inbox_cfg["max_age_years"] = years
     raw["inbox"] = inbox_cfg
-    if not write_json(config_path, raw):
+    if not write_json(config_path, raw, mode=0o600):
         return JSONResponse({"error": "Failed to write config.json"}, status_code=500)
     return {"success": True, "max_age_years": years}
 

@@ -137,6 +137,10 @@ let mainWindow: BrowserWindow | null = null;
 let pythonProcess: ChildProcess | null = null;
 let apiPort = 0;
 const apiToken = randomBytes(32).toString("hex");
+// File URLs are loaded directly by <img>/<iframe>/download and cannot carry a
+// header, so they use a separate token scoped to /api/files/* only.  Leaking a
+// file URL therefore does not hand out the full API credential.
+const fileToken = randomBytes(32).toString("hex");
 let isQuitting = false;
 
 /* ------------------------------------------------------------------ */
@@ -273,6 +277,7 @@ async function startPythonBackend(): Promise<void> {
       PAPER_VAULT_DATA_DIR: dataDir,
       PAPER_VAULT_LOCAL_DATA_DIR: dataDir,
       PAPER_VAULT_API_TOKEN: apiToken,
+      PAPER_VAULT_FILE_TOKEN: fileToken,
       // In packaged builds, pass the correct version from Electron
       // so the Python backend doesn't need git to compute it.
       ...(isPackaged ? { PAPER_VAULT_VERSION: app.getVersion() } : {}),
@@ -388,8 +393,10 @@ function createWindow(scaleFactor: number): void {
       ) {
         return true;
       }
-      // The Vite dev server (dev mode only).
-      if (parsed.origin === new URL(devUrl).origin) {
+      // The Vite dev server (dev mode only).  A packaged build must never
+      // treat localhost:5173 as internal: any local process could serve a page
+      // that would inherit the preload bridge and API token.
+      if (!isPackaged && parsed.origin === new URL(devUrl).origin) {
         return true;
       }
       // The packaged renderer's own files, and nothing else under file:.
@@ -447,6 +454,7 @@ function createWindow(scaleFactor: number): void {
   windowOpts.webPreferences!.additionalArguments = [
     `--api-port=${apiPort}`,
     `--api-token=${apiToken}`,
+    `--file-token=${fileToken}`,
     `--scale-factor=${scaleFactor}`,
   ];
 

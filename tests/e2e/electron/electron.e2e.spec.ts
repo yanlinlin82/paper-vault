@@ -4,11 +4,13 @@ import type { ElectronApplication, Page } from "playwright";
 /**
  * End-to-end tests for the Paper Vault Electron app.
  *
- * These tests launch the packaged AppImage with an isolated data
- * directory and verify the app's core functionality.
+ * These tests launch the packaged app with an isolated data directory and
+ * verify the app's core functionality.  Run them through
+ * tests/e2e/scripts/test-electron.sh, which resolves the executable and seeds
+ * the data directory.
  */
 
-const APPIMAGE = process.env.E2E_APPIMAGE;
+const EXECUTABLE = process.env.E2E_EXECUTABLE || process.env.E2E_APPIMAGE;
 const DATA_DIR = process.env.E2E_DATA_DIR;
 
 test.describe("Paper Vault Electron App", () => {
@@ -17,12 +19,22 @@ test.describe("Paper Vault Electron App", () => {
   let appPage: Page;
 
   test.beforeAll(async () => {
-    test.skip(!APPIMAGE, "E2E_APPIMAGE not set — skipping Electron tests");
-    test.skip(!DATA_DIR, "E2E_DATA_DIR not set — skipping Electron tests");
+    // Fail loudly instead of silently skipping: a green run with zero tests
+    // is worse than an explicit error.
+    if (!EXECUTABLE) {
+      throw new Error(
+        "E2E_EXECUTABLE is not set; run tests/e2e/scripts/test-electron.sh",
+      );
+    }
+    if (!DATA_DIR) {
+      throw new Error(
+        "E2E_DATA_DIR is not set; run tests/e2e/scripts/test-electron.sh",
+      );
+    }
 
-    // Launch the Electron AppImage with the isolated data directory
+    // Launch the packaged app with the isolated data directory
     electronApp = await electron.launch({
-      executablePath: APPIMAGE,
+      executablePath: EXECUTABLE,
       args: [],
       env: {
         ...(process.env as Record<string, string>),
@@ -71,53 +83,37 @@ test.describe("Paper Vault Electron App", () => {
   });
 
   test("3. API is accessible (backend started)", async () => {
-    // The Electron app starts its own Python backend internally.
-    // Verify it's reachable by checking the config endpoint via the app.
-    // Note: backend startup inside the AppImage sandbox is
-    // environment-dependent, so this test logs the status but does
-    // NOT fail the build if unreachable.
+    // Use the preload-exposed backend URL and token; a relative fetch would
+    // resolve against file:// in a packaged build and always fail.
     const response = await appPage.evaluate(async () => {
+      const api = (window as any).electronAPI;
+      const url = `${api?.apiUrl || "/api"}/config`;
+      const headers: Record<string, string> = {};
+      if (api?.apiToken) headers["X-Paper-Vault-Token"] = api.apiToken;
       try {
-        const res = await fetch("/api/config");
+        const res = await fetch(url, { headers });
         return { ok: res.ok, status: res.status };
       } catch {
         return { ok: false, status: 0 };
       }
     });
 
-    if (response.ok) {
-      console.log(`[test] Backend API reachable (status ${response.status})`);
-    } else {
-      console.log(
-        `[test] Backend API not reachable (status ${response.status})` +
-          " — backend may not start in AppImage sandbox",
-      );
-      test.skip();
-    }
+    expect(response.ok).toBe(true);
   });
 
-  test("4. Paper list renders", async () => {
-    // Wait for the paper list area to appear
-    await appPage.waitForTimeout(2000);
-
-    // Verify the page has rendered
-    const title = await appPage.title();
-    expect(title).toContain("Paper Vault");
+  test("4. Seeded paper is visible in the library", async () => {
+    await expect(
+      appPage.getByText("An Example Paper for End-to-End Testing").first(),
+    ).toBeVisible({ timeout: 30_000 });
   });
 
   test("5. IPC bridge is available (contextBridge)", async () => {
-    // The Electron app exposes an API via contextBridge (preload.js).
-    const hasElectronAPI = await appPage.evaluate(() => {
-      return typeof (window as any).electronAPI !== "undefined";
+    const api = await appPage.evaluate(() => {
+      const bridge = (window as any).electronAPI;
+      return bridge ? Object.keys(bridge) : [];
     });
 
-    // This is expected only if the preload script exposes electronAPI
-    if (hasElectronAPI) {
-      const api = await appPage.evaluate(() => {
-        return Object.keys((window as any).electronAPI);
-      });
-      console.log("[test] electronAPI keys:", api);
-      expect(api.length).toBeGreaterThan(0);
-    }
+    expect(api.length).toBeGreaterThan(0);
+    expect(api).toContain("apiUrl");
   });
 });

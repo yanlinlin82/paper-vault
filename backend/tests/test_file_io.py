@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import stat
 
 from paper_vault.file_io import atomic_write_text, write_json
 
@@ -53,6 +54,22 @@ class TestWriteJson:
 
         assert write_json(target, data) is True
         assert json.loads(target.read_text(encoding="utf-8")) == data
+
+    def test_default_mode_is_not_world_writable(self, tmp_path):
+        target = tmp_path / "data.json"
+
+        assert write_json(target, {"a": 1}) is True
+
+        mode = stat.S_IMODE(target.stat().st_mode)
+        assert mode == 0o644
+        assert mode & 0o002 == 0
+
+    def test_explicit_owner_only_mode_is_applied(self, tmp_path):
+        target = tmp_path / "config.json"
+
+        assert write_json(target, {"deepseek": {}}, mode=0o600) is True
+
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
     def test_keeps_unicode_unescaped_and_trailing_newline(self, tmp_path):
         target = tmp_path / "data.json"
