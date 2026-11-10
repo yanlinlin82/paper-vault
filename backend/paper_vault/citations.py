@@ -51,12 +51,14 @@ file is a cache — losing it only means the next refresh re-queries OpenAlex.
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
 import urllib.error
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from .http_client import fetch_json
 from .task_progress import TaskProgress
@@ -234,10 +236,11 @@ def _openalex_path_id(pmid: str, doi: str, arxiv: str) -> str | None:
     if pmid:
         return f"pmid:{pmid}"
     if doi:
-        return f"doi:{doi}"
+        return f"doi:{quote(doi, safe='/')}"
     if arxiv:
         # arXiv works are registered under their DataCite DOI.
-        return f"doi:10.48550/arxiv.{_ARXIV_VERSION_RE.sub('', arxiv)}"
+        doi_part = f"10.48550/arxiv.{_ARXIV_VERSION_RE.sub('', arxiv)}"
+        return f"doi:{quote(doi_part, safe='/')}"
     return None
 
 
@@ -258,7 +261,16 @@ def _fetch_citing_works(openalex_id: str) -> list[dict]:
     """Fetch the works citing *openalex_id*, cursor-paginated up to the cap."""
     nodes: list[dict] = []
     cursor = "*"
-    while cursor and len(nodes) < MAX_RELATIONS:
+    seen_cursors: set[str] = set()
+    # Bound the number of requests: results that cannot be keyed add no nodes,
+    # so a length-based loop alone could page forever.
+    max_pages = max(1, math.ceil(MAX_RELATIONS / _CITATION_PAGE)) + 1
+    pages = 0
+    while cursor and len(nodes) < MAX_RELATIONS and pages < max_pages:
+        if cursor in seen_cursors:
+            break
+        seen_cursors.add(cursor)
+        pages += 1
         url = (
             f"{OPENALEX_WORKS_URL}?filter=cites:{openalex_id}"
             f"&select={_OPENALEX_SELECT}&per-page={_CITATION_PAGE}&cursor={cursor}"

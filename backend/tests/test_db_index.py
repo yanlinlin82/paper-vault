@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from paper_vault.bibtex import build_entry_text
 from paper_vault.db_index import PaperDbIndex
 from paper_vault.models import PaperRecord
@@ -657,3 +659,75 @@ class TestProgressTracking:
         assert snap["status"] == "ready"
         assert snap["current"] == 2
         assert snap["percent"] == 100.0
+
+
+def test_sort_by_journal_uses_the_journal_field(tmp_path: Path) -> None:
+    """Sorting by journal must read the parsed field, not the raw JSON text."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields(
+        "a_2024_alpha",
+        "article",
+        {"title": "Alpha", "author": "A", "year": "2024", "journal": "Zeta Journal"},
+        overwrite=True,
+    )
+    repo.save_fields(
+        "b_2024_beta",
+        "article",
+        {"title": "Beta", "author": "B", "year": "2024", "journal": "Alpha Journal"},
+        overwrite=True,
+    )
+    repo.db_index.rebuild(repo)
+
+    rows, _total = repo.db_index.search(sort_by="journal", sort_dir="asc")
+
+    assert [row["key"] for row in rows] == ["b_2024_beta", "a_2024_alpha"]
+
+
+def test_calendar_label_filter_matches_a_whole_label(tmp_path: Path) -> None:
+    """Label "AI" must not also match papers labelled "RNAi"."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields(
+        "ai_2024_paper", "article", {"title": "AI Paper", "author": "A", "year": "2024"}
+    )
+    repo.save_fields(
+        "rnai_2024_paper",
+        "article",
+        {"title": "RNAi Paper", "author": "B", "year": "2024"},
+    )
+    repo.create_label("AI")
+    repo.create_label("RNAi")
+    repo.add_paper_label("ai_2024_paper", "AI")
+    repo.add_paper_label("rnai_2024_paper", "RNAi")
+    repo.update_meta("ai_2024_paper", {"added_at": "2024-06-01T00:00:00+00:00"})
+    repo.update_meta("rnai_2024_paper", {"added_at": "2024-06-02T00:00:00+00:00"})
+    repo.db_index.rebuild(repo)
+
+    assert repo.db_index.calendar_counts(label="AI") == {"2024-06-01": 1}
+
+
+def test_failed_rebuild_does_not_stay_ready(tmp_path: Path, monkeypatch) -> None:
+    """A rebuild that fails after the first batch must not serve partial data."""
+    repo = _make_repo(tmp_path)
+    for index in range(520):
+        repo.save_fields(
+            f"p{index:04d}_2024_paper",
+            "article",
+            {"title": f"Paper {index}", "author": "A", "year": "2024"},
+        )
+
+    db = repo.db_index
+    original = db._insert_paper_row
+    calls = {"n": 0}
+
+    def _flaky(cur, rec):
+        calls["n"] += 1
+        if calls["n"] > 510:
+            raise RuntimeError("boom")
+        return original(cur, rec)
+
+    monkeypatch.setattr(db, "_insert_paper_row", _flaky)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        db.rebuild(repo)
+
+    assert db.is_ready() is False

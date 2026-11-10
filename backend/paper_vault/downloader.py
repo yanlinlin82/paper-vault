@@ -264,9 +264,9 @@ def _pmc_id(entry: BibEntry) -> str:
     via the NCBI ID converter (PMIDs and PMCIDs are different systems —
     treating a PMID as a PMCID yields a non-existent object).
     """
-    pmc = (entry.fields.get("pmc") or "").strip()
+    pmc = (entry.fields.get("pmcid") or entry.fields.get("pmc") or "").strip()
     if pmc:
-        return pmc.replace("PMC", "").replace("PMC", "")
+        return pmc.replace("PMC", "")
     pmid = (entry.fields.get("pmid") or "").strip()
     if not pmid:
         return ""
@@ -279,7 +279,10 @@ def download_pmc_pdf(pmcid: str, target_dir: Path) -> tuple[bool, str | None]:
     The dataset is organised by article version, so the PDF URL is resolved
     from the versioned JSON metadata object first (see ``pmc_cloud``).
     """
-    pdf_url = pmc_cloud.resolve_pdf_url(pmcid)
+    try:
+        pdf_url = pmc_cloud.resolve_pdf_url(pmcid)
+    except pmc_cloud.PmcCloudUnavailableError as exc:
+        return (False, f"PMC Cloud Service unavailable: {exc}")
     if pdf_url is None:
         return (False, "Not found in PMC Cloud Service (or no PDF)")
     pmc_cloud.throttle()

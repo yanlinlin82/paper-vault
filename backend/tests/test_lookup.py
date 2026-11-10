@@ -346,3 +346,33 @@ class TestNcbiErrorPayload:
         with patch("paper_vault.lookup.fetch_json", return_value=payload):
             with pytest.raises(ValueError, match="No PMC record"):
                 lookup_pmcid("PMC999999999")
+
+
+class TestIdentifierRetention:
+    """A CrossRef resolution must keep the identifier the user supplied."""
+
+    def test_pmid_survives_a_crossref_resolution(self) -> None:
+        entry = BibEntry(
+            entry_type="article", key="resolved", fields={"title": "T"}, raw=""
+        )
+        summary = {"articleids": [{"idtype": "doi", "value": "10.1000/x"}]}
+        with (
+            patch("paper_vault.lookup._ncbi_fetch_summary", return_value=summary),
+            patch("paper_vault.lookup.lookup_doi", return_value=entry),
+        ):
+            result = lookup_pmid("12345678")
+
+        assert result.fields["pmid"] == "12345678"
+
+    def test_pmcid_survives_a_crossref_resolution(self) -> None:
+        entry = BibEntry(
+            entry_type="article", key="resolved", fields={"title": "T"}, raw=""
+        )
+        summary = {"articleids": [{"idtype": "doi", "value": "10.1000/x"}]}
+        with (
+            patch("paper_vault.lookup._ncbi_fetch_summary", return_value=summary),
+            patch("paper_vault.lookup.lookup_doi", return_value=entry),
+        ):
+            result = lookup_pmcid("PMC1234567")
+
+        assert result.fields["pmcid"] == "PMC1234567"

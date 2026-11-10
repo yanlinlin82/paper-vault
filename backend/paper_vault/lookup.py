@@ -415,7 +415,11 @@ def lookup_pmid(pmid: str) -> BibEntry:
                 break
     if doi:
         try:
-            return lookup_doi(doi)
+            entry = lookup_doi(doi)
+            # Keep the identifier the user queried: CrossRef does not return it,
+            # and the downloader/citation graph need it later.
+            entry.fields.setdefault("pmid", pmid)
+            return entry
         except urllib.error.HTTPError:
             logger.warning(
                 "CrossRef lookup failed for DOI %s from PMID %s, falling back to NCBI summary",
@@ -483,7 +487,9 @@ def lookup_pmcid(pmcid: str) -> BibEntry:
             break
     if doi:
         try:
-            return lookup_doi(doi)
+            entry = lookup_doi(doi)
+            entry.fields.setdefault("pmcid", pmcid)
+            return entry
         except urllib.error.HTTPError:
             logger.warning(
                 "CrossRef lookup failed for DOI %s from PMCID %s, falling back to NCBI summary",

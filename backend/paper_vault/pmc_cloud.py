@@ -29,6 +29,10 @@ from paper_vault import http_client
 
 logger = logging.getLogger(__name__)
 
+
+class PmcCloudUnavailableError(RuntimeError):
+    """Raised when PMC Cloud Service cannot answer (as opposed to a 404)."""
+
 PMC_S3_BASE = "https://pmc-oa-opendata.s3.amazonaws.com"
 PMC_S3_PREFIX = "s3://pmc-oa-opendata/"
 
@@ -108,10 +112,10 @@ def _fetch_metadata(accession: str, version: int) -> dict[str, Any] | None:
         logger.warning(
             "PMC Cloud Service metadata fetch failed (HTTP %s): %s", exc.code, url
         )
-        return None
+        raise PmcCloudUnavailableError(f"HTTP {exc.code} for {url}") from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
         logger.warning("PMC Cloud Service metadata fetch failed for %s: %s", url, exc)
-        return None
+        raise PmcCloudUnavailableError(str(exc)) from exc
 
 
 def _list_versions(accession: str) -> list[int]:

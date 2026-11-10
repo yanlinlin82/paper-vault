@@ -81,3 +81,52 @@ def test_write_waits_for_concurrent_transaction(tmp_path: Path) -> None:
 
     _pmids, dois = store.get_excluded_ids()
     assert "10.1/x" in dois
+
+
+def test_empty_store_counts_are_zero(tmp_path: Path) -> None:
+    """An empty table must report 0, not NULL, from the aggregate query."""
+    store = InboxStore(tmp_path / "data")
+
+    assert store.get_counts() == {
+        "total": 0,
+        "unread": 0,
+        "inbox_total": 0,
+        "archived_total": 0,
+    }
+    assert store.get_read_counts() == {
+        "all_total": 0,
+        "unread_total": 0,
+        "read_total": 0,
+    }
+
+
+def test_pmid_less_entries_dedupe_on_doi(tmp_path: Path) -> None:
+    """A PMID-less record must not be inserted again on every rescan."""
+    store = InboxStore(tmp_path / "data")
+    entry = {
+        "pmid": "",
+        "doi": "10.1000/ABC.",
+        "title": "Paper",
+        "source": "pubmed26n0001",
+    }
+
+    store.upsert_entry(entry)
+    store.upsert_entry({**entry, "source": "pubmed26n0002"})
+
+    _entries, total = store.list_entries(limit=10)
+    assert total == 1
+
+
+def test_delete_entries_by_pmids_keeps_library_entries(tmp_path: Path) -> None:
+    """PubMed DeleteCitation removes inbox rows, but not library-linked ones."""
+    store = InboxStore(tmp_path / "data")
+    store.upsert_entry({"pmid": "111", "title": "Remove me"})
+    kept = store.upsert_entry({"pmid": "222", "title": "Keep me"})
+    store.mark_added_to_library(kept, "keeper_2024_paper")
+
+    removed = store.delete_entries_by_pmids({"111", "222"})
+
+    assert removed == 1
+    entries, total = store.list_entries(limit=10)
+    assert total == 1
+    assert entries[0]["pmid"] == "222"

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import re
 import sqlite3
 import sys
@@ -21,6 +22,8 @@ from pathlib import Path
 
 from .bibtex import arxiv_from_fields, parse_entries
 from .task_progress import TaskProgress
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS _meta (
@@ -101,7 +104,7 @@ class PaperDbIndex:
         "title": "title",
         "author": "author",
         "year": "year",
-        "journal": "fields_json",  # extracted later
+        "journal": "json_extract(fields_json, '$.journal')",
         "added_at": "added_at",
         "star": "star",
         "pdf": "has_pdf",
@@ -553,6 +556,10 @@ class PaperDbIndex:
             self.progress.finish()
 
         except Exception as exc:
+            # A partial index must not advertise itself as ready: reads would
+            # silently miss the papers that were not reached.
+            self._ready = False
+            self._needs_reconnect.set()
             self.progress.fail(str(exc))
             raise
 
@@ -636,8 +643,8 @@ class PaperDbIndex:
             # Update paper count
             self._sync_paper_count(conn)
 
-        except sqlite3.OperationalError:
-            pass  # Index may not be ready yet
+        except sqlite3.OperationalError as exc:
+            logger.warning("Index upsert skipped for %s: %s", key, exc)
 
     @_locked
     def delete(self, key: str) -> None:
@@ -649,8 +656,8 @@ class PaperDbIndex:
             conn.execute("DELETE FROM papers WHERE key=?", (key,))
             conn.commit()
             self._sync_paper_count(conn)
-        except sqlite3.OperationalError:
-            pass
+        except sqlite3.OperationalError as exc:
+            logger.warning("Index delete skipped for %s: %s", key, exc)
 
     # ── Batch file/notes sync (lightweight updates) ────────────
 
@@ -681,8 +688,8 @@ class PaperDbIndex:
                 (file_count, has_pdf, has_notes, key),
             )
             conn.commit()
-        except sqlite3.OperationalError:
-            pass
+        except sqlite3.OperationalError as exc:
+            logger.warning("Index file sync skipped for %s: %s", key, exc)
 
     @_locked
     def sync_ai_data(self, key: str, repo) -> None:
@@ -708,16 +715,16 @@ class PaperDbIndex:
                 (has_ai_data, translated_title, key),
             )
             conn.commit()
-        except sqlite3.OperationalError:
-            pass
+        except sqlite3.OperationalError as exc:
+            logger.warning("Index AI sync skipped for %s: %s", key, exc)
 
     def _sync_paper_count(self, conn) -> None:
         try:
             row = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()
             conn.execute("UPDATE _meta SET paper_count=?", (row["cnt"],))
             conn.commit()
-        except sqlite3.OperationalError:
-            pass
+        except sqlite3.OperationalError as exc:
+            logger.warning("Index paper count sync skipped: %s", exc)
 
     # ── Query helpers ──────────────────────────────────────────
 
@@ -1034,11 +1041,11 @@ class PaperDbIndex:
             params.append(f"{year}%")
 
         if label:
-            # labels are stored as a JSON-like string with labels separated by spaces
-            # but the simplest approach: check if the label appears in the labels field
+            # Labels are stored comma-joined, so match on a delimited boundary:
+            # "AI" must not also match "RNAi".
             base_query += "JOIN papers_fts fts ON fts.rowid = p.rowid "
-            where_clauses.append("fts.labels LIKE ?")
-            params.append(f"%{label}%")
+            where_clauses.append("(',' || fts.labels || ',') LIKE ?")
+            params.append(f"%,{label},%")
 
         where_sql = " AND ".join(where_clauses)
         full_sql = f"{base_query} WHERE {where_sql} GROUP BY day ORDER BY day"
