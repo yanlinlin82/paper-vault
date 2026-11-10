@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from paper_vault.bibtex import BibEntry
 from paper_vault.lookup import (
     _arxiv_generate_key,
@@ -271,9 +273,10 @@ class TestLookupPmid:
     @patch("paper_vault.lookup._ncbi_fetch_summary")
     def test_lookup_pmid_empty(self, mock_summary) -> None:
         mock_summary.return_value = {}
-        entry = lookup_pmid("99999999")
-        # Empty summary falls through to building entry from empty fields
-        assert entry.fields.get("title", "") == ""
+        # An empty summary means the PMID does not resolve; building a
+        # titleless record would silently corrupt the library.
+        with pytest.raises(ValueError, match="No PubMed record"):
+            lookup_pmid("99999999")
 
 
 class TestLookupPmcid:
@@ -317,3 +320,29 @@ class TestLookupId:
 
         with pytest.raises(ValueError, match="Unrecognised ID"):
             lookup_id("not-an-id")
+
+
+class TestNcbiErrorPayload:
+    """NCBI returns HTTP 200 with an ``error`` payload for unknown IDs."""
+
+    def test_pmid_error_payload_raises_instead_of_building_empty_entry(self) -> None:
+        payload = {
+            "result": {
+                "999999999": {"error": "cannot get document summary"},
+                "uids": [],
+            }
+        }
+        with patch("paper_vault.lookup.fetch_json", return_value=payload):
+            with pytest.raises(ValueError, match="No PubMed record"):
+                lookup_pmid("999999999")
+
+    def test_pmcid_error_payload_raises_instead_of_building_empty_entry(self) -> None:
+        payload = {
+            "result": {
+                "999999999": {"error": "cannot get document summary"},
+                "uids": [],
+            }
+        }
+        with patch("paper_vault.lookup.fetch_json", return_value=payload):
+            with pytest.raises(ValueError, match="No PMC record"):
+                lookup_pmcid("PMC999999999")

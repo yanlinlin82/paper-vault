@@ -1,0 +1,109 @@
+"""Tests for the shared HTTP client retry logic."""
+
+from __future__ import annotations
+
+import urllib.error
+from email.message import Message
+from unittest.mock import patch
+
+import pytest
+
+from paper_vault import http_client
+
+
+class _Response:
+    """Minimal context-manager stand-in for ``urlopen``'s response."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> _Response:
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        return False
+
+
+def _http_error(code: int, retry_after: str | None = None) -> urllib.error.HTTPError:
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://example.com", code, "error", headers, None)
+
+
+class TestRetryAfter:
+    """``Retry-After`` handling must never produce a negative sleep."""
+
+    def test_short_retry_after_never_sleeps_negative(self) -> None:
+        # Retry-After: 0 asks for less than the normal backoff.  The old
+        # implementation computed sleep(wait - delay) == -1 and raised
+        # ValueError, turning a recoverable 429 into a hard failure.
+        with (
+            patch(
+                "paper_vault.http_client.urllib.request.urlopen",
+                side_effect=[_http_error(429, "0"), _Response(b'{"ok": true}')],
+            ),
+            patch("paper_vault.http_client.time.sleep") as sleep,
+        ):
+            assert http_client.fetch_json("https://example.com") == {"ok": True}
+
+        assert sleep.call_args_list
+        assert all(call.args[0] >= 0 for call in sleep.call_args_list)
+
+    def test_retry_after_is_honoured_when_larger(self) -> None:
+        with (
+            patch(
+                "paper_vault.http_client.urllib.request.urlopen",
+                side_effect=[_http_error(503, "5"), _Response(b"<x/>")],
+            ),
+            patch("paper_vault.http_client.time.sleep") as sleep,
+        ):
+            assert http_client.fetch_xml("https://example.com") == "<x/>"
+
+        assert [call.args[0] for call in sleep.call_args_list] == [5]
+
+
+class TestRetryExhaustion:
+    def test_gives_up_after_all_attempts(self) -> None:
+        errors = [_http_error(429) for _ in http_client._RETRY_DELAYS]
+        with (
+            patch("paper_vault.http_client.urllib.request.urlopen", side_effect=errors),
+            patch("paper_vault.http_client.time.sleep"),
+        ):
+            with pytest.raises(urllib.error.HTTPError) as excinfo:
+                http_client.fetch_json("https://example.com")
+
+        assert excinfo.value.code == 429
+
+    def test_non_retryable_status_raises_immediately(self) -> None:
+        with (
+            patch(
+                "paper_vault.http_client.urllib.request.urlopen",
+                side_effect=_http_error(404),
+            ) as urlopen,
+            patch("paper_vault.http_client.time.sleep") as sleep,
+        ):
+            with pytest.raises(urllib.error.HTTPError) as excinfo:
+                http_client.fetch_json("https://example.com")
+
+        assert excinfo.value.code == 404
+        assert urlopen.call_count == 1
+        sleep.assert_not_called()
+
+    def test_network_error_is_retried(self) -> None:
+        with (
+            patch(
+                "paper_vault.http_client.urllib.request.urlopen",
+                side_effect=[
+                    urllib.error.URLError("boom"),
+                    _Response(b'{"ok": true}'),
+                ],
+            ),
+            patch("paper_vault.http_client.time.sleep") as sleep,
+        ):
+            assert http_client.fetch_json("https://example.com") == {"ok": True}
+
+        assert [call.args[0] for call in sleep.call_args_list] == [1]

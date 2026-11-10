@@ -392,8 +392,13 @@ def _ncbi_fetch_summary(db: str, id_: str) -> dict[str, Any]:
     url = f"{NCBI_SUMMARY}?db={db}&id={id_}&retmode=json"
     data = fetch_json(url)
     result = data.get("result", {})
+    if result.get("error"):
+        return {}
     items = result.get(id_, result.get("uids", []))
     if isinstance(items, dict):
+        # NCBI reports unknown/invalid IDs as HTTP 200 with an error object.
+        if items.get("error"):
+            return {}
         return items
     return {}
 
@@ -417,6 +422,11 @@ def lookup_pmid(pmid: str) -> BibEntry:
                 doi,
                 pmid,
             )
+
+    # An empty summary (unknown/invalid PMID) must not become a titleless
+    # library record.
+    if not summary or not summary.get("title"):
+        raise ValueError(f"No PubMed record found for PMID {pmid}")
 
     # Fallback: build entry from NCBI summary directly
     fields: dict[str, str] = {}
@@ -488,6 +498,9 @@ def lookup_pmcid(pmcid: str) -> BibEntry:
             break
     if pmid:
         return lookup_pmid(pmid)
+
+    if not summary or not summary.get("title"):
+        raise ValueError(f"No PMC record found for PMCID {pmcid}")
 
     fields: dict[str, str] = {}
     title = summary.get("title", "")

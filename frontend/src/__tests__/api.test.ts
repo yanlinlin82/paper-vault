@@ -13,6 +13,12 @@ import {
   fetchCitationRefreshProgress,
   cancelCitationRefresh,
   fileUrl,
+  fetchNotes,
+  saveNotes,
+  fetchInboxNote,
+  saveInboxNote,
+  saveInboxEntryLabels,
+  fetchAnnotations,
 } from "../api";
 
 // Mock global fetch
@@ -370,5 +376,45 @@ describe("API token", () => {
     } finally {
       delete (window as any).electronAPI.apiToken;
     }
+  });
+});
+
+describe("error handling", () => {
+  // A non-2xx response must reject: resolving as success makes the UI clear
+  // its dirty flag and can overwrite real data with an empty value.
+  const fail = (status = 500) => ({
+    ok: false,
+    status,
+    json: () => Promise.resolve({ error: "boom" }),
+  });
+
+  it("fetchNotes rejects on a non-2xx response", async () => {
+    mockFetch.mockResolvedValueOnce(fail());
+    await expect(fetchNotes("k")).rejects.toThrow(/500/);
+  });
+
+  it("saveNotes rejects on a non-2xx response", async () => {
+    mockFetch.mockResolvedValueOnce(fail());
+    await expect(saveNotes("k", "text")).rejects.toThrow(/500/);
+  });
+
+  it("fetchInboxNote rejects on a non-2xx response", async () => {
+    mockFetch.mockResolvedValueOnce(fail());
+    await expect(fetchInboxNote("k")).rejects.toThrow(/500/);
+  });
+
+  it("saveInboxNote rejects on a non-2xx response", async () => {
+    mockFetch.mockResolvedValueOnce(fail());
+    await expect(saveInboxNote("k", "text")).rejects.toThrow(/500/);
+  });
+
+  it("saveInboxEntryLabels rejects on a non-2xx response", async () => {
+    mockFetch.mockResolvedValueOnce(fail());
+    await expect(saveInboxEntryLabels(1, ["a"])).rejects.toThrow(/500/);
+  });
+
+  it("fetchAnnotations rejects on a non-2xx response", async () => {
+    mockFetch.mockResolvedValueOnce(fail());
+    await expect(fetchAnnotations("k", "f.pdf")).rejects.toThrow(/500/);
   });
 });

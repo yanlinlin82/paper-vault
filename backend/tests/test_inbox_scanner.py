@@ -343,3 +343,25 @@ class TestCorruptSource:
         assert result["corrupt_files"] == 1
         assert result["matched"] == 1
         assert store.list_entries(limit=10)[1] == 1
+
+
+class TestMissingPubYear:
+    """An article without a parseable date must not abort the whole scan."""
+
+    def test_article_without_date_is_inserted_with_zero_year(self, tmp_path: Path) -> None:
+        store = InboxStore(tmp_path / "data")
+        body = _article_body().replace(
+            "<PubDate><Year>2024</Year><Month>Jan</Month><Day>1</Day></PubDate>",
+            "",
+        )
+        _write_source(tmp_path, "pubmed26n0001", body, datetime.now())
+        scanner = InboxScanner(store, max_age_years=3)
+
+        result = scanner.scan_file(
+            str(tmp_path), "pubmed26n0001", [_rule(1)], rule_hashes={1: "hash"}
+        )
+
+        assert result["matched"] == 1
+        entries, total = store.list_entries(limit=10)
+        assert total == 1
+        assert entries[0]["pub_year"] == 0

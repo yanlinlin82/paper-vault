@@ -218,6 +218,9 @@ export default function App() {
   const [previewEditAuthors, setPreviewEditAuthors] = useState<AuthorName[]>([]);
   const [previewEditSaving, setPreviewEditSaving] = useState(false);
   const [previewEditError, setPreviewEditError] = useState("");
+  // Key of the paper whose fields are currently held in the editor.  Guards
+  // against saving a draft onto a different paper after the selection moves.
+  const [previewEditKey, setPreviewEditKey] = useState<string | null>(null);
   const pendingAppGKeyRef = useRef(false);
   const previewDismissedRef = useRef(false);
   const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
@@ -294,6 +297,17 @@ export default function App() {
       }
     });
   }, []);
+
+  // Reset the inline preview editor whenever the displayed paper changes.
+  // Without this, switching selection mid-edit would save the previous
+  // paper's fields onto the new one.
+  useEffect(() => {
+    setPreviewEditing(false);
+    setPreviewEditFields({});
+    setPreviewEditAuthors([]);
+    setPreviewEditError("");
+    setPreviewEditKey(null);
+  }, [previewPaper?.key]);
 
   /* ── Tab management ───────────────────────────────────────────── */
   const [openTabs, setOpenTabs] = useState<OpenTabInfo[]>(() => {
@@ -3313,6 +3327,7 @@ export default function App() {
                                       setPreviewEditFields(fields);
                                       setPreviewEditAuthors(paperAuthors(p));
                                       setPreviewEditError("");
+                                      setPreviewEditKey(p.key);
                                       setPreviewEditing(true);
                                     }}
                                   >
@@ -3404,6 +3419,12 @@ export default function App() {
                                     <button
                                       className="btn btn-primary"
                                       onClick={async () => {
+                                        if (previewEditKey !== p.key) {
+                                          setPreviewEditError(
+                                            "Selection changed; reopen the editor.",
+                                          );
+                                          return;
+                                        }
                                         setPreviewEditSaving(true);
                                         setPreviewEditError("");
                                         try {
@@ -3444,7 +3465,10 @@ export default function App() {
                                           setPreviewEditSaving(false);
                                         }
                                       }}
-                                      disabled={previewEditSaving}
+                                      disabled={
+                                        previewEditSaving ||
+                                        previewEditKey !== p.key
+                                      }
                                       style={{ flex: 1 }}
                                     >
                                       {previewEditSaving && (

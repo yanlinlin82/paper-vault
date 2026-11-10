@@ -1333,3 +1333,62 @@ class TestPermanentDelete:
 
         assert response.status_code == 500
         assert "nothing was deleted" in response.json()["error"]
+
+
+class TestUpdatePaperMerge:
+    """PUT /api/papers/{key} must merge, never replace, existing fields."""
+
+    def test_entry_type_does_not_drop_existing_fields(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        old_key = "smith_2024_original_title"
+        fields = {
+            "title": "Original Title",
+            "author": "Smith, John",
+            "year": "2024",
+            "doi": "10.1000/example",
+        }
+        repo.save_entry(
+            BibEntry(
+                entry_type="article",
+                key=old_key,
+                fields=fields,
+                raw=build_entry_text("article", old_key, fields),
+            )
+        )
+
+        client = TestClient(app)
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            response = client.put(
+                f"/api/papers/{old_key}",
+                json={
+                    "entry_type": "article",
+                    "fields": {"title": "Programming Languages"},
+                },
+            )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["title"] == "Programming Languages"
+        assert body["author"] == "Smith, John"
+        assert body["year"] == "2024"
+        assert body["doi"] == "10.1000/example"
+        assert body["key"] == "smith_2024_programming_languages"
+
+
+class TestConfigWriteSafety:
+    """A corrupt config must not be overwritten (it may hold the API key)."""
+
+    def test_corrupt_config_is_not_replaced(self, tmp_path: Path, monkeypatch) -> None:
+        config_path = tmp_path / "config.json"
+        corrupt = '{ "deepseek": { "api_key": "sk-test" '
+        config_path.write_text(corrupt, encoding="utf-8")
+        monkeypatch.setenv("PAPER_VAULT_CONFIG_PATH", str(config_path))
+
+        client = TestClient(app)
+        response = client.post(
+            "/api/config/pubmed-data-dir", json={"pubmed_data_dir": "/tmp/pubmed"}
+        )
+
+        assert response.status_code == 500
+        assert config_path.read_text(encoding="utf-8") == corrupt

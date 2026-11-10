@@ -179,6 +179,7 @@ class PaperRepository:
         self.root = root
         self._meta_lock = threading.RLock()
         self._ai_lock = threading.RLock()
+        self._ai_data_rw_lock = threading.RLock()
         self.papers_dir = self.root / "papers"
         self.trash_dir = self.root / "trash"
         self.db_index = PaperDbIndex(self.root)
@@ -387,12 +388,14 @@ class PaperRepository:
         new_dir = self.key_dir(final_key)
         old_dir.rename(new_dir)
 
-        # Rewrite meta.bib with the new key + merged fields.
+        # Re-map labels first so the index upsert below reads the labels under
+        # the new key (upsert derives them from labels.json).
+        self.labels.remap_paper_key(key, final_key)
+
+        # Rewrite meta.bib with the new key + merged fields; this also upserts
+        # the new key into the index (with its labels).
         self.save_fields(final_key, entry_type, fields, overwrite=True)
 
-        # Re-sync associations.  save_fields above already upserted the new
-        # key into the index; drop the stale old-key row.
-        self.labels.remap_paper_key(key, final_key)
         self._remap_inbox_library_key(key, final_key)
         self.db_index.delete(key)
         return final_key
@@ -732,6 +735,19 @@ class PaperRepository:
         if saved:
             self.db_index.sync_ai_data(key, self)
         return saved
+
+    def update_ai_data(self, key: str, mutate) -> dict:
+        """Read-modify-write ``ai-data.json`` under a single lock.
+
+        Callers must not load and then save the document themselves: two
+        interleaved read-modify-write cycles would drop one another's changes
+        (for example, concurrent annotation autosaves for different files).
+        """
+        with self._ai_data_rw_lock:
+            data = self.load_ai_data(key)
+            mutate(data)
+            self.save_ai_data(key, data)
+            return data
 
     def import_bib_file(self, bib_file: Path, overwrite: bool = False) -> ImportResult:
         if not bib_file.exists() or not bib_file.is_file():

@@ -405,8 +405,10 @@ export async function fetchAnnotations(
     `${BASE}/annotations/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`,
   );
   // Backend now returns an empty store (instead of 404) when
-  // no annotations exist, so !res.ok is a genuine error.
-  if (!res.ok) return { formatVersion: 1, annotations: [] };
+  // no annotations exist, so !res.ok is a genuine error.  It must surface as
+  // a rejection: treating it as an empty store would let the next autosave
+  // overwrite the real annotations.
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
@@ -809,17 +811,18 @@ export async function updatePdfNote(data: {
 
 export async function fetchNotes(key: string): Promise<string> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/notes`);
-  if (!res.ok) return "";
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   return data.content ?? "";
 }
 
 export async function saveNotes(key: string, content: string): Promise<void> {
-  await fetch(`${BASE}/papers/${encodeURIComponent(key)}/notes`, {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/notes`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content }),
   });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
 /* ===== Inbox Entry Labels API ===== */
@@ -837,11 +840,12 @@ export async function saveInboxEntryLabels(
   entryId: number,
   labels: string[],
 ): Promise<void> {
-  await fetch(`${BASE}/inbox/entries/${entryId}/labels`, {
+  const res = await fetch(`${BASE}/inbox/entries/${entryId}/labels`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ labels }),
   });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
 /* ===== Inbox Note API ===== */
@@ -850,7 +854,7 @@ export async function fetchInboxNote(key: string): Promise<string> {
   const res = await fetch(
     `${BASE}/papers/${encodeURIComponent(key)}/inbox-note`,
   );
-  if (!res.ok) return "";
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   return data.content ?? "";
 }
@@ -859,11 +863,12 @@ export async function saveInboxNote(
   key: string,
   content: string,
 ): Promise<void> {
-  await fetch(`${BASE}/papers/${encodeURIComponent(key)}/inbox-note`, {
+  const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/inbox-note`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content }),
   });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
 /* ===== Reindex API ===== */

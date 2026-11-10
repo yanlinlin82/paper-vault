@@ -706,7 +706,7 @@ class InboxScanner:
                 "doi": paper_info.doi or "",
                 "title": paper_info.title or "",
                 "journal": paper_info.journal or "",
-                "pub_year": paper_info.pub_year,
+                "pub_year": paper_info.pub_year or 0,
                 "authors": "\n".join(paper_info.authors or []),
                 "published_date": paper_info.pub_date,
                 "abstract": paper_info.abstract,
