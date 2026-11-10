@@ -20,6 +20,7 @@ import pytest
 
 from paper_vault.url_utils import (
     _clean_doi,
+    _fetch_with_captcha_check,
     _jsonld_find,
     _jsonld_get_authors,
     _jsonld_get_keywords,
@@ -35,6 +36,7 @@ from paper_vault.url_utils import (
     load_patterns,
     lookup_from_url,
     match_url,
+    validate_fetch_url,
 )
 
 # ── Helpers ───────────────────────────────────────────────────────
@@ -927,3 +929,38 @@ class TestSpecificationExamples:
             "pmcid",
             "PMC12535840",
         )
+
+
+class TestValidateFetchUrl:
+    """Server-side fetches must refuse local files and private addresses."""
+
+    def test_accepts_public_https(self) -> None:
+        assert (
+            validate_fetch_url("https://example.com/paper")
+            == "https://example.com/paper"
+        )
+
+    def test_rejects_file_scheme(self) -> None:
+        with pytest.raises(ValueError, match="scheme"):
+            validate_fetch_url("file:///etc/passwd")
+
+    def test_rejects_loopback_literal(self) -> None:
+        with pytest.raises(ValueError, match="private"):
+            validate_fetch_url("http://127.0.0.1:8000/api/config")
+
+    def test_rejects_cloud_metadata_address(self) -> None:
+        with pytest.raises(ValueError, match="private"):
+            validate_fetch_url("http://169.254.169.254/latest/meta-data")
+
+    def test_rejects_localhost_name(self) -> None:
+        with pytest.raises(ValueError, match="loopback"):
+            validate_fetch_url("http://localhost:5173")
+
+
+class TestFetchRefusesUnsafeUrl:
+    @patch("paper_vault.url_utils.urllib.request.urlopen")
+    def test_file_url_is_not_fetched(self, mock_urlopen: Mock) -> None:
+        result = _fetch_with_captcha_check("file:///etc/passwd")
+
+        mock_urlopen.assert_not_called()
+        assert "Unsupported URL scheme" in result.http_error

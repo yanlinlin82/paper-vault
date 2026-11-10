@@ -28,7 +28,11 @@ const config: ForgeConfig = {
     executableName: "paper-vault",
     icon: "assets/icon",
     extraResource: [
-      "backend/paper_vault",
+      // Keep the source layout: the shipped pyproject.toml declares
+      // packages = ["backend/paper_vault"], so flattening this directory
+      // breaks `uv run` in the packaged app.
+      { from: "backend/paper_vault", to: "backend/paper_vault" },
+      "assets",
       "pyproject.toml",
       "uv.lock",
       "README.md",

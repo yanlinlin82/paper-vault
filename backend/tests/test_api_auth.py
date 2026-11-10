@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from paper_vault.api import app
+from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.repository import PaperRepository
 
 TOKEN_HEADER = "X-Paper-Vault-Token"
@@ -196,3 +198,48 @@ def test_no_token_allows_loopback_client(monkeypatch: pytest.MonkeyPatch) -> Non
         response = _request_as(("127.0.0.1", 4444))
 
     assert response.status_code == 200
+
+
+def test_file_route_accepts_only_the_file_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Direct file URLs use a file-scoped token, not the full API token."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    key = "demo_2024_test"
+    fields = {"title": "Test", "author": "Doe, Jane", "year": "2024"}
+    repo.save_entry(
+        BibEntry(
+            entry_type="article",
+            key=key,
+            fields=fields,
+            raw=build_entry_text("article", key, fields),
+        )
+    )
+    files_dir = repo.files_dir(key)
+    files_dir.mkdir(parents=True, exist_ok=True)
+    (files_dir / "paper.pdf").write_bytes(b"%PDF-1.4 test")
+
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "api-secret")
+    monkeypatch.setenv("PAPER_VAULT_FILE_TOKEN", "file-secret")
+
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        client = TestClient(app)
+
+        assert (
+            client.get(f"/api/files/{key}/paper.pdf?token=file-secret").status_code
+            == 200
+        )
+        # The API token must not be usable as a query token on file routes.
+        assert (
+            client.get(f"/api/files/{key}/paper.pdf?token=api-secret").status_code
+            == 401
+        )
+        assert client.get(f"/api/files/{key}/paper.pdf").status_code == 401
+        # Header auth still works for the same route.
+        assert (
+            client.get(
+                f"/api/files/{key}/paper.pdf", headers={TOKEN_HEADER: "api-secret"}
+            ).status_code
+            == 200
+        )

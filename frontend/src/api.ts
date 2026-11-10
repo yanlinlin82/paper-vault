@@ -241,9 +241,12 @@ export async function deleteFile(key: string, filename: string): Promise<void> {
 }
 
 export function fileUrl(key: string, filename: string): string {
-  const url = `${BASE}/files/${key}/${filename}`;
-  const token = apiToken();
-  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+  // Encode each path segment: keys and filenames may contain "#", "?" or "%".
+  const path = `${BASE}/files/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
+  // Prefer the file-scoped token; fall back to the API token for older shells
+  // and for a standalone backend that only sets PAPER_VAULT_API_TOKEN.
+  const token = window.electronAPI?.fileToken || apiToken();
+  return token ? `${path}?token=${encodeURIComponent(token)}` : path;
 }
 
 export async function touchPaper(key: string): Promise<void> {

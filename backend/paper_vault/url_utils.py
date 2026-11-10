@@ -31,10 +31,12 @@ Usage
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +46,49 @@ from .bibtex import BibEntry
 from .lookup import lookup_id
 
 logger = logging.getLogger(__name__)
+
+# Cap the amount of HTML downloaded for metadata extraction. Publisher pages
+# are large but bounded; this keeps a hostile or broken URL from exhausting
+# memory (and matches the downloader's size discipline).
+MAX_HTML_BYTES = 5 * 1024 * 1024
+
+
+def validate_fetch_url(url: str) -> str:
+    """Reject URLs that must never be fetched server-side.
+
+    Only ``http``/``https`` are accepted, and loopback or private IP literals
+    (including the cloud metadata address 169.254.169.254) are refused.  This
+    blocks the obvious SSRF and local-file vectors on the URL-lookup path.
+
+    Hostnames are not resolved here: doing so would add a DNS dependency to
+    every metadata lookup.  A redirect to a private address is therefore the
+    remaining gap; callers should treat fetched content as untrusted.
+    """
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme: {parsed.scheme or '(none)'}")
+
+    host = (parsed.hostname or "").strip()
+    if not host:
+        raise ValueError("URL has no host")
+    if host.lower() == "localhost" or host.lower().endswith(".localhost"):
+        raise ValueError("Refusing to fetch a loopback host")
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return url
+
+    if (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    ):
+        raise ValueError(f"Refusing to fetch private address {host}")
+    return url
 
 # ── Default pattern file path ─────────────────────────────────────
 
@@ -958,6 +1003,7 @@ def _fetch_with_captcha_check(url: str, timeout: int = 30) -> FetchResult:
     """
     result = FetchResult(article_url=url)
     try:
+        validate_fetch_url(url)
         req = urllib.request.Request(
             url,
             headers={
@@ -966,7 +1012,7 @@ def _fetch_with_captcha_check(url: str, timeout: int = 30) -> FetchResult:
             },
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
+            raw = resp.read(MAX_HTML_BYTES)
             try:
                 result.html = raw.decode("utf-8")
             except UnicodeDecodeError:

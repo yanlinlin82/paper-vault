@@ -26,6 +26,10 @@ USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 
 _RETRY_DELAYS = [1, 2, 4, 8]  # seconds, for 429/503 responses
 
+# Upper bound for a JSON/XML response body. Metadata APIs answer in kilobytes;
+# this only rejects a hostile or broken endpoint before it exhausts memory.
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
 # 429 = rate limited; 503 = server busy / S3 SlowDown
 _RETRYABLE_STATUS = (429, 503)
 
@@ -71,7 +75,13 @@ def _fetch_with_retry(
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read().decode("utf-8")
+                raw = resp.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_RESPONSE_BYTES:
+                    raise ValueError(
+                        f"Response from {url.split('?')[0]} exceeds "
+                        f"{MAX_RESPONSE_BYTES} bytes"
+                    )
+                data = raw.decode("utf-8")
                 if parser == "xml":
                     return data
                 return json.loads(data)
