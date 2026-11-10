@@ -21,6 +21,7 @@ import logging
 import threading
 from pathlib import Path
 
+from .file_io import write_json
 from .models import LabelInfo
 
 logger = logging.getLogger(__name__)
@@ -82,12 +83,8 @@ class LabelManager:
     def _save_labels_data(self, data: dict) -> None:
         """Persist labels data to disk atomically."""
         path = self._labels_file()
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        tmp.replace(path)
+        if not write_json(path, data):
+            raise OSError(f"Failed to write {path}")
 
     # ── Data normalisation ───────────────────────────────────────
 

@@ -639,3 +639,42 @@ class TestCitationCandidates:
         by_key = {c["key"]: c for c in repo.citation_candidates()}
         assert set(by_key) == {"aaa_2024_x", "ccc_2024_z"}
         assert by_key["ccc_2024_z"]["arxiv"] == "2105.1"
+
+
+class TestOpenAlexUrlEncoding:
+    def test_doi_is_percent_encoded(self) -> None:
+        """A DOI containing a fragment must not truncate the OpenAlex path."""
+        captured: dict[str, str] = {}
+
+        def _fake_fetch(url: str) -> dict:
+            captured["url"] = url
+            return {
+                "ids": {"doi": "https://doi.org/10.1000/a#b"},
+                "id": "https://openalex.org/W1",
+                "referenced_works": [],
+                "cited_by_count": 0,
+            }
+
+        with patch("paper_vault.citations._fetch", side_effect=_fake_fetch):
+            fetch_relations(doi="10.1000/a#b")
+
+        assert "%23" in captured["url"]
+        assert "#" not in captured["url"]
+
+
+class TestCitingPaginationGuard:
+    def test_repeated_cursor_terminates(self) -> None:
+        calls = {"n": 0}
+
+        def _fake_fetch(url: str) -> dict:
+            calls["n"] += 1
+            return {
+                "results": [{"ids": {"doi": "10.1/x"}, "id": "W1"}],
+                "meta": {"next_cursor": "*"},
+            }
+
+        with patch("paper_vault.citations._fetch", side_effect=_fake_fetch):
+            nodes = _fetch_citing_works("W1")
+
+        assert calls["n"] == 1
+        assert nodes

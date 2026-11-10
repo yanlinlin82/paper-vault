@@ -78,7 +78,14 @@ class TestResolvePdfUrl:
         from urllib.error import URLError
 
         mock_fetch.side_effect = URLError("Connection refused")
-        assert resolve_pdf_url("PMC1234567") is None
+        with pytest.raises(paper_vault.pmc_cloud.PmcCloudUnavailableError):
+            resolve_pdf_url("PMC1234567")
+
+    @patch("paper_vault.pmc_cloud.http_client.fetch_json")
+    def test_metadata_server_error(self, mock_fetch) -> None:
+        mock_fetch.side_effect = HTTPError("https://example.com", 500, "boom", {}, None)
+        with pytest.raises(paper_vault.pmc_cloud.PmcCloudUnavailableError):
+            resolve_pdf_url("PMC1234567")
 
     def test_invalid_pmcid(self) -> None:
         assert resolve_pdf_url("not-a-pmcid") is None

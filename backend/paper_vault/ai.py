@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Literal
@@ -148,12 +149,34 @@ def _call_deepseek(
         with urllib.request.urlopen(req, timeout=120) as resp:
             result = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        detail = ""
-        try:
-            detail = e.read().decode("utf-8")
-        except Exception:
-            pass  # noqa: BLE001
-        raise RuntimeError(f"DeepSeek API error (HTTP {e.code}): {detail}") from e
+        if e.code in (429, 503):
+            # Retry transient throttling/unavailability with a short backoff.
+            for attempt in range(2):
+                time.sleep(2**attempt)
+                try:
+                    with urllib.request.urlopen(req, timeout=120) as resp:
+                        result = json.loads(resp.read().decode("utf-8"))
+                    break
+                except urllib.error.HTTPError as retry_error:
+                    e = retry_error
+                    if e.code not in (429, 503):
+                        raise
+            else:
+                detail = ""
+                try:
+                    detail = e.read().decode("utf-8")
+                except Exception:
+                    pass  # noqa: BLE001
+                raise RuntimeError(
+                    f"DeepSeek API error (HTTP {e.code}): {detail}"
+                ) from e
+        else:
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8")
+            except Exception:
+                pass  # noqa: BLE001
+            raise RuntimeError(f"DeepSeek API error (HTTP {e.code}): {detail}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"DeepSeek API request failed: {e.reason}") from e
 
@@ -538,7 +561,7 @@ def _check_quotes(answer: str, content: str) -> list[str]:
         return []
     norm_content = _normalize_text(content)
     missing: list[str] = []
-    for quote in re.findall(r'"([^"\n]{15,})"', answer):
+    for quote in re.findall(r'["“]([^"“”\n]{15,})["”]', answer):
         norm_quote = _normalize_text(quote)
         if norm_quote and norm_quote not in norm_content:
             missing.append(f'"{quote}"')

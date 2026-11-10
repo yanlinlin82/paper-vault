@@ -9,9 +9,11 @@ from paper_vault.bibtex import BibEntry
 from paper_vault.downloader import (
     MAX_PDF_BYTES,
     _convert_pmid_to_pmc,
+    _pmc_id,
     clear_download_cookies,
     detect_sources,
     download_paper_pdf,
+    download_pmc_pdf,
     set_download_cookies,
     try_download,
 )
@@ -621,3 +623,25 @@ class TestDownloadSizeCap:
         assert not ok
         assert result is not None
         assert "too large" in result
+
+
+class TestPmcIdField:
+    def test_reads_pmcid_field(self) -> None:
+        """lookup writes ``pmcid``; the downloader must read that name."""
+        assert _pmc_id(_entry(pmcid="PMC123456")) == "123456"
+
+
+class TestPmcCloudUnavailable:
+    @patch("paper_vault.downloader.pmc_cloud.resolve_pdf_url")
+    def test_reports_unavailable_instead_of_not_found(
+        self, mock_resolve, tmp_path: Path
+    ) -> None:
+        from paper_vault.pmc_cloud import PmcCloudUnavailableError
+
+        mock_resolve.side_effect = PmcCloudUnavailableError("HTTP 500")
+
+        ok, message = download_pmc_pdf("PMC1", tmp_path)
+
+        assert not ok
+        assert message is not None
+        assert "unavailable" in message

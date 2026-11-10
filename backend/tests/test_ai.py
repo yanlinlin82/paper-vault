@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 import pytest
 from fastapi.testclient import TestClient
 
 from paper_vault.ai import (
+    _call_deepseek,
+    _check_quotes,
     batch_translate,
     chat_about_paper,
     check_config,
@@ -526,3 +530,33 @@ class TestBatchTranslateMixedKeys:
         assert len(errors) == 1
         assert errors[0]["key"] == "missing"
         assert errors[0]["error"] == "Paper not found"
+
+
+class TestQuoteVerification:
+    def test_curly_quotes_are_checked(self) -> None:
+        answer = "He said “this passage is entirely absent” here."
+
+        missing = _check_quotes(answer, "something else entirely")
+
+        assert len(missing) == 1
+
+
+class TestDeepSeekRetry:
+    @patch("paper_vault.ai.time.sleep")
+    @patch("paper_vault.ai.urllib.request.urlopen")
+    def test_retries_on_rate_limit(self, mock_urlopen, mock_sleep) -> None:
+        error = HTTPError("https://api.deepseek.com", 429, "rate limited", {}, None)
+        response = MagicMock()
+        response.read.return_value = json.dumps(
+            {"choices": [{"message": {"content": "ok"}}]}
+        ).encode("utf-8")
+        response.__enter__.return_value = response
+        mock_urlopen.side_effect = [error, response]
+
+        config = SimpleNamespace(api_key="k", model="m", max_context_chars=100)
+        with patch("paper_vault.ai._get_config", return_value=config):
+            answer = _call_deepseek([{"role": "user", "content": "hi"}])
+
+        assert answer == "ok"
+        assert mock_urlopen.call_count == 2
+        mock_sleep.assert_called_once()

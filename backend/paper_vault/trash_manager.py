@@ -25,6 +25,8 @@ from .file_io import atomic_write_text, write_json
 from .models import PaperRecord
 from .paths import InvalidPathError, validate_key
 
+logger = logging.getLogger(__name__)
+
 # Root for metadata snapshots taken right before permanent deletion.  It lives
 # inside ``trash/`` but starts with a dot, so ``list_trashed_keys`` (which
 # validates names) never treats it as a trashed paper.
@@ -114,7 +116,11 @@ class TrashManager:
             except (json.JSONDecodeError, OSError):
                 pass
         trash_meta["deleted_at"] = now
-        write_json(trash_meta_path, trash_meta)
+        if not write_json(trash_meta_path, trash_meta):
+            logger.error(
+                "trash_paper: failed to write meta.json for %s; deleted_at may be missing",
+                trash_key,
+            )
 
         self._repo.db_index.delete(key)
         return trash_key

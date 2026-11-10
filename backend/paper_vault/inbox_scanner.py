@@ -718,6 +718,11 @@ class InboxScanner:
             }
             self.store.upsert_entry(entry)
 
+        if not cancelled and self.pmids_to_remove:
+            removed = self.store.delete_entries_by_pmids(self.pmids_to_remove)
+            if removed:
+                log(f"  -> {removed} inbox entries removed (PubMed DeleteCitation)")
+
         if not cancelled:
             # Record per-rule scan only for rules that needed processing
             recorded_hashes = [(rid, rule_hashes.get(rid, "")) for rid in pending_rule_ids]

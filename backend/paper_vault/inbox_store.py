@@ -543,31 +543,70 @@ class InboxStore:
         conn = self._conn()
         try:
             pmid = entry.get("pmid", "")
+            existing = None
             if pmid:
                 existing = conn.execute(
                     "SELECT id, source FROM entries WHERE pmid = ?", (pmid,)
                 ).fetchone()
-                if existing:
-                    # Only update if the new source is from a newer file than
-                    # the existing entry (or the existing entry has no source).
-                    # Source names follow pubmed{YY}n{SEQ} format where
-                    # higher sequence number = newer file. Simple string
-                    # comparison works because the sequence is zero-padded:
-                    #   pubmed26n1496 < pubmed26n1497 (same year, higher seq)
-                    #   pubmed25n9999 < pubmed26n0001 (higher year)
-                    new_source = (entry.get("source") or "").split(".")[0]
-                    old_source = (existing["source"] or "").split(".")[0]
-                    if new_source and old_source and new_source < old_source:
-                        # New source is older than existing — skip update
-                        return existing["id"]
-                    entry_id = existing["id"]
-                    self._update_entry_row(conn, entry_id, entry)
-                    conn.commit()
-                    return entry_id
+            if existing is None:
+                # PMID-less records must still dedupe on DOI, otherwise every
+                # rescan inserts another copy.
+                doi = (entry.get("doi") or "").strip().lower().rstrip(".")
+                if doi:
+                    existing = conn.execute(
+                        "SELECT id, source FROM entries "
+                        "WHERE LOWER(RTRIM(TRIM(doi), '.')) = ? "
+                        "ORDER BY id DESC LIMIT 1",
+                        (doi,),
+                    ).fetchone()
+            if existing:
+                # Only update if the new source is from a newer file than
+                # the existing entry (or the existing entry has no source).
+                # Source names follow pubmed{YY}n{SEQ} format where
+                # higher sequence number = newer file. Simple string
+                # comparison works because the sequence is zero-padded:
+                #   pubmed26n1496 < pubmed26n1497 (same year, higher seq)
+                #   pubmed25n9999 < pubmed26n0001 (higher year)
+                new_source = (entry.get("source") or "").split(".")[0]
+                old_source = (existing["source"] or "").split(".")[0]
+                if new_source and old_source and new_source < old_source:
+                    # New source is older than existing — skip update
+                    return existing["id"]
+                entry_id = existing["id"]
+                self._update_entry_row(conn, entry_id, entry)
+                conn.commit()
+                return entry_id
 
             entry_id = self._insert_entry_row(conn, entry)
             conn.commit()
             return entry_id
+        finally:
+            conn.close()
+
+    def delete_entries_by_pmids(self, pmids) -> int:
+        """Delete inbox entries for PMIDs that PubMed removed.
+
+        Entries already added to the library are kept: the library record is
+        independent of the inbox and its link must not disappear.
+        """
+        values = []
+        for pmid in pmids:
+            text = str(pmid).strip()
+            if text:
+                values.append(text)
+        if not values:
+            return 0
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            placeholders = ",".join("?" for _ in values)
+            cur = conn.execute(
+                f"DELETE FROM entries WHERE pmid IN ({placeholders}) "
+                "AND added_to_library = 0",
+                values,
+            )
+            conn.commit()
+            return cur.rowcount or 0
         finally:
             conn.close()
 
@@ -787,9 +826,12 @@ class InboxStore:
             row = conn.execute(
                 "SELECT "
                 "COUNT(*) as total, "
-                "SUM(CASE WHEN archived_at IS NULL AND is_read = 0 THEN 1 ELSE 0 END) as unread, "
-                "SUM(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) as inbox_total, "
-                "SUM(CASE WHEN archived_at IS NOT NULL THEN 1 ELSE 0 END) as archived_total "
+                "COALESCE(SUM(CASE WHEN archived_at IS NULL AND is_read = 0 "
+                "THEN 1 ELSE 0 END), 0) as unread, "
+                "COALESCE(SUM(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END), 0) "
+                "as inbox_total, "
+                "COALESCE(SUM(CASE WHEN archived_at IS NOT NULL THEN 1 ELSE 0 END), 0) "
+                "as archived_total "
                 "FROM entries"
             ).fetchone()
             return {
@@ -893,8 +935,8 @@ class InboxStore:
             row = conn.execute(
                 f"SELECT "
                 "COUNT(*) as all_total, "
-                "SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) as unread_total, "
-                "SUM(CASE WHEN is_read = 1 THEN 1 ELSE 0 END) as read_total "
+                "COALESCE(SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END), 0) as unread_total, "
+                "COALESCE(SUM(CASE WHEN is_read = 1 THEN 1 ELSE 0 END), 0) as read_total "
                 f"FROM entries WHERE {where_sql}",
                 params,
             ).fetchone()
