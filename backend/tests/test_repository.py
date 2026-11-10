@@ -1226,3 +1226,53 @@ def test_load_uses_directory_key_over_bib_key(tmp_path: Path) -> None:
     assert rec.directory.name == "smith2024"
     assert rec.fields["title"] == "Transformers"
     assert rec.labels == ["physics"]
+
+
+def test_rekey_keeps_labels_in_index(tmp_path: Path) -> None:
+    """Re-keying must not drop the paper's labels from the SQLite index."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    old_key = "smith_2024_title_here"
+    repo.save_entry(_make_entry(old_key, "Title Here", "Smith", "2024"))
+    repo.create_label("methods")
+    repo.add_paper_label(old_key, "methods")
+    repo.db_index.rebuild(repo)
+
+    new_key = repo.save_fields_auto_key(
+        old_key,
+        "article",
+        {"title": "Quantum Computing Methods", "author": "Smith", "year": "2024"},
+    )
+
+    assert new_key != old_key
+    rows, total = repo.db_index.search(label="methods")
+    assert total == 1
+    assert [row["key"] for row in rows] == [new_key]
+
+
+def test_concurrent_ai_data_updates_preserve_all_entries(tmp_path: Path) -> None:
+    """Concurrent annotation writes must not overwrite each other."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    key = "smith_2024_transformers"
+    repo.save_entry(_make_entry(key, "Transformers", "Smith", "2024"))
+
+    names = [f"file{i}.pdf" for i in range(8)]
+
+    def _worker(name: str) -> None:
+        def _mutate(data: dict) -> None:
+            data.setdefault("annotations", {})[name] = {
+                "formatVersion": 1,
+                "annotations": [],
+            }
+
+        repo.update_ai_data(key, _mutate)
+
+    threads = [threading.Thread(target=_worker, args=(name,)) for name in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    data = repo.load_ai_data(key)
+    assert set(data["annotations"]) == set(names)

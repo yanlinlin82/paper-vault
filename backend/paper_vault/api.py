@@ -1113,16 +1113,15 @@ def update_paper(key: str, data: dict) -> dict:
 
     entry_type = data.get("entry_type")
     fields = _apply_structured_authors(data, data.get("fields") or {})
-    if entry_type and fields:
-        final_key = repo.save_fields_auto_key(key, entry_type, fields)
-    elif fields:
+    if fields:
         rec = repo.load(key)
-        if rec:
-            merged = dict(rec.fields)
-            merged.update(fields)
-            final_key = repo.save_fields_auto_key(key, rec.entry_type, merged)
-        else:
+        if rec is None:
             return JSONResponse({"error": "Paper not found"}, status_code=404)
+        # Always merge onto the stored fields.  A partial payload (for example
+        # only ``title``) must not erase authors, year, or identifiers.
+        merged = dict(rec.fields)
+        merged.update(fields)
+        final_key = repo.save_fields_auto_key(key, entry_type or rec.entry_type, merged)
     else:
         final_key = key
 
@@ -1378,22 +1377,25 @@ def get_annotations(key: str, filename: str):
 @app.put("/api/annotations/{key}/{filename}")
 def save_annotations(key: str, filename: str, data: dict):
     repo = get_repo()
-    ai_data = repo.load_ai_data(key)
-    if "annotations" not in ai_data:
-        ai_data["annotations"] = {}
-    ai_data["annotations"][filename] = data
-    repo.save_ai_data(key, ai_data)
+
+    def _mutate(ai_data: dict) -> None:
+        ai_data.setdefault("annotations", {})[filename] = data
+
+    repo.update_ai_data(key, _mutate)
     return {"status": "ok"}
 
 
 @app.delete("/api/annotations/{key}/{filename}")
 def delete_annotations(key: str, filename: str):
     repo = get_repo()
-    ai_data = repo.load_ai_data(key)
-    annotations = ai_data.get("annotations")
-    if annotations and filename in annotations:
-        del annotations[filename]
-        repo.save_ai_data(key, ai_data)
+    annotations = repo.load_ai_data(key).get("annotations") or {}
+    if filename not in annotations:
+        return {"status": "ok"}
+
+    def _mutate(ai_data: dict) -> None:
+        ai_data.get("annotations", {}).pop(filename, None)
+
+    repo.update_ai_data(key, _mutate)
     return {"status": "ok"}
 
 
@@ -1454,20 +1456,42 @@ def get_config():
     }
 
 
+def _load_config_for_write(config_path: Path):
+    """Read ``config.json`` for a mutating update.
+
+    Returns ``(raw, None)`` on success or ``(None, error_response)`` on
+    failure.  A read failure aborts the write: starting from ``{}`` would
+    silently erase unrelated keys such as ``deepseek.api_key``.
+    """
+    try:
+        raw = (
+            json.loads(config_path.read_text(encoding="utf-8"))
+            if config_path.exists()
+            else {}
+        )
+        if not isinstance(raw, dict):
+            raise ValueError("config.json must contain a JSON object")
+    except (json.JSONDecodeError, OSError, ValueError) as exc:
+        return None, JSONResponse(
+            {"error": f"Cannot read config.json: {exc}"}, status_code=500
+        )
+    return raw, None
+
+
 @app.post("/api/config/pubmed-data-dir")
 def set_pubmed_data_dir(data: dict):
     """Set pubmed_data_dir in config.json."""
     config_path = find_config_file()
     if config_path is None:
         return JSONResponse({"error": "Config file not found"}, status_code=400)
-    try:
-        raw = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        raw = {}
+    raw, error = _load_config_for_write(config_path)
+    if error is not None:
+        return error
 
     new_dir = (data.get("pubmed_data_dir") or "").strip()
     raw["pubmed_data_dir"] = new_dir
-    write_json(config_path, raw)
+    if not write_json(config_path, raw):
+        return JSONResponse({"error": "Failed to write config.json"}, status_code=500)
     return {"success": True, "pubmed_data_dir": new_dir}
 
 
@@ -1477,10 +1501,9 @@ def set_inbox_max_age(data: dict):
     config_path = find_config_file()
     if config_path is None:
         return JSONResponse({"error": "Config file not found"}, status_code=400)
-    try:
-        raw = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        raw = {}
+    raw, error = _load_config_for_write(config_path)
+    if error is not None:
+        return error
 
     try:
         years = max(0, int(data.get("max_age_years", 3)))
@@ -1491,7 +1514,8 @@ def set_inbox_max_age(data: dict):
     inbox_cfg = dict(raw.get("inbox") or {})
     inbox_cfg["max_age_years"] = years
     raw["inbox"] = inbox_cfg
-    write_json(config_path, raw)
+    if not write_json(config_path, raw):
+        return JSONResponse({"error": "Failed to write config.json"}, status_code=500)
     return {"success": True, "max_age_years": years}
 
 
@@ -1634,18 +1658,23 @@ class PdfNoteRequest(BaseModel):
 @app.post("/api/ai/pdf-note")
 def ai_pdf_note(req: PdfNoteRequest):
     repo = get_repo()
-    ai_data = repo.load_ai_data(req.key)
-    notes = ai_data.get("pdfNotes", [])
-    note = {
-        "id": f"pdf_note_{int(time.time() * 1000)}_{len(notes)}",
-        "pageNumber": req.pageNumber,
-        "selectedText": req.selectedText,
-        "translatedText": req.translatedText,
-        "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
-    }
-    notes.append(note)
-    repo.save_ai_data(req.key, {"pdfNotes": notes})
-    return note
+    created: dict = {}
+
+    def _mutate(ai_data: dict) -> None:
+        notes = ai_data.setdefault("pdfNotes", [])
+        created.update(
+            {
+                "id": f"pdf_note_{int(time.time() * 1000)}_{len(notes)}",
+                "pageNumber": req.pageNumber,
+                "selectedText": req.selectedText,
+                "translatedText": req.translatedText,
+                "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+            }
+        )
+        notes.append(created)
+
+    repo.update_ai_data(req.key, _mutate)
+    return created
 
 
 class PdfNoteDeleteRequest(BaseModel):
@@ -1656,10 +1685,13 @@ class PdfNoteDeleteRequest(BaseModel):
 @app.post("/api/ai/pdf-note/delete")
 def ai_pdf_note_delete(req: PdfNoteDeleteRequest):
     repo = get_repo()
-    ai_data = repo.load_ai_data(req.key)
-    notes = ai_data.get("pdfNotes", [])
-    notes = [n for n in notes if n.get("id") != req.noteId]
-    repo.save_ai_data(req.key, {"pdfNotes": notes})
+
+    def _mutate(ai_data: dict) -> None:
+        ai_data["pdfNotes"] = [
+            n for n in ai_data.get("pdfNotes", []) if n.get("id") != req.noteId
+        ]
+
+    repo.update_ai_data(req.key, _mutate)
     return {"status": "ok"}
 
 
@@ -1672,13 +1704,14 @@ class PdfNoteUpdateRequest(BaseModel):
 @app.post("/api/ai/pdf-note/update")
 def ai_pdf_note_update(req: PdfNoteUpdateRequest):
     repo = get_repo()
-    ai_data = repo.load_ai_data(req.key)
-    notes = ai_data.get("pdfNotes", [])
-    for n in notes:
-        if n.get("id") == req.noteId:
-            n["translatedText"] = req.translatedText
-            break
-    repo.save_ai_data(req.key, {"pdfNotes": notes})
+
+    def _mutate(ai_data: dict) -> None:
+        for n in ai_data.get("pdfNotes", []):
+            if n.get("id") == req.noteId:
+                n["translatedText"] = req.translatedText
+                break
+
+    repo.update_ai_data(req.key, _mutate)
     return {"status": "ok"}
 
 

@@ -23,6 +23,17 @@ from pathlib import Path
 
 from .models import LabelInfo
 
+logger = logging.getLogger(__name__)
+
+
+class LabelsDataError(RuntimeError):
+    """Raised when ``labels.json`` exists but cannot be read or parsed.
+
+    Returning an empty store in that case would let the next mutating call
+    overwrite the real file with an empty one, destroying every label and
+    paper-label association.  Callers must fix or restore the file instead.
+    """
+
 
 class LabelManager:
     """Manage label definitions and paper-label associations.
@@ -55,9 +66,18 @@ class LabelManager:
         if not path.exists():
             return {"labels": [], "paper_labels": {}}
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return {"labels": [], "paper_labels": {}}
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            logger.error("labels.json is corrupt; refusing to overwrite it: %s", exc)
+            raise LabelsDataError(
+                "labels.json is corrupt; fix or restore the file before retrying"
+            ) from exc
+        except OSError as exc:
+            logger.error("Could not read labels.json: %s", exc)
+            raise LabelsDataError(f"Could not read labels.json: {exc}") from exc
+        if not isinstance(data, dict):
+            raise LabelsDataError("labels.json must contain a JSON object")
+        return data
 
     def _save_labels_data(self, data: dict) -> None:
         """Persist labels data to disk atomically."""

@@ -40,6 +40,17 @@ def fetch_xml(url: str) -> str:
     return _fetch_with_retry(url, parser="xml")
 
 
+def _retry_after_seconds(exc: urllib.error.HTTPError) -> int | None:
+    """Return the ``Retry-After`` value in seconds (capped at 15), or ``None``."""
+    value = exc.headers.get("Retry-After") if exc.headers else None
+    if not value:
+        return None
+    try:
+        return min(int(value), 15)
+    except ValueError:
+        return None
+
+
 def _fetch_with_retry(
     url: str,
     parser: str = "json",
@@ -48,12 +59,15 @@ def _fetch_with_retry(
 
     Uses exponential backoff (1s, 2s, 4s, 8s).  If the response includes a
     ``Retry-After`` header, that value is used instead (capped at 15s).
+
+    The wait is applied only when another attempt follows, so the delay can
+    never become negative even when the server asks to retry sooner than the
+    current backoff step.
     """
     last_exc: Exception | None = None
-    for attempt, delay in enumerate(_RETRY_DELAYS):
-        if attempt > 0:
-            time.sleep(delay)
+    attempts = len(_RETRY_DELAYS)
 
+    for attempt, delay in enumerate(_RETRY_DELAYS):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
@@ -63,26 +77,22 @@ def _fetch_with_retry(
                 return json.loads(data)
         except urllib.error.HTTPError as exc:
             last_exc = exc
-            if exc.code in _RETRYABLE_STATUS:
-                retry_after = exc.headers.get("Retry-After")
-                if retry_after:
-                    try:
-                        wait = min(int(retry_after), 15)
-                    except ValueError:
-                        wait = delay
-                else:
-                    wait = delay
-                logger.info(
-                    "Rate limited or server busy (HTTP %s) on %s, retrying in %ds (attempt %d/%d)",
-                    exc.code,
-                    url.split("?")[0],
-                    wait,
-                    attempt + 1,
-                    len(_RETRY_DELAYS),
-                )
-                time.sleep(wait - delay)
-                continue
-            raise
+            if exc.code not in _RETRYABLE_STATUS:
+                raise
+            wait = _retry_after_seconds(exc)
+            if wait is None:
+                wait = delay
+            logger.info(
+                "Rate limited or server busy (HTTP %s) on %s, retrying in %ds (attempt %d/%d)",
+                exc.code,
+                url.split("?")[0],
+                wait,
+                attempt + 1,
+                attempts,
+            )
+            if attempt + 1 < attempts:
+                time.sleep(wait)
+            continue
         except (urllib.error.URLError, OSError) as exc:
             last_exc = exc
             logger.info(
@@ -90,16 +100,19 @@ def _fetch_with_retry(
                 url.split("?")[0],
                 delay,
                 attempt + 1,
-                len(_RETRY_DELAYS),
+                attempts,
                 exc,
             )
+            if attempt + 1 < attempts:
+                time.sleep(delay)
             continue
 
     raise urllib.error.HTTPError(
         url=url,
         code=429,
         msg="Rate limited after all retries"
-        if isinstance(last_exc, urllib.error.HTTPError) and last_exc.code in _RETRYABLE_STATUS
+        if isinstance(last_exc, urllib.error.HTTPError)
+        and last_exc.code in _RETRYABLE_STATUS
         else "Request failed",
         hdrs={},
         fp=None,

@@ -1354,12 +1354,16 @@ export default function Inbox({
                         setNoteEditorKey(null);
                       } else {
                         // Load existing note and open editor
+                        let content: string;
                         try {
-                          const content = await fetchInboxNote(e.library_key!);
-                          setNoteContent(content);
+                          content = await fetchInboxNote(e.library_key!);
                         } catch {
-                          setNoteContent("");
+                          window.alert(
+                            "Failed to load the note. The editor was not opened.",
+                          );
+                          return;
                         }
+                        setNoteContent(content);
                         setNoteEditorKey(e.library_key!);
                         // Focus the textarea after render
                         requestAnimationFrame(() => {

@@ -132,6 +132,7 @@ export default function PaperDetail({
   const [notesLoading, setNotesLoading] = useState(false);
   const [notesSaving, setNotesSaving] = useState(false);
   const [notesDirty, setNotesDirty] = useState(false);
+  const [notesError, setNotesError] = useState("");
   const [notesPreview, setNotesPreview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<Window | null>(null);
@@ -534,14 +535,26 @@ export default function PaperDetail({
   /* ---- Notes load ---- */
   useEffect(() => {
     if (!paper) return;
+    let cancelled = false;
     setNotesLoading(true);
+    setNotesError("");
     fetchNotes(paper.key)
       .then((content) => {
+        if (cancelled) return;
         setNotesContent(content);
         setNotesDirty(false);
       })
-      .catch(() => {})
-      .finally(() => setNotesLoading(false));
+      .catch(() => {
+        if (cancelled) return;
+        // Editing a note that failed to load would overwrite the real file.
+        setNotesError("Failed to load notes; editing is disabled.");
+      })
+      .finally(() => {
+        if (!cancelled) setNotesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [paper?.key]);
 
   /* ---- Load PDF notes ---- */
@@ -585,14 +598,17 @@ export default function PaperDetail({
   );
 
   const handleSaveNotes = useCallback(async () => {
-    if (!paper) return;
+    if (!paper || notesError) return;
     setNotesSaving(true);
     try {
       await saveNotes(paper.key, notesContent);
       setNotesDirty(false);
-    } catch {}
-    setNotesSaving(false);
-  }, [paper, notesContent]);
+    } catch {
+      setNotesError("Failed to save notes; your changes are still in the editor.");
+    } finally {
+      setNotesSaving(false);
+    }
+  }, [paper, notesContent, notesError]);
 
   const handleSaveEdit = useCallback(async () => {
     if (!paper) return;
@@ -1583,10 +1599,11 @@ export default function PaperDetail({
         </button>
         <span style={{ flex: 1 }} />
         {notesDirty && <span className="notes-unsaved">Unsaved changes</span>}
+        {notesError && <span className="notes-unsaved">{notesError}</span>}
         <button
           className="btn btn-small btn-primary"
           onClick={handleSaveNotes}
-          disabled={notesSaving || !notesDirty}
+          disabled={notesSaving || !notesDirty || !!notesError}
         >
           {notesSaving ? "Saving..." : "Save"}
         </button>
@@ -1603,6 +1620,7 @@ export default function PaperDetail({
           id="notes-editor-textarea"
           className="notes-editor"
           value={notesContent}
+          disabled={!!notesError}
           onChange={(e) => {
             setNotesContent(e.target.value);
             setNotesDirty(true);

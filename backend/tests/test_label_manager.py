@@ -10,8 +10,10 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+import pytest
+
 from paper_vault.bibtex import BibEntry, build_entry_text
-from paper_vault.label_manager import LabelManager
+from paper_vault.label_manager import LabelManager, LabelsDataError
 from paper_vault.repository import PaperRepository
 
 
@@ -615,3 +617,31 @@ class TestApplyBatch:
         mgr.apply_batch([_Op("k1", "a", "add")])
 
         mgr._repo.db_index.upsert.assert_called_once()
+
+
+class TestCorruptLabelsFile:
+    """A read failure must never be rewritten as an empty label store."""
+
+    def test_corrupt_file_raises_and_is_left_untouched(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        path = mgr._repo.root / "labels.json"
+        corrupt = "{not valid json"
+        path.write_text(corrupt, encoding="utf-8")
+
+        with pytest.raises(LabelsDataError):
+            mgr.create_label("methods")
+
+        # The original bytes survive: no silent wipe via a fallback dict.
+        assert path.read_text(encoding="utf-8") == corrupt
+
+    def test_read_error_raises(self, tmp_path: Path, monkeypatch) -> None:
+        mgr = _make_repo(tmp_path)
+        path = mgr._repo.root / "labels.json"
+        path.write_text(json.dumps({"labels": ["a"], "paper_labels": {}}), encoding="utf-8")
+
+        def _boom(*_args, **_kwargs):
+            raise OSError("too many open files")
+
+        monkeypatch.setattr(Path, "read_text", _boom)
+        with pytest.raises(LabelsDataError):
+            mgr.list_labels()

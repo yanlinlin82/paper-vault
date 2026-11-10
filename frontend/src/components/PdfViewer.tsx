@@ -432,11 +432,19 @@ export default function PdfViewer({
     setAnnLoaded(false);
     setStore({ formatVersion: 1, annotations: [] });
 
-    fetchAnnotations(paperKey, filename).then((data) => {
-      if (cancelled) return;
-      setStore(data);
-      setAnnLoaded(true);
-    });
+    fetchAnnotations(paperKey, filename)
+      .then((data) => {
+        if (cancelled) return;
+        setStore(data);
+        setAnnLoaded(true);
+      })
+      .catch(() => {
+        // Do not enable saving on a failed load: the next autosave would
+        // replace the stored annotations with an empty set.
+        if (cancelled) return;
+        setAnnLoaded(false);
+        setDirty(false);
+      });
 
     return () => {
       cancelled = true;
