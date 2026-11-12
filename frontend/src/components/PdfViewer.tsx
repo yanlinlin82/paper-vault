@@ -51,6 +51,8 @@ interface Props {
   ) => void;
   selectTarget?: { pageNumber: number; text: string } | null;
   pdfNotes?: PdfNote[];
+  /** False when the viewer is mounted in a hidden tab. */
+  active?: boolean;
 }
 
 const ANNOTATION_COLORS = [
@@ -114,6 +116,7 @@ export default function PdfViewer({
   onSaveNote,
   selectTarget,
   pdfNotes,
+  active = true,
 }: Props) {
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
@@ -202,16 +205,30 @@ export default function PdfViewer({
   }, [url]);
 
   /* ---- Send message to iframe ---- */
-  const postMessage = useCallback((type: string, data?: any) => {
-    if (iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage({ type, data }, "*");
+  const viewerOrigin = useMemo(() => {
+    try {
+      return new URL(getViewerBaseUrl(), window.location.href).origin;
+    } catch {
+      return "";
     }
   }, []);
+
+  const postMessage = useCallback((type: string, data?: any) => {
+    if (iframeRef.current?.contentWindow) {
+      iframeRef.current.contentWindow.postMessage(
+        { type, data },
+        viewerOrigin || "*",
+      );
+    }
+  }, [viewerOrigin]);
 
   /* ---- Handle messages from iframe ---- */
   const handleMessage = useCallback(
     (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
+      // Only accept messages from the viewer's own origin; a navigated iframe
+      // must not be able to forge annotation data.
+      if (viewerOrigin && event.origin !== viewerOrigin) return;
 
       const { type, data } = event.data || {};
       switch (type) {
@@ -375,7 +392,7 @@ export default function PdfViewer({
           break;
       }
     },
-    [popup],
+    [popup, viewerOrigin],
   );
 
   /* ---- Iframe load: inject enhancer script ---- */
@@ -523,9 +540,9 @@ export default function PdfViewer({
     // Use pdf.js built-in rotation API
     iframe.contentWindow.postMessage(
       { type: "SET_ROTATION", data: { rotation } },
-      "*",
+      viewerOrigin || "*",
     );
-  }, [rotation]);
+  }, [rotation, viewerOrigin]);
 
   /* ---- Annotation helpers ---- */
   const addAnnotation = useCallback((ann: Annotation) => {
@@ -890,6 +907,7 @@ export default function PdfViewer({
   /* ---- Keyboard shortcuts ---- */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!active) return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
@@ -912,7 +930,7 @@ export default function PdfViewer({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [nextPage, prevPage]);
+  }, [nextPage, prevPage, active]);
 
   /* ---- selectTarget: navigate to page and highlight text ---- */
   useEffect(() => {

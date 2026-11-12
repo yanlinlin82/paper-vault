@@ -141,6 +141,7 @@ export default function App() {
   const [dateFrom, setDateFrom] = useState<string | null>(null);
   const [dateTo, setDateTo] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [trashLoading, setTrashLoading] = useState(false);
   const [paperTabHint, setPaperTabHint] = useState<{
     sidebarTab?: string;
   }>({});
@@ -615,6 +616,8 @@ export default function App() {
   // Reset to page 0 when filters change
   useEffect(() => {
     setCurrentPage(0);
+    // A new result set invalidates any selection from the previous one.
+    setCheckedKeys(new Set());
   }, [
     debouncedQuery,
     filterLabel,
@@ -631,7 +634,7 @@ export default function App() {
   // ── Load trashed papers ─────────────────────────────────────────
 
   const loadTrash = useCallback(async () => {
-    setLoading(true);
+    setTrashLoading(true);
     try {
       const data = await fetchTrashedPapers();
       setTrashPapers(data);
@@ -639,7 +642,7 @@ export default function App() {
       console.error("Failed to load trash:", e);
       setTrashPapers([]);
     } finally {
-      setLoading(false);
+      setTrashLoading(false);
     }
   }, []);
 
@@ -1165,7 +1168,16 @@ export default function App() {
           await Promise.allSettled(keys.map((k) => removeStar(k)));
         }
         // Update local state optimistically
-        const delta = star ? keys.length : -keys.length;
+        const previous = new Map<string, string | null>();
+        for (const p of [...papersRef.current, ...allPapersRef.current]) {
+          previous.set(p.key, p.star ?? null);
+        }
+        let delta = 0;
+        for (const k of keys) {
+          const was = previous.get(k) ?? null;
+          if (was === null && star) delta += 1;
+          if (was !== null && !star) delta -= 1;
+        }
         setPapers((prev) =>
           prev.map((p) => (keys.includes(p.key) ? { ...p, star } : p)),
         );
@@ -1394,11 +1406,15 @@ export default function App() {
         if (byType[trashed.entry_type] != null) {
           byType[trashed.entry_type] -= 1;
         }
-        setStats({
-          total: stats.total - 1,
-          by_year: byYear,
-          by_type: byType,
-          starred: stats.starred - (trashed.star ? 1 : 0),
+        setStats((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            total: prev.total - 1,
+            by_year: byYear,
+            by_type: byType,
+            starred: prev.starred - (trashed.star ? 1 : 0),
+          };
         });
       }
     },
@@ -1494,11 +1510,11 @@ export default function App() {
       return;
     await emptyTrash();
     setOpenTabs((prev) =>
-      prev.filter((t) => allPapers.find((p) => p.key === t.key)),
+      prev.filter((t) => !trashPapers.some((p) => p.key === t.key)),
     );
     await handleRefreshAll();
     setCheckedKeys(new Set());
-  }, [handleRefreshAll, allPapers, setCheckedKeys]);
+  }, [handleRefreshAll, trashPapers, setCheckedKeys]);
 
   const handleBatchRestore = useCallback(async () => {
     const keys = Array.from(checkedKeys);
@@ -3127,7 +3143,7 @@ export default function App() {
                             view === "trash" ? handleEmptyTrash : undefined
                           }
                           onStarToggle={handleStarChange}
-                          loading={loading}
+                          loading={view === "trash" ? trashLoading : loading}
                           showTrashActions={view === "trash"}
                           checkedKeys={checkedKeys}
                           onCheckChange={setCheckedKeys}
@@ -3451,8 +3467,10 @@ export default function App() {
                                             ),
                                           );
                                           if (oldKey !== updated.key) {
-                                            setSelectedKey((prev) =>
-                                              prev === oldKey ? updated.key : prev,
+                                            handlePaperKeyChange(
+                                              oldKey,
+                                              updated.key,
+                                              updated,
                                             );
                                           }
                                         } catch (e: unknown) {
@@ -3527,6 +3545,7 @@ export default function App() {
                 <PaperDetail
                   paper={tab.paper}
                   view={tab.view}
+                  active={activeTabId === tab.key}
                   onTrash={
                     !tab.isTrash && tab.paper
                       ? () => handleTrash(tab.key)

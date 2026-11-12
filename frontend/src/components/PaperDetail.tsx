@@ -62,6 +62,8 @@ function getFileType(name: string): "pdf" | "image" | "text" | "other" {
 interface Props {
   paper: Paper | null;
   view: "library" | "trash";
+  /** False when this paper tab is mounted but hidden behind another tab. */
+  active?: boolean;
   onTrash?: () => void;
   onRestore?: () => void;
   onDeleteForever?: () => void;
@@ -81,6 +83,7 @@ interface Props {
 export default function PaperDetail({
   paper,
   view,
+  active,
   onTrash,
   onRestore,
   onDeleteForever,
@@ -133,6 +136,13 @@ export default function PaperDetail({
   const [notesSaving, setNotesSaving] = useState(false);
   const [notesDirty, setNotesDirty] = useState(false);
   const [notesError, setNotesError] = useState("");
+  const notesLoadedRef = useRef(false);
+  const notesRef = useRef({
+    key: paper?.key,
+    content: notesContent,
+    dirty: notesDirty,
+  });
+  notesRef.current = { key: paper?.key, content: notesContent, dirty: notesDirty };
   const [notesPreview, setNotesPreview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<Window | null>(null);
@@ -538,11 +548,13 @@ export default function PaperDetail({
     let cancelled = false;
     setNotesLoading(true);
     setNotesError("");
+    notesLoadedRef.current = false;
     fetchNotes(paper.key)
       .then((content) => {
         if (cancelled) return;
         setNotesContent(content);
         setNotesDirty(false);
+        notesLoadedRef.current = true;
       })
       .catch(() => {
         if (cancelled) return;
@@ -556,6 +568,18 @@ export default function PaperDetail({
       cancelled = true;
     };
   }, [paper?.key]);
+
+  // Flush an unsaved notes draft when the tab is closed. The editor saves
+  // manually, so without this a close/unmount would discard the draft.
+  useEffect(
+    () => () => {
+      const { key, content, dirty } = notesRef.current;
+      if (dirty && notesLoadedRef.current && key) {
+        void saveNotes(key, content).catch(() => {});
+      }
+    },
+    [],
+  );
 
   /* ---- Load PDF notes ---- */
   useEffect(() => {
@@ -1079,6 +1103,7 @@ export default function PaperDetail({
             url={fileUrl(paper!.key, fileToShow)}
             filename={fileToShow}
             paperKey={paper!.key}
+            active={active}
             onSaveNote={handleSavePdfNote}
             selectTarget={selectTarget}
             pdfNotes={pdfNotes}

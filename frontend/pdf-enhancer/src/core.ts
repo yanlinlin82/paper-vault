@@ -269,6 +269,9 @@ export class PDFCore {
 
   private setupMessageListener(): void {
     window.addEventListener("message", (event: MessageEvent) => {
+      // Only the embedding app may drive the viewer; ignore any other frame
+      // that obtained a handle to this window.
+      if (event.source !== window.parent) return;
       if (!this._isReady || !this.pdfApp) {
         if (event.data?.type === "PING") {
           this.notifyParent("PONG", { ready: this._isReady });
