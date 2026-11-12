@@ -83,7 +83,11 @@ export function splitAuthorList(authorStr: string): string[] {
 
   // No "and": a single "Family, Given" has exactly one top-level comma.
   const commaParts = scanTopLevel(text, ",").filter((s) => s);
-  if (commaParts.length >= 3) return commaParts;
+  if (commaParts.length >= 3) {
+    // "Family, Suffix, Given" is one person, not three authors.
+    if (commaParts.length === 3 && isSuffix(commaParts[1])) return [text];
+    return commaParts;
+  }
   return [text];
 }
 
@@ -159,8 +163,8 @@ export function formatAuthors(authors: AuthorName[]): string {
 
 export function formatOneAuthorDisplay(a: AuthorName): string {
   if (a.name) return a.name;
-  if (a.family) return `${a.family}, ${a.given}`.replace(/, $/, "");
-  return a.given || a.name || "";
+  if (a.family && a.given) return `${a.family}, ${a.given}`;
+  return a.family || a.given || "";
 }
 
 export function formatAuthorsDisplay(

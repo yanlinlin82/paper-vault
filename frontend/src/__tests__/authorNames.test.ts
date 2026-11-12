@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   formatAuthors,
   formatAuthorsDisplay,
+  formatOneAuthorDisplay,
   parseAuthors,
   paperAuthors,
+  splitAuthorList,
 } from "../authorNames";
 import type { Paper } from "../types";
 
@@ -86,5 +88,15 @@ describe("paperAuthors", () => {
   it("falls back to parsing the author string", () => {
     const paper = { ...base, author: "Hu, Huiqian" } as unknown as Paper;
     expect(paperAuthors(paper)).toEqual([{ family: "Hu", given: "Huiqian" }]);
+  });
+});
+
+describe("author name edge cases", () => {
+  it("keeps a suffix inside a single author", () => {
+    expect(splitAuthorList("Smith, Jr., John")).toEqual(["Smith, Jr., John"]);
+  });
+
+  it("renders a family-only author without undefined", () => {
+    expect(formatOneAuthorDisplay({ family: "Smith" })).toBe("Smith");
   });
 });

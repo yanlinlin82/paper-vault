@@ -15,6 +15,19 @@ export interface URLState {
 }
 
 /**
+ * `decodeURIComponent` that leaves a malformed escape untouched.
+ *
+ * Hash parsing runs at module scope; a `URIError` here would blank the app.
+ */
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
  * Parse the current URL hash into app state.
  */
 export function parseHash(): URLState {
@@ -49,10 +62,10 @@ export function parseHash(): URLState {
     view = "inbox";
   } else if (segment === "trash") {
     view = "trash";
-    selectedKey = parts[1] ? decodeURIComponent(parts[1]) : null;
+    selectedKey = parts[1] ? safeDecode(parts[1]) : null;
   } else if (segment === "label") {
-    filterLabel = parts[1] ? decodeURIComponent(parts[1]) : null;
-    selectedKey = parts[2] ? decodeURIComponent(parts[2]) : null;
+    filterLabel = parts[1] ? safeDecode(parts[1]) : null;
+    selectedKey = parts[2] ? safeDecode(parts[2]) : null;
   } else if (segment === "year") {
     filterYear = parts[1] || null;
     selectedKey = parts[2] || null;
@@ -61,9 +74,9 @@ export function parseHash(): URLState {
     selectedKey = parts[2] || null;
   } else if (segment === "preset") {
     filterPreset = parts[1] || null;
-    selectedKey = parts[2] ? decodeURIComponent(parts[2]) : null;
+    selectedKey = parts[2] ? safeDecode(parts[2]) : null;
   } else if (segment === "all") {
-    selectedKey = parts[1] ? decodeURIComponent(parts[1]) : null;
+    selectedKey = parts[1] ? safeDecode(parts[1]) : null;
   }
   // else unknown segment → default view
 

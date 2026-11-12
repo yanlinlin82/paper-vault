@@ -131,9 +131,9 @@ describe("loadNumber", () => {
     expect(loadNumber("nonexistent", 42)).toBe(42);
   });
 
-  it("returns NaN for a non-numeric stored value", () => {
+  it("returns the fallback for a non-numeric stored value", () => {
     localStorage.setItem("fontSize", "abc");
-    expect(Number.isNaN(loadNumber("fontSize", 14))).toBe(true);
+    expect(loadNumber("fontSize", 14)).toBe(14);
   });
 
   it("returns the fallback when localStorage throws", () => {

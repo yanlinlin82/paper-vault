@@ -167,7 +167,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 ### 3.2 REST API (`api.py`)
 
-FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`; `/api/files/*` also accepts `?token=` because direct PDF/image loads cannot attach headers. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
+FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header, so they carry `?token=` instead; that value is a separate, file-scoped `PAPER_VAULT_FILE_TOKEN` when configured (the Electron shell sets it), so a leaked file URL cannot call the rest of the API. A standalone backend that sets only the API token falls back to accepting it on file routes. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
 **Endpoints (89 total: 80 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
 
@@ -581,7 +581,7 @@ All REST API calls go through `BASE = window.electronAPI?.apiUrl || "/api"` — 
 
 ### 4.6 Label colors
 
-10 deterministic colors assigned via hash of label name: `hashString(name) % 10` → CSS class `label-color-{0..9}`.
+Labels use a persisted colour when one is set (`label_colors`), otherwise the default blue. The label editor offers the 10 defined colour names.
 
 ### 4.7 Star colors
 
@@ -639,7 +639,7 @@ Packaging is configured in `forge.config.ts` using `@electron-forge/plugin-vite`
 - **Preload** (`electron/preload.js`) — library build via `vite.preload.config.ts`
 - **Renderer** (frontend) — full Vite build via `vite.renderer.config.ts` (`base: "./"` for `file://` loading)
 
-Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Windows is not a build target (no Windows maker is configured). The Python package (`backend/paper_vault`, `pyproject.toml`, `uv.lock`) ships as `extraResource`. Note: there is no AppImage maker in the current Forge config — the `.AppImage` artifacts in `release/` are leftovers from the earlier electron-builder toolchain.
+Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Windows is not a build target (no Windows maker is configured). The Python package ships as `extraResource` in its source layout (`backend/paper_vault`, preserving the `pyproject.toml` package path) together with `assets/`, `pyproject.toml`, `uv.lock`, and `README.md`. Note: there is no AppImage maker in the current Forge config — `npm run package` produces `out/*/paper-vault`, and `release/` AppImages are leftovers from the earlier electron-builder toolchain.
 
 ### 5.7 Preload script
 
@@ -658,6 +658,7 @@ Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Wi
 |---|---|---|
 | `PAPER_VAULT_DATA_DIR` | Data directory path | `~/.local/share/paper-vault` (XDG data home) |
 | `PAPER_VAULT_API_TOKEN` | Per-launch API token (set by Electron; required when present) | (unset) |
+| `PAPER_VAULT_FILE_TOKEN` | File-scoped token accepted as `?token=` on `/api/files/*` (set by Electron) | (unset) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
 | `PAPER_VAULT_VERSION` | Version string override (set by Electron in packaged builds) | (git-derived via `_version.py`) |
@@ -755,9 +756,9 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 - **Framework**: Playwright
 - **Location**: `tests/e2e/electron/` (Electron mode only — `electron.e2e.spec.ts`, 5 scenarios)
 - **Run**:
-  - `tests/e2e/scripts/test-electron.sh` orchestrates the run: finds the latest AppImage in `release/`, creates an isolated temp data dir (`/tmp/paper-vault-e2e-electron-*`) seeded by `tests/e2e/fixtures/seed-data.sh`, sets `E2E_APPIMAGE`/`E2E_DATA_DIR`, and invokes `npx playwright test` (pass `--keep-data` to preserve the data dir for debugging)
-  - `npm run test:e2e` runs the same Playwright spec directly, but the tests self-skip unless `E2E_APPIMAGE`/`E2E_DATA_DIR` are set
-  - `CHECK_E2E=1 sh scripts/check.sh` also runs the Playwright suite after the unit checks (opt-in because it needs a prebuilt AppImage and a display)
+  - `tests/e2e/scripts/test-electron.sh` resolves a packaged executable (`out/*/paper-vault`, else a legacy `release/*.AppImage`), creates an isolated temp data dir (`/tmp/paper-vault-e2e-electron-*`) seeded by `tests/e2e/fixtures/seed-data.sh`, sets `E2E_EXECUTABLE`/`E2E_DATA_DIR`, and runs Playwright (pass `--keep-data` to preserve the data dir for debugging)
+  - `npm run test:e2e` invokes that script; it fails when no packaged build exists instead of self-skipping
+  - `CHECK_E2E=1 sh scripts/check.sh` also runs the suite after the unit checks (needs a display and a prior `npm run package`)
   - Note: the `build:electron` / `test:e2e:electron` npm scripts referenced by older docs no longer exist; an AppImage must come from a prior build (current Forge makers produce DEB/RPM/ZIP)
 - **Scenarios covered**: app loads and shows core layout, search bar functional, static assets load without 404s, trash view loads, seeded paper visible, window size reasonable, backend API accessible, IPC bridge works (if exposed)
 

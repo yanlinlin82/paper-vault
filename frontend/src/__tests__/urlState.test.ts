@@ -118,3 +118,11 @@ describe("buildHash", () => {
     }
   });
 });
+
+describe("parseHash robustness", () => {
+  it("does not throw on a malformed percent escape", () => {
+    window.location.hash = "#label/%E0";
+
+    expect(parseHash().filterLabel).toBe("%E0");
+  });
+});

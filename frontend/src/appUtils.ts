@@ -45,7 +45,9 @@ export const THEME_OPTIONS: Theme[] = ["system", "light", "dark"];
 export function loadNumber(key: string, fallback: number): number {
   try {
     const v = localStorage.getItem(key);
-    return v !== null ? Number(v) : fallback;
+    if (v === null) return fallback;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
   } catch {
     return fallback;
   }
