@@ -110,9 +110,11 @@ def open_db(zotero_dir: Path) -> sqlite3.Connection:
     if not db_path.is_file():
         eprint(f"Error: 'zotero.sqlite' not found in {zotero_dir.resolve()}")
         sys.exit(1)
-    conn = sqlite3.connect(str(db_path))
+    # Open the foreign Zotero database read-only: importing must never change
+    # its journal mode or otherwise write to a library Zotero may be using.
+    conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 
@@ -644,6 +646,7 @@ def import_paper(
     output_dir: Path,
     col_path_map: dict[int, str],
     dry_run: bool,
+    no_files: bool,
     stats: dict,
 ) -> dict | None:
     """Import a single paper and return its metadata dict."""
@@ -680,7 +683,7 @@ def import_paper(
     # ================================================================
     # 1. meta.bib — BibTeX entry (primary data file, required by backend)
     # ================================================================
-    bibtex = build_bibtex_entry(item_key, item_type, field_dict, authors)
+    bibtex = build_bibtex_entry(actual_key, item_type, field_dict, authors)
     bib_path = paper_dir / "meta.bib"
     if dry_run:
         eprint(f"    [dry-run] write {bib_path}")
@@ -738,9 +741,9 @@ def import_paper(
     files_meta: dict[str, dict] = {}
     files_imported = 0
     files_dir = paper_dir / "files"
-    if not dry_run:
+    if not dry_run and not no_files:
         files_dir.mkdir(parents=True, exist_ok=True)
-    for att in attachments:
+    for att in [] if no_files else attachments:
         if not att["srcPath"]:
             continue  # URL-only attachment, skip
         dst = files_dir / att["filename"]
@@ -799,7 +802,7 @@ def import_paper(
         "itemID": item_id,
         "zotero_key": item_key,
         "type": item_type,
-        "bibtex_key": item_key,
+        "bibtex_key": actual_key,
         "title": field_dict.get("title", ""),
         "date": field_dict.get("date", ""),
         "dateAdded": str(item_row["dateAdded"]),
@@ -941,7 +944,9 @@ def main() -> None:
         print(f"\r  {bar}  {title_str}    ", end="", flush=True)
         eprint(f"    key={paper['key']}")
 
-        meta = import_paper(conn, item_id, zotero_dir, data_dir, col_path_map, dry_run, stats)
+        meta = import_paper(
+            conn, item_id, zotero_dir, data_dir, col_path_map, dry_run, args.no_files, stats
+        )
         if meta:
             all_meta.append(meta)
 

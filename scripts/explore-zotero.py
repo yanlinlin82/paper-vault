@@ -59,9 +59,10 @@ def open_db(zotero_dir: Path) -> sqlite3.Connection:
     if not db_path.is_file():
         eprint(f"Error: 'zotero.sqlite' not found in {zotero_dir.resolve()}")
         sys.exit(1)
-    conn = sqlite3.connect(str(db_path))
+    # Read-only: never modify the user's Zotero database or its journal mode.
+    conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 

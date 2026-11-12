@@ -68,7 +68,7 @@ npm test                              # uv run pytest
 # Full check (ruff + tsc + vitest)
 npm run check
 
-# E2E tests (Electron mode — needs an AppImage in release/, see docs/architecture.md §9)
+# E2E tests (Electron mode — needs a packaged build: `npm run package`; see docs/architecture.md §9)
 bash tests/e2e/scripts/test-electron.sh
 ```
 

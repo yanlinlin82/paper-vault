@@ -132,7 +132,7 @@ def main() -> int:
 
     # ── Backup ─────────────────────────────────────────────────────
     ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    backup_dir = Path("/tmp") / f"paper-vault-key-migration-{ts}"
+    backup_dir = data_dir / ".migration-backups" / f"paper-vault-key-migration-{ts}"
     backup_dir.mkdir(parents=True, exist_ok=True)
     (backup_dir / "manifest.json").write_text(
         json.dumps(changed, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -237,6 +237,13 @@ def main() -> int:
     repo = PaperRepository(data_dir)
     db = PaperDbIndex(data_dir)
     fs_keys = set(repo.list_keys())
+    if not idx_path.exists():
+        # Do not create an empty index here: sqlite would then fail with
+        # "no such table" after the migration had already run.
+        print("\nverification: index.db not present; skipped (rebuilt on next start).")
+        print("migration complete; manifest saved for rollback.")
+        return 0
+
     conn = sqlite3.connect(str(idx_path))
     table_keys = {r[0] for r in conn.execute("SELECT key FROM papers").fetchall()}
     cnt = conn.execute("SELECT COUNT(*) AS c FROM papers").fetchone()[0]
