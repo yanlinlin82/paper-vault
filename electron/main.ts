@@ -141,6 +141,13 @@ const apiToken = randomBytes(32).toString("hex");
 // header, so they use a separate token scoped to /api/files/* only.  Leaking a
 // file URL therefore does not hand out the full API credential.
 const fileToken = randomBytes(32).toString("hex");
+
+// Hand the tokens to the preload script over IPC instead of the renderer
+// command line: `--api-token=...` is visible in `ps` / /proc to other local
+// users.  The preload reads them synchronously during window creation.
+ipcMain.on("get-api-token", (event) => {
+  event.returnValue = { apiToken, fileToken };
+});
 let isQuitting = false;
 
 /* ------------------------------------------------------------------ */
@@ -453,8 +460,6 @@ function createWindow(scaleFactor: number): void {
 
   windowOpts.webPreferences!.additionalArguments = [
     `--api-port=${apiPort}`,
-    `--api-token=${apiToken}`,
-    `--file-token=${fileToken}`,
     `--scale-factor=${scaleFactor}`,
   ];
 
@@ -618,7 +623,17 @@ function isAllowedDataPath(filePath: unknown): boolean {
   return [...roots].some((root) => isPathInside(filePath, root));
 }
 
-ipcMain.handle("show-item-in-folder", async (_event, filePath: string) => {
+/** Only the app's own renderer may invoke filesystem/UI IPC handlers. */
+function isMainWindowSender(event: { sender: unknown }): boolean {
+  return Boolean(
+    mainWindow &&
+      !mainWindow.isDestroyed() &&
+      event.sender === mainWindow.webContents,
+  );
+}
+
+ipcMain.handle("show-item-in-folder", async (event, filePath: string) => {
+  if (!isMainWindowSender(event)) return;
   if (!isAllowedDataPath(filePath)) {
     console.warn(`[electron] Refusing to reveal path outside data dir: ${filePath}`);
     return;
@@ -626,12 +641,21 @@ ipcMain.handle("show-item-in-folder", async (_event, filePath: string) => {
   shell.showItemInFolder(filePath);
 });
 
-ipcMain.handle("open-file", async (_event, filePath: string) => {
+ipcMain.handle("open-file", async (event, filePath: string) => {
+  if (!isMainWindowSender(event)) return;
   if (!isAllowedDataPath(filePath)) {
     console.warn(`[electron] Refusing to open path outside data dir: ${filePath}`);
     return;
   }
-  shell.openPath(filePath);
+  try {
+    // Resolve symlinks, then only open regular files: a link or device node
+    // inside the data dir must not launch an executable or a special file.
+    const real = fs.realpathSync(filePath);
+    if (!fs.lstatSync(real).isFile()) return;
+    await shell.openPath(real);
+  } catch {
+    console.warn(`[electron] Refusing to open unreadable path: ${filePath}`);
+  }
 });
 
 ipcMain.handle("open-folder-dialog", async (_event, defaultPath?: string) => {
@@ -708,6 +732,13 @@ ipcMain.handle("open-auth-window", async (_event, url: string) => {
     // Capture the session while the window is still alive; after "closed"
     // the webContents is destroyed and no longer reachable.
     const authSession = authWindow.webContents.session;
+
+    // The sign-in window only renders publisher pages; camera, microphone,
+    // geolocation, and notifications are never needed.
+    authSession.setPermissionRequestHandler((_wc, _permission, callback) => {
+      callback(false);
+    });
+    authSession.setPermissionCheckHandler(() => false);
 
     // The custom application menu has no Ctrl+W accelerator (the main window
     // uses Ctrl+W to close the active paper tab), so the sign-in window would
@@ -906,22 +937,38 @@ ipcMain.handle("quit-app", async () => {
 });
 
 const UI_STATE_FILE = path.join(app.getPath("userData"), "ui-state.json");
+// Only these keys are accepted: a renderer-supplied key such as "__proto__"
+// must never be written into the state object.
+const UI_STATE_KEYS = new Set([
+  "preview-panel-pos",
+  "preview-panel-size",
+  "preview-visible",
+]);
 
-ipcMain.handle("save-ui-state", async (_event, key: string, data: unknown) => {
-  try {
-    let state: Record<string, unknown> = {};
-    if (fs.existsSync(UI_STATE_FILE)) {
-      state = JSON.parse(fs.readFileSync(UI_STATE_FILE, "utf-8"));
+function isUiStateKey(key: unknown): key is string {
+  return typeof key === "string" && UI_STATE_KEYS.has(key);
+}
+
+ipcMain.handle(
+  "save-ui-state",
+  async (event, key: string, data: unknown) => {
+    if (!isMainWindowSender(event) || !isUiStateKey(key)) return false;
+    try {
+      let state: Record<string, unknown> = {};
+      if (fs.existsSync(UI_STATE_FILE)) {
+        state = JSON.parse(fs.readFileSync(UI_STATE_FILE, "utf-8"));
+      }
+      state[key] = data;
+      fs.writeFileSync(UI_STATE_FILE, JSON.stringify(state, null, 2) + "\n");
+      return true;
+    } catch {
+      return false;
     }
-    state[key] = data;
-    fs.writeFileSync(UI_STATE_FILE, JSON.stringify(state, null, 2) + "\n");
-    return true;
-  } catch {
-    return false;
-  }
-});
+  },
+);
 
-ipcMain.handle("load-ui-state", async (_event, key: string) => {
+ipcMain.handle("load-ui-state", async (event, key: string) => {
+  if (!isMainWindowSender(event) || !isUiStateKey(key)) return null;
   try {
     if (!fs.existsSync(UI_STATE_FILE)) return null;
     const state = JSON.parse(fs.readFileSync(UI_STATE_FILE, "utf-8"));
