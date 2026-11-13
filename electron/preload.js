@@ -5,6 +5,20 @@ function parseArg(prefix) {
   return arg ? arg.split("=")[1] : undefined;
 }
 
+// Tokens arrive over IPC (sync at load) rather than the renderer command
+// line, so they cannot be read from /proc/<pid>/cmdline by other users.
+let cachedTokens;
+function readTokens() {
+  if (cachedTokens === undefined) {
+    try {
+      cachedTokens = ipcRenderer.sendSync("get-api-token") || {};
+    } catch {
+      cachedTokens = {};
+    }
+  }
+  return cachedTokens;
+}
+
 contextBridge.exposeInMainWorld("electronAPI", {
   platform: process.platform,
   isElectron: true,
@@ -20,10 +34,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     : "/api",
 
   /** Per-launch bearer token required by the Python API. */
-  apiToken: parseArg("--api-token="),
+  apiToken: readTokens().apiToken,
 
   /** File-scoped token for direct /api/files/* URLs (iframes, images, downloads). */
-  fileToken: parseArg("--file-token="),
+  fileToken: readTokens().fileToken,
 
   /** Display scale factor detected by the main process. */
   scaleFactor: Number(parseArg("--scale-factor=")) || 1,
