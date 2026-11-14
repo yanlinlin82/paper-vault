@@ -9,7 +9,6 @@ import {
   setStar,
   removeStar,
   fetchConfig,
-  fileUrl,
   uploadFile,
   translatePaper,
   UploadConflictError,

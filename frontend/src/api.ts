@@ -259,13 +259,19 @@ export async function deleteFile(key: string, filename: string): Promise<void> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-export function fileUrl(key: string, filename: string): string {
-  // Encode each path segment: keys and filenames may contain "#", "?" or "%".
+/**
+ * Mint a short-lived, path-scoped URL for a file that must be loaded directly
+ * by an <img>/<iframe>/download (those cannot attach a request header).
+ */
+export async function fetchFileUrl(
+  key: string,
+  filename: string,
+): Promise<string> {
   const path = `${BASE}/files/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
-  // Prefer the file-scoped token; fall back to the API token for older shells
-  // and for a standalone backend that only sets PAPER_VAULT_API_TOKEN.
-  const token = window.electronAPI?.fileToken || apiToken();
-  return token ? `${path}?token=${encodeURIComponent(token)}` : path;
+  const res = await fetch(`${path}/url`, { method: "POST" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  return `${path}?token=${encodeURIComponent(data.token)}`;
 }
 
 export async function touchPaper(key: string): Promise<void> {

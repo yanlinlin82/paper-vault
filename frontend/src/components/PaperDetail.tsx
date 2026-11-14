@@ -5,7 +5,7 @@ import type { AuthorName } from "../types";
 import { paperAuthors, formatAuthorsDisplay } from "../authorNames";
 import AuthorEditor from "./AuthorEditor";
 import {
-  fileUrl,
+  fetchFileUrl,
   downloadPdf,
   saveDownloadCookies,
   reorderFiles,
@@ -34,6 +34,7 @@ import { UploadConflictError } from "../api";
 import type { LabelInfo, FileInfo, PdfNote } from "../types";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
+import { useFileUrl } from "../useFileUrl";
 import AiPanel from "./AiPanel";
 import CitationPanel from "./CitationPanel";
 import PdfViewer from "./PdfViewer";
@@ -673,6 +674,27 @@ export default function PaperDetail({
   const bodyFile = paper ? getBodyFile(paper.files) : undefined;
   const hasPdf = !!bodyFile;
 
+  /* ---- signed URL for the active file (hooks precede the early return) ---- */
+  const fileToShow = activeLeftFile || (hasPdf ? bodyFile!.name : null);
+  const fileViewerUrl = useFileUrl(paper?.key, fileToShow);
+
+  const openFileExternally = useCallback(
+    async (name: string, newTab: boolean) => {
+      if (!paper) return;
+      try {
+        const url = await fetchFileUrl(paper.key, name);
+        if (newTab) {
+          window.open(url, "_blank");
+        } else {
+          window.location.href = url;
+        }
+      } catch {
+        window.alert("Failed to open the file.");
+      }
+    },
+    [paper],
+  );
+
   /* ---- early return for null paper ---- */
   if (!paper) {
     return (
@@ -1075,8 +1097,6 @@ export default function PaperDetail({
   const activeFileTab = activeLeftFile;
 
   const renderLeftContent = () => {
-    const fileToShow = activeLeftFile || (hasPdf ? bodyFile!.name : null);
-
     if (!fileToShow) {
       // No PDF or file selected — show placeholder: Title + Abstract + Translation
       return (
@@ -1099,41 +1119,46 @@ export default function PaperDetail({
     return (
       <div className={className}>
         {ft === "pdf" ? (
-          <PdfViewer
-            url={fileUrl(paper!.key, fileToShow)}
-            filename={fileToShow}
-            paperKey={paper!.key}
-            active={active}
-            onSaveNote={handleSavePdfNote}
-            selectTarget={selectTarget}
-            pdfNotes={pdfNotes}
-          />
+          fileViewerUrl ? (
+            <PdfViewer
+              url={fileViewerUrl}
+              filename={fileToShow}
+              paperKey={paper.key}
+              active={active}
+              onSaveNote={handleSavePdfNote}
+              selectTarget={selectTarget}
+              pdfNotes={pdfNotes}
+            />
+          ) : (
+            <div className="file-viewer-text-loading">Loading…</div>
+          )
         ) : ft === "image" ? (
           <div className="file-viewer-image">
-            <img
-              src={fileUrl(paper!.key, fileToShow)}
-              alt={fileToShow}
-              className="file-viewer-image-img"
-            />
+            {fileViewerUrl && (
+              <img
+                src={fileViewerUrl}
+                alt={fileToShow}
+                className="file-viewer-image-img"
+              />
+            )}
           </div>
         ) : ft === "text" ? (
-          <TextViewer
-            url={fileUrl(paper!.key, fileToShow)}
-            filename={fileToShow}
-          />
+          fileViewerUrl ? (
+            <TextViewer url={fileViewerUrl} filename={fileToShow} />
+          ) : (
+            <div className="file-viewer-text-loading">Loading…</div>
+          )
         ) : (
           <div className="file-viewer-other">
             <p className="file-viewer-other-text">
               This file type cannot be previewed.
             </p>
-            <a
-              href={fileUrl(paper!.key, fileToShow)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
               className="btn btn-primary"
+              onClick={() => openFileExternally(fileToShow, true)}
             >
               Open file
-            </a>
+            </button>
           </div>
         )}
       </div>
@@ -1419,7 +1444,7 @@ export default function PaperDetail({
                         </span>
                         <div className="detail-file-meta">
                           <a
-                            href={fileUrl(paper.key, a.name)}
+                            href="#"
                             className="detail-file-link"
                             onClick={(e) => {
                               e.preventDefault();
@@ -1475,9 +1500,7 @@ export default function PaperDetail({
                       <button
                         className="btn btn-small"
                         title="Open in new tab"
-                        onClick={() =>
-                          window.open(fileUrl(paper!.key, a.name), "_blank")
-                        }
+                        onClick={() => openFileExternally(a.name, true)}
                       >
                         Open
                       </button>
@@ -1886,9 +1909,11 @@ export default function PaperDetail({
               {dlState.files.map((f) => (
                 <li key={f.name}>
                   <a
-                    href={fileUrl(paper.key, f.name)}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href="#"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void openFileExternally(f.name, true);
+                    }}
                   >
                     {f.name}
                   </a>

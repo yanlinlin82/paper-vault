@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+import paper_vault.api as api
 from paper_vault.api import app
 from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.repository import PaperRepository
@@ -243,3 +244,77 @@ def test_file_route_accepts_only_the_file_token(
             ).status_code
             == 200
         )
+
+
+class TestSignedFileUrls:
+    """Direct file URLs use a short-lived, path-scoped signature."""
+
+    def test_mint_and_verify_round_trip(self) -> None:
+        path = "/api/files/key/paper.pdf"
+        token = api.mint_file_url_token(path)
+
+        assert api.verify_file_url_token(path, token)
+
+    def test_wrong_path_is_rejected(self) -> None:
+        token = api.mint_file_url_token("/api/files/key/paper.pdf")
+
+        assert not api.verify_file_url_token("/api/files/key/other.pdf", token)
+
+    def test_expired_token_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        token = api.mint_file_url_token("/api/files/key/paper.pdf")
+        monkeypatch.setattr(api.time, "time", lambda: 10**12)
+
+        assert not api.verify_file_url_token("/api/files/key/paper.pdf", token)
+
+    def test_malformed_tokens_are_rejected(self) -> None:
+        assert not api.verify_file_url_token("/x", "no-dot")
+        assert not api.verify_file_url_token("/x", "abc.def")
+
+    def test_endpoint_token_authorizes_only_that_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        key = "demo_2024_test"
+        fields = {"title": "Test", "author": "Doe, Jane", "year": "2024"}
+        repo.save_entry(
+            BibEntry(
+                entry_type="article",
+                key=key,
+                fields=fields,
+                raw=build_entry_text("article", key, fields),
+            )
+        )
+        files_dir = repo.files_dir(key)
+        files_dir.mkdir(parents=True, exist_ok=True)
+        (files_dir / "paper.pdf").write_bytes(b"%PDF-1.4 test")
+
+        monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "api-secret")
+        monkeypatch.setenv("PAPER_VAULT_FILE_TOKEN", "file-secret")
+
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            client = TestClient(app)
+            response = client.post(
+                f"/api/files/{key}/paper.pdf/url",
+                headers={TOKEN_HEADER: "api-secret"},
+            )
+
+            assert response.status_code == 200
+            token = response.json()["token"]
+            assert (
+                client.get(f"/api/files/{key}/paper.pdf?token={token}").status_code
+                == 200
+            )
+            # The signed token is scoped to file routes only.
+            assert (
+                client.get(f"/api/trash/stats?token={token}").status_code == 401
+            )
+
+            expired = api.mint_file_url_token(f"/api/files/{key}/paper.pdf")
+            monkeypatch.setattr(api.time, "time", lambda: 10**12)
+            assert (
+                client.get(
+                    f"/api/files/{key}/paper.pdf?token={expired}"
+                ).status_code
+                == 401
+            )
