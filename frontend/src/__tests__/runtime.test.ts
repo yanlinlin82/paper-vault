@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   PROBE_TOTAL_MS,
+  attachmentWithinLimits,
   isPathWithinDir,
   joinForPlatform,
   probeDelay,
@@ -84,6 +85,26 @@ describe("shouldRetryBackendStart", () => {
 
   it("never retries a readiness timeout", () => {
     expect(shouldRetryBackendStart(false, 1, 3)).toBe(false);
+  });
+});
+
+describe("attachmentWithinLimits", () => {
+  it("accepts a normal file", () => {
+    expect(attachmentWithinLimits(1024, 0)).toBe(true);
+  });
+
+  it("rejects a file over the per-file budget", () => {
+    expect(attachmentWithinLimits(201 * 1024 * 1024, 0)).toBe(false);
+  });
+
+  it("rejects a cumulative overrun", () => {
+    expect(attachmentWithinLimits(200 * 1024 * 1024, 400 * 1024 * 1024)).toBe(
+      false,
+    );
+  });
+
+  it("rejects a negative size", () => {
+    expect(attachmentWithinLimits(-1, 0)).toBe(false);
   });
 });
 

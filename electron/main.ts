@@ -9,6 +9,9 @@ import net from "net";
 
 import { cookieMatchesHost, isPathInside } from "../shared/security";
 import {
+  MAX_ATTACHMENT_BATCH_BYTES,
+  MAX_ATTACHMENT_BYTES,
+  attachmentWithinLimits,
   isPathWithinDir,
   probeDelay,
   probeTimedOut,
@@ -717,21 +720,52 @@ ipcMain.handle("open-folder-dialog", async (_event, defaultPath?: string) => {
   return result.filePaths[0];
 });
 
-ipcMain.handle("open-file-dialog", async (_event, defaultPath?: string) => {
+ipcMain.handle("open-file-dialog", async (event, defaultPath?: string) => {
+  if (!isMainWindowSender(event)) return [];
   const result = await dialog.showOpenDialog({
     properties: ["openFile", "multiSelections"],
     defaultPath,
   });
   if (result.canceled || !result.filePaths.length) return [];
-  // Read each file and return as { name, data: base64 }
-  return result.filePaths.map((fp) => {
-    const data = fs.readFileSync(fp);
-    return {
-      name: path.basename(fp),
-      dir: path.dirname(fp),
-      data: data.toString("base64"),
-    };
-  });
+
+  // Read asynchronously (the handler already runs off the UI thread) and
+  // enforce a size budget before buffering anything: the renderer receives
+  // base64 over IPC, which costs roughly 4/3 of the file size again.
+  const files: { name: string; dir: string; data: string }[] = [];
+  const skipped: string[] = [];
+  let total = 0;
+  for (const filePath of result.filePaths) {
+    try {
+      const stat = await fs.promises.stat(filePath);
+      if (!stat.isFile() || !attachmentWithinLimits(stat.size, total)) {
+        skipped.push(path.basename(filePath));
+        continue;
+      }
+      total += stat.size;
+      const data = await fs.promises.readFile(filePath);
+      files.push({
+        name: path.basename(filePath),
+        dir: path.dirname(filePath),
+        data: data.toString("base64"),
+      });
+    } catch {
+      skipped.push(path.basename(filePath));
+    }
+  }
+
+  if (skipped.length > 0) {
+    const perFile = Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024);
+    const perBatch = Math.round(MAX_ATTACHMENT_BATCH_BYTES / 1024 / 1024);
+    await dialog.showMessageBox({
+      type: "warning",
+      message: "Some files were skipped",
+      detail:
+        `Each file may be at most ${perFile} MB and the batch at most ` +
+        `${perBatch} MB. Skipped:\n${skipped.join("\n")}`,
+    });
+  }
+
+  return files;
 });
 
 /**
