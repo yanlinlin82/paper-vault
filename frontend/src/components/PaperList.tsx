@@ -19,7 +19,6 @@ import {
   hasPdfFile,
   hasNotes,
   firstLabel,
-  sortPapers,
   truncateText,
   formatDate,
   COLUMNS,

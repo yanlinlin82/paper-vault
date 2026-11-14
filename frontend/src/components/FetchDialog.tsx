@@ -377,11 +377,14 @@ export default function FetchDialog({
     >
       <div
         className="fetch-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fetch-dialog-title"
         onClick={(e) => e.stopPropagation()}
         style={{ width: status !== "idle" ? "700px" : "620px" }}
       >
         <div className="fetch-dialog-header">
-          <h2>Fetch PubMed Papers</h2>
+          <h2 id="fetch-dialog-title">Fetch PubMed Papers</h2>
           {canClose && (
             <button className="fetch-dialog-close" onClick={handleClose}>
               &times;

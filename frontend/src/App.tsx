@@ -35,6 +35,7 @@ import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
 import { createLoadGuard } from "./loadGuard";
 import type { LoadGuard } from "./loadGuard";
+import { createLeaderKey } from "./leaderKey";
 import Sidebar from "./components/Sidebar";
 import CalendarView from "./components/CalendarView";
 import PaperList from "./components/PaperList";
@@ -223,7 +224,7 @@ export default function App() {
   // Key of the paper whose fields are currently held in the editor.  Guards
   // against saving a draft onto a different paper after the selection moves.
   const [previewEditKey, setPreviewEditKey] = useState<string | null>(null);
-  const pendingAppGKeyRef = useRef(false);
+  const pendingAppGKeyRef = useRef(createLeaderKey());
   const previewDismissedRef = useRef(false);
   const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
   type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
@@ -586,6 +587,7 @@ export default function App() {
 
   // Drop any outstanding fetch when the app unmounts.
   useEffect(() => () => loadGuardRef.current.invalidate(), []);
+  useEffect(() => () => pendingAppGKeyRef.current.dispose(), []);
 
   // ── Debounced search term ───────────────────────────────────────
   // `filterParams` (and therefore `loadPapers`) only changes once typing
@@ -1793,8 +1795,8 @@ export default function App() {
       }
 
       // Handle g+n / g+p style leader key sequences
-      if (pendingAppGKeyRef.current) {
-        pendingAppGKeyRef.current = false;
+      if (pendingAppGKeyRef.current.isArmed()) {
+        pendingAppGKeyRef.current.disarm();
         if (e.key === "i") {
           e.preventDefault();
           setView("inbox");
@@ -1883,7 +1885,7 @@ export default function App() {
 
       if (e.key === "g" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        pendingAppGKeyRef.current = true;
+        pendingAppGKeyRef.current.arm();
         return;
       }
 

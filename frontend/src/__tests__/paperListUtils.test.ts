@@ -3,7 +3,6 @@ import {
   hasPdfFile,
   hasNotes,
   firstLabel,
-  sortPapers,
   truncateText,
   formatDate,
   COLUMNS,
@@ -111,119 +110,6 @@ describe("firstLabel", () => {
   it("returns the first label when none is starred", () => {
     const p = makePaper({ labels: ["methods", "results"] });
     expect(firstLabel(p)).toBe("methods");
-  });
-});
-
-// --------------------------------------------------------------------------
-// sortPapers
-// --------------------------------------------------------------------------
-
-describe("sortPapers", () => {
-  const paperA = makePaper({
-    key: "a",
-    title: "Alpha",
-    author: "Zebra",
-    year: "2020",
-  });
-  const paperB = makePaper({
-    key: "b",
-    title: "Beta",
-    author: "Apple",
-    year: "2021",
-  });
-  const paperC = makePaper({
-    key: "c",
-    title: "Gamma",
-    author: "Mango",
-    year: "2019",
-  });
-
-  it("sorts by title ascending", () => {
-    const result = sortPapers([paperB, paperA, paperC], "title", "asc");
-    expect(result.map((p) => p.key)).toEqual(["a", "b", "c"]);
-  });
-
-  it("sorts by title descending", () => {
-    const result = sortPapers([paperB, paperA, paperC], "title", "desc");
-    expect(result.map((p) => p.key)).toEqual(["c", "b", "a"]);
-  });
-
-  it("sorts by author ascending", () => {
-    const result = sortPapers([paperA, paperB], "author", "asc");
-    expect(result[0].key).toBe("b"); // Apple < Zebra
-  });
-
-  it("sorts by author descending", () => {
-    const result = sortPapers([paperA, paperB], "author", "desc");
-    expect(result[0].key).toBe("a"); // Zebra > Apple
-  });
-
-  it("sorts by year ascending", () => {
-    const result = sortPapers([paperA, paperC], "year", "asc");
-    expect(result.map((p) => p.key)).toEqual(["c", "a"]); // 2019, 2020
-  });
-
-  it("handles an empty list", () => {
-    expect(sortPapers([], "title", "asc")).toEqual([]);
-  });
-
-  it("does not mutate the original array", () => {
-    const original = [paperB, paperA, paperC];
-    const originalKeys = original.map((p) => p.key);
-    const result = sortPapers(original, "title", "asc");
-    expect(original.map((p) => p.key)).toEqual(originalKeys);
-    expect(result).not.toBe(original);
-  });
-
-  it("stably sorts papers with equal sort values", () => {
-    // Two papers with the same title should keep relative order
-    const p1 = makePaper({ key: "1", title: "Same Title" });
-    const p2 = makePaper({ key: "2", title: "Same Title" });
-    const result = sortPapers([p1, p2], "title", "asc");
-    expect(result.map((p) => p.key)).toEqual(["1", "2"]);
-  });
-
-  it("sorts by journal using empty string fallback", () => {
-    const p1 = makePaper({ key: "1", journal: "Nature" });
-    const p2 = makePaper({ key: "2", journal: "" });
-    const result = sortPapers([p1, p2], "journal", "asc");
-    expect(result.map((p) => p.key)).toEqual(["2", "1"]); // "" < "Nature"
-  });
-
-  it("sorts by star using localeCompare on string values", () => {
-    const p1 = makePaper({ key: "1", star: "2" });
-    const p2 = makePaper({ key: "2", star: "10" });
-    const result = sortPapers([p1, p2], "star", "asc");
-    // localeCompare: "10" < "2" because "1" < "2"
-    expect(result.map((p) => p.key)).toEqual(["2", "1"]);
-  });
-
-  it("sorts by pdf column (hasPdfFile)", () => {
-    const pNoPdf = makePaper({
-      key: "no",
-      files: [{ name: "readme.txt", size: 10 }],
-    });
-    const pHasPdf = makePaper({
-      key: "yes",
-      files: [{ name: "paper.pdf", size: 100 }],
-    });
-    const result = sortPapers([pHasPdf, pNoPdf], "pdf", "asc");
-    // "0" < "1", so no-pdf first
-    expect(result.map((p) => p.key)).toEqual(["no", "yes"]);
-  });
-
-  it("sorts by notes column (hasNotes)", () => {
-    const pNoNotes = makePaper({ key: "no", has_notes: false });
-    const pHasNotes = makePaper({ key: "yes", has_notes: true });
-    const result = sortPapers([pHasNotes, pNoNotes], "notes", "asc");
-    expect(result.map((p) => p.key)).toEqual(["no", "yes"]);
-  });
-
-  it("sorts by labels column (firstLabel)", () => {
-    const p1 = makePaper({ key: "a", labels: ["review"] });
-    const p2 = makePaper({ key: "b", labels: ["methodology"] });
-    const result = sortPapers([p2, p1], "labels", "asc");
-    expect(result.map((p) => p.key)).toEqual(["b", "a"]); // "methodology" < "review"
   });
 });
 

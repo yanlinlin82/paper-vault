@@ -117,6 +117,10 @@ function InterpretChatTab({
   // State starts empty; populated from persisted data once it arrives for the
   // current paper (the tab is remounted per paper via key={paper.key}).
   const [messages, setMessages] = useState<AiMessage[]>([]);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   // Strict mode is on by default: answers must stay within the paper content.
   const [strict, setStrict] = useState<boolean>(true);
   const [detail, setDetail] = useState<string>("standard");
@@ -200,6 +204,7 @@ function InterpretChatTab({
     const q = rawQuestion.trim();
     const images = attachedImages;
     if ((!q && images.length === 0) || chatLoading) return;
+    const baseMessages = messagesRef.current;
     setQuestion("");
     setAttachedImages([]);
     setError("");
@@ -210,10 +215,12 @@ function InterpretChatTab({
       ts: new Date().toISOString(),
       images: images.length > 0 ? images : undefined,
     };
-    setMessages((prev) => [...prev, userMsg]);
+    const withUser = [...baseMessages, userMsg];
+    messagesRef.current = withUser;
+    setMessages(withUser);
     setChatLoading(true);
     try {
-      const history = messages.map((m) => ({
+      const history = baseMessages.map((m) => ({
         role: m.role,
         content: m.content,
       }));
@@ -245,12 +252,18 @@ function InterpretChatTab({
         warning: data.warning || undefined,
         ts: new Date().toISOString(),
       };
-      const msgs = [...messages, userMsg, assistantMsg];
+      const msgs = [...messagesRef.current, assistantMsg];
+      messagesRef.current = msgs;
       setMessages(msgs);
       persist(msgs, strict);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Request failed");
-      setMessages((prev) => prev.filter((m) => m !== userMsg));
+      // Put the draft and its images back so a failed request loses nothing.
+      const reverted = messagesRef.current.filter((m) => m !== userMsg);
+      messagesRef.current = reverted;
+      setMessages(reverted);
+      setQuestion(rawQuestion);
+      setAttachedImages(images);
     } finally {
       setChatLoading(false);
       setAttachedText("");

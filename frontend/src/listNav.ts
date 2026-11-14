@@ -72,3 +72,19 @@ export function computeListNavAction<T>(
   }
   return { type: "none" };
 }
+
+/**
+ * The id to focus after removing *removedId* from a flat list: the next item,
+ * else the previous one, else null.  Pure so Inbox can use it without reading
+ * state inside a `setState` updater.
+ */
+export function nextIdAfterRemoval<T extends { id: number }>(
+  items: T[],
+  removedId: number,
+): number | null {
+  const index = items.findIndex((item) => item.id === removedId);
+  if (index < 0) return null;
+  if (index < items.length - 1) return items[index + 1].id;
+  if (index > 0) return items[index - 1].id;
+  return null;
+}

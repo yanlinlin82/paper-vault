@@ -259,18 +259,7 @@ export default function PdfViewer({
           break;
 
         case "SELECTION_MADE": {
-          console.log(
-            "[handleMessage] SELECTION_MADE, text:",
-            data?.text?.slice(0, 50),
-            "page:",
-            data?.pageNumber,
-            "rects:",
-            data?.rects?.length,
-          );
           if (popup) {
-            console.log(
-              "[handleMessage] SELECTION_MADE ignored - popup already open",
-            );
             return;
           }
           setSelectedColor(ANNOTATION_COLORS[0]);
@@ -476,10 +465,6 @@ export default function PdfViewer({
       suppressSyncRef.current = false;
       return;
     }
-    console.log(
-      "[sync] sending SET_ANNOTATIONS, count:",
-      store.annotations.length,
-    );
     postMessage("SET_ANNOTATIONS", store);
   }, [annLoaded, readerReady, store, postMessage]);
 
@@ -608,14 +593,7 @@ export default function PdfViewer({
   /* ---- Confirm highlight with color ---- */
   const confirmHighlightWithColor = useCallback(
     (color: string | null) => {
-      console.log(
-        "[confirmHighlightWithColor] called, color:",
-        color,
-        "popup:",
-        popup?.mode,
-      );
       if (!popup || popup.mode !== "new-highlight" || !popup.rawRects) {
-        console.log("[confirmHighlightWithColor] early return - invalid state");
         return;
       }
 
@@ -633,7 +611,6 @@ export default function PdfViewer({
       }
 
       if (existing) {
-        console.log("[confirmHighlightWithColor] updating existing highlight");
         updateAnnotation(existing.id, { color } as Partial<TextHighlight>);
       } else {
         const ann: TextHighlight = {
@@ -646,14 +623,6 @@ export default function PdfViewer({
           created: nowISO(),
           updated: nowISO(),
         };
-        console.log(
-          "[confirmHighlightWithColor] creating new highlight:",
-          ann.id,
-          "page:",
-          ann.pageNumber,
-          "rects:",
-          ann.rects.length,
-        );
         addAnnotation(ann);
       }
 
