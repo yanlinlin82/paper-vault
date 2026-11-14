@@ -90,6 +90,25 @@ export async function fetchPaper(key: string): Promise<Paper | null> {
   return res.json();
 }
 
+/**
+ * Zero-based position of a paper in the given sort order, or null when the
+ * paper is absent (or the index is not ready).  Used to locate papers that
+ * are outside the client's 2000-item cache.
+ */
+export async function fetchPaperPosition(
+  key: string,
+  sortBy?: string,
+  sortDir?: string,
+): Promise<number | null> {
+  const params = new URLSearchParams({ key });
+  if (sortBy) params.set("sort_by", sortBy);
+  if (sortDir) params.set("sort_dir", sortDir);
+  const res = await fetch(`${BASE}/papers/position?${params.toString()}`);
+  if (!res.ok) return null;
+  const data = await res.json();
+  return typeof data.position === "number" ? data.position : null;
+}
+
 export async function fetchCalendarCounts(
   year?: number,
   source?: string,

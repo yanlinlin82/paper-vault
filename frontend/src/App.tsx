@@ -6,6 +6,7 @@ import AuthorEditor from "./components/AuthorEditor";
 import {
   fetchLabels,
   fetchPapers,
+  fetchPaperPosition,
   fetchPaper,
   fetchStats,
   fetchTrashedPapers,
@@ -590,23 +591,42 @@ export default function App() {
     if (!pendingLocateKey) return;
     if (loading) return; // let any view-switch reload settle first
     const key = pendingLocateKey;
-    const idx = allPapersRef.current.findIndex((p) => p.key === key);
-    if (idx < 0) {
-      // Trash or beyond the cached list — just show the unfiltered library.
-      setPendingLocateKey(null);
-      return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const jumpToPosition = (position: number) => {
+      const page = Math.floor(position / pageSize);
+      // If a search was active, clearing it fires the debounced page-0 reload
+      // (300ms); wait it out so it cannot clobber the page jump.
+      const delay = hadActiveSearchRef.current ? 350 : 0;
+      hadActiveSearchRef.current = false;
+      timer = setTimeout(() => {
+        setPendingLocateKey(null);
+        goToPageRef.current(page).then(() => setSelectedKey(key));
+      }, delay);
+    };
+
+    const cached = allPapersRef.current.findIndex((p) => p.key === key);
+    if (cached >= 0) {
+      jumpToPosition(cached);
+    } else {
+      // The 2000-item cache does not hold this paper; ask the index for its
+      // true position so locating works across the whole library.
+      fetchPaperPosition(key, sortColumn, sortDirection).then((position) => {
+        if (cancelled) return;
+        if (position === null) {
+          setPendingLocateKey(null);
+          return;
+        }
+        jumpToPosition(position);
+      });
     }
-    const page = Math.floor(idx / pageSize);
-    // If a search was active, clearing it fires the debounced page-0 reload
-    // (300ms); wait it out so it cannot clobber the page jump.
-    const delay = hadActiveSearchRef.current ? 350 : 0;
-    hadActiveSearchRef.current = false;
-    const timer = setTimeout(() => {
-      setPendingLocateKey(null);
-      goToPageRef.current(page).then(() => setSelectedKey(key));
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [pendingLocateKey, loading, pageSize]);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [pendingLocateKey, loading, pageSize, sortColumn, sortDirection]);
 
   // Reset labelIncludeSub to default (true) when switching to a different label
   useEffect(() => {

@@ -1392,3 +1392,39 @@ class TestConfigWriteSafety:
 
         assert response.status_code == 500
         assert config_path.read_text(encoding="utf-8") == corrupt
+
+
+class TestPaperPosition:
+    """GET /api/papers/position powers locate beyond the client cache."""
+
+    def _repo(self, tmp_path: Path) -> PaperRepository:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        for key, year in (
+            ("aaa_2020_one", "2020"),
+            ("bbb_2022_two", "2022"),
+            ("ccc_2024_three", "2024"),
+        ):
+            repo.save_fields(key, "article", {"title": key, "author": "A", "year": year})
+        repo.db_index.rebuild(repo)
+        return repo
+
+    def test_returns_position(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        client = TestClient(app)
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            response = client.get(
+                "/api/papers/position",
+                params={"key": "bbb_2022_two", "sort_by": "year", "sort_dir": "asc"},
+            )
+
+        assert response.status_code == 200
+        assert response.json()["position"] == 1
+
+    def test_unknown_key_is_404(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        client = TestClient(app)
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            response = client.get("/api/papers/position", params={"key": "missing"})
+
+        assert response.status_code == 404
