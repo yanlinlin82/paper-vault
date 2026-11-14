@@ -19,6 +19,7 @@ import {
   saveInboxNote,
   saveInboxEntryLabels,
   fetchAnnotations,
+  fetchPaperPosition,
 } from "../api";
 
 // Mock global fetch
@@ -376,6 +377,30 @@ describe("API token", () => {
     } finally {
       delete (window as any).electronAPI.apiToken;
     }
+  });
+});
+
+describe("fetchPaperPosition", () => {
+  it("sends the key and sort parameters", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ key: "k", position: 42 }),
+    });
+
+    await expect(fetchPaperPosition("k", "year", "asc")).resolves.toBe(42);
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      "/api/papers/position?key=k&sort_by=year&sort_dir=asc",
+    );
+  });
+
+  it("returns null when the paper is unknown", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: () => Promise.resolve({}),
+    });
+
+    await expect(fetchPaperPosition("k")).resolves.toBeNull();
   });
 });
 

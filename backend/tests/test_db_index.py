@@ -731,3 +731,30 @@ def test_failed_rebuild_does_not_stay_ready(tmp_path: Path, monkeypatch) -> None
         db.rebuild(repo)
 
     assert db.is_ready() is False
+
+
+def test_position_of_matches_search_order(tmp_path: Path) -> None:
+    """Locating a paper uses the same ordering as the list endpoint."""
+    repo = _make_repo(tmp_path)
+    for key, year in (
+        ("aaa_2020_one", "2020"),
+        ("bbb_2022_two", "2022"),
+        ("ccc_2024_three", "2024"),
+    ):
+        repo.save_fields(
+            key, "article", {"title": key, "author": "A", "year": year}
+        )
+    repo.db_index.rebuild(repo)
+
+    # year asc: 2020, 2022, 2024
+    assert repo.db_index.position_of("bbb_2022_two", sort_by="year", sort_dir="asc") == 1
+    # year desc: 2024, 2022, 2020
+    assert repo.db_index.position_of("bbb_2022_two", sort_by="year", sort_dir="desc") == 1
+    assert repo.db_index.position_of("missing_key") is None
+
+
+def test_position_of_is_none_when_index_is_not_ready(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    repo.save_fields("aaa_2024_one", "article", {"title": "One", "author": "A", "year": "2024"})
+
+    assert repo.db_index.position_of("aaa_2024_one") is None

@@ -581,6 +581,26 @@ def calendar_counts(
     return counts
 
 
+@app.get("/api/papers/position")
+def paper_position(
+    key: str = Query(...),
+    sort_by: str | None = Query(None),
+    sort_dir: str | None = Query(None),
+):
+    """Return a paper's zero-based position in the current sort order.
+
+    Lets the UI jump to a paper that is outside its 2000-item cache instead of
+    silently failing to locate it.
+    """
+    repo = get_repo()
+    position = repo.db_index.position_of(key, sort_by=sort_by, sort_dir=sort_dir)
+    if position is None:
+        return JSONResponse(
+            {"error": "Paper not found or index not ready"}, status_code=404
+        )
+    return {"key": key, "position": position}
+
+
 @app.get("/api/papers/{key}")
 def get_paper(key: str) -> dict:
     repo = get_repo()

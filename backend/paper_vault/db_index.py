@@ -728,6 +728,33 @@ class PaperDbIndex:
 
     # ── Query helpers ──────────────────────────────────────────
 
+    @_locked
+    def position_of(
+        self,
+        key: str,
+        sort_by: str | None = None,
+        sort_dir: str | None = None,
+    ) -> int | None:
+        """Return the zero-based position of *key* in the given ordering.
+
+        Uses the same ORDER BY (including the ``key`` tiebreaker) as
+        :meth:`search`, so the caller can page straight to the paper even when
+        it is far beyond any client-side cache.  Returns ``None`` when the
+        index is not ready or the key is absent.
+        """
+        if not self._ready:
+            return None
+        conn = self._get_conn()
+        order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")
+        order_dir = "ASC" if sort_dir == "asc" else "DESC"
+        rows = conn.execute(
+            f"SELECT key FROM papers ORDER BY {order_col} {order_dir}, key ASC"
+        ).fetchall()
+        for index, row in enumerate(rows):
+            if row["key"] == key:
+                return index
+        return None
+
     def query_all(self, limit: int = 200, offset: int = 0) -> tuple[list[sqlite3.Row], int]:
         """Return paginated papers ordered by added_at descending.
 
@@ -830,7 +857,9 @@ class PaperDbIndex:
 
         order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")
         order_dir = "ASC" if sort_dir == "asc" else "DESC"
-        order_sql = f"ORDER BY {order_col} {order_dir}"
+        # A deterministic tiebreaker keeps pagination stable and lets
+        # position_of() reproduce exactly the same ordering.
+        order_sql = f"ORDER BY {order_col} {order_dir}, key ASC"
 
         # Handle presets that are better done via full table scan
         if preset == "starred":
