@@ -504,12 +504,17 @@ archive_core() {
   fi
 
   log "archiving core -> $out"
-  ( cd "$DATA_DIR" && tar "${TAR_META_FLAGS[@]}" "${excludes[@]}" -cf - . | zstd -3 -T0 -o "$out" )
+  local tmp="$out.partial"
+  rm -f "$tmp"
+  if ! ( cd "$DATA_DIR" && tar "${TAR_META_FLAGS[@]}" "${excludes[@]}" -cf - . | zstd -3 -T0 -o "$tmp" ); then
+    rm -f "$tmp"
+    die "core archive failed"
+  fi
+  mv -f "$tmp" "$out"
 }
 
 archive_attachments() {
   local out="$1/attachments.tar.zst"
-  local list="$1/attachments.dirs"
 
   if [ "$DRY_RUN" -eq 1 ]; then
     log "would archive attachments: $out"
@@ -517,6 +522,10 @@ archive_attachments() {
     return 0
   fi
 
+  # Keep the list outside the destination so a failed run leaves no debris
+  # that would block a re-run of the same timestamp.
+  local list
+  list="$(mktemp "${TMPDIR:-/tmp}/pv-attachments.XXXXXX")"
   ( cd "$DATA_DIR" && find papers -type d -name files -print0 > "$list" )
   if [ -d "$DATA_DIR/trash" ]; then
     ( cd "$DATA_DIR" && find trash -type d -name files -print0 >> "$list" )
@@ -529,8 +538,14 @@ archive_attachments() {
   fi
 
   log "archiving attachments -> $out"
-  ( cd "$DATA_DIR" && tar "${TAR_META_FLAGS[@]}" --null -T "$list" -cf - | zstd -1 -T0 -o "$out" )
+  local tmp="$out.partial"
+  rm -f "$tmp"
+  if ! ( cd "$DATA_DIR" && tar "${TAR_META_FLAGS[@]}" --null -T "$list" -cf - | zstd -1 -T0 -o "$tmp" ); then
+    rm -f "$tmp" "$list"
+    die "attachments archive failed"
+  fi
   rm -f "$list"
+  mv -f "$tmp" "$out"
 }
 
 copy_config() {
@@ -640,7 +655,13 @@ pack_aux() {
   fi
 
   log "packaging aux -> $out/aux.tar.zst"
-  tar "${TAR_META_FLAGS[@]}" -cf - -C "$AUX_STAGE" . | zstd -3 -T0 -o "$out/aux.tar.zst"
+  local tmp="$out/aux.tar.zst.partial"
+  rm -f "$tmp"
+  if ! ( tar "${TAR_META_FLAGS[@]}" -cf - -C "$AUX_STAGE" . | zstd -3 -T0 -o "$tmp" ); then
+    rm -f "$tmp"
+    die "aux archive failed"
+  fi
+  mv -f "$tmp" "$out/aux.tar.zst"
   chmod 600 "$out/aux.tar.zst" 2>/dev/null || true
 }
 
@@ -651,9 +672,6 @@ run_archive() {
   }
 
   check_space
-  if [ "$DRY_RUN" -eq 0 ]; then
-    write_manifest "$CORE_DEST/MANIFEST.txt"
-  fi
 
   # Package small aux files first so a gpg/config failure does not waste the
   # time needed to build the large archives.
@@ -664,6 +682,9 @@ run_archive() {
   if [ "$DRY_RUN" -eq 0 ]; then
     verify_archives "$CORE_DEST" core.tar.zst aux.tar.zst
     verify_archives "$ATTACH_DEST" attachments.tar.zst
+    # Write the manifest only after every archive exists and verified, so a
+    # manifest never advertises a backup that did not complete.
+    write_manifest "$CORE_DEST/MANIFEST.txt"
   fi
 
   log "backup complete (archive)"

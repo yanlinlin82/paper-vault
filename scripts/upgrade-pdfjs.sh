@@ -23,6 +23,15 @@ info() { echo -e "${GREEN}[INFO]${NC} $1"; }
 warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
+# GNU sed accepts -i alone; BSD/macOS sed requires an (empty) backup suffix.
+sed_in_place() {
+  if sed --version >/dev/null 2>&1; then
+    sed -i "$@"
+  else
+    sed -i '' "$@"
+  fi
+}
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SETUP_SCRIPT="$SCRIPT_DIR/setup-pdfjs.sh"
 VENDOR_DIR="$SCRIPT_DIR/../frontend/public/vendor/pdfjs"
@@ -94,7 +103,7 @@ read_pin() {
 write_pin() {
   local name="$1"
   local value="$2"
-  sed -i "s|^$name=.*$|$name=\"$value\"|" "$SETUP_SCRIPT"
+  sed_in_place "s|^$name=.*$|$name=\"$value\"|" "$SETUP_SCRIPT"
   if [ "$(read_pin "$name")" != "$value" ]; then
     error "Failed to update $name in $SETUP_SCRIPT"
     exit 1

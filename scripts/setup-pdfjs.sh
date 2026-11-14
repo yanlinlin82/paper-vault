@@ -22,6 +22,15 @@ info() { echo -e "${GREEN}[INFO]${NC} $1"; }
 warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
+# GNU sed accepts -i alone; BSD/macOS sed requires an (empty) backup suffix.
+sed_in_place() {
+  if sed --version >/dev/null 2>&1; then
+    sed -i "$@"
+  else
+    sed -i '' "$@"
+  fi
+}
+
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VENDOR_DIR="$PROJECT_DIR/frontend/public/vendor"
 PDFJS_DIR="$VENDOR_DIR/pdfjs"
@@ -122,7 +131,7 @@ patch_viewer_csp() {
     exit 1
   fi
 
-  sed -i "s/style-src 'self';/style-src 'self' 'unsafe-inline';/" "$viewer_html"
+  sed_in_place "s/style-src 'self';/style-src 'self' 'unsafe-inline';/" "$viewer_html"
   info "Relaxed viewer CSP style-src for injected styles"
 }
 
