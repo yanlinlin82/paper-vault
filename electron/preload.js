@@ -99,4 +99,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
   loadUiState(key) {
     return ipcRenderer.invoke("load-ui-state", key);
   },
+
+  /**
+   * Notify the renderer when the Python backend exits after startup.
+   * Returns an unsubscribe function.
+   */
+  onBackendExited(callback) {
+    const listener = (_event, info) => callback(info);
+    ipcRenderer.on("backend-exited", listener);
+    return () => {
+      ipcRenderer.removeListener("backend-exited", listener);
+    };
+  },
 });
