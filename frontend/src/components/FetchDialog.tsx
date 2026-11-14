@@ -178,18 +178,13 @@ export default function FetchDialog({
   };
 
   const handleHiddenDirPicker = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      // webkitRelativePath gives us the full relative path; extract the root
-      const path = files[0].webkitRelativePath;
-      const root = path.split("/")[0];
-      // Use the full path via the first file's path
-      // For webkitdirectory, we need a different approach - use the path property
-      setDataDir(root);
-      setDataDirError(null);
-    }
-    // Reset so re-selecting the same dir triggers onChange
     e.target.value = "";
+    if (!e.target.files?.length) return;
+    // A browser directory picker only exposes a relative folder name, never an
+    // absolute path.  Persisting it would break the backend's scan directory.
+    setDataDirError(
+      "The folder picker cannot provide an absolute path. Paste the full path instead.",
+    );
   };
 
   const handleStart = async () => {
