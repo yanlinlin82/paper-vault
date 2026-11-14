@@ -77,6 +77,24 @@ export function shouldRetryBackendStart(
   return retryable && attempt < totalAttempts;
 }
 
+export const MAX_ATTACHMENT_BYTES = 200 * 1024 * 1024;
+export const MAX_ATTACHMENT_BATCH_BYTES = 500 * 1024 * 1024;
+
+/**
+ * Attachment picker size policy.
+ *
+ * The renderer receives selected files as base64 through IPC, so an unbounded
+ * read would multiply memory use.  Reject anything over the per-file or
+ * batch budget before reading it.
+ */
+export function attachmentWithinLimits(size: number, already: number): boolean {
+  return (
+    size >= 0 &&
+    size <= MAX_ATTACHMENT_BYTES &&
+    already + size <= MAX_ATTACHMENT_BATCH_BYTES
+  );
+}
+
 /**
  * True when `filePath` is `dir` or inside it, accepting either slash style.
  *
