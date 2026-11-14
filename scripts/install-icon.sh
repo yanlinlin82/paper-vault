@@ -12,7 +12,7 @@ cat > "${DEST}" << EOF
 [Desktop Entry]
 Name=Paper Vault
 Comment=File-based reference manager for researchers
-Exec=${PROJECT_DIR}/electron/electron-wrapper.sh
+Exec="${PROJECT_DIR}/electron/electron-wrapper.sh"
 Icon=${PROJECT_DIR}/assets/icon.svg
 Terminal=false
 Type=Application

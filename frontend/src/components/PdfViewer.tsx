@@ -149,6 +149,7 @@ export default function PdfViewer({
   const [selectedColor, setSelectedColor] = useState(ANNOTATION_COLORS[0]);
   const [translating, setTranslating] = useState(false);
   const [translation, setTranslation] = useState<string | null>(null);
+  const [translationError, setTranslationError] = useState(false);
   const [popupTab, setPopupTab] = useState<"original" | "translation">(
     "translation",
   );
@@ -275,6 +276,7 @@ export default function PdfViewer({
           setSelectedColor(ANNOTATION_COLORS[0]);
           setNoteText("");
           setTranslation(null);
+          setTranslationError(false);
           setCtxMenu(null);
           setPopup({
             mode: "new-highlight",
@@ -580,6 +582,7 @@ export default function PdfViewer({
   const closePopup = useCallback(() => {
     setPopup(null);
     setTranslation(null);
+    setTranslationError(false);
     setPopupTab("translation");
     window.getSelection()?.removeAllRanges();
   }, []);
@@ -588,11 +591,15 @@ export default function PdfViewer({
   const handleTranslate = useCallback(async () => {
     if (!popup || !popup.selectedText) return;
     setTranslating(true);
+    setTranslationError(false);
     try {
       const result = await translateText({ text: popup.selectedText });
       setTranslation(result.translated_text);
     } catch {
-      setTranslation("[Translation failed]");
+      // Keep the failure out of `translation`: it must never be auto-saved as
+      // a PDF note or pinned as if it were a real translation.
+      setTranslation(null);
+      setTranslationError(true);
     } finally {
       setTranslating(false);
     }
@@ -650,7 +657,7 @@ export default function PdfViewer({
         addAnnotation(ann);
       }
 
-      if (translation && onSaveNote) {
+      if (translation && !translationError && onSaveNote) {
         onSaveNote({
           pageNumber: popup.pageNumber,
           selectedText: popup.selectedText || "",
@@ -1220,6 +1227,11 @@ export default function PdfViewer({
                         ? "Translating"
                         : "Translate \u2192 \u4e2d\u6587"}
                     </button>
+                  )}
+                  {translationError && (
+                    <div style={{ color: "var(--danger, #c33)", fontSize: "0.85rem" }}>
+                      Translation failed. Try again.
+                    </div>
                   )}
                   {translation && (
                     <>

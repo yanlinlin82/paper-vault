@@ -22,7 +22,7 @@ case "$1" in
         ;;
 esac
 
-for var in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
+for var in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; do
     eval "value=\${$var:-}"
     case "$value" in
         http://*|https://*)
