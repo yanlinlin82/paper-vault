@@ -64,11 +64,10 @@ def _total_commits() -> int:
 def compute_version() -> str:
     """Return a version string like ``v0.0.61`` or ``v1.2.3-dev``.
 
-    When packaged (e.g., in an AppImage), git is unavailable so the version
-    is read from the ``PAPER_VAULT_VERSION`` environment variable instead.
-    This env var is set by the Electron main process from
-    ``app.getVersion()``, which receives the correct value from
-    electron-builder via ``extraMetadata.version``.
+    When packaged, git is unavailable so the version is read from the
+    ``PAPER_VAULT_VERSION`` environment variable instead.  This env var is set
+    by the Electron main process from ``app.getVersion()``, which reads the
+    ``version`` field that Electron Forge packages from ``package.json``.
     """
 
     # In packaged builds, Electron passes the correct version via env var
