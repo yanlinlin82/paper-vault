@@ -390,11 +390,9 @@ export default function Sidebar({
   }, [expandLabelPath, onExpandLabelPath]);
 
   const toggleCollapse = (name: string) => {
-    console.log("toggleCollapse called with:", name);
     setCollapsed((prev) => {
       const next = new Set(prev);
       const wasCollapsed = prev.has(name);
-      console.log("wasCollapsed:", wasCollapsed, "next size:", next.size);
       if (wasCollapsed) {
         next.delete(name);
       } else {
@@ -446,7 +444,7 @@ export default function Sidebar({
   const labelDropRef = useRef<string | null>(null);
 
   const renderTree = (nodes: TreeNode[], depth: number): React.ReactNode[] => {
-    return nodes
+    return [...nodes]
       .sort((a, b) => a.label.localeCompare(b.label))
       .flatMap((node) => {
         const isCollapsed = collapsed.has(node.name);

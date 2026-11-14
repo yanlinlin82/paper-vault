@@ -856,7 +856,12 @@ export default function PaperDetail({
         if (!uploading) setShowUploadDialog(false);
       }}
     >
-      <div className="upload-dialog" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="upload-dialog"
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="upload-dialog-header">
           <span>Upload files ({pendingUploadFiles.length} selected)</span>
           <button
@@ -1960,7 +1965,12 @@ export default function PaperDetail({
           className="path-dialog-overlay"
           onClick={() => setShowPdfPath(null)}
         >
-          <div className="path-dialog" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="path-dialog"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="path-dialog-header">
               <span>PDF file location</span>
               <button

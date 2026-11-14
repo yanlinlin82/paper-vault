@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { fetchCalendarCounts } from "../api";
+import { createLoadGuard } from "../loadGuard";
 
 interface Props {
   onDateSelect: (dateFrom: string, dateTo: string) => void;
@@ -132,13 +133,21 @@ export default function CalendarView({
     initialYear ?? new Date().getFullYear(),
   );
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const loadGuardRef = useRef(createLoadGuard());
+  useEffect(() => () => loadGuardRef.current.invalidate(), []);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const guard = loadGuardRef.current;
+    const token = guard.next();
     fetchCalendarCounts(year, source, labelFilter)
-      .then((data) => setCounts(data || {}))
-      .catch(() => setCounts({}));
+      .then((data) => {
+        if (guard.isCurrent(token)) setCounts(data || {});
+      })
+      .catch(() => {
+        if (guard.isCurrent(token)) setCounts({});
+      });
   }, [year, source, labelFilter]);
 
   // Close context menu on outside click / Escape

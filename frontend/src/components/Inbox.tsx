@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxEntry, InboxRule } from "../types";
-import { computeListNavAction } from "../listNav";
+import { computeListNavAction, nextIdAfterRemoval } from "../listNav";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { STAR_CYCLE_WINDOW } from "../paperListUtils";
@@ -585,20 +585,8 @@ export default function Inbox({
     setActionLoading(id);
     try {
       await archiveInboxEntry(id);
-      let nextFocusId: number | null = null;
-      setEntries((prev) => {
-        const idx = prev.findIndex((e) => e.id === id);
-        // Determine next focus before removing
-        if (idx >= 0) {
-          nextFocusId =
-            idx < prev.length - 1
-              ? prev[idx + 1].id
-              : idx > 0
-                ? prev[idx - 1].id
-                : null;
-        }
-        return prev.filter((e) => e.id !== id);
-      });
+      const nextFocusId = nextIdAfterRemoval(entries, id);
+      setEntries((prev) => prev.filter((e) => e.id !== id));
       setTotal((prev) => Math.max(0, prev - 1));
       setAllTotal((prev) => Math.max(0, prev - 1));
       // Update detail to next entry, or clear if none
@@ -637,19 +625,8 @@ export default function Inbox({
     try {
       await unarchiveInboxEntry(id);
       // Remove from local entries list and update counts without a full re-fetch
-      let nextFocusId: number | null = null;
-      setEntries((prev) => {
-        const idx = prev.findIndex((e) => e.id === id);
-        if (idx >= 0) {
-          nextFocusId =
-            idx < prev.length - 1
-              ? prev[idx + 1].id
-              : idx > 0
-                ? prev[idx - 1].id
-                : null;
-        }
-        return prev.filter((e) => e.id !== id);
-      });
+      const nextFocusId = nextIdAfterRemoval(entries, id);
+      setEntries((prev) => prev.filter((e) => e.id !== id));
       setTotal((prev) => Math.max(0, prev - 1));
       setAllTotal((prev) => Math.max(0, prev - 1));
       setDetailEntry((prev) => {

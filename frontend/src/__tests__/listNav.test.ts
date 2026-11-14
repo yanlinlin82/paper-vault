@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeListNavAction } from "../listNav";
+import { computeListNavAction, nextIdAfterRemoval } from "../listNav";
 import type { ListNavContext } from "../listNav";
 
 interface Item {
@@ -248,5 +248,25 @@ describe("computeListNavAction", () => {
         key: 10,
       });
     });
+  });
+});
+
+describe("nextIdAfterRemoval", () => {
+  const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
+
+  it("returns the next id in the middle", () => {
+    expect(nextIdAfterRemoval(rows, 2)).toBe(3);
+  });
+
+  it("falls back to the previous id at the end", () => {
+    expect(nextIdAfterRemoval(rows, 3)).toBe(2);
+  });
+
+  it("returns null for the only row", () => {
+    expect(nextIdAfterRemoval([{ id: 1 }], 1)).toBeNull();
+  });
+
+  it("returns null when the id is absent", () => {
+    expect(nextIdAfterRemoval(rows, 99)).toBeNull();
   });
 });

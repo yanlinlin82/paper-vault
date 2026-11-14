@@ -411,11 +411,14 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
     <div className="dialog-overlay">
       <div
         className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-paper-title"
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="dialog-header">
-          <h2>Add Paper</h2>
+          <h2 id="add-paper-title">Add Paper</h2>
           <button className="dialog-close" onClick={onClose}>
             &times;
           </button>
