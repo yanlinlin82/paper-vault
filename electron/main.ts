@@ -8,6 +8,13 @@ import http from "http";
 import net from "net";
 
 import { cookieMatchesHost, isPathInside } from "../shared/security";
+import {
+  isPathWithinDir,
+  probeDelay,
+  probeTimedOut,
+  resolvePythonCommand,
+  shouldRetryBackendStart,
+} from "../shared/runtime";
 
 /* ------------------------------------------------------------------ */
 /*  Adaptive display scaling                                          */
@@ -198,35 +205,58 @@ function findFreePort(): Promise<number> {
 /*  Wait for an HTTP endpoint to return 200                           */
 /* ------------------------------------------------------------------ */
 
-function waitForURL200(url: string, maxRetries = 60): Promise<void> {
+function waitForURL200(url: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const attempt = (remaining: number): void => {
-      if (remaining <= 0) {
-        return reject(new Error(`Timed out waiting for ${url}`));
+    const startedAt = Date.now();
+    let finished = false;
+
+    const finishOk = (): void => {
+      if (finished) return;
+      finished = true;
+      resolve();
+    };
+
+    const attempt = (): void => {
+      if (finished) return;
+      if (probeTimedOut(Date.now() - startedAt)) {
+        reject(new Error(`Timed out waiting for ${url}`));
+        return;
       }
+
+      let scheduled = false;
+      const retry = (): void => {
+        if (finished || scheduled) return;
+        scheduled = true;
+        setTimeout(() => {
+          scheduled = false;
+          attempt();
+        }, probeDelay(Date.now() - startedAt));
+      };
+
       const req = http.get(
         url,
         { headers: { "X-Paper-Vault-Token": apiToken } },
         (res) => {
           res.resume();
           if (res.statusCode === 200) {
-            resolve();
+            finishOk();
           } else {
             req.destroy();
-            setTimeout(() => attempt(remaining - 1), 500);
+            retry();
           }
         },
       );
       req.on("error", () => {
         req.destroy();
-        setTimeout(() => attempt(remaining - 1), 500);
+        retry();
       });
       req.setTimeout(2000, () => {
         req.destroy();
-        setTimeout(() => attempt(remaining - 1), 500);
+        retry();
       });
     };
-    attempt(maxRetries);
+
+    attempt();
   });
 }
 
@@ -240,13 +270,9 @@ interface PythonCmd {
 }
 
 function resolvePythonCmd(): PythonCmd {
-  const venvPython = path.join(PROJECT_ROOT, ".venv", "bin", "python3");
-  if (fs.existsSync(venvPython)) {
-    return { cmd: venvPython, args: ["-m", "uvicorn"] };
-  }
-
-  const cmd = process.platform === "win32" ? "uv.cmd" : "uv";
-  return { cmd, args: ["run", "--extra", "server", "python", "-m", "uvicorn"] };
+  return resolvePythonCommand(PROJECT_ROOT, process.platform, (candidate) =>
+    fs.existsSync(candidate),
+  );
 }
 
 async function startPythonBackend(): Promise<void> {
@@ -327,11 +353,19 @@ async function startPythonBackend(): Promise<void> {
         `[electron] Python process exited (code=${code}, signal=${signal})`,
       );
       if (!started) {
-        reject(
-          new Error(
-            `Python process exited with code ${code} (signal ${signal})`,
-          ),
-        );
+        const error = new Error(
+          `Python process exited with code ${code} (signal ${signal})`,
+        ) as Error & { retryable?: boolean };
+        // An early exit is safe to retry with a fresh port; a timeout is not.
+        error.retryable = true;
+        reject(error);
+      } else {
+        // The window is already open against a now-dead backend; tell the
+        // renderer instead of letting every request fail silently.
+        pythonProcess = null;
+        if (!isQuitting && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("backend-exited", { code, signal });
+        }
       }
     });
 
@@ -346,6 +380,25 @@ async function startPythonBackend(): Promise<void> {
         if (!started) reject(err);
       });
   });
+}
+
+async function startBackendWithRetry(): Promise<void> {
+  const attempts = isPackaged ? 3 : 1;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      await startPythonBackend();
+      return;
+    } catch (err) {
+      lastError = err;
+      const retryable = (err as { retryable?: boolean }).retryable === true;
+      if (!shouldRetryBackendStart(retryable, attempt, attempts)) break;
+      console.warn(
+        `[electron] backend start attempt ${attempt} failed; retrying with a new port`,
+      );
+    }
+  }
+  throw lastError;
 }
 
 /* ------------------------------------------------------------------ */
@@ -409,10 +462,7 @@ function createWindow(scaleFactor: number): void {
       // The packaged renderer's own files, and nothing else under file:.
       if (parsed.protocol === "file:") {
         const filePath = decodeURIComponent(parsed.pathname);
-        return (
-          filePath === rendererDir ||
-          filePath.startsWith(rendererDir + path.sep)
-        );
+        return isPathWithinDir(filePath, rendererDir);
       }
       return false;
     } catch {
@@ -1067,7 +1117,7 @@ app
     Menu.setApplicationMenu(buildAppMenu());
 
     console.log("[electron] Starting Python backend...");
-    await startPythonBackend();
+    await startBackendWithRetry();
 
     if (!isPackaged) {
       console.log(

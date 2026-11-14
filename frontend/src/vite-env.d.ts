@@ -29,6 +29,10 @@ declare global {
       quitApp: () => void;
       saveUiState: (key: string, data: unknown) => Promise<void>;
       loadUiState: (key: string) => Promise<unknown>;
+      onCloseActiveTab?: (callback: () => void) => () => void;
+      onBackendExited?: (
+        callback: (info: { code: number | null; signal: string | null }) => void,
+      ) => () => void;
     };
   }
 }

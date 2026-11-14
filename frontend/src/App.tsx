@@ -289,6 +289,16 @@ export default function App() {
     });
   }, []);
 
+  // Surface a backend crash instead of leaving the UI silently broken.
+  useEffect(() => {
+    if (!window.electronAPI?.onBackendExited) return;
+    return window.electronAPI.onBackendExited(() => {
+      window.alert(
+        "The local backend stopped. Restart Paper Vault to continue.",
+      );
+    });
+  }, []);
+
   // Restore preview visibility from Electron persistent storage
   useEffect(() => {
     if (!window.electronAPI) return;
