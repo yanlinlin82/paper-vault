@@ -12,7 +12,7 @@ import {
   startCitationRefresh,
   fetchCitationRefreshProgress,
   cancelCitationRefresh,
-  fileUrl,
+  fetchFileUrl,
   fetchNotes,
   saveNotes,
   fetchInboxNote,
@@ -366,18 +366,6 @@ describe("API token", () => {
       "secret-token",
     );
   });
-
-  it("appends the token to direct file URLs", () => {
-    (window as any).electronAPI.apiToken = "secret-token";
-
-    try {
-      expect(fileUrl("demo", "paper.pdf")).toBe(
-        "/api/files/demo/paper.pdf?token=secret-token",
-      );
-    } finally {
-      delete (window as any).electronAPI.apiToken;
-    }
-  });
 });
 
 describe("fetchPaperPosition", () => {
@@ -404,24 +392,39 @@ describe("fetchPaperPosition", () => {
   });
 });
 
-describe("fileUrl", () => {
-  it("prefers the file-scoped token", () => {
-    (window as any).electronAPI.fileToken = "file-token";
+describe("fetchFileUrl", () => {
+  it("mints a signed URL through the authenticated endpoint", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ token: "123.sig", expires_in: 3600 }),
+    });
 
-    try {
-      expect(fileUrl("demo", "paper.pdf")).toBe(
-        "/api/files/demo/paper.pdf?token=file-token",
-      );
-    } finally {
-      delete (window as any).electronAPI.fileToken;
-    }
+    await expect(fetchFileUrl("demo", "paper.pdf")).resolves.toBe(
+      "/api/files/demo/paper.pdf?token=123.sig",
+    );
+    expect(mockFetch.mock.calls[0][0]).toBe("/api/files/demo/paper.pdf/url");
+    expect(mockFetch.mock.calls[0][1]?.method).toBe("POST");
   });
 
-  it("encodes path segments", () => {
-    delete (window as any).electronAPI.fileToken;
-    delete (window as any).electronAPI.apiToken;
+  it("encodes path segments", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ token: "t" }),
+    });
 
-    expect(fileUrl("demo", "a #1.pdf")).toBe("/api/files/demo/a%20%231.pdf");
+    await expect(fetchFileUrl("demo", "a #1.pdf")).resolves.toBe(
+      "/api/files/demo/a%20%231.pdf?token=t",
+    );
+  });
+
+  it("rejects when the file is missing", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: () => Promise.resolve({}),
+    });
+
+    await expect(fetchFileUrl("demo", "missing.pdf")).rejects.toThrow(/404/);
   });
 });
 

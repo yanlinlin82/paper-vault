@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import sys
 import threading
@@ -85,6 +86,40 @@ def _is_loopback_address(host: str | None) -> bool:
         return False
 
 
+# Direct file URLs are loaded by <img>/<iframe>/download, which cannot attach
+# a header.  They carry a short-lived, path-scoped signature instead of the
+# per-launch API token, so a URL copied from the viewer/history/logs is
+# useless for any other file and expires quickly.
+_FILE_URL_TTL_SECONDS = 3600
+_FILE_URL_SECRET = secrets.token_bytes(32)
+
+
+def _file_url_signature(path: str, expires: int) -> str:
+    return hmac.new(
+        _FILE_URL_SECRET, f"{path}:{expires}".encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def mint_file_url_token(path: str) -> str:
+    """Return an ``<expiry>.<signature>`` token for *path*."""
+    expires = int(time.time()) + _FILE_URL_TTL_SECONDS
+    return f"{expires}.{_file_url_signature(path, expires)}"
+
+
+def verify_file_url_token(path: str, token: str) -> bool:
+    """True when *token* is a valid, unexpired signature for *path*."""
+    raw_expires, separator, signature = token.partition(".")
+    if not separator:
+        return False
+    try:
+        expires = int(raw_expires)
+    except ValueError:
+        return False
+    if expires < int(time.time()):
+        return False
+    return hmac.compare_digest(signature, _file_url_signature(path, expires))
+
+
 @app.middleware("http")
 async def api_security(request, call_next):
     """Reject untrusted Host/Origin headers and require the launch token."""
@@ -114,6 +149,11 @@ async def api_security(request, call_next):
                 # so a leaked URL cannot call the rest of the API.
                 expected = file_token or token
                 authorized = hmac.compare_digest(query_token, expected)
+            if not authorized and is_file_route:
+                # Short-lived, path-scoped signature (preferred for new URLs).
+                authorized = verify_file_url_token(
+                    request.url.path, query_token
+                )
             if not authorized:
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
     elif request.url.path.startswith("/api"):
@@ -787,6 +827,21 @@ def get_paper_resources(key: str):
 def list_files(key: str) -> list[dict]:
     repo = get_repo()
     return repo.list_files(key)
+
+
+@app.post("/api/files/{key}/{filename:path}/url")
+def create_file_url(key: str, filename: str):
+    """Mint a short-lived, path-scoped URL token for a direct file load."""
+    repo = get_repo()
+    file_path = safe_join(repo.files_dir(key), filename)
+    if not file_path.is_file():
+        return JSONResponse({"error": "File not found"}, status_code=404)
+    # Sign the same decoded path the auth middleware sees on the GET request.
+    path = f"/api/files/{key}/{filename}"
+    return {
+        "token": mint_file_url_token(path),
+        "expires_in": _FILE_URL_TTL_SECONDS,
+    }
 
 
 @app.get("/api/files/{key}/{filename:path}")
