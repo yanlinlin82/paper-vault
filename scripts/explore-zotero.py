@@ -170,16 +170,23 @@ def build_collection_path_map(
     # Topological sort: find root nodes and then walk down
     path_map: dict[int, str] = {}
 
-    def resolve(cid: int) -> str:
+    def resolve(cid: int, visiting: set[int] | None = None) -> str:
         if cid in path_map:
             return path_map[cid]
+        visiting = visiting or set()
+        if cid in visiting:
+            # Corrupt parent chain: stop instead of recursing forever.
+            path_map[cid] = cols[cid]["name"]
+            return path_map[cid]
+        visiting.add(cid)
         info = cols[cid]
         name = info["name"]
         if info["parentID"] is not None and info["parentID"] in cols:
-            parent_path = resolve(info["parentID"])
+            parent_path = resolve(info["parentID"], visiting)
             full = f"{parent_path} / {name}"
         else:
             full = name
+        visiting.discard(cid)
         path_map[cid] = full
         return full
 
@@ -410,10 +417,11 @@ def parse_args(argv: list[str] | None = None) -> Namespace:
         help="Limit number of items to display (0 = all)",
     )
     parser.add_argument(
-        "--full-path",
-        action="store_true",
+        "--no-full-path",
+        dest="full_path",
+        action="store_false",
         default=True,
-        help="Show full collection paths (default: True)",
+        help="Show only leaf collection names instead of full paths",
     )
     parser.add_argument(
         "--minimal",
@@ -544,7 +552,8 @@ def main() -> None:
             if collection_paths:
                 print(f"        Collections ({len(collection_paths)}):")
                 for cp in collection_paths:
-                    print(f"          - {cp}")
+                    shown = cp if args.full_path else cp.split(" / ")[-1]
+                    print(f"          - {shown}")
             else:
                 print("        Collections : (none)")
 
@@ -567,7 +576,7 @@ def main() -> None:
             if keywords:
                 print(f"        Keywords    : {'; '.join(keywords)}")
             else:
-                print(f"        Keywords    : —")
+                print("        Keywords    : —")
 
             # --- Attachments ---
             if attachments:

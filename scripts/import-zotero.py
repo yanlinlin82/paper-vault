@@ -32,9 +32,38 @@ import re
 import sqlite3
 import sys
 from argparse import ArgumentParser, Namespace
-from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+
+
+def sanitize_bibtex_value(value: str) -> str:
+    """Remove unbalanced braces so a value cannot break the entry.
+
+    Balanced groups (Zotero's capitalization protection) are preserved; stray
+    braces, which make the entry unparseable, are dropped.
+    """
+    chars: list[str] = []
+    depth = 0
+    for char in value:
+        if char == "{":
+            depth += 1
+            chars.append(char)
+        elif char == "}":
+            if depth > 0:
+                depth -= 1
+                chars.append(char)
+        else:
+            chars.append(char)
+    if depth:
+        remaining = depth
+        trimmed: list[str] = []
+        for char in reversed(chars):
+            if char == "{" and remaining > 0:
+                remaining -= 1
+                continue
+            trimmed.append(char)
+        chars = list(reversed(trimmed))
+    return "".join(chars)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -48,11 +77,11 @@ def eprint(*args: object, **kwargs: object) -> None:
 def progress_bar(current: int, total: int, width: int = 40) -> str:
     """Return a simple progress bar string."""
     if total == 0:
-        return "[%-s] %d/%d" % (" " * width, current, total)
+        return f"[{' ' * width}] {current}/{total}"
     filled = int(width * current / total)
     bar = "=" * (filled - 1) + ">" + " " * (width - filled) if filled > 0 else " " * width
     pct = 100.0 * current / total
-    return "[%s] %5.1f%%  %d/%d" % (bar, pct, current, total)
+    return f"[{bar}] {pct:5.1f}%  {current}/{total}"
 
 
 def fmt_author(first: str | None, last: str | None) -> str:
@@ -134,15 +163,23 @@ def get_collections(conn: sqlite3.Connection) -> dict[int, dict]:
 def build_collection_path_map(cols: dict[int, dict]) -> dict[int, str]:
     path_map: dict[int, str] = {}
 
-    def resolve(cid: int) -> str:
+    def resolve(cid: int, visiting: set[int] | None = None) -> str:
         if cid in path_map:
             return path_map[cid]
+        visiting = visiting or set()
+        if cid in visiting:
+            # Corrupt parent chain: stop instead of recursing forever.
+            info = cols[cid]
+            path_map[cid] = info["name"]
+            return path_map[cid]
+        visiting.add(cid)
         info = cols[cid]
         if info["parentID"] is not None and info["parentID"] in cols:
-            parent_path = resolve(info["parentID"])
+            parent_path = resolve(info["parentID"], visiting)
             full = f"{parent_path} / {info['name']}"
         else:
             full = info["name"]
+        visiting.discard(cid)
         path_map[cid] = full
         return full
 
@@ -500,12 +537,12 @@ def build_bibtex_entry(
     # Title
     title = field_dict.get("title", "").strip()
     if title:
-        lines.append(f"  title = {{{title}}},")
+        lines.append(f"  title = {{{sanitize_bibtex_value(title)}}},")
 
     # Author
     if authors:
         author_str = format_authors_bibtex(authors)
-        lines.append(f"  author = {{{author_str}}},")
+        lines.append(f"  author = {{{sanitize_bibtex_value(author_str)}}},")
 
     # Year (extract from date field)
     date_val = field_dict.get("date", "").strip()
@@ -528,7 +565,7 @@ def build_bibtex_entry(
         if bib_name in added:
             return
         added.add(bib_name)
-        lines.append(f"  {bib_name} = {{{value}}},")
+        lines.append(f"  {bib_name} = {{{sanitize_bibtex_value(value)}}},")
 
     # First add preferred fields in order
     for bib_name in preferred:
@@ -552,7 +589,7 @@ def build_bibtex_entry(
     return "\n".join(lines)
 
 
-def hardlink_file(src: str, dst: Path, dry_run: bool) -> None:
+def hardlink_file(src: str, dst: Path, dry_run: bool) -> bool:
     """Create a hard link from src to dst (atomically via temp name).
 
     Sets permissions to 0o666 after linking, matching the backend's
@@ -564,10 +601,10 @@ def hardlink_file(src: str, dst: Path, dry_run: bool) -> None:
     import shutil
 
     if dst.exists():
-        return  # already present
+        return True  # already present
     if dry_run:
         eprint(f"    [dry-run] link {src} -> {dst}")
-        return
+        return True
     # Use a temporary name so a partial write is never visible
     tmp = dst.with_suffix(dst.suffix + ".tmp")
     try:
@@ -580,21 +617,23 @@ def hardlink_file(src: str, dst: Path, dry_run: bool) -> None:
                 eprint(f"    [warn] failed to copy {src}: {exc2}")
                 if tmp.exists():
                     tmp.unlink()
-                return
+                return False
         else:
             eprint(f"    [warn] failed to link {src}: {exc}")
             if tmp.exists():
                 tmp.unlink()
-            return
+            return False
     try:
         os.replace(str(tmp), str(dst))
         dst.chmod(0o666)
     except PermissionError:
-        pass
+        return True
     except OSError as exc:
         eprint(f"    [warn] failed to finalize {dst}: {exc}")
         if tmp.exists():
             tmp.unlink()
+        return False
+    return True
 
 
 def resolve_paper_dir(base: Path, key: str) -> Path:
@@ -747,7 +786,8 @@ def import_paper(
         if not att["srcPath"]:
             continue  # URL-only attachment, skip
         dst = files_dir / att["filename"]
-        hardlink_file(att["srcPath"], dst, dry_run)
+        if not hardlink_file(att["srcPath"], dst, dry_run):
+            continue
         files_imported += 1
         stats["files_total"] += 1
         # Record file metadata for the backend's files.json
@@ -1094,13 +1134,15 @@ def main() -> None:
         # Rebuild FTS index
         cxn.execute("INSERT INTO papers_fts(papers_fts) VALUES('rebuild')")
         cxn.commit()
+        count_row = cxn.execute("SELECT COUNT(*) FROM papers").fetchone()
+        indexed_total = count_row[0] if count_row else 0
         cxn.execute(
             "UPDATE _meta SET rebuilt_at=?, paper_count=?",
-            (datetime.now(timezone.utc).isoformat(), len(all_meta)),
+            (datetime.now(UTC).isoformat(), indexed_total),
         )
         cxn.commit()
         cxn.close()
-        print(f"  Index rebuilt: {len(all_meta)} papers indexed → {idx_path}")
+        print(f"  Index rebuilt: {indexed_total} papers indexed → {idx_path}")
 
     conn.close()
 
