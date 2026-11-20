@@ -19,6 +19,32 @@ class DeepSeekConfig:
     max_context_chars: int = 8000  # configurable via deepseek.max_context_chars
 
 
+# Only known secret-manager CLIs may be invoked from config.  A restored or
+# shared config file must not be able to run an arbitrary local program.
+_ALLOWED_KEY_COMMANDS = frozenset(
+    {"pass", "secret-tool", "op", "security", "keyring", "bw"}
+)
+
+
+def resolve_api_key_command(command: str) -> list[str]:
+    """Parse and validate ``deepseek.api_key_command``.
+
+    Raises ``RuntimeError`` for anything outside the allowlist so a config
+    file cannot become a generic command-execution vector.
+    """
+    argv = shlex.split(command)
+    if not argv:
+        raise RuntimeError("api_key_command is empty")
+    program = argv[0]
+    if program not in _ALLOWED_KEY_COMMANDS:
+        allowed = ", ".join(sorted(_ALLOWED_KEY_COMMANDS))
+        raise RuntimeError(
+            f"Refusing to run {program!r} from api_key_command: only {allowed} "
+            "are allowed. Put the key in deepseek.api_key instead."
+        )
+    return argv
+
+
 def _default_config_paths() -> list[Path]:
     """Return config file locations in priority order.
 
@@ -84,7 +110,7 @@ def load_deepseek_config() -> DeepSeekConfig | None:
     if command:
         try:
             result = subprocess.run(
-                shlex.split(command),
+                resolve_api_key_command(command),
                 capture_output=True,
                 text=True,
                 timeout=30,

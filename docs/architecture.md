@@ -687,6 +687,8 @@ Structure:
 }
 ```
 
+`api_key_command` is restricted to a small allowlist of secret-manager CLIs (`pass`, `secret-tool`, `op`, `security`, `keyring`, `bw`). Any other program — including an absolute path — is refused, so a shared or restored config file cannot execute arbitrary local commands. Prefer `api_key` when possible.
+
 ---
 
 ## 8. Backup System
