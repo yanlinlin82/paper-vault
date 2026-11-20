@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
 
 from paper_vault.config import find_config_file, load_deepseek_config
 
@@ -45,9 +48,39 @@ class TestLoadDeepSeekConfig:
 
     def test_command_key(self, tmp_path: Path) -> None:
         cfg = tmp_path / "config.json"
-        cfg.write_text('{"deepseek": {"api_key_command": "echo sk-cmd-key"}}')
-        with patch("paper_vault.config.find_config_file", return_value=cfg):
+        cfg.write_text('{"deepseek": {"api_key_command": "pass show api/deepseek"}}')
+        completed = SimpleNamespace(returncode=0, stdout="sk-cmd-key\n", stderr="")
+        with (
+            patch("paper_vault.config.find_config_file", return_value=cfg),
+            patch("paper_vault.config.subprocess.run", return_value=completed) as run,
+        ):
             result = load_deepseek_config()
-            assert result is not None
-            assert result.api_key == "sk-cmd-key"
-            assert "command" in result.source
+
+        assert result is not None
+        assert result.api_key == "sk-cmd-key"
+        assert "command" in result.source
+        assert run.call_args.args[0] == ["pass", "show", "api/deepseek"]
+
+    def test_disallowed_command_is_refused(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "config.json"
+        cfg.write_text('{"deepseek": {"api_key_command": "rm -rf /"}}')
+        with (
+            patch("paper_vault.config.find_config_file", return_value=cfg),
+            patch("paper_vault.config.subprocess.run") as run,
+        ):
+            with pytest.raises(RuntimeError, match="Refusing to run"):
+                load_deepseek_config()
+
+        run.assert_not_called()
+
+    def test_absolute_path_is_refused(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "config.json"
+        cfg.write_text('{"deepseek": {"api_key_command": "/usr/bin/pass show x"}}')
+        with (
+            patch("paper_vault.config.find_config_file", return_value=cfg),
+            patch("paper_vault.config.subprocess.run") as run,
+        ):
+            with pytest.raises(RuntimeError, match="Refusing to run"):
+                load_deepseek_config()
+
+        run.assert_not_called()
