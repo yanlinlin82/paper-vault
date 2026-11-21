@@ -355,6 +355,19 @@ class TestListPapers:
         assert data["total"] == 0
 
     @patch("paper_vault.api.get_repo")
+    def test_invalid_date_filter_returns_400(self, mock_get_repo: MagicMock) -> None:
+        """Malformed dates must be a client error, not a 500 from fromisoformat."""
+        mock_get_repo.return_value = MagicMock()
+        client = TestClient(app)
+
+        for params in ({"date_from": "not-a-date"}, {"date_to": "2026-13-99"}):
+            resp = client.get("/api/papers", params=params)
+            assert resp.status_code == 400
+            assert "Invalid" in resp.json()["error"]
+
+        mock_get_repo.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
     def test_list_papers_uses_db_index(self, mock_get_repo: MagicMock) -> None:
         """When index is ready, uses db.search()."""
         repo = MagicMock()

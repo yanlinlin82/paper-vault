@@ -15,6 +15,7 @@ import time
 import urllib.error
 import uuid
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -526,6 +527,20 @@ def _list_papers_from_filesystem(
     return {"items": items, "total": total}
 
 
+def _validate_date_arg(value: str | None, name: str) -> JSONResponse | None:
+    """Return a 400 response when *value* is not an ISO date, else ``None``."""
+    if not value:
+        return None
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return JSONResponse(
+            {"error": f"Invalid {name}: {value!r} (expected YYYY-MM-DD)"},
+            status_code=400,
+        )
+    return None
+
+
 @app.get("/api/papers")
 def list_papers(
     query: str | None = Query(None),
@@ -547,6 +562,11 @@ def list_papers(
 
     Returns {"items": [...], "total": N}.
     """
+    for name, value in (("date_from", date_from), ("date_to", date_to)):
+        error = _validate_date_arg(value, name)
+        if error is not None:
+            return error
+
     repo = get_repo()
     db = repo.db_index
 
