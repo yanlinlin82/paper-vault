@@ -100,6 +100,17 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - [Build & Deploy](docs/build-and-deploy.md)
 - [Test coverage](docs/test-coverage.md)
 
+## TODO
+
+Known follow-ups from the 2026-11 code review:
+
+- Run the E2E suite in CI with a packaged build and a display; the harness now fails loudly when a build is missing, but it is not exercised automatically.
+- Move publisher sign-in cookies out of the renderer: `open-auth-window` still returns the session cookies through `window.electronAPI`, which a compromised renderer could read.
+- Add a component test for clearing an AI chat while preserving the strict-preference setting.
+- Give `AuthorEditor` rows stable ids so focus survives reorder and edits (rows are currently keyed by index).
+- Add a test for the `--no-full-path` display branch in `explore-zotero.py`.
+- Refresh module line counts in `docs/architecture.md`; endpoint and test counts are current, line counts are approximate.
+
 ## Note
 
 Most of this codebase was generated through vibe coding (AI-assisted development).
