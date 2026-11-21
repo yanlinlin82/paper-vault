@@ -758,3 +758,24 @@ def test_position_of_is_none_when_index_is_not_ready(tmp_path: Path) -> None:
     repo.save_fields("aaa_2024_one", "article", {"title": "One", "author": "A", "year": "2024"})
 
     assert repo.db_index.position_of("aaa_2024_one") is None
+
+
+def test_position_of_matches_search_for_equal_sort_values(tmp_path: Path) -> None:
+    """Equal years are ordered by the same key tiebreaker as the list."""
+    repo = _make_repo(tmp_path)
+    keys = ["ccc_2024_three", "aaa_2024_one", "bbb_2024_two"]
+    for key in keys:
+        repo.save_fields(
+            key, "article", {"title": key, "author": "A", "year": "2024"}
+        )
+    repo.db_index.rebuild(repo)
+
+    rows, _total = repo.db_index.search(sort_by="year", sort_dir="asc", limit=10)
+    ordered = [row["key"] for row in rows]
+
+    assert ordered == ["aaa_2024_one", "bbb_2024_two", "ccc_2024_three"]
+    for index, key in enumerate(ordered):
+        assert (
+            repo.db_index.position_of(key, sort_by="year", sort_dir="asc")
+            == index
+        )

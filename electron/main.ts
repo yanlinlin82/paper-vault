@@ -13,6 +13,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   attachmentWithinLimits,
   isPathWithinDir,
+  isUiStateKey,
   probeDelay,
   probeTimedOut,
   resolvePythonCommand,
@@ -147,16 +148,12 @@ let mainWindow: BrowserWindow | null = null;
 let pythonProcess: ChildProcess | null = null;
 let apiPort = 0;
 const apiToken = randomBytes(32).toString("hex");
-// File URLs are loaded directly by <img>/<iframe>/download and cannot carry a
-// header, so they use a separate token scoped to /api/files/* only.  Leaking a
-// file URL therefore does not hand out the full API credential.
-const fileToken = randomBytes(32).toString("hex");
 
-// Hand the tokens to the preload script over IPC instead of the renderer
+// Hand the token to the preload script over IPC instead of the renderer
 // command line: `--api-token=...` is visible in `ps` / /proc to other local
-// users.  The preload reads them synchronously during window creation.
+// users.  The preload reads it synchronously during window creation.
 ipcMain.on("get-api-token", (event) => {
-  event.returnValue = { apiToken, fileToken };
+  event.returnValue = { apiToken };
 });
 let isQuitting = false;
 
@@ -313,7 +310,6 @@ async function startPythonBackend(): Promise<void> {
       PAPER_VAULT_DATA_DIR: dataDir,
       PAPER_VAULT_LOCAL_DATA_DIR: dataDir,
       PAPER_VAULT_API_TOKEN: apiToken,
-      PAPER_VAULT_FILE_TOKEN: fileToken,
       // In packaged builds, pass the correct version from Electron
       // so the Python backend doesn't need git to compute it.
       ...(isPackaged ? { PAPER_VAULT_VERSION: app.getVersion() } : {}),
@@ -1022,17 +1018,6 @@ ipcMain.handle("quit-app", async () => {
 });
 
 const UI_STATE_FILE = path.join(app.getPath("userData"), "ui-state.json");
-// Only these keys are accepted: a renderer-supplied key such as "__proto__"
-// must never be written into the state object.
-const UI_STATE_KEYS = new Set([
-  "preview-panel-pos",
-  "preview-panel-size",
-  "preview-visible",
-]);
-
-function isUiStateKey(key: unknown): key is string {
-  return typeof key === "string" && UI_STATE_KEYS.has(key);
-}
 
 ipcMain.handle(
   "save-ui-state",

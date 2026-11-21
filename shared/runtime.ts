@@ -113,3 +113,15 @@ export function isPathWithinDir(filePath: string, dir: string): boolean {
   if (!root) return false;
   return candidate === root || candidate.startsWith(`${root}/`);
 }
+
+export const UI_STATE_KEYS: ReadonlySet<string> = new Set([
+  "preview-panel-pos",
+  "preview-panel-size",
+  "preview-visible",
+  "sidebar-collapsed",
+]);
+
+/** Only keys the renderer actually persists may reach the UI-state file. */
+export function isUiStateKey(key: unknown): key is string {
+  return typeof key === "string" && UI_STATE_KEYS.has(key);
+}
