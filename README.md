@@ -109,6 +109,8 @@ Known follow-ups from the 2026-11 code review:
 - Add a component test for clearing an AI chat while preserving the strict-preference setting.
 - Give `AuthorEditor` rows stable ids so focus survives reorder and edits (rows are currently keyed by index).
 - Add a test for the `--no-full-path` display branch in `explore-zotero.py`.
+- Add a component test that `PdfViewer` ignores messages whose origin/source is not the viewer frame; the guard is implemented but untested.
+- Revisit the per-process file-signing secret if the backend ever runs with multiple workers: a token minted by one worker would not verify in another.
 - Refresh module line counts in `docs/architecture.md`; endpoint and test counts are current, line counts are approximate.
 
 ## Note
