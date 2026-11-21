@@ -33,6 +33,7 @@ import type { DownloadResult } from "../api";
 import { UploadConflictError } from "../api";
 import type { LabelInfo, FileInfo, PdfNote } from "../types";
 import { labelColorClass } from "../labelColors";
+import { hasFailedOp, labelsAfterOps } from "../labelOps";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { useFileUrl } from "../useFileUrl";
 import AiPanel from "./AiPanel";
@@ -216,14 +217,13 @@ export default function PaperDetail({
     [],
   );
 
-  // Populate the edit form when the paper changes or the Edit tab is opened,
-  // so both the Edit tab and the Info tab's inline editor show the current
-  // metadata.
+  // Populate the edit form when the paper changes.  Deliberately NOT tied to
+  // sidebarTab: switching tabs must not discard an unsaved draft.
   useEffect(() => {
     if (paper) {
       populateEditFields(paper);
     }
-  }, [paper?.key, sidebarTab, populateEditFields]);
+  }, [paper?.key, populateEditFields]);
 
   // Reset state when paper changes
   useEffect(() => {
@@ -529,18 +529,19 @@ export default function PaperDetail({
     const toAdd = pendingLabels.filter((l) => !currentLabels.includes(l));
     const toRemove = currentLabels.filter((l) => !pendingLabels.includes(l));
 
-    try {
-      const ops = [
-        ...toAdd.map((l) => addPaperLabel(paper.key, l)),
-        ...toRemove.map((l) => removePaperLabel(paper.key, l)),
-      ];
-      await Promise.all(ops);
-      onRefresh();
-    } catch {
-      setPendingLabels([...currentLabels]);
-    } finally {
-      handleClosePopover();
+    const ops = [
+      ...toAdd.map((l) => addPaperLabel(paper.key, l)),
+      ...toRemove.map((l) => removePaperLabel(paper.key, l)),
+    ];
+    const results = await Promise.allSettled(ops);
+    const fulfilled = results.map((result) => result.status === "fulfilled");
+    setPendingLabels(labelsAfterOps(currentLabels, toAdd, toRemove, fulfilled));
+    if (hasFailedOp(fulfilled)) {
+      console.warn("Some label changes failed; showing the saved state.");
     }
+    // Refresh even after a partial failure so badges and counts match disk.
+    onRefresh();
+    handleClosePopover();
   }, [paper, pendingLabels, onRefresh, handleClosePopover]);
 
   /* ---- Notes load ---- */
