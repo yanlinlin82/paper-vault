@@ -253,9 +253,13 @@ class PaperRepository:
     def save_notes(self, key: str, content: str) -> None:
         """Write the notes markdown file for a paper.
 
-        Creates the paper directory if needed and syncs the ``has_notes``
-        flag in the DB index. Raises ``OSError`` on write failure.
+        The paper must already exist: writing notes for an unknown key must
+        not create an orphan ``papers/<key>/`` directory. Syncs the
+        ``has_notes`` flag in the DB index. Raises ``OSError`` on write
+        failure and ``FileNotFoundError`` when the paper is absent.
         """
+        if not self.exists(key):
+            raise FileNotFoundError(f"Paper not found: {key}")
         notes_path = self.notes_file(key)
         if not atomic_write_text(notes_path, content):
             raise OSError(f"Failed to write notes for {key}")
@@ -315,7 +319,9 @@ class PaperRepository:
         return True
 
     def update_meta(self, key: str, data: dict) -> bool:
-        """Merge data into the paper's meta.json."""
+        """Merge data into the paper's meta.json. Returns False if absent."""
+        if not self.exists(key):
+            return False
         with self._meta_lock:
             meta = self._load_meta(key)
             meta.update(data)
@@ -641,6 +647,8 @@ class PaperRepository:
 
     def update_last_read(self, key: str) -> bool:
         """Update the last_read_at timestamp for a paper. Returns True on success."""
+        if not self.exists(key):
+            return False
         with self._meta_lock:
             meta = self._load_meta(key)
             meta["last_read_at"] = datetime.now(UTC).isoformat()
@@ -727,7 +735,13 @@ class PaperRepository:
         return self._load_json_guarded(self.ai_data_file(key))
 
     def save_ai_data(self, key: str, data: dict) -> bool:
-        """Save AI data for a paper. Merges with existing data."""
+        """Save AI data for a paper. Merges with existing data.
+
+        Raises ``FileNotFoundError`` when the paper does not exist, so a
+        mistyped key cannot create an orphan (and invisible) paper directory.
+        """
+        if not self.exists(key):
+            raise FileNotFoundError(f"Paper not found: {key}")
         with self._ai_lock:
             existing = self.load_ai_data(key)
             existing.update(data)
@@ -742,7 +756,10 @@ class PaperRepository:
         Callers must not load and then save the document themselves: two
         interleaved read-modify-write cycles would drop one another's changes
         (for example, concurrent annotation autosaves for different files).
+        Raises ``FileNotFoundError`` when the paper does not exist.
         """
+        if not self.exists(key):
+            raise FileNotFoundError(f"Paper not found: {key}")
         with self._ai_data_rw_lock:
             data = self.load_ai_data(key)
             mutate(data)

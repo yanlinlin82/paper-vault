@@ -1092,6 +1092,74 @@ class TestNotesApi:
         assert "No space left on device" in resp.json().get("error", "")
 
 
+class TestUnknownPaperWrites:
+    """Writes for an unknown key must not create orphan paper directories."""
+
+    @staticmethod
+    def _repo(tmp_path: Path) -> PaperRepository:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        return repo
+
+    @patch("paper_vault.api.get_repo")
+    def test_notes_write_returns_404_without_creating_directory(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        repo = self._repo(tmp_path)
+        mock_get_repo.return_value = repo
+        client = TestClient(app)
+
+        resp = client.put("/api/papers/ghost/notes", json={"content": "x"})
+
+        assert resp.status_code == 404
+        assert not (repo.papers_dir / "ghost").exists()
+
+    @patch("paper_vault.api.get_repo")
+    def test_annotation_write_returns_404_without_creating_directory(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        repo = self._repo(tmp_path)
+        mock_get_repo.return_value = repo
+        client = TestClient(app)
+
+        resp = client.put(
+            "/api/annotations/ghost/paper.pdf",
+            json={"formatVersion": 1, "annotations": []},
+        )
+
+        assert resp.status_code == 404
+        assert not (repo.papers_dir / "ghost").exists()
+
+    @patch("paper_vault.api.get_repo")
+    def test_ai_chat_save_returns_404_without_creating_directory(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        repo = self._repo(tmp_path)
+        mock_get_repo.return_value = repo
+        client = TestClient(app)
+
+        resp = client.post("/api/ai/chat/save", json={"key": "ghost", "messages": []})
+
+        assert resp.status_code == 404
+        assert not (repo.papers_dir / "ghost").exists()
+
+    @patch("paper_vault.api.get_repo")
+    def test_reorder_returns_404_without_creating_directory(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        repo = self._repo(tmp_path)
+        mock_get_repo.return_value = repo
+        client = TestClient(app)
+
+        resp = client.put(
+            "/api/papers/ghost/files/reorder",
+            json={"ordered_names": ["a.pdf"]},
+        )
+
+        assert resp.status_code == 404
+        assert not (repo.papers_dir / "ghost").exists()
+
+
 class TestConfigApi:
     """Tests for config/status endpoints."""
 

@@ -955,6 +955,25 @@ def test_save_notes_and_ai_data_leave_no_temp_files(tmp_path: Path) -> None:
     assert _tmp_files(repo.key_dir("smith2024")) == []
 
 
+def test_paper_scoped_writes_reject_unknown_key(tmp_path: Path) -> None:
+    """Paper-scoped writes must not materialise papers/<key>/ for a ghost key."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+
+    for write in (
+        lambda: repo.save_notes("ghost", "x"),
+        lambda: repo.save_ai_data("ghost", {}),
+        lambda: repo.update_ai_data("ghost", lambda data: None),
+        lambda: repo.reorder_files("ghost", ["a.pdf"]),
+    ):
+        with pytest.raises(FileNotFoundError):
+            write()
+
+    assert not (repo.papers_dir / "ghost").exists()
+    assert repo.update_last_read("ghost") is False
+    assert repo.update_meta("ghost", {"x": 1}) is False
+
+
 def test_load_ai_data_preserves_corrupt_file(tmp_path: Path, caplog) -> None:
     """A corrupt ai-data.json is preserved so a merge-write cannot destroy it."""
     import logging
@@ -986,6 +1005,11 @@ def test_save_ai_data_after_corrupt_keeps_backup(tmp_path: Path) -> None:
 
     key_dir = repo.key_dir("corrupt2024")
     key_dir.mkdir(parents=True, exist_ok=True)
+    # Paper-scoped writes require a real record; the corrupt file is the point
+    # of this test, not the paper's absence.
+    (key_dir / "meta.bib").write_text(
+        "@article{corrupt2024,\n  title = {T},\n}\n", encoding="utf-8"
+    )
     ai_path = key_dir / "ai-data.json"
     original = b"{not json"
     ai_path.write_bytes(original)
@@ -1118,6 +1142,7 @@ def test_concurrent_ai_data_updates_merge(
 ) -> None:
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
+    repo.save_entry(_make_entry("p1", "T", "A", "2024"))
     original_load = repo.load_ai_data
     barrier = threading.Barrier(2)
     active = 0
@@ -1162,6 +1187,7 @@ def test_concurrent_meta_updates_merge(
 ) -> None:
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
+    repo.save_entry(_make_entry("p1", "T", "A", "2024"))
     original_load = repo._load_meta
     barrier = threading.Barrier(2)
     active = 0
