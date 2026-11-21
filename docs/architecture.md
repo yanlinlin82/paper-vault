@@ -57,7 +57,7 @@ paper-vault/
 │   ├── architecture.md           # This file (data model, backend, frontend, Electron)
 │   ├── dev-workflow.md           # Dev environment setup, workflow, patterns
 │   ├── build-and-deploy.md       # Packaging and distribution
-│   ├── test-coverage.md          # Test coverage tracking
+│   └── test-coverage.md          # Test coverage tracking
 ├── forge.config.ts            # Electron Forge config
 ├── vite.main.config.ts        # Vite config for Electron main process
 ├── vite.preload.config.ts     # Vite config for preload
