@@ -771,6 +771,40 @@ class TestInboxAddToLibraryCarryOver:
         key = resp.json()["key"]
         assert not repo.notes_file(key).exists()
 
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_multiline_authors_are_stored_as_bibtex_and_list(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        """Inbox authors are newline-separated; the library must store the
+        BibTeX ``and`` form, otherwise every author collapses into one."""
+        store = InboxStore(tmp_path / "data")
+        entry_id = store.upsert_entry(
+            {
+                "pmid": "4242",
+                "title": "Multi Author Paper",
+                "pub_year": 2024,
+                "authors": "Huiqian Hu\nHuanbin Zhao",
+            }
+        )
+        mock_get_store.return_value = store
+
+        repo = PaperRepository(tmp_path / "lib")
+        repo.init_layout()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(f"/api/inbox/entries/{entry_id}/add-to-library")
+        assert resp.status_code == 200
+        paper = resp.json()["paper"]
+
+        assert paper["author"] == "Hu, Huiqian and Zhao, Huanbin"
+        assert [
+            (author.get("family"), author.get("given"))
+            for author in paper["authors"]
+        ] == [("Hu", "Huiqian"), ("Zhao", "Huanbin")]
+        assert " and " in repo.load(resp.json()["key"]).raw_bib
+
 
 class TestLabelsApi:
     """Tests for label API endpoints."""
