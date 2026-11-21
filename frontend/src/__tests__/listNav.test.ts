@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { computeListNavAction, nextIdAfterRemoval } from "../listNav";
+import {
+  computeListNavAction,
+  focusIdForPageSentinel,
+  nextIdAfterRemoval,
+} from "../listNav";
 import type { ListNavContext } from "../listNav";
 
 interface Item {
@@ -268,5 +272,27 @@ describe("nextIdAfterRemoval", () => {
 
   it("returns null when the id is absent", () => {
     expect(nextIdAfterRemoval(rows, 99)).toBeNull();
+  });
+});
+
+describe("focusIdForPageSentinel", () => {
+  const rows = [{ id: 10 }, { id: 20 }, { id: 30 }];
+
+  it("focuses the last item when coming from the next page", () => {
+    expect(focusIdForPageSentinel(-1, rows)).toBe(30);
+  });
+
+  it("focuses the first item when coming from the previous page", () => {
+    expect(focusIdForPageSentinel(-2, rows)).toBe(10);
+  });
+
+  it("focuses a concrete id only when it is on the page", () => {
+    expect(focusIdForPageSentinel(20, rows)).toBe(20);
+    expect(focusIdForPageSentinel(99, rows)).toBeNull();
+  });
+
+  it("returns null for an empty page", () => {
+    expect(focusIdForPageSentinel(-1, [])).toBeNull();
+    expect(focusIdForPageSentinel(-2, [])).toBeNull();
   });
 });

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxEntry, InboxRule } from "../types";
-import { computeListNavAction, nextIdAfterRemoval } from "../listNav";
+import {
+  computeListNavAction,
+  focusIdForPageSentinel,
+  nextIdAfterRemoval,
+} from "../listNav";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { STAR_CYCLE_WINDOW } from "../paperListUtils";
@@ -396,19 +400,7 @@ export default function Inbox({
         if (pendingPageNavRef.current !== null) {
           const sentinel = pendingPageNavRef.current;
           pendingPageNavRef.current = null;
-          let focusId: number | null = null;
-          if (sentinel === -1) {
-            // -1 sentinel: focus last entry of previous page
-            focusId =
-              data.items.length > 0
-                ? data.items[data.items.length - 1].id
-                : null;
-          } else if (sentinel === -2) {
-            // -2 sentinel: focus first entry of next page
-            focusId = data.items.length > 0 ? data.items[0].id : null;
-          } else if (data.items.some((en) => en.id === sentinel)) {
-            focusId = sentinel;
-          }
+          const focusId = focusIdForPageSentinel(sentinel, data.items);
           if (focusId !== null) {
             setFocusedId(focusId);
             requestAnimationFrame(() => scrollToEntryId(focusId));
@@ -729,7 +721,7 @@ export default function Inbox({
         if (e.key === "p") {
           e.preventDefault();
           if (currentPage > 0) {
-            pendingPageNavRef.current = -2;
+            pendingPageNavRef.current = -1;
             setCurrentPage((p) => p - 1);
           }
           return;
@@ -1630,8 +1622,13 @@ export default function Inbox({
         )}
         {e.urls && (
           <div className="inbox-detail-urls">
-            {e.urls.split("\n").map((url) => (
-              <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+            {e.urls.split("\n").map((url, index) => (
+              <a
+                key={`${index}-${url}`}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 {url}
               </a>
             ))}
@@ -1839,7 +1836,7 @@ export default function Inbox({
                 className="btn btn-small"
                 disabled={currentPage <= 0}
                 onClick={() => {
-                  pendingPageNavRef.current = -2;
+                  pendingPageNavRef.current = -1;
                   setCurrentPage((p) => Math.max(0, p - 1));
                 }}
               >
@@ -1855,7 +1852,8 @@ export default function Inbox({
                     const p = parseInt(e.target.value, 10);
                     const maxPage = Math.max(1, Math.ceil(total / pageSize));
                     if (!isNaN(p) && p >= 1 && p <= maxPage) {
-                      pendingPageNavRef.current = -2;
+                      // Going back focuses the last item; going forward the first.
+                      pendingPageNavRef.current = p - 1 < currentPage ? -1 : -2;
                       setCurrentPage(p - 1);
                     }
                     setPageInput(null);
