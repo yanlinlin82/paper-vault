@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import type { Paper } from "../types";
 import { extractWebPage, importPdfFile, lookupPaper, createPaper } from "../api";
 import { parseAuthors, formatAuthorsDisplay } from "../authorNames";
+import { isEditableTarget } from "../keyboard";
 import Tabs from "./Tabs";
 
 interface Props {
@@ -377,8 +378,13 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
         return;
       }
       if (e.key === "Enter") {
-        if (document.activeElement === inputRef.current) return;
-        if (document.activeElement?.tagName === "BUTTON") return;
+        const active = document.activeElement as HTMLElement | null;
+        if (active === inputRef.current) return;
+        if (active?.tagName === "BUTTON") return;
+        // A focused checkbox or text field owns the Enter key.
+        if (isEditableTarget(active?.tagName, Boolean(active?.isContentEditable))) {
+          return;
+        }
         if (statusRef.current === "preview" && previewRef.current) {
           e.preventDefault();
           handleAddRef.current();

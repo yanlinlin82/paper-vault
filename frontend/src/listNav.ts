@@ -88,3 +88,23 @@ export function nextIdAfterRemoval<T extends { id: number }>(
   if (index > 0) return items[index - 1].id;
   return null;
 }
+
+/**
+ * Resolve a cross-page focus sentinel against a freshly loaded page.
+ *
+ * ``-1`` focuses the last item (arrived from the next page), ``-2`` focuses
+ * the first item (arrived from the previous page), and any other value is a
+ * concrete id that is focused only when present on this page.
+ */
+export function focusIdForPageSentinel<T extends { id: number }>(
+  sentinel: number,
+  items: T[],
+): number | null {
+  if (sentinel === -1) {
+    return items.length > 0 ? items[items.length - 1].id : null;
+  }
+  if (sentinel === -2) {
+    return items.length > 0 ? items[0].id : null;
+  }
+  return items.some((item) => item.id === sentinel) ? sentinel : null;
+}
