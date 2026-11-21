@@ -73,7 +73,12 @@ def build_key(surname: str, year: str, title: str, max_len: int = 100) -> str:
         prefix = f"{surname_part}_{year_part}"
         budget = max_len - len(prefix) - 1
         if budget > 0:
-            key = f"{prefix}_{title_part[:budget]}".rstrip("_")
+            key = f"{prefix}_{title_part[:budget]}"
+        else:
+            # A long surname leaves no room for title words; hard-truncate so
+            # the documented <= max_len invariant still holds.
+            key = key[:max_len]
+        key = key.rstrip("_")
     return key
 
 
@@ -86,7 +91,8 @@ def finalize_key(raw_key: str, max_len: int = 100) -> str:
     """
     key = normalize_key(raw_key, max_len=max_len)
     if key and key[0].isdigit():
-        key = "k_" + key
+        # ``k_`` is part of the key and must fit inside the same budget.
+        key = ("k_" + key)[:max_len].rstrip("_")
     return key
 
 
@@ -155,20 +161,24 @@ def _validate_key(key: str) -> None:
     validate_key(key)
 
 
-def _resolve_unique_key(base_key: str, parent_dir: Path) -> str:
+def _resolve_unique_key(base_key: str, parent_dir: Path, max_len: int = 100) -> str:
     """Find the next available unique key by appending numeric suffixes.
 
     If *base_key* itself is available (i.e. ``parent_dir / base_key``
     does not exist), returns it unchanged.  Otherwise tries
     ``base_key_1``, ``base_key_2``, \u2026 (per the frozen key conventions,
     which also allow legacy letter-suffixed keys already in the library).
+    The suffix is counted inside the same ``max_len`` budget, so a collision
+    on a 100-character key still produces a spec-conforming key.
     """
     _validate_key(base_key)
     if not (parent_dir / base_key).exists():
         return base_key
     counter = 1
     while True:
-        candidate = f"{base_key}_{counter}"
+        suffix = f"_{counter}"
+        head = base_key[: max_len - len(suffix)].rstrip("_")
+        candidate = f"{head or 'key'}{suffix}"
         if not (parent_dir / candidate).exists():
             return candidate
         counter += 1
