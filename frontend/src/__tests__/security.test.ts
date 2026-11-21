@@ -51,4 +51,19 @@ describe("cookieMatchesHost", () => {
     expect(cookieMatchesHost("other.com", "publisher.com")).toBe(false);
     expect(cookieMatchesHost("", "publisher.com")).toBe(false);
   });
+
+  it("rejects a bare top-level domain", () => {
+    expect(cookieMatchesHost("com", "example.com")).toBe(false);
+    expect(cookieMatchesHost(".com", "example.com")).toBe(false);
+  });
+
+  it("normalizes trailing dots", () => {
+    expect(cookieMatchesHost("publisher.com.", "publisher.com")).toBe(true);
+    expect(cookieMatchesHost("publisher.com", "publisher.com.")).toBe(true);
+  });
+
+  it("matches IP hosts exactly only", () => {
+    expect(cookieMatchesHost("127.0.0.1", "127.0.0.1")).toBe(true);
+    expect(cookieMatchesHost("0.0.1", "127.0.0.1")).toBe(false);
+  });
 });

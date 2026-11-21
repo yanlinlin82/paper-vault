@@ -28,12 +28,26 @@ export function isPathInside(candidate: string, root: string): boolean {
  * parent-domain match. A leading dot is ignored.
  */
 export function cookieMatchesHost(domain: string, host: string): boolean {
-  const normalizedDomain = (domain || "").replace(/^\./, "").toLowerCase();
-  const normalizedHost = (host || "").toLowerCase();
+  const normalizedDomain = (domain || "")
+    .replace(/^\./, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+  const normalizedHost = (host || "").replace(/\.$/, "").toLowerCase();
+  if (!normalizedDomain || !normalizedHost) return false;
+
+  // An IP host is matched exactly; suffix matching would be meaningless.
+  const isIpHost =
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(normalizedHost) || normalizedHost.includes(":");
+  if (isIpHost) {
+    return normalizedHost === normalizedDomain;
+  }
+
+  // A cookie domain must be a registrable name, not a bare top-level label:
+  // otherwise domain "com" would match every .com host.
+  if (!normalizedDomain.includes(".")) return false;
+
   return (
-    normalizedDomain !== "" &&
-    normalizedHost !== "" &&
-    (normalizedHost === normalizedDomain ||
-      normalizedHost.endsWith(`.${normalizedDomain}`))
+    normalizedHost === normalizedDomain ||
+    normalizedHost.endsWith(`.${normalizedDomain}`)
   );
 }

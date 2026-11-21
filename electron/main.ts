@@ -777,7 +777,8 @@ ipcMain.handle("open-file-dialog", async (event, defaultPath?: string) => {
  * the session cookies (including HttpOnly ones) are returned to the renderer,
  * which stores them for the Python downloader.
  */
-ipcMain.handle("open-auth-window", async (_event, url: string) => {
+ipcMain.handle("open-auth-window", async (event, url: string) => {
+  if (!isMainWindowSender(event)) return [];
   return new Promise((resolve) => {
     if (!url || typeof url !== "string") {
       resolve([]);
