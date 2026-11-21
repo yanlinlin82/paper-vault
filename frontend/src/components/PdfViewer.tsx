@@ -7,6 +7,8 @@ import {
   type MouseEvent,
 } from "react";
 
+import { parseJsonArray } from "../appUtils";
+
 import type {
   AnnotationStore,
   Annotation,
@@ -497,14 +499,13 @@ export default function PdfViewer({
 
   /* ---- Restore pinned popups ---- */
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(pinnedKey) || "[]");
-      if (Array.isArray(saved) && saved.length > 0) {
-        setPinnedPopups(saved);
-      }
-    } catch {
-      // ignore
-    }
+    const saved = parseJsonArray(localStorage.getItem(pinnedKey)).filter(
+      (item): item is PinnedPopupData =>
+        typeof item === "object" && item !== null,
+    );
+    // Always replace, including with an empty list: switching files must not
+    // leave the previous PDF's pinned popups on screen.
+    setPinnedPopups(saved);
   }, [pinnedKey]);
 
   /* ---- Reset when URL changes ---- */

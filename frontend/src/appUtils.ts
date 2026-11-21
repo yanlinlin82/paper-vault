@@ -53,6 +53,17 @@ export function loadNumber(key: string, fallback: number): number {
   }
 }
 
+/** Parse a stored JSON array, returning [] for missing or malformed data. */
+export function parseJsonArray(raw: string | null): unknown[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function loadOpenTabs(): unknown[] {
   try {
     const v = localStorage.getItem("paper-vault:openTabs");
