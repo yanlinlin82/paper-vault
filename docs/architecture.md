@@ -169,13 +169,14 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header, so they carry `?token=` instead; that value is a separate, file-scoped `PAPER_VAULT_FILE_TOKEN` when configured (the Electron shell sets it), so a leaked file URL cannot call the rest of the API. A standalone backend that sets only the API token falls back to accepting it on file routes. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
-**Endpoints (89 total: 80 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
+**Endpoints (91 total: 82 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
 
 | Method | Path | Purpose |
 |---|---|---|
 | **Papers** | | |
 | `GET` | `/api/papers` | List/search papers (query, year, type, author, title, label, `label_include_sub`, preset, date_from/to, sort, limit/offset) |
 | `GET` | `/api/papers/calendar` | Day-level `added_at` counts (`source`: papers/inbox/archived, year, label) |
+| `GET` | `/api/papers/position` | Zero-based position of a paper in the current sort order (locates papers beyond the client cache) |
 | `GET` | `/api/papers/{key}` | Get one paper |
 | `POST` | `/api/papers` | Create paper from bib data (optional `download_pdf`) |
 | `PUT` | `/api/papers/{key}` | Update paper (merge `fields`). When author/year/title change, re-keys the paper (renames dir + syncs bib key, labels, inbox, index) and returns `previous_key` |
@@ -196,6 +197,7 @@ FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron sh
 | `DELETE` | `/api/papers/{key}/files/{filename}` | Delete file |
 | `PUT` | `/api/papers/{key}/files/reorder` | Reorder files |
 | `GET` | `/api/files/{key}/{filename:path}` | Serve file |
+| `POST` | `/api/files/{key}/{filename:path}/url` | Mint a short-lived, path-scoped token for a direct file URL |
 | **Trash** | | |
 | `POST` | `/api/papers/{key}/trash` | Move paper to trash |
 | `GET` | `/api/trash` | List trashed papers |
@@ -708,7 +710,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (29 test files, 731 tests)
+- **Location**: `backend/tests/` (31 test files, 795 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
@@ -748,7 +750,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (27 files) plus `frontend/pdf-enhancer/tests/` (3 files); one `npx vitest run` reports 30 files / 328 tests
+- **Location**: `frontend/src/__tests__/` (32 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 36 files / 380 tests
 - **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
