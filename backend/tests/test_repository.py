@@ -512,6 +512,20 @@ def test_resolve_unique_paper_key_legacy_hyphen_suffix(tmp_path: Path) -> None:
     assert repo.resolve_unique_paper_key("abc") == "abc_1"
 
 
+def test_resolve_unique_paper_key_respects_length_cap(tmp_path: Path) -> None:
+    """Appending a collision suffix must not push a key past 100 characters."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    base = "a" * 100
+    (repo.papers_dir / base).mkdir()
+
+    resolved = repo.resolve_unique_paper_key(base)
+
+    assert resolved != base
+    assert resolved.endswith("_1")
+    assert len(resolved) <= 100
+
+
 def test_trash_twice_numeric_suffix(tmp_path: Path) -> None:
     """Trashing the same paper twice uses numeric-suffix disambiguation in trash."""
     repo = PaperRepository(tmp_path / "data")
@@ -768,6 +782,21 @@ class TestKeyConventions:
         assert finalize_key("  Hello!!  ") == "hello"
         assert finalize_key("!!!") == ""
         assert finalize_key("My Paper 2024") == "my_paper_2024"
+
+    def test_build_key_long_surname_respects_cap(self) -> None:
+        from paper_vault.repository import build_key
+
+        # A 100-char surname leaves no room for title words, but the key must
+        # still respect the documented 100-character ceiling.
+        key = build_key("a" * 100, "2024", "Some Long Title Here")
+        assert len(key) <= 100
+
+    def test_finalize_key_digit_prefix_respects_cap(self) -> None:
+        from paper_vault.repository import finalize_key
+
+        key = finalize_key("9" * 100)
+        assert key.startswith("k_")
+        assert len(key) <= 100
 
 
 class TestRekey:
