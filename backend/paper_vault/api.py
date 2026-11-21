@@ -188,6 +188,12 @@ async def invalid_path_handler(_request, exc: InvalidPathError):
     return JSONResponse({"error": str(exc)}, status_code=400)
 
 
+@app.exception_handler(FileNotFoundError)
+async def file_not_found_handler(_request, exc: FileNotFoundError):
+    """A write/read on a missing paper or file is a client error, not a 500."""
+    return JSONResponse({"error": str(exc)}, status_code=404)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["null"],
@@ -1519,6 +1525,8 @@ def save_notes(key: str, data: dict):
     content = data.get("content", "")
     try:
         repo.save_notes(key, content)
+    except FileNotFoundError:
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
     except OSError as exc:
         return JSONResponse(
             {"error": f"Failed to save notes: {exc}"},

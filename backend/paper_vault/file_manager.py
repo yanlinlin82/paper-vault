@@ -259,8 +259,12 @@ class FileManager:
         """Reorder files by the given list of filenames.
 
         Only filenames that actually exist on disk are included;
-        unknown names are appended at the end.
+        unknown names are appended at the end. Raises ``FileNotFoundError``
+        for an unknown paper key so the write cannot create an orphan
+        ``files.json`` under a non-existent paper.
         """
+        if not self._repo.exists(key):
+            raise FileNotFoundError(f"Paper not found: {key}")
         meta = self.load_files_meta(key)
         files_dir = self._repo.files_dir(key)
         existing_names = (
