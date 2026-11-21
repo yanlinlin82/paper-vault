@@ -33,7 +33,13 @@ from paper_vault.ai import (
     translate_title_abstract,
 )
 from paper_vault.ai_routes import ai_router
-from paper_vault.authors import format_authors, from_payload, parse_authors
+from paper_vault.authors import (
+    first_author_family,
+    format_authors,
+    from_payload,
+    parse_authors,
+    parse_name,
+)
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.citation_routes import citation_router
 from paper_vault.config import find_config_file, load_deepseek_config
@@ -2033,14 +2039,21 @@ def add_inbox_entry_to_library(entry_id: int, data: AddToLibraryRequest | None =
 
     title = entry["title"] or "Untitled"
     year = str(entry["pub_year"] or "")
-    author = (entry["authors"] or "").split("\n")[0] if entry["authors"] else ""
+    # Inbox authors are stored newline-separated (PubMed order: "Given Family").
+    # The library stores BibTeX "Family, Given and ...", so convert instead of
+    # copying the raw newline text into the ``author`` field.
+    author_lines = [
+        line.strip() for line in (entry["authors"] or "").splitlines() if line.strip()
+    ]
+    author = format_authors([parse_name(line) for line in author_lines])
     pmid = entry["pmid"] or ""
     doi = entry["doi"] or ""
 
     # Build a BibTeX key per the frozen key conventions
     # (docs/key-conventions.md): surname_year_titlewords.
-    last_name = author.split()[-1] if author.split() else ""
-    key = repo.resolve_unique_paper_key(build_key(last_name, year, entry.get("title") or ""))
+    key = repo.resolve_unique_paper_key(
+        build_key(first_author_family(author), year, entry.get("title") or "")
+    )
 
     fields: dict[str, str] = {
         "title": title,
@@ -2048,7 +2061,7 @@ def add_inbox_entry_to_library(entry_id: int, data: AddToLibraryRequest | None =
     if year:
         fields["year"] = year
     if author:
-        fields["author"] = entry["authors"]  # type: ignore[assignment]
+        fields["author"] = author
     if doi:
         fields["doi"] = doi
     if pmid:
