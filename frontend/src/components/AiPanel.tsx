@@ -399,8 +399,8 @@ function InterpretChatTab({
     if (messages.length === 0) return;
     if (!window.confirm("清空当前论文的 AI 会话?建议先导出存档。")) return;
     setMessages([]);
-    setStrict(false);
-    persist([], false);
+    // Keep the user's strict preference; clearing a chat is not a settings reset.
+    persist([], strict);
   };
 
   const hasMessages = messages.length > 0;

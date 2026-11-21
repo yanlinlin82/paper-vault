@@ -6,6 +6,7 @@ import {
   THEME_ICONS,
   THEME_OPTIONS,
   loadNumber,
+  parseJsonArray,
   loadOpenTabs,
   saveOpenTabs,
   loadActiveTabId,
@@ -277,5 +278,17 @@ describe("saveActiveTabId", () => {
       });
     expect(() => saveActiveTabId("library")).not.toThrow();
     setItem.mockRestore();
+  });
+});
+
+describe("parseJsonArray", () => {
+  it("returns the array for valid JSON", () => {
+    expect(parseJsonArray("[1, 2]")).toEqual([1, 2]);
+  });
+
+  it("returns [] for missing, non-array, or malformed data", () => {
+    expect(parseJsonArray(null)).toEqual([]);
+    expect(parseJsonArray('{"a": 1}')).toEqual([]);
+    expect(parseJsonArray("not json")).toEqual([]);
   });
 });
