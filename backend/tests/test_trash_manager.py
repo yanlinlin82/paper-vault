@@ -165,6 +165,24 @@ class TestPermanentDelete:
         tm = _make_tm(tmp_path)
         assert not tm.delete_paper_permanently("nobody")
 
+    def test_manifest_write_failure_aborts_delete(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """A snapshot without a manifest is not protection; keep the paper."""
+        import paper_vault.trash_manager as trash_module
+
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        tm._repo.db_index.reset_mock()
+        monkeypatch.setattr(trash_module, "write_json", lambda *args, **kwargs: False)
+
+        with pytest.raises(OSError):
+            tm.delete_paper_permanently("abc")
+
+        assert (tm._repo.trash_dir / "abc").exists()
+        tm._repo.db_index.delete.assert_not_called()
+
     def test_empty_trash(self, tmp_path: Path) -> None:
         tm = _make_tm(tmp_path)
         _create_paper_on_disk(tm._repo, "a")
