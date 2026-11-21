@@ -267,14 +267,17 @@ class TrashManager:
                 if item.is_file():
                     attachments.append({"name": item.name, "size": item.stat().st_size})
 
-        write_json(
+        if not write_json(
             dest / "manifest.json",
             {
                 "key": key,
                 "deleted_at": datetime.now(UTC).isoformat(),
                 "attachments": attachments,
             },
-        )
+        ):
+            # The documented contract is "a failed snapshot aborts the delete";
+            # an incomplete snapshot must not be mistaken for protection.
+            raise OSError(f"Failed to write snapshot manifest for {key}")
         self._prune_snapshots()
         return dest
 
