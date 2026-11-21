@@ -94,6 +94,16 @@ _FILE_URL_TTL_SECONDS = 3600
 _FILE_URL_SECRET = secrets.token_bytes(32)
 
 
+def _tokens_equal(supplied: str, expected: str) -> bool:
+    """Constant-time comparison that tolerates non-ASCII input."""
+    try:
+        return hmac.compare_digest(
+            supplied.encode("utf-8"), expected.encode("utf-8")
+        )
+    except UnicodeEncodeError:
+        return False
+
+
 def _file_url_signature(path: str, expires: int) -> str:
     return hmac.new(
         _FILE_URL_SECRET, f"{path}:{expires}".encode(), hashlib.sha256
@@ -117,7 +127,7 @@ def verify_file_url_token(path: str, token: str) -> bool:
         return False
     if expires < int(time.time()):
         return False
-    return hmac.compare_digest(signature, _file_url_signature(path, expires))
+    return _tokens_equal(signature, _file_url_signature(path, expires))
 
 
 @app.middleware("http")
@@ -135,25 +145,22 @@ async def api_security(request, call_next):
         return JSONResponse({"error": "Origin not allowed"}, status_code=403)
 
     token = os.getenv("PAPER_VAULT_API_TOKEN")
-    file_token = os.getenv("PAPER_VAULT_FILE_TOKEN", "")
     if token:
-        if request.url.path.startswith("/api") and request.method != "OPTIONS":
-            is_file_route = request.url.path.startswith("/api/files/")
+        # Use the decoded ASGI path: URL.path re-parses the string with
+        # urlsplit, which truncates at a decoded "#" or "?" and would make a
+        # signed URL for such a filename unverifiable.
+        path = request.scope.get("path") or request.url.path
+        if path.startswith("/api") and request.method != "OPTIONS":
+            is_file_route = path.startswith("/api/files/")
             header_token = request.headers.get(_API_TOKEN_HEADER, "")
             query_token = request.query_params.get("token", "") if is_file_route else ""
 
-            authorized = hmac.compare_digest(header_token, token)
+            authorized = _tokens_equal(header_token, token)
             if not authorized and is_file_route:
                 # Direct <img>/<iframe>/download URLs cannot attach a header.
-                # They carry a file-scoped token instead of the full API token,
-                # so a leaked URL cannot call the rest of the API.
-                expected = file_token or token
-                authorized = hmac.compare_digest(query_token, expected)
-            if not authorized and is_file_route:
-                # Short-lived, path-scoped signature (preferred for new URLs).
-                authorized = verify_file_url_token(
-                    request.url.path, query_token
-                )
+                # They carry a short-lived, path-scoped signature, so a leaked
+                # URL cannot call the rest of the API and expires quickly.
+                authorized = verify_file_url_token(path, query_token)
             if not authorized:
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
     elif request.url.path.startswith("/api"):

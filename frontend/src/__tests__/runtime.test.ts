@@ -4,6 +4,7 @@ import {
   PROBE_TOTAL_MS,
   attachmentWithinLimits,
   isPathWithinDir,
+  isUiStateKey,
   joinForPlatform,
   probeDelay,
   probeTimedOut,
@@ -105,6 +106,26 @@ describe("attachmentWithinLimits", () => {
 
   it("rejects a negative size", () => {
     expect(attachmentWithinLimits(-1, 0)).toBe(false);
+  });
+});
+
+describe("isUiStateKey", () => {
+  it("accepts every key the renderer persists", () => {
+    for (const key of [
+      "preview-panel-pos",
+      "preview-panel-size",
+      "preview-visible",
+      "sidebar-collapsed",
+    ]) {
+      expect(isUiStateKey(key)).toBe(true);
+    }
+  });
+
+  it("rejects unknown and prototype-pollution keys", () => {
+    expect(isUiStateKey("__proto__")).toBe(false);
+    expect(isUiStateKey("constructor")).toBe(false);
+    expect(isUiStateKey("other")).toBe(false);
+    expect(isUiStateKey(null)).toBe(false);
   });
 });
 

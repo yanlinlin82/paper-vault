@@ -39,9 +39,8 @@ class TestSanitizeBibtexValue:
         assert import_zotero.sanitize_bibtex_value("COVID-{19") == "COVID-19"
 
     def test_mixed_unbalanced_input_stays_balanced(self) -> None:
-        value = import_zotero.sanitize_bibtex_value("A {B and C")
-
-        assert value.count("{") == value.count("}")
+        assert import_zotero.sanitize_bibtex_value("A {B and C") == "A B and C"
+        assert import_zotero.sanitize_bibtex_value("{a{b}c") == "{ab}c"
 
 
 class TestBuildBibtexEntry:

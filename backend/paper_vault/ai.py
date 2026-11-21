@@ -161,6 +161,10 @@ def _call_deepseek(
                     e = retry_error
                     if e.code not in (429, 503):
                         raise
+                except (urllib.error.URLError, OSError) as retry_error:
+                    raise RuntimeError(
+                        f"DeepSeek API request failed: {retry_error}"
+                    ) from retry_error
             else:
                 detail = ""
                 try:

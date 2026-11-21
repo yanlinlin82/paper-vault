@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 from fastapi.testclient import TestClient
@@ -560,3 +560,16 @@ class TestDeepSeekRetry:
         assert answer == "ok"
         assert mock_urlopen.call_count == 2
         mock_sleep.assert_called_once()
+
+    @patch("paper_vault.ai.time.sleep")
+    @patch("paper_vault.ai.urllib.request.urlopen")
+    def test_retry_network_error_becomes_runtime_error(
+        self, mock_urlopen, mock_sleep
+    ) -> None:
+        rate_limited = HTTPError("https://api.deepseek.com", 429, "rate", {}, None)
+        mock_urlopen.side_effect = [rate_limited, URLError("connection dropped")]
+
+        config = SimpleNamespace(api_key="k", model="m", max_context_chars=100)
+        with patch("paper_vault.ai._get_config", return_value=config):
+            with pytest.raises(RuntimeError, match="request failed"):
+                _call_deepseek([{"role": "user", "content": "hi"}])

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -112,10 +114,10 @@ def test_preflight_does_not_require_token(
     assert response.headers["access-control-allow-origin"] == origin
 
 
-def test_file_route_accepts_query_token(
+def test_file_route_requires_header_token(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Direct PDF/image URLs cannot send headers, so /api/files accepts ?token."""
+    """Direct file URLs need the header token; the query token must be signed."""
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()
     key_dir = repo.key_dir("demo")
@@ -130,8 +132,14 @@ def test_file_route_accepts_query_token(
         client = TestClient(app)
         assert client.get("/api/files/demo/paper.pdf").status_code == 401
         assert (
-            client.get("/api/files/demo/paper.pdf?token=secret").status_code
+            client.get(
+                "/api/files/demo/paper.pdf", headers={TOKEN_HEADER: "secret"}
+            ).status_code
             == 200
+        )
+        # A bare API token in the query string is not a signed file URL.
+        assert (
+            client.get("/api/files/demo/paper.pdf?token=secret").status_code == 401
         )
 
 
@@ -201,51 +209,6 @@ def test_no_token_allows_loopback_client(monkeypatch: pytest.MonkeyPatch) -> Non
     assert response.status_code == 200
 
 
-def test_file_route_accepts_only_the_file_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Direct file URLs use a file-scoped token, not the full API token."""
-    repo = PaperRepository(tmp_path / "data")
-    repo.init_layout()
-    key = "demo_2024_test"
-    fields = {"title": "Test", "author": "Doe, Jane", "year": "2024"}
-    repo.save_entry(
-        BibEntry(
-            entry_type="article",
-            key=key,
-            fields=fields,
-            raw=build_entry_text("article", key, fields),
-        )
-    )
-    files_dir = repo.files_dir(key)
-    files_dir.mkdir(parents=True, exist_ok=True)
-    (files_dir / "paper.pdf").write_bytes(b"%PDF-1.4 test")
-
-    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "api-secret")
-    monkeypatch.setenv("PAPER_VAULT_FILE_TOKEN", "file-secret")
-
-    with patch("paper_vault.api.get_repo", return_value=repo):
-        client = TestClient(app)
-
-        assert (
-            client.get(f"/api/files/{key}/paper.pdf?token=file-secret").status_code
-            == 200
-        )
-        # The API token must not be usable as a query token on file routes.
-        assert (
-            client.get(f"/api/files/{key}/paper.pdf?token=api-secret").status_code
-            == 401
-        )
-        assert client.get(f"/api/files/{key}/paper.pdf").status_code == 401
-        # Header auth still works for the same route.
-        assert (
-            client.get(
-                f"/api/files/{key}/paper.pdf", headers={TOKEN_HEADER: "api-secret"}
-            ).status_code
-            == 200
-        )
-
-
 class TestSignedFileUrls:
     """Direct file URLs use a short-lived, path-scoped signature."""
 
@@ -270,6 +233,74 @@ class TestSignedFileUrls:
         assert not api.verify_file_url_token("/x", "no-dot")
         assert not api.verify_file_url_token("/x", "abc.def")
 
+    def test_special_character_filenames_round_trip(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A decoded # or ? must not truncate the signed path."""
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        key = "demo_2024_test"
+        fields = {"title": "Test", "author": "Doe, Jane", "year": "2024"}
+        repo.save_entry(
+            BibEntry(
+                entry_type="article",
+                key=key,
+                fields=fields,
+                raw=build_entry_text("article", key, fields),
+            )
+        )
+        files_dir = repo.files_dir(key)
+        files_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("a #1.pdf", "q?.pdf"):
+            (files_dir / name).write_bytes(b"%PDF-1.4 test")
+
+        monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "api-secret")
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            client = TestClient(app)
+            for name in ("a #1.pdf", "q?.pdf"):
+                encoded = quote(name)
+                response = client.post(
+                    f"/api/files/{key}/{encoded}/url",
+                    headers={TOKEN_HEADER: "api-secret"},
+                )
+                assert response.status_code == 200
+                token = response.json()["token"]
+                assert (
+                    client.get(
+                        f"/api/files/{key}/{encoded}?token={token}"
+                    ).status_code
+                    == 200
+                )
+
+    def test_non_ascii_token_is_rejected_not_a_server_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        key = "demo_2024_test"
+        fields = {"title": "Test", "author": "Doe, Jane", "year": "2024"}
+        repo.save_entry(
+            BibEntry(
+                entry_type="article",
+                key=key,
+                fields=fields,
+                raw=build_entry_text("article", key, fields),
+            )
+        )
+        files_dir = repo.files_dir(key)
+        files_dir.mkdir(parents=True, exist_ok=True)
+        (files_dir / "paper.pdf").write_bytes(b"%PDF-1.4 test")
+
+        monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "api-secret")
+        bad_token = f"{int(time.time()) + 60}.é"
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            client = TestClient(app)
+            response = client.get(
+                f"/api/files/{key}/paper.pdf?token={quote(bad_token)}"
+            )
+
+        assert response.status_code == 401
+
     def test_endpoint_token_authorizes_only_that_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -290,7 +321,6 @@ class TestSignedFileUrls:
         (files_dir / "paper.pdf").write_bytes(b"%PDF-1.4 test")
 
         monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "api-secret")
-        monkeypatch.setenv("PAPER_VAULT_FILE_TOKEN", "file-secret")
 
         with patch("paper_vault.api.get_repo", return_value=repo):
             client = TestClient(app)
@@ -308,6 +338,21 @@ class TestSignedFileUrls:
             # The signed token is scoped to file routes only.
             assert (
                 client.get(f"/api/trash/stats?token={token}").status_code == 401
+            )
+            # A bare API token in the query string is not accepted.
+            assert (
+                client.get(
+                    f"/api/files/{key}/paper.pdf?token=api-secret"
+                ).status_code
+                == 401
+            )
+            # Header auth still works on the same route.
+            assert (
+                client.get(
+                    f"/api/files/{key}/paper.pdf",
+                    headers={TOKEN_HEADER: "api-secret"},
+                ).status_code
+                == 200
             )
 
             expired = api.mint_file_url_token(f"/api/files/{key}/paper.pdf")

@@ -167,7 +167,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 ### 3.2 REST API (`api.py`)
 
-FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header, so they carry `?token=` instead; that value is a separate, file-scoped `PAPER_VAULT_FILE_TOKEN` when configured (the Electron shell sets it), so a leaked file URL cannot call the rest of the API. A standalone backend that sets only the API token falls back to accepting it on file routes. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
+FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
 **Endpoints (91 total: 82 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
 
@@ -660,7 +660,6 @@ Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Wi
 |---|---|---|
 | `PAPER_VAULT_DATA_DIR` | Data directory path | `~/.local/share/paper-vault` (XDG data home) |
 | `PAPER_VAULT_API_TOKEN` | Per-launch API token (set by Electron; required when present) | (unset) |
-| `PAPER_VAULT_FILE_TOKEN` | File-scoped token accepted as `?token=` on `/api/files/*` (set by Electron) | (unset) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
 | `PAPER_VAULT_VERSION` | Version string override (set by Electron in packaged builds) | (git-derived via `_version.py`) |
