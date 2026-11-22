@@ -61,7 +61,6 @@ import {
   THEME_LABELS,
   THEME_ICONS,
   THEME_OPTIONS,
-  loadNumber,
 } from "./appUtils";
 import FilterChip from "./components/FilterChip";
 import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
@@ -71,12 +70,13 @@ import { useZoomPersistence } from "./useZoomPersistence";
 import { useFileDrop } from "./useFileDrop";
 import { useTabs } from "./useTabs";
 import { useTheme } from "./useTheme";
+import { useSidebarWidths } from "./useSidebarWidths";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
 const MAX_SIDEBAR = 400;
 
-const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
+
 const LS_KEY_ZOOM = "paper-vault:zoom";
 
 
@@ -139,15 +139,14 @@ export default function App() {
   const [paperTabHint, setPaperTabHint] = useState<{
     sidebarTab?: string;
   }>({});
-  const [sidebarWidth, setSidebarWidth] = useState(() =>
-    loadNumber(LS_KEY_SIDEBAR, 220),
-  );
-  const [paperSidebarWidth, setPaperSidebarWidth] = useState(() =>
-    loadNumber("paper-vault:paperSidebarWidth", 380),
-  );
-  const lastPaperSidebarWidth = useRef(
-    loadNumber("paper-vault:lastPaperSidebarWidth", 380),
-  );
+  const {
+    sidebarWidth,
+    setSidebarWidth,
+    paperSidebarWidth,
+    setPaperSidebarWidth,
+    lastPaperSidebarWidth,
+    rememberPaperSidebarWidth,
+  } = useSidebarWidths();
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [pdfImporting, setPdfImporting] = useState(false);
   const [pdfImportError, setPdfImportError] = useState("");
@@ -1039,8 +1038,7 @@ export default function App() {
   const handlePaperSidebarToggle = useCallback(() => {
     setPaperSidebarWidth((w) => {
       if (w > 0) {
-        lastPaperSidebarWidth.current = w;
-        localStorage.setItem("paper-vault:lastPaperSidebarWidth", String(w));
+        rememberPaperSidebarWidth(w);
         return 0;
       }
       const restoreWidth = lastPaperSidebarWidth.current;
@@ -1049,7 +1047,7 @@ export default function App() {
         Math.min(restoreWidth, Math.round(window.innerWidth * 0.5)),
       );
     });
-  }, []);
+  }, [rememberPaperSidebarWidth]);
 
   // When switching to trash view, load trashed papers
   useEffect(() => {
@@ -1099,19 +1097,6 @@ export default function App() {
       setPreviewPaper(null);
     }
   }, [view, selectedKey, checkedKeys, allPapers, papers, previewVisible]);
-
-  // ── Persist panel widths ────────────────────────────────────────
-
-  useEffect(() => {
-    localStorage.setItem(LS_KEY_SIDEBAR, String(sidebarWidth));
-  }, [sidebarWidth]);
-
-  useEffect(() => {
-    localStorage.setItem(
-      "paper-vault:paperSidebarWidth",
-      String(paperSidebarWidth),
-    );
-  }, [paperSidebarWidth]);
 
 
   // ── Sync URL hash → state (browser back/forward) ───────────────
