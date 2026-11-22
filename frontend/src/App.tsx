@@ -72,6 +72,7 @@ import {
 import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
 import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
+import { useClickOutside } from "./useClickOutside";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -391,35 +392,11 @@ export default function App() {
     return () => ro.disconnect();
   }, []);
 
-  // ── Close More menu on outside click ───────────────────────────
-  useEffect(() => {
-    if (!showMoreMenu) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        moreMenuRef.current &&
-        !moreMenuRef.current.contains(e.target as Node)
-      ) {
-        setShowMoreMenu(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showMoreMenu]);
-
-  // ── Close split menu on outside click ────────────────────────
-  useEffect(() => {
-    if (!showSplitMenu) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        splitMenuRef.current &&
-        !splitMenuRef.current.contains(e.target as Node)
-      ) {
-        setShowSplitMenu(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showSplitMenu]);
+  // ── Close the toolbar menus on outside click ────────────────
+  useClickOutside(moreMenuRef, showMoreMenu, () => setShowMoreMenu(false));
+  useClickOutside(splitMenuRef, showSplitMenu, () =>
+    setShowSplitMenu(false),
+  );
 
   // ── Load active papers (filtered for library) ────────────────
 
@@ -848,21 +825,11 @@ export default function App() {
     }
   }, []);
 
-  // Close gear menu on outside click
-  useEffect(() => {
-    if (!showGearMenu) return;
-    const handleClick = (e: MouseEvent) => {
-      if (
-        gearMenuRef.current &&
-        !gearMenuRef.current.contains(e.target as Node)
-      ) {
-        setShowGearMenu(false);
-        setShowSettingsSubmenu(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [showGearMenu]);
+  // Close the gear menu on outside click
+  useClickOutside(gearMenuRef, showGearMenu, () => {
+    setShowGearMenu(false);
+    setShowSettingsSubmenu(false);
+  });
 
   // ── Reindex progress polling (on-demand, no idle polling) ────
 
