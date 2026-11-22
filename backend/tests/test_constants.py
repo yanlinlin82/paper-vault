@@ -18,6 +18,11 @@ def test_http_modules_share_one_user_agent() -> None:
     assert downloader.USER_AGENT == USER_AGENT
 
 
+def test_default_model_follows_the_project_rule() -> None:
+    """The configured model must be the current name, not a legacy variant."""
+    assert DEFAULT_DEEPSEEK_MODEL == "deepseek-flash"
+
+
 def test_deepseek_config_defaults_to_the_shared_model() -> None:
     cfg = DeepSeekConfig(api_key="k", source="direct")
     assert cfg.model == DEFAULT_DEEPSEEK_MODEL

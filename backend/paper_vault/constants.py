@@ -10,4 +10,4 @@ from __future__ import annotations
 from paper_vault._version import __version__
 
 USER_AGENT = f"PaperVault/{__version__} (mailto:paper-vault@example.com)"
-DEFAULT_DEEPSEEK_MODEL = "deepseek-v4-flash-vision-exp"
+DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
