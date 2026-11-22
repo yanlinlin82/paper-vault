@@ -58,14 +58,11 @@ import LocateDialog from "./components/LocateDialog";
 import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
 import {
-  loadTheme,
-  applyTheme,
   THEME_LABELS,
   THEME_ICONS,
   THEME_OPTIONS,
   loadNumber,
 } from "./appUtils";
-import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
 import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import { useClickOutside } from "./useClickOutside";
@@ -73,6 +70,7 @@ import { PAGE_SIZE_OPTIONS, usePageSize } from "./usePageSize";
 import { useZoomPersistence } from "./useZoomPersistence";
 import { useFileDrop } from "./useFileDrop";
 import { useTabs } from "./useTabs";
+import { useTheme } from "./useTheme";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -184,7 +182,7 @@ export default function App() {
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showLocateDialog, setShowLocateDialog] = useState(false);
   const [showRulesDialog, setShowRulesDialog] = useState(false);
-  const [theme, setTheme] = useState<Theme>(loadTheme);
+  const [theme, setTheme] = useTheme();
   const {
     pos: previewPanelPos,
     setPos: setPreviewPanelPos,
@@ -695,27 +693,6 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // ── Apply theme ────────────────────────────────────────────────
-  useEffect(() => {
-    applyTheme(theme);
-    try {
-      localStorage.setItem("paper-vault:theme", theme);
-    } catch {}
-  }, [theme]);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = (e: MediaQueryListEvent) => {
-      if (theme === "system") {
-        document.documentElement.setAttribute(
-          "data-theme",
-          e.matches ? "dark" : "light",
-        );
-      }
-    };
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, [theme]);
 
   const saveZoom = useZoomPersistence(LS_KEY_ZOOM);
 
