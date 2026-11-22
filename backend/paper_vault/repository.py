@@ -617,12 +617,6 @@ class PaperRepository:
     def remove_paper_label(self, key: str, label: str) -> bool:
         return self.labels.remove_paper_label(key, label)
 
-    def search_by_label(self, label: str) -> list[PaperRecord]:
-        matching_keys = self.labels.search_matching_keys(label)
-        if not matching_keys:
-            return []
-        return [rec for rec in self.iter_records() if rec.key in matching_keys]
-
     def search_by_date_range(
         self, date_from: str | None = None, date_to: str | None = None
     ) -> list[PaperRecord]:

@@ -688,31 +688,6 @@ class InboxStore:
         values = list(updates.values()) + [entry_id]
         conn.execute(f"UPDATE entries SET {sets} WHERE id = ?", values)
 
-    def bulk_import_entries(self, entries: list[dict[str, Any]]) -> int:
-        """Bulk import entries. Uses a transaction for speed."""
-        self._ensure_ready()
-        conn = self._conn()
-        try:
-            imported = 0
-            # Pre-fetch existing PMIDs
-            existing = {
-                row["pmid"]: row["id"]
-                for row in conn.execute("SELECT id, pmid FROM entries WHERE pmid != ''").fetchall()
-            }
-            for entry in entries:
-                pmid = entry.get("pmid", "")
-                if pmid and pmid in existing:
-                    self._update_entry_row(conn, existing[pmid], entry)
-                else:
-                    entry_id = self._insert_entry_row(conn, entry)
-                    if pmid:
-                        existing[pmid] = entry_id
-                    imported += 1
-            conn.commit()
-            return imported
-        finally:
-            conn.close()
-
     def mark_read(self, entry_id: int) -> bool:
         self._ensure_ready()
         conn = self._conn()

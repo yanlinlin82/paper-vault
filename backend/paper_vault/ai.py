@@ -11,7 +11,6 @@ from paper_vault.config import load_deepseek_config
 from paper_vault.pdf_util import extract_text_from_pdf, find_pdf_file
 
 DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions"
-DEEPSEEK_MODEL = "deepseek-v4-flash-vision-exp"
 # Non-thinking mode (default): no "thinking" param sent
 
 Role = Literal["system", "user", "assistant"]
@@ -29,8 +28,6 @@ def _get_config():
         )
     return cfg
 
-
-DEFAULT_MODEL = "deepseek-v4-flash-vision-exp"
 
 # ── Full-text context ────────────────────────────────────────────
 

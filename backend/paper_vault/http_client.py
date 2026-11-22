@@ -20,9 +20,9 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from .constants import USER_AGENT
 
-USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
+logger = logging.getLogger(__name__)
 
 _RETRY_DELAYS = [1, 2, 4, 8]  # seconds, for 429/503 responses
 

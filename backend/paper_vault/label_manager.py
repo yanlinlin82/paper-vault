@@ -489,16 +489,3 @@ class LabelManager:
         data = self.load_labels_data()
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         return {k for k, v in paper_labels.items() if label in v}
-
-    def search_by_label(self, papers: list) -> list:
-        """Filter a list of paper records by label.
-
-        ``papers`` should be iterable of objects with a ``key``
-        attribute (e.g. ``PaperRecord``).
-
-        Returns only the records whose key has the label.
-        """
-        data = self.load_labels_data()
-        paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-        matching_keys = {k for k, v in paper_labels.items() if v}
-        return [rec for rec in papers if rec.key in matching_keys]

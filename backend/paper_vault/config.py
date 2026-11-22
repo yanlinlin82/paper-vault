@@ -7,6 +7,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from .constants import DEFAULT_DEEPSEEK_MODEL
+
 
 @dataclass(slots=True)
 class DeepSeekConfig:
@@ -14,7 +16,7 @@ class DeepSeekConfig:
 
     api_key: str
     source: str  # "direct" or "command"
-    model: str = "deepseek-v4-flash-vision-exp"  # model name, configurable via deepseek.model
+    model: str = DEFAULT_DEEPSEEK_MODEL  # model name, configurable via deepseek.model
     # Full-text excerpt budget (chars) attached to chat/interpret requests.
     max_context_chars: int = 8000  # configurable via deepseek.max_context_chars
 
@@ -91,7 +93,7 @@ def load_deepseek_config() -> DeepSeekConfig | None:
     if not ds:
         return None
 
-    model = (ds.get("model") or "").strip() or "deepseek-v4-flash-vision-exp"
+    model = (ds.get("model") or "").strip() or DEFAULT_DEEPSEEK_MODEL
 
     max_context_chars = _parse_max_context_chars(ds.get("max_context_chars"))
 
