@@ -815,6 +815,95 @@ def test_position_of_matches_search_for_equal_sort_values(tmp_path: Path) -> Non
         )
 
 
+def test_full_text_query_with_label_filter(tmp_path: Path) -> None:
+    """FTS joins papers_fts, so label conditions must be table-qualified."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields("k0", "article", {"title": "Deep Learning", "year": "2024"})
+    repo.save_fields("k1", "article", {"title": "Deep Other", "year": "2024"})
+    repo.create_label("methods")
+    repo.add_paper_label("k0", "methods")
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(query="Deep", label="methods", limit=10)
+
+    assert total == 1
+    assert [row["key"] for row in rows] == ["k0"]
+
+
+def test_full_text_query_with_title_sort(tmp_path: Path) -> None:
+    """ORDER BY must also be table-qualified when the FTS table is joined."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields("k0", "article", {"title": "Deep Learning", "year": "2024"})
+    repo.save_fields("k1", "article", {"title": "Deep Other", "year": "2024"})
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(
+        query="Deep", sort_by="title", sort_dir="asc", limit=10
+    )
+
+    assert total == 2
+    assert [row["key"] for row in rows] == ["k0", "k1"]
+
+
+def test_preset_starred_paginates_in_sql(tmp_path: Path) -> None:
+    """Starred is a WHERE clause, so limit/offset and total agree."""
+    repo = _make_repo(tmp_path)
+    for i in range(5):
+        repo.save_fields(
+            f"k{i}", "article", {"title": f"Title {i}", "author": "A", "year": "2024"}
+        )
+    repo.set_star("k1", "yellow")
+    repo.set_star("k3", "red")
+    repo.db_index.rebuild(repo)
+
+    first, total = repo.db_index.search(preset="starred", limit=1, offset=0)
+    second, _total = repo.db_index.search(preset="starred", limit=1, offset=1)
+
+    assert total == 2
+    assert len(first) == 1
+    assert len(second) == 1
+    assert first[0]["key"] != second[0]["key"]
+
+
+def test_preset_unlabeled_returns_only_unlabeled(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    repo.save_fields("k0", "article", {"title": "Labeled", "year": "2024"})
+    repo.save_fields("k1", "article", {"title": "Plain", "year": "2024"})
+    repo.create_label("methods")
+    repo.add_paper_label("k0", "methods")
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(preset="unlabeled", limit=10)
+
+    assert total == 1
+    assert [row["key"] for row in rows] == ["k1"]
+
+
+def test_preset_recent_read_uses_last_read_at(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    repo.save_fields("k0", "article", {"title": "Read", "year": "2024"})
+    repo.save_fields("k1", "article", {"title": "Unread", "year": "2024"})
+    repo.update_last_read("k0")
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(preset="recent_read", limit=10)
+
+    assert total == 1
+    assert [row["key"] for row in rows] == ["k0"]
+
+
+def test_preset_combines_with_full_text_query(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    repo.save_fields("k0", "article", {"title": "Deep Learning", "year": "2024"})
+    repo.save_fields("k1", "article", {"title": "Other Work", "year": "2024"})
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(preset="recent_added", query="Deep", limit=10)
+
+    assert total == 1
+    assert [row["key"] for row in rows] == ["k0"]
+
+
 def test_position_of_matches_journal_sort_with_nulls(tmp_path: Path) -> None:
     """The SQL ranking must reproduce ORDER BY for missing journal values."""
     repo = _make_repo(tmp_path)

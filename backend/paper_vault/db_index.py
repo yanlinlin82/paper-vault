@@ -113,16 +113,18 @@ class PaperDbIndex:
     SCHEMA_VERSION = 1
 
     # Sort columns that can be used in ORDER BY
+    #: Qualified with ``papers.`` because a full-text search joins
+    #: ``papers_fts``, which repeats several of these column names.
     SORT_COLUMNS: dict[str, str] = {
-        "title": "title",
-        "author": "author",
-        "year": "year",
-        "journal": "json_extract(fields_json, '$.journal')",
-        "added_at": "added_at",
-        "star": "star",
-        "pdf": "has_pdf",
-        "notes": "has_notes",
-        "labels": "labels",
+        "title": "papers.title",
+        "author": "papers.author",
+        "year": "papers.year",
+        "journal": "json_extract(papers.fields_json, '$.journal')",
+        "added_at": "papers.added_at",
+        "star": "papers.star",
+        "pdf": "papers.has_pdf",
+        "notes": "papers.has_notes",
+        "labels": "papers.labels",
     }
 
     def __init__(self, root: Path) -> None:
@@ -911,71 +913,41 @@ class PaperDbIndex:
         order_dir = "ASC" if sort_dir == "asc" else "DESC"
         # A deterministic tiebreaker keeps pagination stable and lets
         # position_of() reproduce exactly the same ordering.
-        order_sql = f"ORDER BY {order_col} {order_dir}, key ASC"
+        order_sql = f"ORDER BY {order_col} {order_dir}, papers.key ASC"
 
-        # Handle presets that are better done via full table scan
-        if preset == "starred":
-            rows = conn.execute(
-                f"SELECT * FROM papers WHERE star IS NOT NULL {order_sql}"
-            ).fetchall()
-            filtered = self._filter_rows(
-                rows, query, year, author, title, entry_type, label, label_include_sub
-            )
-            total = len(filtered)
-            return filtered[offset : offset + limit], total
-
-        if preset == "recent_added":
-            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
-            rows = conn.execute(
-                f"SELECT * FROM papers WHERE added_at >= ? {order_sql}",
-                (cutoff,),
-            ).fetchall()
-            filtered = self._filter_rows(
-                rows, query, year, author, title, entry_type, label, label_include_sub
-            )
-            total = len(filtered)
-            return filtered[offset : offset + limit], total
-
-        if preset == "recent_read":
-            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
-            rows = conn.execute(
-                f"SELECT * FROM papers WHERE last_read_at >= ? {order_sql}",
-                (cutoff,),
-            ).fetchall()
-            filtered = self._filter_rows(
-                rows, query, year, author, title, entry_type, label, label_include_sub
-            )
-            total = len(filtered)
-            return filtered[offset : offset + limit], total
-
-        if preset == "unlabeled":
-            rows = conn.execute(
-                f"SELECT * FROM papers WHERE labels IS NULL OR labels = '' {order_sql}"
-            ).fetchall()
-            filtered = self._filter_rows(
-                rows, query, year, author, title, entry_type, label, label_include_sub
-            )
-            total = len(filtered)
-            return filtered[offset : offset + limit], total
-
-        # Build SQL query
+        # Build SQL query. Presets are expressed as conditions instead of
+        # fetching the whole table and filtering in Python, so pagination,
+        # ordering and counting all stay inside SQLite.
         conditions: list[str] = []
         params: list = []
 
+        if preset == "starred":
+            conditions.append("papers.star IS NOT NULL")
+        elif preset == "recent_added":
+            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+            conditions.append("papers.added_at >= ?")
+            params.append(cutoff)
+        elif preset == "recent_read":
+            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+            conditions.append("papers.last_read_at >= ?")
+            params.append(cutoff)
+        elif preset == "unlabeled":
+            conditions.append("(papers.labels IS NULL OR papers.labels = '')")
+
         if date_from:
-            conditions.append("added_at >= ?")
+            conditions.append("papers.added_at >= ?")
             params.append(date_from)
         if date_to:
             # Use exclusive upper bound: convert YYYY-MM-DD -> next day
             # so that ISO timestamps like "2026-01-15T10:30:00" are included.
             next_day = datetime.fromisoformat(date_to) + timedelta(days=1)
-            conditions.append("added_at < ?")
+            conditions.append("papers.added_at < ?")
             params.append(next_day.isoformat())
         if year:
-            conditions.append("year = ?")
+            conditions.append("papers.year = ?")
             params.append(year)
         if entry_type:
-            conditions.append("entry_type = ?")
+            conditions.append("papers.entry_type = ?")
             params.append(entry_type)
         if label:
             # Support comma-separated multiple labels (AND logic)
@@ -985,20 +957,21 @@ class PaperDbIndex:
                     continue
                 if label_include_sub:
                     conditions.append(
-                        "(',' || labels || ',' LIKE ? OR ',' || labels || ',' LIKE ?)"
+                        "(',' || papers.labels || ',' LIKE ? "
+                        "OR ',' || papers.labels || ',' LIKE ?)"
                     )
                     params.append(f"%,{lbl},%")
                     params.append(f"%,{lbl}/%,%")
                 else:
-                    conditions.append("',' || labels || ',' LIKE ?")
+                    conditions.append("',' || papers.labels || ',' LIKE ?")
                     params.append(f"%,{lbl},%")
         if query:
             pass  # Handled separately via FTS
         if author:
-            conditions.append("author LIKE ?")
+            conditions.append("papers.author LIKE ?")
             params.append(f"%{author}%")
         if title:
-            conditions.append("title LIKE ?")
+            conditions.append("papers.title LIKE ?")
             params.append(f"%{title}%")
 
         if query:
@@ -1042,69 +1015,6 @@ class PaperDbIndex:
         terms = sanitized.split()
         return " AND ".join(f'"{t}"*' for t in terms)
 
-    @staticmethod
-    def _filter_rows(
-        rows: list[sqlite3.Row],
-        query: str | None,
-        year: str | None,
-        author: str | None,
-        title: str | None,
-        entry_type: str | None,
-        label: str | None,
-        label_include_sub: bool = False,
-    ) -> list[sqlite3.Row]:
-        """Apply text-pattern filters to an already-fetched row list."""
-        query_l = (query or "").lower().strip()
-        year_l = (year or "").lower().strip()
-        author_l = (author or "").lower().strip()
-        title_l = (title or "").lower().strip()
-        entry_type_l = (entry_type or "").lower().strip()
-        label_l = (label or "").strip()
-
-        matched: list[sqlite3.Row] = []
-        for row in rows:
-            # FTS already handles general query, but if no FTS was used, apply here
-            if query_l:
-                haystack = "\n".join(
-                    [
-                        row["key"],
-                        row["title"],
-                        row["author"],
-                        row["year"],
-                        row["raw_bib"],
-                    ]
-                ).lower()
-                if query_l not in haystack:
-                    continue
-            if year_l and year_l not in (row["year"] or "").lower():
-                continue
-            if author_l and author_l not in (row["author"] or "").lower():
-                continue
-            if entry_type_l and entry_type_l != row["entry_type"].lower():
-                continue
-            if title_l and title_l not in (row["title"] or "").lower():
-                continue
-            if label_l:
-                row_labels = (row["labels"] or "").split(",")
-                # Support comma-separated multiple labels (AND logic)
-                all_match = True
-                for lbl in label_l.split(","):
-                    lbl = lbl.strip()
-                    if not lbl:
-                        continue
-                    if label_include_sub:
-                        prefix = lbl + "/"
-                        if not any(lb == lbl or lb.startswith(prefix) for lb in row_labels):
-                            all_match = False
-                            break
-                    else:
-                        if lbl not in row_labels:
-                            all_match = False
-                            break
-                if not all_match:
-                    continue
-            matched.append(row)
-        return matched
 
     @_locked
     def calendar_counts(self, year: str | None = None, label: str | None = None) -> dict[str, int]:
