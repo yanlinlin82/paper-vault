@@ -67,6 +67,13 @@ export interface Paper {
   previous_key?: string | null;
 }
 
+/** An open paper tab: the key, a display title, and an optional cached paper. */
+export interface OpenTabInfo {
+  key: string;
+  title: string;
+  paper?: Paper;
+}
+
 export interface FileInfo {
   name: string;
   size: number;

@@ -64,10 +64,6 @@ import {
   THEME_ICONS,
   THEME_OPTIONS,
   loadNumber,
-  loadOpenTabs,
-  saveOpenTabs,
-  loadActiveTabId,
-  saveActiveTabId,
 } from "./appUtils";
 import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
@@ -76,6 +72,7 @@ import { useClickOutside } from "./useClickOutside";
 import { PAGE_SIZE_OPTIONS, usePageSize } from "./usePageSize";
 import { useZoomPersistence } from "./useZoomPersistence";
 import { useFileDrop } from "./useFileDrop";
+import { useTabs } from "./useTabs";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -84,13 +81,6 @@ const MAX_SIDEBAR = 400;
 const LS_KEY_SIDEBAR = "paper-vault:sidebarWidth";
 const LS_KEY_ZOOM = "paper-vault:zoom";
 
-interface OpenTabInfo {
-  key: string;
-  title: string;
-  /** Cached paper object, set when the tab is opened so PaperDetail has
-   *  data even if the paper is not yet indexed or outside the first 2000. */
-  paper?: Paper;
-}
 
 /* ── Initialise state from URL hash ─────────────────────────────── */
 
@@ -276,29 +266,8 @@ export default function App() {
   }, [previewPaper?.key]);
 
   /* ── Tab management ───────────────────────────────────────────── */
-  const [openTabs, setOpenTabs] = useState<OpenTabInfo[]>(() => {
-    const saved = loadOpenTabs() as OpenTabInfo[];
-    return saved;
-  });
-  const [activeTabId, setActiveTabId] = useState<string>(() => {
-    // Prefer the tab that was active when the app last closed, so restarting
-    // restores the exact view (including the library tab). Fall back to the
-    // URL hash (the last-viewed paper) only when no saved tab is available.
-    const savedActive = loadActiveTabId();
-    if (savedActive === "library") return "library";
-    if (savedActive && openTabs.some((t) => t.key === savedActive)) {
-      return savedActive;
-    }
-    return openTabs.some((t) => t.key === initialURL.selectedKey)
-      ? initialURL.selectedKey!
-      : "library";
-  });
-
-  // Live mirror of openTabs for stable callbacks that need the current keys
-  const openTabsRef = useRef(openTabs);
-  useEffect(() => {
-    openTabsRef.current = openTabs;
-  }, [openTabs]);
+  const { openTabs, setOpenTabs, activeTabId, setActiveTabId, openTabsRef } =
+    useTabs(initialURL.selectedKey);
 
   /**
    * Re-fetch the full paper data for an open tab (GET /papers/{key}), which
@@ -328,15 +297,6 @@ export default function App() {
 
   const restoreSelectedRef = useRef(false);
 
-  // Persist open tabs to localStorage
-  useEffect(() => {
-    saveOpenTabs(openTabs);
-  }, [openTabs]);
-
-  // Persist the active tab so the same tab is restored on restart
-  useEffect(() => {
-    saveActiveTabId(activeTabId);
-  }, [activeTabId]);
 
   /* ── Tab context menu (right-click on the tab bar) ────────────── */
   const [tabContextMenu, setTabContextMenu] = useState<{
