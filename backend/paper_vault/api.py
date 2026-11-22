@@ -224,6 +224,8 @@ if _STATIC_DIR.is_dir():
 _reindex_thread: threading.Thread | None = None
 _repo_instance: PaperRepository | None = None
 _repo_lock = threading.Lock()
+_repo_init_lock = threading.Lock()
+_repo_init_done = False
 
 # Global inbox store
 _inbox_store: InboxStore | None = None
@@ -237,21 +239,30 @@ def get_inbox_store() -> InboxStore:
 
 
 def get_repo() -> PaperRepository:
-    """Get or create the repository singleton.
+    """Get the repository singleton, initialising it once on first use.
 
-    On first call, checks if the SQLite index exists and is fresh.
-    If not fresh, triggers an async rebuild.
+    Creating the instance only takes ``_repo_lock``; the filesystem scan and
+    index check run under a separate one-time guard so a first request cannot
+    hold the instance lock while walking tens of thousands of directories.
     """
-    global _repo_instance, _reindex_thread
+    global _repo_instance, _repo_init_done, _reindex_thread
     with _repo_lock:
         if _repo_instance is None:
             _repo_instance = PaperRepository(DATA_DIR)
-            _repo_instance.init_layout()
-            db = _repo_instance.db_index
-            needs_rebuild = db.ensure_index(_repo_instance)
+        repo = _repo_instance
+
+    if _repo_init_done:
+        return repo
+
+    with _repo_init_lock:
+        if not _repo_init_done:
+            repo.init_layout()
+            db = repo.db_index
+            needs_rebuild = db.ensure_index(repo)
+            _repo_init_done = True
             if needs_rebuild:
-                _trigger_rebuild_async(_repo_instance, db)
-        return _repo_instance
+                _trigger_rebuild_async(repo, db)
+    return repo
 
 
 def _trigger_rebuild_async(repo: PaperRepository, db) -> None:
