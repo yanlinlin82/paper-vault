@@ -71,6 +71,7 @@ import { useFileDrop } from "./useFileDrop";
 import { useTabs } from "./useTabs";
 import { useTheme } from "./useTheme";
 import { useSidebarWidths } from "./useSidebarWidths";
+import { useAllPapers } from "./useAllPapers";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -87,7 +88,8 @@ const initialURL = parseHash();
 export default function App() {
   const [view, setView] = useState<View>(initialURL.view);
   const [papers, setPapers] = useState<Paper[]>([]);
-  const [allPapers, setAllPapers] = useState<Paper[]>([]);
+  const { allPapers, setAllPapers, allPapersRef, loadAllPapers } =
+    useAllPapers();
   const [paperTotal, setPaperTotal] = useState(0);
   const [currentPage, setCurrentPage] = useState(0);
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
@@ -221,13 +223,9 @@ export default function App() {
   const initialLoadRetriesRef = useRef(0);
   // Monotonic guard that arbitrates racing paper fetches (see `goToPage`).
   const loadGuardRef = useRef<LoadGuard>(createLoadGuard());
-  const allPapersRef = useRef(allPapers);
   useEffect(() => {
     papersRef.current = papers;
   }, [papers]);
-  useEffect(() => {
-    allPapersRef.current = allPapers;
-  }, [allPapers]);
 
   // Reset calendar views when the top-level view changes
   const prevViewRef = useRef(view);
@@ -452,17 +450,6 @@ export default function App() {
     await goToPage(0);
   }, [goToPage]);
 
-  // ── Load all papers (unfiltered, for paper tabs) ───────────────
-
-  const loadAllPapers = useCallback(async () => {
-    try {
-      // Load a generous initial batch for tab metadata lookups
-      const result = await fetchPapers({ limit: 2000, offset: 0 });
-      setAllPapers(result.items);
-    } catch (e) {
-      console.error("Failed to load all papers:", e);
-    }
-  }, []);
 
   const goToPageRef = useRef(goToPage);
   goToPageRef.current = goToPage;
