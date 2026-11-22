@@ -151,6 +151,17 @@ class TestListTrashed:
         assert records[0].key == "abc"
 
 
+def test_trash_ignores_directory_without_meta_bib(tmp_path: Path) -> None:
+    """A leftover directory is not a paper and must not enter the trash."""
+    tm = _make_tm(tmp_path)
+    leftover = tm._repo.papers_dir / "leftover"
+    leftover.mkdir()
+
+    assert tm.trash_paper("leftover") is None
+    assert leftover.exists()
+    assert tm.list_trashed_keys() == []
+
+
 class TestPermanentDelete:
     """Permanently delete trashed papers."""
 
