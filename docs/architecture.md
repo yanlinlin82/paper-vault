@@ -489,10 +489,10 @@ identifier set so it does not re-read the graph file per paper.
 
 ### 4.2 Component tree
 
-All state lives in `App.tsx`; components are mostly controlled/presentational.
+Domain state is grouped into hooks in `src/use*.ts`; `App.tsx` keeps the remaining UI state and passes it to mostly controlled/presentational components.
 
 ```
-App (App.tsx — all state, 77 useState, 46 useEffect, no useMemo/context)
+App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hooks, no context)
 ├── Tab bar                            # Home tab + paper tabs + gear menu
 │   ├── Home tab (logo + "Paper Vault") + right-click context menu (Close All)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
@@ -534,7 +534,7 @@ App (App.tsx — all state, 77 useState, 46 useEffect, no useMemo/context)
 │   ├── AddPaperDialog                 # ID/URL → lookup → preview → create
 │   ├── FetchDialog                    # Trigger PubMed scan
 │   ├── AddToLibraryDialog             # Inbox: reason (Notes) + label preview before adding
-│   ├── LabelManagerDialog / LabelFormDialog / CreateLabelDialog /
+│   ├── LabelManagerDialog / LabelFormDialog /
 │   │   EditLabelDialog / LabelSearchDialog / BatchLabelDialog
 │   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
 │   │   KeyboardShortcutsDialog / LocateDialog / CitationRefreshDialog
@@ -547,7 +547,7 @@ Key component files in `frontend/src/components/` (36):
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
 AiPanel.tsx             AuthorEditor.tsx        BatchDownloadDialog.tsx
 BatchLabelDialog.tsx    CalendarView.tsx        CitationPanel.tsx
-CitationRefreshDialog.tsx CreateLabelDialog.tsx EditLabelDialog.tsx
+CitationRefreshDialog.tsx EditLabelDialog.tsx      MetaFieldList.tsx
 FetchDialog.tsx         FilterChip.tsx          Inbox.tsx
 KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
 LabelManagerDialog.tsx  LabelSearchDialog.tsx   LocateDialog.tsx
@@ -568,7 +568,7 @@ preview dialog.
 
 ### 4.3 State management
 
-All state lives in `App.tsx` via `useState`. No Redux/Zustand.
+Domain state (tabs, filters, paper list, polling, persisted preferences, URL sync) lives in hooks under `src/use*.ts`; `App.tsx` keeps the remaining UI state. No Redux/Zustand and no context yet.
 
 - **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar)
 - **Search**: `fullTextQuery` (input value, immediate) is debounced 300 ms into `debouncedQuery`; the filtered fetch reads the debounced value, so a keystroke burst fires one backend FTS5 search (no Enter-to-search, no client-side filter)
