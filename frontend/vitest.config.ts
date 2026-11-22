@@ -6,6 +6,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    // pdf-enhancer has its own vitest config; do not collect its tests here
+    // (the root setup file and jsdom environment do not apply to them).
+    include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["./src/test-setup.ts"],
     css: true,
     pool: "forks",
