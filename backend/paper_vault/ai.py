@@ -86,7 +86,7 @@ def _build_paper_context(title: str, abstract: str, content: str) -> str:
     return "\n\n".join(parts)
 
 
-#: Image formats accepted by the DeepSeek vision API (deepseek-v4-flash-vision-exp).
+#: Image formats accepted by the DeepSeek API (deepseek-flash).
 _SUPPORTED_IMAGE_MIMES = frozenset(
     {"image/jpeg", "image/png", "image/gif", "image/webp"}
 )

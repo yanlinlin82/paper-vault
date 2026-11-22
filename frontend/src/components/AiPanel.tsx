@@ -62,7 +62,7 @@ const DETAILS = [
 // Rail tooltip: preview length of a question before truncation.
 const RAIL_TIP_MAX_CHARS = 50;
 
-// Image formats accepted by the DeepSeek vision model (deepseek-v4-flash-vision-exp).
+// Image formats accepted by the DeepSeek model (deepseek-flash).
 const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 // DeepSeek vision API per-image limit (base64 / URL): 32 MiB.
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
