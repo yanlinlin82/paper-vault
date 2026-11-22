@@ -42,8 +42,9 @@ import PdfViewer from "./PdfViewer";
 import { TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
 import ResizableHandle from "./ResizableHandle";
+import MetaFieldList from "./MetaFieldList";
 import {
-  formatDate,
+  buildMetaFields,
   formatSize,
   getBodyFile,
   getFileType,
@@ -971,109 +972,7 @@ export default function PaperDetail({
   /* ---- info tab content ---- */
 
 
-  const standardKeys = new Set([
-    "key",
-    "entry_type",
-    "title",
-    "author",
-    "authors",
-    "year",
-    "journal",
-    "journaltitle",
-    "doi",
-    "url",
-    "volume",
-    "number",
-    "pages",
-    "publisher",
-    "abstract",
-    "raw_bib",
-    "files",
-    "labels",
-    "star",
-    "added_at",
-    "last_read_at",
-  ]);
-  const knownFieldLabels: Record<string, string> = {
-    date: "Date",
-    urldate: "URL Date",
-    journaltitle: "Journal",
-    booktitle: "Booktitle",
-    shorttitle: "Short Title",
-    langid: "Language",
-    keywords: "Keywords",
-    annotation: "Annotation",
-    rights: "Rights",
-    issn: "ISSN",
-    isbn: "ISBN",
-    pmid: "PMID",
-    pmcid: "PMCID",
-    archiveprefix: "Archive",
-    primaryclass: "Primary Class",
-    eprint: "Eprint",
-    howpublished: "How Published",
-    institution: "Institution",
-    organization: "Organization",
-    school: "School",
-    series: "Series",
-    chapter: "Chapter",
-    edition: "Edition",
-    translator: "Translator",
-  };
-
-  // Collect extra BibLaTeX fields not in the standard Paper interface
-  const extraFields: [string, string][] = [];
-  const paperAny = paper as any;
-  for (const key of Object.keys(paperAny)) {
-    if (standardKeys.has(key)) continue;
-    const val = paperAny[key];
-    if (val != null && val !== "") {
-      const label =
-        knownFieldLabels[key] || key.charAt(0).toUpperCase() + key.slice(1);
-      extraFields.push([label, String(val)]);
-    }
-  }
-
-  const metaFields: [string, string | undefined][] = [
-    ["Key", paper.key],
-    ["Type", paper.entry_type],
-    ["Journal", paper.journal || paperAny.journaltitle],
-    ["DOI", paper.doi],
-    ["URL", paper.url],
-    ["Volume", paper.volume],
-    ["Issue", paper.number],
-    ["Pages", paper.pages],
-    ["Publisher", paper.publisher],
-    ["Added", formatDate(paper.added_at)],
-    ["Last Read", formatDate(paper.last_read_at)],
-    ...extraFields,
-  ];
-
-  const renderMetaFields = () =>
-    metaFields
-      .filter(([, v]) => v)
-      .map(([label, value]) => (
-        <div className="detail-field" key={label}>
-          <span className="field-label">{label}</span>
-          <span className="field-value">
-            {label === "DOI" && value ? (
-              <a
-                href={`https://doi.org/${value}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {value}
-              </a>
-            ) : label === "URL" && value ? (
-              <a href={value} target="_blank" rel="noopener noreferrer">
-                {value}
-              </a>
-            ) : (
-              value
-            )}
-          </span>
-        </div>
-      ));
+  const metaFields = buildMetaFields(paper);
 
   /* ── Left panel content ────────────────────────────────────── */
   const activeFileTab = activeLeftFile;
@@ -1304,7 +1203,7 @@ export default function PaperDetail({
             </div>
           </>
         ) : (
-          renderMetaFields()
+          <MetaFieldList fields={metaFields} />
         )}
       </div>
 

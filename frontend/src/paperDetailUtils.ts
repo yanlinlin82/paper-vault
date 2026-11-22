@@ -1,6 +1,6 @@
 import { isTextFile } from "./components/TextViewer";
 import { renderMarkdown } from "./markdown";
-import type { FileInfo } from "./types";
+import type { FileInfo, Paper } from "./types";
 
 /** Markdown → sanitized HTML, shaped for `dangerouslySetInnerHTML`. */
 export function md(text: string | null | undefined): { __html: string } {
@@ -40,4 +40,88 @@ export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export type MetaField = [string, string | undefined];
+
+const STANDARD_PAPER_KEYS = new Set([
+  "key",
+  "entry_type",
+  "title",
+  "author",
+  "authors",
+  "year",
+  "journal",
+  "journaltitle",
+  "doi",
+  "url",
+  "volume",
+  "number",
+  "pages",
+  "publisher",
+  "abstract",
+  "raw_bib",
+  "files",
+  "labels",
+  "star",
+  "added_at",
+  "last_read_at",
+]);
+
+const KNOWN_FIELD_LABELS: Record<string, string> = {
+  date: "Date",
+  urldate: "URL Date",
+  journaltitle: "Journal",
+  booktitle: "Booktitle",
+  shorttitle: "Short Title",
+  langid: "Language",
+  keywords: "Keywords",
+  annotation: "Annotation",
+  rights: "Rights",
+  issn: "ISSN",
+  isbn: "ISBN",
+  pmid: "PMID",
+  pmcid: "PMCID",
+  archiveprefix: "Archive",
+  primaryclass: "Primary Class",
+  eprint: "Eprint",
+  howpublished: "How Published",
+  institution: "Institution",
+  organization: "Organization",
+  school: "School",
+  series: "Series",
+  chapter: "Chapter",
+  edition: "Edition",
+  translator: "Translator",
+};
+
+/** Info-tab rows: standard metadata plus extra BibLaTeX fields. */
+export function buildMetaFields(paper: Paper): MetaField[] {
+  const extra = paper as unknown as Record<string, unknown>;
+  const extraFields: [string, string][] = [];
+
+  for (const key of Object.keys(extra)) {
+    if (STANDARD_PAPER_KEYS.has(key)) continue;
+    const value = extra[key];
+    if (value != null && value !== "") {
+      const label =
+        KNOWN_FIELD_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
+      extraFields.push([label, String(value)]);
+    }
+  }
+
+  return [
+    ["Key", paper.key],
+    ["Type", paper.entry_type],
+    ["Journal", paper.journal || (extra.journaltitle as string | undefined)],
+    ["DOI", paper.doi],
+    ["URL", paper.url],
+    ["Volume", paper.volume],
+    ["Issue", paper.number],
+    ["Pages", paper.pages],
+    ["Publisher", paper.publisher],
+    ["Added", formatDate(paper.added_at)],
+    ["Last Read", formatDate(paper.last_read_at)],
+    ...extraFields,
+  ];
 }

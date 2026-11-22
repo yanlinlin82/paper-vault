@@ -1,12 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildMetaFields,
   formatDate,
   formatSize,
   getBodyFile,
   getFileType,
   md,
 } from "../paperDetailUtils";
-import type { FileInfo } from "../types";
+import type { FileInfo, Paper } from "../types";
 
 const file = (name: string): FileInfo => ({ name, size: 0 });
 
@@ -58,5 +59,46 @@ describe("formatSize", () => {
     expect(formatSize(500)).toBe("500 B");
     expect(formatSize(2048)).toBe("2.0 KB");
     expect(formatSize(3 * 1024 * 1024)).toBe("3.0 MB");
+  });
+});
+
+describe("buildMetaFields", () => {
+  const paper = {
+    key: "smith2024",
+    entry_type: "article",
+    raw_bib: "",
+    files: [],
+    labels: [],
+    journal: "Nature",
+    doi: "10.1/x",
+    added_at: "2024-03-05T14:30:00",
+    pmid: "123",
+    customfield: "value",
+  } as unknown as Paper;
+
+  it("lists standard metadata, dates and extra fields", () => {
+    const fields = buildMetaFields(paper);
+
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        ["Key", "smith2024"],
+        ["Type", "article"],
+        ["Journal", "Nature"],
+        ["DOI", "10.1/x"],
+        ["Added", "2024-03-05 14:30"],
+        ["PMID", "123"],
+        ["Customfield", "value"],
+      ]),
+    );
+  });
+
+  it("uses journaltitle when journal is absent", () => {
+    const fields = buildMetaFields({
+      ...paper,
+      journal: undefined,
+      journaltitle: "J Title",
+    } as unknown as Paper);
+
+    expect(fields).toContainEqual(["Journal", "J Title"]);
   });
 });
