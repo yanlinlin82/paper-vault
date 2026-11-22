@@ -286,7 +286,9 @@ class LabelManager:
         # Sync DB index for all affected papers (outside lock to avoid deadlock)
         for key in affected_keys:
             try:
-                self._repo.db_index.upsert(key, self._repo)
+                self._repo.db_index.upsert(
+                    key, self._repo, labels=paper_labels.get(key, [])
+                )
             except Exception:
                 logging.warning("rename_label: failed to update index for %s", key)
 
@@ -334,7 +336,9 @@ class LabelManager:
         # Sync DB index for all affected papers (outside lock to avoid deadlock)
         for key in affected_keys:
             try:
-                self._repo.db_index.upsert(key, self._repo)
+                self._repo.db_index.upsert(
+                    key, self._repo, labels=paper_labels.get(key, [])
+                )
             except Exception:
                 logging.warning("delete_label: failed to update index for %s", key)
 
@@ -393,7 +397,9 @@ class LabelManager:
         # Sync DB index for all affected papers (outside lock to avoid deadlock)
         for key in affected_keys:
             try:
-                self._repo.db_index.upsert(key, self._repo)
+                self._repo.db_index.upsert(
+                    key, self._repo, labels=paper_labels.get(key, [])
+                )
             except Exception:
                 logging.warning("apply_batch: failed to update index for %s", key)
 
@@ -406,6 +412,15 @@ class LabelManager:
         data = self.load_labels_data()
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         return paper_labels.get(key, [])
+
+    def paper_labels_map(self) -> dict[str, list[str]]:
+        """Return the whole key -> labels mapping in one file read.
+
+        Bulk callers (``iter_records``, label rename/delete) use this to avoid
+        re-parsing ``labels.json`` once per paper.
+        """
+        data = self.load_labels_data()
+        return data.get("paper_labels", {})
 
     def remap_paper_key(self, old_key: str, new_key: str) -> None:
         """Re-map a paper-label association from *old_key* to *new_key*.
@@ -441,7 +456,9 @@ class LabelManager:
             current.append(label)
             paper_labels[key] = current
             self._save_labels_data(data)
-        self._repo.db_index.upsert(key, self._repo)
+        self._repo.db_index.upsert(
+            key, self._repo, labels=paper_labels.get(key, [])
+        )
         return True
 
     def remove_paper_label(self, key: str, label: str) -> bool:
@@ -462,7 +479,9 @@ class LabelManager:
             else:
                 paper_labels.pop(key, None)
             self._save_labels_data(data)
-        self._repo.db_index.upsert(key, self._repo)
+        self._repo.db_index.upsert(
+            key, self._repo, labels=paper_labels.get(key, [])
+        )
         return True
 
     def search_matching_keys(self, label: str) -> set[str]:

@@ -438,7 +438,12 @@ class PaperRepository:
                 exc,
             )
 
-    def load(self, key: str) -> PaperRecord | None:
+    def load(self, key: str, labels: list[str] | None = None) -> PaperRecord | None:
+        """Load one paper record.
+
+        ``labels`` lets bulk callers pass an already-loaded label list, so a
+        full-library scan parses ``labels.json`` once instead of per paper.
+        """
         bib_path = self.bib_file_path(key)
         if not bib_path.exists():
             return None
@@ -463,7 +468,8 @@ class PaperRepository:
         # bib entry key may drift from it; addressing by the bib key here
         # would desync labels and the SQLite index from the API routes
         # (docs/key-conventions.md).
-        labels = self.get_paper_labels(key)
+        if labels is None:
+            labels = self.get_paper_labels(key)
         if star is None and "starred" in labels:
             star = "yellow"
         labels = [label for label in labels if label != "starred"]
@@ -554,9 +560,12 @@ class PaperRepository:
         return candidates
 
     def iter_records(self) -> list[PaperRecord]:
+        # Preload labels once: ``load()`` would otherwise parse the whole
+        # labels.json for every paper in the library.
+        labels_map = self.labels.paper_labels_map()
         result: list[PaperRecord] = []
         for key in self.list_keys():
-            item = self.load(key)
+            item = self.load(key, labels=labels_map.get(key, []))
             if item is not None:
                 result.append(item)
         return result

@@ -1256,6 +1256,57 @@ def test_concurrent_meta_updates_merge(
     assert max_active == 1
 
 
+def test_iter_records_reads_labels_file_once(tmp_path: Path, monkeypatch) -> None:
+    """A full-library scan must not parse labels.json once per paper."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    for i in range(5):
+        repo.save_entry(_make_entry(f"k{i}", f"Title {i}", "Smith", "2024"))
+
+    calls = {"count": 0}
+    original = repo.labels.load_labels_data
+
+    def counting():
+        calls["count"] += 1
+        return original()
+
+    monkeypatch.setattr(repo.labels, "load_labels_data", counting)
+    records = repo.iter_records()
+
+    assert len(records) == 5
+    assert calls["count"] == 1
+
+
+def test_rename_label_syncs_index_without_rereading_labels(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Batch label sync passes the already-loaded labels to the index."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    keys = [f"k{i}" for i in range(4)]
+    for key in keys:
+        repo.save_entry(_make_entry(key, f"Title {key}", "Smith", "2024"))
+    repo.create_label("old")
+    for key in keys:
+        repo.add_paper_label(key, "old")
+    repo.db_index.rebuild(repo)
+
+    calls = {"count": 0}
+    original = repo.labels.load_labels_data
+
+    def counting():
+        calls["count"] += 1
+        return original()
+
+    monkeypatch.setattr(repo.labels, "load_labels_data", counting)
+    assert repo.rename_label("old", "new") is True
+
+    assert calls["count"] == 1
+    rows, total = repo.db_index.search(label="new")
+    assert total == 4
+    assert {row["key"] for row in rows} == set(keys)
+
+
 def test_load_uses_directory_key_over_bib_key(tmp_path: Path) -> None:
     """The directory name is the authoritative paper key.
 
