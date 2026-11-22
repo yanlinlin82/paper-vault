@@ -32,6 +32,7 @@ from paper_vault.ai import (
     translate_text,
     translate_title_abstract,
 )
+from paper_vault.ai_data_routes import ai_data_router
 from paper_vault.ai_routes import ai_router
 from paper_vault.authors import (
     first_author_family,
@@ -210,6 +211,7 @@ app.include_router(citation_router)
 app.include_router(label_router)
 app.include_router(trash_router)
 app.include_router(config_router)
+app.include_router(ai_data_router)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
@@ -1319,72 +1321,6 @@ def touch_paper(key: str):
 
 
 
-# ── Annotations ───────────────────────────────────────────────
-
-
-@app.get("/api/annotations/{key}/{filename}")
-def get_annotations(key: str, filename: str):
-    repo = get_repo()
-    ai_data = repo.load_ai_data(key)
-    annotations = (ai_data.get("annotations") or {}).get(filename)
-    if annotations is None:
-        return {"formatVersion": 1, "annotations": []}
-    return annotations
-
-
-@app.put("/api/annotations/{key}/{filename}")
-def save_annotations(key: str, filename: str, data: dict):
-    repo = get_repo()
-
-    def _mutate(ai_data: dict) -> None:
-        ai_data.setdefault("annotations", {})[filename] = data
-
-    repo.update_ai_data(key, _mutate)
-    return {"status": "ok"}
-
-
-@app.delete("/api/annotations/{key}/{filename}")
-def delete_annotations(key: str, filename: str):
-    repo = get_repo()
-    annotations = repo.load_ai_data(key).get("annotations") or {}
-    if filename not in annotations:
-        return {"status": "ok"}
-
-    def _mutate(ai_data: dict) -> None:
-        ai_data.get("annotations", {}).pop(filename, None)
-
-    repo.update_ai_data(key, _mutate)
-    return {"status": "ok"}
-
-
-# ── Notes ──────────────────────────────────────────────────────
-
-
-@app.get("/api/papers/{key}/notes")
-def get_notes(key: str):
-    repo = get_repo()
-    path = repo.notes_file(key)
-    if not path.exists():
-        return {"content": ""}
-    return {"content": path.read_text(encoding="utf-8")}
-
-
-@app.put("/api/papers/{key}/notes")
-def save_notes(key: str, data: dict):
-    repo = get_repo()
-    content = data.get("content", "")
-    try:
-        repo.save_notes(key, content)
-    except FileNotFoundError:
-        return JSONResponse({"error": "Paper not found"}, status_code=404)
-    except OSError as exc:
-        return JSONResponse(
-            {"error": f"Failed to save notes: {exc}"},
-            status_code=500,
-        )
-    return {"status": "ok"}
-
-
 
 # ── AI ─────────────────────────────────────────────────────────
 
@@ -1508,78 +1444,6 @@ def ai_chat(req: ChatRequest):
     )
     return result
 
-
-@app.get("/api/ai/data/{key}")
-def ai_data(key: str):
-    repo = get_repo()
-    return repo.load_ai_data(key)
-
-
-class PdfNoteRequest(BaseModel):
-    key: str
-    pageNumber: int
-    selectedText: str
-    translatedText: str
-
-
-@app.post("/api/ai/pdf-note")
-def ai_pdf_note(req: PdfNoteRequest):
-    repo = get_repo()
-    created: dict = {}
-
-    def _mutate(ai_data: dict) -> None:
-        notes = ai_data.setdefault("pdfNotes", [])
-        created.update(
-            {
-                "id": f"pdf_note_{int(time.time() * 1000)}_{len(notes)}",
-                "pageNumber": req.pageNumber,
-                "selectedText": req.selectedText,
-                "translatedText": req.translatedText,
-                "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
-            }
-        )
-        notes.append(created)
-
-    repo.update_ai_data(req.key, _mutate)
-    return created
-
-
-class PdfNoteDeleteRequest(BaseModel):
-    key: str
-    noteId: str
-
-
-@app.post("/api/ai/pdf-note/delete")
-def ai_pdf_note_delete(req: PdfNoteDeleteRequest):
-    repo = get_repo()
-
-    def _mutate(ai_data: dict) -> None:
-        ai_data["pdfNotes"] = [
-            n for n in ai_data.get("pdfNotes", []) if n.get("id") != req.noteId
-        ]
-
-    repo.update_ai_data(req.key, _mutate)
-    return {"status": "ok"}
-
-
-class PdfNoteUpdateRequest(BaseModel):
-    key: str
-    noteId: str
-    translatedText: str
-
-
-@app.post("/api/ai/pdf-note/update")
-def ai_pdf_note_update(req: PdfNoteUpdateRequest):
-    repo = get_repo()
-
-    def _mutate(ai_data: dict) -> None:
-        for n in ai_data.get("pdfNotes", []):
-            if n.get("id") == req.noteId:
-                n["translatedText"] = req.translatedText
-                break
-
-    repo.update_ai_data(req.key, _mutate)
-    return {"status": "ok"}
 
 
 # ── Reindex ────────────────────────────────────────────────────
@@ -1908,26 +1772,6 @@ def set_inbox_entry_labels(entry_id: int, data: InboxEntryLabelsRequest):
     store.set_entry_labels(entry_id, data.labels)
     return {"status": "ok"}
 
-
-# ── Inbox Note ────────────────────────────────────────────
-
-
-@app.get("/api/papers/{key}/inbox-note")
-def get_inbox_note(key: str):
-    """Get the inbox note for a paper (stored in ai-data.json)."""
-    repo = get_repo()
-    ai_data = repo.load_ai_data(key)
-    note = ai_data.get("inbox_note", "")
-    return {"content": note}
-
-
-@app.put("/api/papers/{key}/inbox-note")
-def save_inbox_note(key: str, data: dict):
-    """Save the inbox note for a paper (stored in ai-data.json)."""
-    repo = get_repo()
-    content = data.get("content", "")
-    repo.save_ai_data(key, {"inbox_note": content})
-    return {"status": "ok"}
 
 
 # ── Inbox Translation ───────────────────────────────────────
