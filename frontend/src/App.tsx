@@ -71,6 +71,7 @@ import {
 } from "./appUtils";
 import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
+import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -194,25 +195,18 @@ export default function App() {
   const [showLocateDialog, setShowLocateDialog] = useState(false);
   const [showRulesDialog, setShowRulesDialog] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme);
-  const [previewPanelPos, setPreviewPanelPos] = useState<"right" | "bottom">(
-    () => {
-      const saved = localStorage.getItem("preview-panel-pos");
-      if (saved === "right" || saved === "bottom") return saved;
-      return "right";
-    },
-  );
-  const [previewVisible, setPreviewVisible] = useState(() => {
-    const saved = localStorage.getItem("preview-visible");
-    return saved === "true";
-  });
+  const {
+    pos: previewPanelPos,
+    setPos: setPreviewPanelPos,
+    visible: previewVisible,
+    setVisible: setPreviewVisible,
+    size: previewPanelSize,
+    setSize: setPreviewPanelSize,
+  } = usePreviewPanelPrefs();
   const [previewPaper, setPreviewPaper] = useState<Paper | null>(null);
   const [showLabelSearch, setShowLabelSearch] = useState(false);
   const [expandLabelPath, setExpandLabelPath] = useState<string | null>(null);
-  const [previewPanelSize, setPreviewPanelSize] = useState(() => {
-    const saved = localStorage.getItem("preview-panel-size");
-    const n = Number(saved);
-    return n >= 20 && n <= 80 ? n : 50;
-  });
+
   const [previewEditing, setPreviewEditing] = useState(false);
   const [previewEditFields, setPreviewEditFields] = useState<
     Record<string, string>
@@ -266,28 +260,6 @@ export default function App() {
     }
   }, [view]);
 
-  // Restore preview panel position from Electron persistent storage
-  useEffect(() => {
-    if (!window.electronAPI) return;
-    window.electronAPI.loadUiState("preview-panel-pos").then((saved) => {
-      if (saved === "right" || saved === "bottom") {
-        setPreviewPanelPos(saved);
-        localStorage.setItem("preview-panel-pos", saved);
-      }
-    });
-  }, []);
-
-  // Restore preview panel size from Electron persistent storage
-  useEffect(() => {
-    if (!window.electronAPI) return;
-    window.electronAPI.loadUiState("preview-panel-size").then((saved) => {
-      const n = Number(saved);
-      if (n >= 20 && n <= 80) {
-        setPreviewPanelSize(n);
-        localStorage.setItem("preview-panel-size", String(n));
-      }
-    });
-  }, []);
 
   // Surface a backend crash instead of leaving the UI silently broken.
   useEffect(() => {
@@ -299,16 +271,6 @@ export default function App() {
     });
   }, []);
 
-  // Restore preview visibility from Electron persistent storage
-  useEffect(() => {
-    if (!window.electronAPI) return;
-    window.electronAPI.loadUiState("preview-visible").then((saved) => {
-      if (saved === "true") {
-        setPreviewVisible(true);
-        localStorage.setItem("preview-visible", "true");
-      }
-    });
-  }, []);
 
   // Reset the inline preview editor whenever the displayed paper changes.
   // Without this, switching selection mid-edit would save the previous
@@ -1313,18 +1275,6 @@ export default function App() {
     );
   }, [paperSidebarWidth]);
 
-  // Persist preview panel size
-  useEffect(() => {
-    const val = String(previewPanelSize);
-    localStorage.setItem("preview-panel-size", val);
-    window.electronAPI?.saveUiState("preview-panel-size", previewPanelSize);
-  }, [previewPanelSize]);
-
-  // Persist preview visibility
-  useEffect(() => {
-    localStorage.setItem("preview-visible", String(previewVisible));
-    window.electronAPI?.saveUiState("preview-visible", previewVisible);
-  }, [previewVisible]);
 
   // ── Sync URL hash → state (browser back/forward) ───────────────
 
@@ -2410,11 +2360,7 @@ export default function App() {
                   <button
                     key={pos}
                     className={`gear-menu-item ${pos === previewPanelPos ? "gear-menu-item--active" : ""}`}
-                    onClick={() => {
-                      setPreviewPanelPos(pos);
-                      localStorage.setItem("preview-panel-pos", pos);
-                      window.electronAPI?.saveUiState("preview-panel-pos", pos);
-                    }}
+                    onClick={() => setPreviewPanelPos(pos)}
                   >
                     {pos === "right" ? "Right side" : "Bottom side"}
                   </button>
