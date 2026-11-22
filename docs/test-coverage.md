@@ -9,8 +9,8 @@
 
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
-| Python backend | pytest | 32 | 822 | 2026-11-22 |
-| Frontend unit (src) | vitest | 32 | 372 | 2026-11-22 |
+| Python backend | pytest | 33 | 861 | 2026-11-22 |
+| Frontend unit (src) | vitest | 31 | 363 | 2026-11-22 |
 | Frontend enhancer | vitest | 4 | 10 | 2026-11-22 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-11-22 |
 

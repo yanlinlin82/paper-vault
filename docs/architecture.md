@@ -136,7 +136,15 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 | Module | Responsibility |
 |---|---|
-| `api.py` | FastAPI REST API server (2570 loc, 82 endpoints). Entry: `app` |
+| `api.py` | FastAPI app assembly: lifespan, security middleware, exception handlers, repository/inbox singletons and shared response serializers (589 loc). Entry: `app` |
+| `paper_routes.py` | Paper listing, CRUD, lookup, stats and reindex endpoints (`/api/papers`, `/api/stats`, `/api/reindex`) |
+| `file_routes.py` | Download, upload, PDF import, attachment and signed-URL endpoints |
+| `label_routes.py` | Label definitions, paper-label associations and batch label endpoints |
+| `trash_routes.py` | Trash, restore, permanent delete, trash listing and stats |
+| `config_routes.py` | Config read/write, PubMed data dir and inbox max-age |
+| `inbox_routes.py` | Inbox rules, entries, scan records and background fetch tasks |
+| `ai_data_routes.py` | Annotations, notes, inbox notes, AI data and PDF notes |
+| `ai_routes.py` | AI config, translate, summarize, chat and paper interpretation |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `authors.py` | Structured author-name parsing / formatting (BibTeX ``and``-string ↔ list of names; display + ``et al.``) |
@@ -159,18 +167,18 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `pdf_import.py` | PDF import: first-page text → DOI extraction → verified DOI lookup (DeepSeek-assisted) → record + file attach |
 | `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
 | `citations.py` | `CitationStore` — citation graph (references / cited-by) persisted in `data/citations.json`; OpenAlex lookup + identifier normalization. `CitationBatchJob` — library-wide background refresh |
-| `citation_routes.py` | Citation + identifier-locate REST endpoints (`/api/citations/*`), included by `api.py` |
+| `citation_routes.py` | Citation + identifier-locate REST endpoints (`/api/citations/*`) |
 | `task_progress.py` | `TaskProgress` — thread-safe progress tracker shared by the index rebuild and the citation batch refresh |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
 | `_version.py` | Dynamic version computation from git tags |
 | `static/` | pdf.js viewer assets (web viewer + `pdf-enhancer`), served at `/static` |
 
-### 3.2 REST API (`api.py`)
+### 3.2 REST API
 
 FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
-**Endpoints (91 total: 82 in `api.py` + 7 in `citation_routes.py` + 2 in `ai_routes.py`):**
+**Endpoints (91 total, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -710,7 +718,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (32 test files, 822 tests)
+- **Location**: `backend/tests/` (33 test files, 861 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
