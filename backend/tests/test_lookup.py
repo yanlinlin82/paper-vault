@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 import pytest
 
 from paper_vault.bibtex import BibEntry
 from paper_vault.lookup import (
     _arxiv_generate_key,
+    _arxiv_lookup_via_abs_page,
     _arxiv_type_to_bib,
     _clean_text,
     _crossref_message_to_entry,
@@ -185,6 +187,22 @@ class TestCleanText:
         assert _clean_text("") == ""
 
 
+class _FakeResponse:
+    """Minimal context-manager response for ``urlopen`` patches."""
+
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return self._payload
+
+
 class TestLookupDoi:
     """DOI lookup (mocked network)."""
 
@@ -237,6 +255,61 @@ class TestLookupArxiv:
         assert entry.key == "smith2024"
         assert entry.fields["title"] == "ArXiv Paper"
         mock_abs.assert_called_once_with("2105.12345")
+
+
+class TestLookupDoiVersionRetry:
+    def test_lookup_doi_retries_without_version(self) -> None:
+        """A versioned DOI that CrossRef rejects is retried without the suffix."""
+        message = {"title": ["T"], "DOI": "10.1000/x"}
+        with patch(
+            "paper_vault.lookup.fetch_json",
+            side_effect=[
+                HTTPError("u", 404, "not found", {}, None),
+                {"message": message},
+            ],
+        ) as mock_fetch:
+            entry = lookup_doi("10.1000/xv2")
+
+        assert entry.fields["doi"] == "10.1000/x"
+        assert mock_fetch.call_args_list[1].args[0].endswith("10.1000%2Fx")
+
+
+class TestLookupArxivFallback:
+    """The arXiv API failure path falls back to scraping the abs page."""
+
+    def test_lookup_arxiv_falls_back_to_html(self) -> None:
+        entry = BibEntry(
+            entry_type="article", key="k", fields={"title": "T"}, raw=""
+        )
+        with (
+            patch("paper_vault.lookup.fetch_xml", side_effect=URLError("down")),
+            patch(
+                "paper_vault.lookup._arxiv_lookup_via_abs_page", return_value=entry
+            ) as mock_abs,
+        ):
+            assert lookup_arxiv("2105.12345") is entry
+
+        mock_abs.assert_called_once_with("2105.12345")
+
+    def test_abs_page_scraper_builds_entry(self) -> None:
+        html = (
+            '<meta name="citation_title" content="A Paper">'
+            '<meta name="citation_author" content="Lee A">'
+            '<meta name="citation_author" content="Kim B">'
+            '<meta name="citation_date" content="2024-01-02">'
+            '<meta name="citation_abstract" content="Some &#39;text&#39;">'
+        )
+        with patch(
+            "paper_vault.lookup.urllib.request.urlopen",
+            return_value=_FakeResponse(html.encode("utf-8")),
+        ):
+            entry = _arxiv_lookup_via_abs_page("2105.12345")
+
+        assert entry.fields["title"] == "A Paper"
+        assert entry.fields["author"] == "Lee A and Kim B"
+        assert entry.fields["year"] == "2024"
+        assert entry.fields["eprint"] == "2105.12345"
+        assert entry.fields["abstract"] == "Some 'text'"
 
 
 class TestLookupPmid:
@@ -294,6 +367,21 @@ class TestLookupPmcid:
         entry = lookup_pmcid("PMC12345678")
         assert entry.fields["title"] == "PMC Paper"
         assert "Lee" in entry.fields.get("author", "")
+
+
+class TestLookupPmcidDelegation:
+    def test_pmcid_delegates_to_pmid_when_no_doi(self) -> None:
+        summary = {"articleids": [{"idtype": "pubmed", "value": "999"}]}
+        sentinel = BibEntry(
+            entry_type="article", key="k", fields={"title": "T"}, raw=""
+        )
+        with (
+            patch("paper_vault.lookup._ncbi_fetch_summary", return_value=summary),
+            patch("paper_vault.lookup.lookup_pmid", return_value=sentinel) as mock_pmid,
+        ):
+            assert lookup_pmcid("PMC1") is sentinel
+
+        mock_pmid.assert_called_once_with("999")
 
 
 class TestNcbiSummaryFallback:

@@ -196,6 +196,67 @@ def test_migration_skips_malformed_legacy_rows(
     assert "skipping malformed" in caplog.text
 
 
+def test_rule_lifecycle(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "data")
+    rule_id = store.create_rule("keyword", "crispr", label_name="gene", memo="m")
+
+    assert store.update_rule(rule_id, value="base editing", label_name="editing")
+    rules = store.list_rules()
+    assert rules[0]["value"] == "base editing"
+    assert rules[0]["label_name"] == "editing"
+
+    assert store.delete_rule(rule_id)
+    assert store.list_rules() == []
+
+
+def test_entry_state_transitions(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "data")
+    entry_id = store.upsert_entry({"pmid": "1", "title": "T"})
+
+    assert store.mark_read(entry_id)
+    entry = store.get_entry(entry_id)
+    assert entry is not None and entry["is_read"] == 1 and entry["read_at"]
+
+    assert store.archive_entry(entry_id)
+    assert store.get_entry(entry_id)["archived_at"] is not None
+    assert store.unarchive_entry(entry_id)
+    assert store.get_entry(entry_id)["archived_at"] is None
+
+    assert store.restore_entry(entry_id)
+    entry = store.get_entry(entry_id)
+    assert entry["is_read"] == 0 and entry["read_at"] is None
+
+    assert store.update_translation(entry_id, translated_title="标题")
+    assert store.get_entry(entry_id)["translated_title"] == "标题"
+
+
+def test_excluded_ids_roundtrip(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "data")
+    store.add_excluded_ids("111", "10.1000/ABC.")
+
+    pmids, dois = store.get_excluded_ids()
+
+    assert pmids == {"111"}
+    assert dois == {"10.1000/abc"}
+
+
+def test_scan_records_and_rule_file_scans(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "data")
+    store.upsert_scan_record("pubmed26n0001", 10, 2, True, rule_hash="h")
+    store.upsert_scan_record("pubmed26n0001", 20, 3, False, rule_hash="h")
+
+    records = store.list_scan_records()
+    assert len(records) == 1
+    assert records[0]["num_articles"] == 20
+    assert records[0]["success"] == 0
+
+    store.record_rule_file_scans("pubmed26n0001", [(1, "h1"), (2, "h2")])
+    assert store.get_rule_file_scans("pubmed26n0001", [1, 2, 3]) == {
+        1: "h1",
+        2: "h2",
+    }
+
+
 def test_text_search_matches_title_and_abstract(tmp_path: Path) -> None:
     """Plain text search spans title and abstract in both list and counts."""
     store = InboxStore(tmp_path / "data")

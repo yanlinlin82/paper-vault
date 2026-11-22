@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 from paper_vault.pdf_util import (
+    extract_first_page_text,
     extract_first_page_text_bytes,
     extract_text_from_pdf,
     find_pdf_file,
@@ -35,6 +36,38 @@ class TestFindPdfFile:
 
     def test_nonexistent_directory(self, tmp_path: Path) -> None:
         assert find_pdf_file(tmp_path / "nonexistent") is None
+
+
+def _write_blank_pdf(path: Path) -> None:
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    with path.open("wb") as handle:
+        writer.write(handle)
+
+
+class TestExtractionSuccess:
+    """A valid PDF without text yields an empty string, not an error."""
+
+    def test_blank_pdf(self, tmp_path: Path) -> None:
+        path = tmp_path / "blank.pdf"
+        _write_blank_pdf(path)
+
+        assert extract_text_from_pdf(path) == ""
+        assert extract_first_page_text(path) == ""
+
+    def test_blank_pdf_bytes(self, tmp_path: Path) -> None:
+        import io
+
+        from pypdf import PdfWriter
+
+        writer = PdfWriter()
+        writer.add_blank_page(width=72, height=72)
+        buffer = io.BytesIO()
+        writer.write(buffer)
+
+        assert extract_first_page_text_bytes(buffer.getvalue()) == ""
 
 
 class TestExtractionFailures:
