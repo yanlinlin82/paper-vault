@@ -136,12 +136,13 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 | Module | Responsibility |
 |---|---|
-| `api.py` | FastAPI REST API server (2321 loc, 80 endpoints). Entry: `app` |
+| `api.py` | FastAPI REST API server (2570 loc, 82 endpoints). Entry: `app` |
 | `repository.py` | `PaperRepository` — coordinator, delegates to sub-managers |
 | `models.py` | Data classes: `PaperRecord`, `ImportResult`, `LabelInfo` |
 | `authors.py` | Structured author-name parsing / formatting (BibTeX ``and``-string ↔ list of names; display + ``et al.``) |
 | `bibtex.py` | BibTeX parser and text builder |
 | `config.py` | Configuration loading, DeepSeek API key resolution |
+| `constants.py` | Shared HTTP user agent and default DeepSeek model name |
 | `lookup.py` | Unified metadata lookup: DOI, arXiv, PMID, PMCID |
 | `downloader.py` | Multi-source PDF downloader with auth detection |
 | `ai.py` | DeepSeek API client (translate, summarize, chat) |
@@ -483,7 +484,7 @@ identifier set so it does not re-read the graph file per paper.
 All state lives in `App.tsx`; components are mostly controlled/presentational.
 
 ```
-App (App.tsx — all state, ~40 useState, ~40 useEffect, no useMemo/context)
+App (App.tsx — all state, 77 useState, 46 useEffect, no useMemo/context)
 ├── Tab bar                            # Home tab + paper tabs + gear menu
 │   ├── Home tab (logo + "Paper Vault") + right-click context menu (Close All)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
@@ -593,7 +594,7 @@ Multi-color stars (Gmail-style) with cycling order: yellow → orange → red �
 
 ## 5. Electron Desktop App
 
-Source files: `electron/main.ts` (main process, 1005 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
+Source files: `electron/main.ts` (main process, 1184 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
 
 The app enforces a **single instance** via `app.requestSingleInstanceLock()`; a second launch focuses the existing window and exits, preventing two processes from racing on `labels.json` / `files.json` / `index.db`.
 
@@ -709,7 +710,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (31 test files, 795 tests)
+- **Location**: `backend/tests/` (32 test files, 822 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
