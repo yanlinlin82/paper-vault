@@ -296,6 +296,44 @@ class TestLookupPmcid:
         assert "Lee" in entry.fields.get("author", "")
 
 
+class TestNcbiSummaryFallback:
+    """The direct-summary fallback must keep all bibliographic fields."""
+
+    SUMMARY = {
+        "title": "Fallback Paper",
+        "authors": [{"name": "Lee A"}],
+        "pubdate": "2024 Mar",
+        "source": "Fallback Journal",
+        "volume": "10",
+        "issue": "2",
+        "pages": "100-110",
+        "doi": "10.1000/fallback",
+    }
+
+    def test_pmid_fallback_carries_volume_issue_pages_and_doi(self) -> None:
+        with patch(
+            "paper_vault.lookup._ncbi_fetch_summary", return_value=self.SUMMARY
+        ):
+            entry = lookup_pmid("12345678")
+
+        assert entry.fields["pmid"] == "12345678"
+        assert entry.fields["volume"] == "10"
+        assert entry.fields["number"] == "2"
+        assert entry.fields["pages"] == "100-110"
+        assert entry.fields["doi"] == "10.1000/fallback"
+
+    def test_pmcid_fallback_carries_volume_issue_pages_and_doi(self) -> None:
+        summary = {**self.SUMMARY, "articleids": []}
+        with patch("paper_vault.lookup._ncbi_fetch_summary", return_value=summary):
+            entry = lookup_pmcid("PMC1234567")
+
+        assert entry.fields["pmcid"] == "PMC1234567"
+        assert entry.fields["volume"] == "10"
+        assert entry.fields["number"] == "2"
+        assert entry.fields["pages"] == "100-110"
+        assert entry.fields["doi"] == "10.1000/fallback"
+
+
 class TestLookupId:
     """Unified ID dispatcher."""
 

@@ -402,6 +402,54 @@ def _ncbi_fetch_summary(db: str, id_: str) -> dict[str, Any]:
     return {}
 
 
+def _summary_authors(summary: dict[str, Any]) -> list[str]:
+    """Convert NCBI ``author.name`` values ("Given Family") to BibTeX order."""
+    parts: list[str] = []
+    for author in summary.get("authors", []):
+        name = (author.get("name") or "").strip()
+        if not name:
+            continue
+        given, _, family = name.rpartition(" ")
+        parts.append(f"{family}, {given}" if family and given else name)
+    return parts
+
+
+def _summary_to_entry(
+    summary: dict[str, Any], *, pmid: str = "", pmcid: str = ""
+) -> BibEntry:
+    """Build a BibEntry from an NCBI esummary record (CrossRef fallback)."""
+    fields: dict[str, str] = {}
+    title = summary.get("title", "")
+    if title:
+        fields["title"] = title
+    author_parts = _summary_authors(summary)
+    if author_parts:
+        fields["author"] = " and ".join(author_parts)
+    pubdate = summary.get("pubdate", "")
+    if pubdate:
+        fields["year"] = pubdate[:4]
+    source = summary.get("source", "")
+    if source:
+        fields["journal"] = source
+    for source_key, field_name in (
+        ("volume", "volume"),
+        ("issue", "number"),
+        ("pages", "pages"),
+        ("doi", "doi"),
+    ):
+        value = summary.get(source_key, "")
+        if value:
+            fields[field_name] = str(value)
+    if pmid:
+        fields["pmid"] = pmid
+    if pmcid:
+        fields["pmcid"] = pmcid
+
+    key = _arxiv_generate_key(author_parts, fields.get("year", ""), fields.get("title", ""))
+    raw = build_entry_text("article", key, fields)
+    return BibEntry(entry_type="article", key=key, fields=fields, raw=raw)
+
+
 def lookup_pmid(pmid: str) -> BibEntry:
     """Look up a PMID, resolve to DOI via NCBI, then fetch from CrossRef."""
     summary = _ncbi_fetch_summary("pubmed", pmid)
@@ -432,47 +480,7 @@ def lookup_pmid(pmid: str) -> BibEntry:
         raise ValueError(f"No PubMed record found for PMID {pmid}")
 
     # Fallback: build entry from NCBI summary directly
-    fields: dict[str, str] = {}
-    title = summary.get("title", "")
-    if title:
-        fields["title"] = title
-    authors = summary.get("authors", [])
-    author_parts: list[str] = []
-    for a in authors:
-        name = a.get("name", "")
-        if name:
-            parts = name.strip().rsplit(" ", 1)
-            if len(parts) == 2:
-                author_parts.append(f"{parts[1]}, {parts[0]}")
-            else:
-                author_parts.append(name)
-    if author_parts:
-        fields["author"] = " and ".join(author_parts)
-    pubdate = summary.get("pubdate", "")
-    if pubdate:
-        fields["year"] = pubdate[:4]
-    source = summary.get("source", "")
-    if source:
-        fields["journal"] = source
-    volume = summary.get("volume", "")
-    if volume:
-        fields["volume"] = str(volume)
-    issue = summary.get("issue", "")
-    if issue:
-        fields["number"] = str(issue)
-    pages = summary.get("pages", "")
-    if pages:
-        fields["pages"] = str(pages)
-    doi_fallback = summary.get("doi", "")
-    if doi_fallback:
-        fields["doi"] = doi_fallback
-    fields["pmid"] = pmid
-
-    year = fields.get("year", "")
-    key = _arxiv_generate_key(author_parts, year, fields.get("title", ""))
-    entry_type = "article"
-    raw = build_entry_text(entry_type, key, fields)
-    return BibEntry(entry_type=entry_type, key=key, fields=fields, raw=raw)
+    return _summary_to_entry(summary, pmid=pmid)
 
 
 def lookup_pmcid(pmcid: str) -> BibEntry:
@@ -507,35 +515,7 @@ def lookup_pmcid(pmcid: str) -> BibEntry:
     if not summary or not summary.get("title"):
         raise ValueError(f"No PMC record found for PMCID {pmcid}")
 
-    fields: dict[str, str] = {}
-    title = summary.get("title", "")
-    if title:
-        fields["title"] = title
-    authors = summary.get("authors", [])
-    author_parts: list[str] = []
-    for a in authors:
-        name = a.get("name", "")
-        if name:
-            parts = name.strip().rsplit(" ", 1)
-            if len(parts) == 2:
-                author_parts.append(f"{parts[1]}, {parts[0]}")
-            else:
-                author_parts.append(name)
-    if author_parts:
-        fields["author"] = " and ".join(author_parts)
-    pubdate = summary.get("pubdate", "")
-    if pubdate:
-        fields["year"] = pubdate[:4]
-    source = summary.get("source", "")
-    if source:
-        fields["journal"] = source
-    fields["pmcid"] = pmcid
-
-    year = fields.get("year", "")
-    key = _arxiv_generate_key(author_parts, year, fields.get("title", ""))
-    entry_type = "article"
-    raw = build_entry_text(entry_type, key, fields)
-    return BibEntry(entry_type=entry_type, key=key, fields=fields, raw=raw)
+    return _summary_to_entry(summary, pmcid=pmcid)
 
 
 # ── Public API ────────────────────────────────────────────────────
