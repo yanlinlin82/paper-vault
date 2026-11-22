@@ -55,6 +55,7 @@ from paper_vault.paths import InvalidPathError, safe_join
 from paper_vault.pdf_import import import_pdf as import_pdf_service
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import PaperRepository, _validate_key, build_key, finalize_key
+from paper_vault.trash_routes import trash_router
 from paper_vault.url_utils import (
     ArticleMetadata,
     doi_to_article_urls,
@@ -208,6 +209,7 @@ app.add_middleware(
 app.include_router(ai_router)
 app.include_router(citation_router)
 app.include_router(label_router)
+app.include_router(trash_router)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
@@ -396,46 +398,6 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
         "last_read_at": source["last_read_at"],
     }
 
-
-def _trashed_record_to_dict(rec, repo: PaperRepository) -> dict:
-    trash_key = rec.directory.name
-    attach_dir = repo.trash_dir / trash_key / "files"
-    meta_path = repo.trash_dir / trash_key / "files.json"
-    meta: dict[str, dict] = {}
-    if meta_path.exists():
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            pass
-    files: list[dict] = []
-    if attach_dir.exists():
-        for item in sorted(attach_dir.iterdir()):
-            if item.is_file():
-                info = meta.get(item.name, {})
-                files.append(
-                    {
-                        "name": item.name,
-                        "size": item.stat().st_size,
-                        "display_name": info.get("display_name", item.name),
-                        "is_body": info.get("is_body", False),
-                        "description": info.get("description", ""),
-                    }
-                )
-    has_notes = (rec.directory / "notes.md").exists()
-    return {
-        "key": rec.key,
-        "trash_key": trash_key,
-        "entry_type": rec.entry_type,
-        **rec.fields,
-        "raw_bib": rec.raw_bib,
-        "files": files,
-        "labels": rec.labels,
-        "star": rec.star,
-        "has_notes": has_notes,
-        "added_at": rec.added_at,
-        "last_read_at": rec.last_read_at,
-        "deleted_at": rec.deleted_at,
-    }
 
 
 # ── Paper listing (uses SQLite index) ──────────────────────────
@@ -1340,7 +1302,7 @@ def get_stats() -> dict:
     return {"total": 0, "by_type": {}, "by_year": {}, "starred": 0}
 
 
-# ── Touch / Trash / Restore ────────────────────────────────────
+# ── Touch ─────────────────────────────────────────────────────
 
 
 @app.post("/api/papers/{key}/touch")
@@ -1355,86 +1317,6 @@ def touch_paper(key: str):
         pass
     return {"status": "ok"}
 
-
-@app.post("/api/papers/{key}/trash")
-def trash_paper(key: str):
-    repo = get_repo()
-    rec = repo.load(key)
-    trash_key = repo.trash_paper(key)
-    if trash_key is None:
-        return JSONResponse({"error": "Paper not found"}, status_code=404)
-    # Permanently exclude the paper from inbox recommendations: a trashed
-    # paper is never recommended again, even if later restored.
-    if rec is not None:
-        try:
-            get_inbox_store().add_excluded_ids(
-                pmid=(rec.fields.get("pmid") or "").strip(),
-                doi=(rec.fields.get("doi") or "").strip(),
-                key=key,
-            )
-        except Exception:
-            logging.exception("Failed to record excluded ids for trashed paper %s", key)
-    return {"status": "ok", "key": trash_key}
-
-
-@app.post("/api/trash/{key}/restore")
-def restore_paper(key: str):
-    repo = get_repo()
-    new_key = repo.restore_paper(key)
-    if new_key is None:
-        return JSONResponse({"error": "Paper not found in trash"}, status_code=404)
-    return {"status": "ok", "key": new_key}
-
-
-@app.delete("/api/trash/{key}")
-def delete_paper_permanently(key: str):
-    repo = get_repo()
-    try:
-        ok = repo.delete_paper_permanently(key)
-    except OSError:
-        logging.exception(
-            "Pre-delete snapshot failed for trashed paper %s; nothing deleted", key
-        )
-        return JSONResponse(
-            {
-                "error": (
-                    "Could not back up the paper before deletion; "
-                    "nothing was deleted"
-                )
-            },
-            status_code=500,
-        )
-    if not ok:
-        return JSONResponse({"error": "Paper not found in trash"}, status_code=404)
-    return {"status": "ok"}
-
-
-@app.get("/api/trash")
-def list_trashed_papers() -> list[dict]:
-    repo = get_repo()
-    records = repo.iter_trashed_records()
-    result = []
-    for r in records:
-        try:
-            result.append(_trashed_record_to_dict(r, repo))
-        except Exception:
-            logging.exception("Skipping corrupt trash paper %s", r.key)
-            continue
-    return result
-
-
-@app.get("/api/trash/stats")
-def trash_stats() -> dict:
-    repo = get_repo()
-    keys = repo.list_trashed_keys()
-    return {"total": len(keys)}
-
-
-@app.post("/api/trash/empty")
-def empty_trash():
-    repo = get_repo()
-    count = repo.empty_trash()
-    return {"status": "ok", "deleted": count}
 
 
 # ── Annotations ───────────────────────────────────────────────
