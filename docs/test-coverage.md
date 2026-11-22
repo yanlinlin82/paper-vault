@@ -9,10 +9,10 @@
 
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
-| Python backend | pytest | 31 | 795 | 2026-11-21 |
-| Frontend unit (src) | vitest | 32 | 370 | 2026-11-21 |
-| Frontend enhancer | vitest | 4 | 10 | 2026-11-21 |
-| E2E (electron) | Playwright | 1 | 5 | 2026-11-21 |
+| Python backend | pytest | 32 | 822 | 2026-11-22 |
+| Frontend unit (src) | vitest | 32 | 372 | 2026-11-22 |
+| Frontend enhancer | vitest | 4 | 10 | 2026-11-22 |
+| E2E (electron) | Playwright | 1 | 5 | 2026-11-22 |
 
 ---
 
@@ -50,7 +50,7 @@
 
 ## Remaining Work
 
-- **Component tests for `App.tsx` (~3100 lines) and `PaperDetail.tsx` (~1900 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
+- **Component tests for `App.tsx` (~3780 lines) and `PaperDetail.tsx` (~2030 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
 - **E2E scenario expansion** — current suite is smoke-level; the harness is `tests/e2e/scripts/test-electron.sh`
 
 ---
