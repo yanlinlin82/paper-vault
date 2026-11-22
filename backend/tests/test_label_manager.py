@@ -6,6 +6,7 @@ normalisation work correctly independently of PaperRepository.
 
 from __future__ import annotations
 
+import fcntl
 import json
 from pathlib import Path
 from typing import NamedTuple
@@ -32,6 +33,37 @@ def _make_repo(tmp_path: Path, name: str = "data") -> LabelManager:
     repo.root = root
     repo.db_index = MagicMock()
     return LabelManager(repo)
+
+
+class TestCrossProcessLock:
+    """Mutations take an advisory flock on labels.json.lock."""
+
+    def test_lock_is_exclusive_across_descriptors(self, tmp_path: Path) -> None:
+        lm = _make_repo(tmp_path)
+        lock_path = tmp_path / "data" / "labels.json.lock"
+
+        with lm._file_lock():
+            with lock_path.open("a+") as other:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(other.fileno(), fcntl.LOCK_UN)
+
+        # After release the lock is available again.
+        with lock_path.open("a+") as other:
+            fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(other.fileno(), fcntl.LOCK_UN)
+
+    def test_mutation_creates_and_uses_the_lock_file(self, tmp_path: Path) -> None:
+        lm = _make_repo(tmp_path)
+
+        assert lm.create_label("methods") is True
+
+        lock_path = tmp_path / "data" / "labels.json.lock"
+        assert lock_path.exists()
+        # No lock is held after the call returns.
+        with lock_path.open("a+") as other:
+            fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(other.fileno(), fcntl.LOCK_UN)
 
 
 def _make_real_repo(tmp_path: Path) -> PaperRepository:
