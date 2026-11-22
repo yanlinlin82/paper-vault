@@ -17,6 +17,7 @@ import re
 import sqlite3
 import sys
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -81,6 +82,18 @@ CREATE TRIGGER IF NOT EXISTS papers_fts_au AFTER UPDATE ON papers BEGIN
     VALUES (new.rowid, new.key, new.title, new.author, new.year, new.raw_bib, new.labels);
 END;
 """
+
+
+def _changed_since(repo, key: str, since_ns: int) -> bool:
+    """True when any index-relevant file for *key* changed after *since_ns*."""
+    key_dir = repo.key_dir(key)
+    for name in ("meta.bib", "meta.json", "ai-data.json", "notes.md", "files"):
+        try:
+            if (key_dir / name).stat().st_mtime_ns >= since_ns:
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _locked(method):
@@ -410,6 +423,9 @@ class PaperDbIndex:
         progress_callback : callable or None
             Called with (current, total, phase) during processing.
         """
+        # Keep a small margin so a filesystem with coarse mtime granularity
+        # still reports files written just after the rebuild started.
+        started_ns = time.time_ns() - 1_000_000_000
         keys = repo.list_keys()
         total = len(keys)
         self.progress.start(total)
@@ -531,6 +547,35 @@ class PaperDbIndex:
                         self._insert_paper_row(cur, rec)
                 for k in recon_removed:
                     cur.execute("DELETE FROM papers WHERE key=?", (k,))
+                cur.execute("COMMIT")
+
+            # Edits to *existing* papers during the rebuild are not covered by
+            # the add/remove reconciliation above: the row was already indexed
+            # from the old content. Re-read every paper whose files changed
+            # since the rebuild started.
+            changed = [k for k in current_keys if _changed_since(repo, k, started_ns)]
+            if changed:
+                print(
+                    f"  [index] reconcile: re-reading {len(changed)} changed papers",
+                    file=sys.__stdout__,
+                    flush=True,
+                )
+                fresh_labels = repo.labels.load_labels_data().get("paper_labels", {})
+                cur.execute("BEGIN")
+                for k in changed:
+                    try:
+                        rec = self._load_for_index(k, repo, fresh_labels)
+                    except Exception as exc:
+                        print(
+                            f"  [index] reconcile: skip {k}: {exc}",
+                            file=sys.__stdout__,
+                            flush=True,
+                        )
+                        rec = None
+                    if rec is not None:
+                        self._insert_paper_row(cur, rec)
+                    else:
+                        cur.execute("DELETE FROM papers WHERE key=?", (k,))
                 cur.execute("COMMIT")
 
             self.progress._update(phase="rebuilding FTS index")
