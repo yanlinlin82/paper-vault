@@ -883,6 +883,19 @@ def create_file_url(key: str, filename: str):
     }
 
 
+#: Attachments whose content the browser may render inline. Everything else
+#: (HTML, SVG, unknown types) is served as a download so an uploaded file
+#: cannot execute script on the API origin.
+_INLINE_FILE_EXTENSIONS = frozenset(
+    {"pdf", "png", "jpg", "jpeg", "gif", "webp", "mp4", "txt", "md"}
+)
+
+
+def _is_inline_safe(filename: str) -> bool:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    return ext in _INLINE_FILE_EXTENSIONS
+
+
 @app.get("/api/files/{key}/{filename:path}")
 def serve_file(key: str, filename: str):
     repo = get_repo()
@@ -890,13 +903,18 @@ def serve_file(key: str, filename: str):
     if not file_path.is_file():
         return JSONResponse({"error": "File not found"}, status_code=404)
     media_type = _guess_media_type(filename)
+    headers = {
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if _is_inline_safe(filename):
+        return FileResponse(file_path, media_type=media_type, headers=headers)
     return FileResponse(
         file_path,
         media_type=media_type,
-        headers={
-            "Cache-Control": "private, no-store",
-            "Referrer-Policy": "no-referrer",
-        },
+        headers=headers,
+        filename=Path(filename).name,
     )
 
 
