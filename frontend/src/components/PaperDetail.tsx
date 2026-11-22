@@ -31,7 +31,7 @@ import PaperAbstract from "./PaperAbstract";
 import TranslatableTitle from "./TranslatableTitle";
 import type { DownloadResult } from "../api";
 import { UploadConflictError } from "../api";
-import type { LabelInfo, FileInfo, PdfNote } from "../types";
+import type { LabelInfo, PdfNote } from "../types";
 import { labelColorClass } from "../labelColors";
 import { hasFailedOp, labelsAfterOps } from "../labelOps";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
@@ -43,9 +43,10 @@ import { TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
 import ResizableHandle from "./ResizableHandle";
 import MetaFieldList from "./MetaFieldList";
+import FileList from "./FileList";
+import type { FileMetaPatch } from "./FileList";
 import {
   buildMetaFields,
-  formatSize,
   getBodyFile,
   getFileType,
   md,
@@ -115,12 +116,6 @@ export default function PaperDetail({
       message?: string;
     }[]
   >([]);
-
-  /* ---- File editing ---- */
-  const [editingAttName, setEditingAttName] = useState<string | null>(null);
-  const [editingDisplayName, setEditingDisplayName] = useState("");
-  const [editingDescription, setEditingDescription] = useState("");
-  const [confirmDeleteAtt, setConfirmDeleteAtt] = useState<string | null>(null);
 
   /* ---- Notes state ---- */
   const [notesContent, setNotesContent] = useState("");
@@ -444,30 +439,15 @@ export default function PaperDetail({
     setUploading(false);
   };
 
-  /* ---- file editing ---- */
-  const handleStartEditName = (att: FileInfo) => {
-    setEditingAttName(att.name);
-    setEditingDisplayName(att.display_name || att.name);
-    setEditingDescription(att.description || "");
-  };
-
-  const handleSaveEditName = async () => {
-    if (!editingAttName || !paper) return;
-    const name = editingDisplayName.trim() || editingAttName;
+  /* ---- file mutations ---- */
+  const handleSaveFileMeta = async (name: string, patch: FileMetaPatch) => {
+    if (!paper) return;
     try {
-      await updateFileMeta(paper.key, editingAttName, {
-        display_name: name,
-        description: editingDescription || undefined,
-      });
+      await updateFileMeta(paper.key, name, patch);
       onRefresh();
     } catch (err: unknown) {
       console.error("Failed to update file metadata:", err);
     }
-    setEditingAttName(null);
-  };
-
-  const handleCancelEditName = () => {
-    setEditingAttName(null);
   };
 
   /** Reorder files on the server, then wait for the parent to refresh. */
@@ -506,9 +486,9 @@ export default function PaperDetail({
     try {
       await deleteFile(paper.key, filename);
       onRefresh();
-      setConfirmDeleteAtt(null);
     } catch (err: unknown) {
       console.error("Failed to delete file:", err);
+      throw err;
     }
   };
 
@@ -1260,190 +1240,17 @@ export default function PaperDetail({
     <div className="detail-info">
       <div className="detail-section">
         <div className="detail-section-title">Files ({paper.files.length})</div>
-        {paper.files.length === 0 ? (
-          <p className="detail-empty-hint">No files yet.</p>
-        ) : (
-          <ul className="detail-files">
-            {paper.files.map((a, index) => (
-              <li
-                key={a.name}
-                className={`detail-file-item${activeFileTab === a.name ? " detail-file-item--viewing" : ""}`}
-              >
-                <div className="detail-file-info">
-                  {editingAttName === a.name ? (
-                    <div className="detail-file-edit">
-                      <div className="detail-file-edit-row">
-                        <input
-                          type="text"
-                          value={editingDisplayName}
-                          onChange={(e) =>
-                            setEditingDisplayName(e.target.value)
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") handleSaveEditName();
-                            if (e.key === "Escape") handleCancelEditName();
-                          }}
-                          autoFocus
-                        />
-                      </div>
-                      <div className="detail-file-edit-row">
-                        <textarea
-                          value={editingDescription}
-                          onChange={(e) =>
-                            setEditingDescription(e.target.value)
-                          }
-                          placeholder="Brief description of this file..."
-                          rows={2}
-                        />
-                      </div>
-                      <div className="detail-file-edit-actions">
-                        <button
-                          className="btn btn-small btn-cancel"
-                          onClick={handleCancelEditName}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          className="btn btn-small"
-                          onClick={handleSaveEditName}
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="detail-file-body">
-                        <span className="detail-file-type">
-                          {a.name.toLowerCase().endsWith(".pdf")
-                            ? "PDF"
-                            : a.name.match(/\.(png|jpg|jpeg|gif|webp)$/i)
-                              ? "IMG"
-                              : a.name.toLowerCase().endsWith(".zip")
-                                ? "ZIP"
-                                : "FILE"}
-                        </span>
-                        <div className="detail-file-meta">
-                          <a
-                            href="#"
-                            className="detail-file-link"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              setActiveLeftFile(a.name);
-                            }}
-                          >
-                            <span className="detail-file-name">
-                              {a.display_name || a.name}
-                            </span>
-                          </a>
-                          <span className="detail-file-filename">{a.name}</span>
-                          <span className="file-size">
-                            {formatSize(a.size)}
-                          </span>
-                          <div className="detail-file-badges">
-                            {a.name.toLowerCase().endsWith(".pdf") &&
-                              index === 0 && (
-                                <span className="detail-file-badge badge-body">
-                                  Default
-                                </span>
-                              )}
-                            {activeFileTab === a.name && (
-                              <span className="detail-file-badge badge-viewing">
-                                Viewing
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-                {a.description && (
-                  <div className="detail-file-desc">{a.description}</div>
-                )}
-                {editingAttName !== a.name && (
-                  <div className="detail-file-actions">
-                    <span className="detail-file-actions-group">
-                      <button
-                        className="btn btn-small"
-                        title="Rename"
-                        onClick={() => handleStartEditName(a)}
-                      >
-                        Rename
-                      </button>
-                      <button
-                        className="btn btn-small"
-                        title="Show in folder"
-                        onClick={() => handleShowFile(a.name)}
-                      >
-                        Show file
-                      </button>
-                      <button
-                        className="btn btn-small"
-                        title="Open in new tab"
-                        onClick={() => openFileExternally(a.name, true)}
-                      >
-                        Open
-                      </button>
-                      {a.name.toLowerCase().endsWith(".pdf") && index !== 0 && (
-                        <button
-                          className="btn btn-small"
-                          title="Set as default PDF for left panel"
-                          onClick={() => handleSetDefault(a.name)}
-                        >
-                          Set as default
-                        </button>
-                      )}
-                    </span>
-                    <span className="detail-file-actions-sep" />
-                    <span className="detail-file-actions-group">
-                      <button
-                        className="btn btn-small"
-                        title="Move up"
-                        disabled={index === 0}
-                        onClick={() => handleMoveFile(index, -1)}
-                      >
-                        Up
-                      </button>
-                      <button
-                        className="btn btn-small"
-                        title="Move down"
-                        disabled={index === paper.files.length - 1}
-                        onClick={() => handleMoveFile(index, 1)}
-                      >
-                        Down
-                      </button>
-                    </span>
-                    {confirmDeleteAtt === a.name ? (
-                      <span className="detail-file-confirm-delete">
-                        <button
-                          className="btn btn-small btn-danger"
-                          onClick={() => handleDeleteFile(a.name)}
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          className="btn btn-small btn-cancel"
-                          onClick={() => setConfirmDeleteAtt(null)}
-                        >
-                          Cancel
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        className="btn btn-small btn-danger"
-                        title="Delete file"
-                        onClick={() => setConfirmDeleteAtt(a.name)}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <FileList
+          files={paper.files}
+          activeFile={activeFileTab}
+          onSelect={setActiveLeftFile}
+          onSaveMeta={handleSaveFileMeta}
+          onShowFile={handleShowFile}
+          onOpen={(name) => openFileExternally(name, true)}
+          onSetDefault={handleSetDefault}
+          onMove={handleMoveFile}
+          onDelete={handleDeleteFile}
+        />
       </div>
 
       {view === "library" && (
