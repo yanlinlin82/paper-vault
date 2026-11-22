@@ -130,3 +130,38 @@ def test_delete_entries_by_pmids_keeps_library_entries(tmp_path: Path) -> None:
     entries, total = store.list_entries(limit=10)
     assert total == 1
     assert entries[0]["pmid"] == "222"
+
+
+def test_rule_label_search_is_shared_by_listing_and_counts(tmp_path: Path) -> None:
+    """The list/count search predicates must agree, including rule labels."""
+    store = InboxStore(tmp_path / "data")
+    rule_id = store.create_rule("keyword", "crispr", label_name="gene editing")
+    matched = store.upsert_entry(
+        {
+            "pmid": "111",
+            "title": "A paper",
+            "matched_rule_ids": f"[{rule_id}]",
+        }
+    )
+    store.upsert_entry({"pmid": "222", "title": "Unrelated"})
+
+    rows, total = store.list_entries(query="gene editing", limit=10)
+    counts = store.get_read_counts(query="gene editing")
+
+    assert total == 1
+    assert [row["id"] for row in rows] == [matched]
+    assert counts["all_total"] == 1
+    assert counts["unread_total"] == 1
+
+
+def test_text_search_matches_title_and_abstract(tmp_path: Path) -> None:
+    """Plain text search spans title and abstract in both list and counts."""
+    store = InboxStore(tmp_path / "data")
+    store.upsert_entry({"pmid": "1", "title": "Deep learning"})
+    store.upsert_entry({"pmid": "2", "title": "Other", "abstract": "deep learning"})
+    store.upsert_entry({"pmid": "3", "title": "Nope"})
+
+    _rows, total = store.list_entries(query="deep learning", limit=10)
+
+    assert total == 2
+    assert store.get_read_counts(query="deep learning")["all_total"] == 2

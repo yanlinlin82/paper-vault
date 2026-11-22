@@ -382,6 +382,45 @@ class InboxStore:
 
     # ── Entries ─────────────────────────────────────────────────
 
+    @staticmethod
+    def _search_clause(
+        conn: sqlite3.Connection, query: str | None
+    ) -> tuple[str | None, list[Any]]:
+        """Build the free-text predicate shared by listing and counts.
+
+        Matches the usual text columns plus any rule label whose name matches,
+        resolved through the rule ids stored in ``matched_rule_ids``.
+        """
+        if not query:
+            return None, []
+
+        like_pattern = f"%{query.lower()}%"
+        field_clauses = [
+            "title LIKE ?",
+            "translated_title LIKE ?",
+            "authors LIKE ?",
+            "journal LIKE ?",
+            "keywords LIKE ?",
+            "abstract LIKE ?",
+            "translated_abstract LIKE ?",
+            "pmid LIKE ?",
+            "doi LIKE ?",
+        ]
+        field_params: list[Any] = [like_pattern] * len(field_clauses)
+
+        matching_rules = conn.execute(
+            "SELECT id FROM rules WHERE LOWER(label_name) LIKE ?",
+            (like_pattern,),
+        ).fetchall()
+        for rule in matching_rules:
+            field_clauses.append(
+                "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, "
+                "LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
+            )
+            field_params.append(f"%,{rule['id']},%")
+
+        return "(" + " OR ".join(field_clauses) + ")", field_params
+
     def list_entries(
         self,
         is_read: bool | None = None,
@@ -410,38 +449,10 @@ class InboxStore:
                 where_clauses.append("added_to_library = ?")
                 params.append(1 if added_to_library else 0)
 
-            if query:
-                ql = query.lower()
-                like_pattern = f"%{ql}%"
-                field_clauses = [
-                    "title LIKE ?",
-                    "translated_title LIKE ?",
-                    "authors LIKE ?",
-                    "journal LIKE ?",
-                    "keywords LIKE ?",
-                    "abstract LIKE ?",
-                    "translated_abstract LIKE ?",
-                    "pmid LIKE ?",
-                    "doi LIKE ?",
-                ]
-                field_params = [like_pattern] * len(field_clauses)
-
-                # Also match against rule labels referenced in matched_rule_ids
-                matching_rules = conn.execute(
-                    "SELECT id FROM rules WHERE LOWER(label_name) LIKE ?",
-                    (like_pattern,),
-                ).fetchall()
-                if matching_rules:
-                    for r in matching_rules:
-                        rid = r["id"]
-                        field_clauses.append(
-                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, "
-                            "LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
-                        )
-                        field_params.append(f"%,{rid},%")
-
-                where_clauses.append("(" + " OR ".join(field_clauses) + ")")
-                params.extend(field_params)
+            query_clause, query_params = self._search_clause(conn, query)
+            if query_clause:
+                where_clauses.append(query_clause)
+                params.extend(query_params)
 
             where_sql = " AND ".join(where_clauses) if where_clauses else "1=1"
 
@@ -874,37 +885,10 @@ class InboxStore:
             if added_to_library is not None:
                 where_clauses.append("added_to_library = ?")
                 params.append(1 if added_to_library else 0)
-            if query:
-                ql = query.lower()
-                like_pattern = f"%{ql}%"
-                field_clauses = [
-                    "title LIKE ?",
-                    "translated_title LIKE ?",
-                    "authors LIKE ?",
-                    "journal LIKE ?",
-                    "keywords LIKE ?",
-                    "abstract LIKE ?",
-                    "translated_abstract LIKE ?",
-                    "pmid LIKE ?",
-                    "doi LIKE ?",
-                ]
-                field_params = [like_pattern] * len(field_clauses)
-
-                matching_rules = conn.execute(
-                    "SELECT id FROM rules WHERE LOWER(label_name) LIKE ?",
-                    (like_pattern,),
-                ).fetchall()
-                if matching_rules:
-                    for r in matching_rules:
-                        rid = r["id"]
-                        field_clauses.append(
-                            "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, "
-                            "LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
-                        )
-                        field_params.append(f"%,{rid},%")
-
-                where_clauses.append("(" + " OR ".join(field_clauses) + ")")
-                params.extend(field_params)
+            query_clause, query_params = self._search_clause(conn, query)
+            if query_clause:
+                where_clauses.append(query_clause)
+                params.extend(query_params)
 
             where_sql = " AND ".join(where_clauses) if where_clauses else "1=1"
             row = conn.execute(
