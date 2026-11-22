@@ -1217,6 +1217,45 @@ class TestFileServingHeaders:
         assert resp.headers["content-disposition"].startswith("attachment")
 
 
+class TestUploadSizeLimit:
+    """Uploads must be bounded so one request cannot exhaust memory."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_attachment_over_limit_returns_413(
+        self, mock_get_repo: MagicMock, tmp_path: Path, monkeypatch
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        repo.save_fields("k1", "article", {"title": "T"})
+        mock_get_repo.return_value = repo
+        monkeypatch.setattr("paper_vault.api._MAX_UPLOAD_BYTES", 8)
+
+        resp = TestClient(app).post(
+            "/api/papers/k1/files",
+            files={"file": ("big.bin", b"0123456789", "application/octet-stream")},
+        )
+
+        assert resp.status_code == 413
+        assert not (repo.files_dir("k1") / "big.bin").exists()
+
+    @patch("paper_vault.api.get_repo")
+    def test_pdf_import_over_limit_returns_413(
+        self, mock_get_repo: MagicMock, tmp_path: Path, monkeypatch
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        mock_get_repo.return_value = repo
+        monkeypatch.setattr("paper_vault.api._MAX_UPLOAD_BYTES", 8)
+
+        resp = TestClient(app).post(
+            "/api/papers/import-pdf",
+            files={"file": ("paper.pdf", b"%PDF-1.4 long", "application/pdf")},
+        )
+
+        assert resp.status_code == 413
+        assert repo.list_keys() == []
+
+
 class TestConfigApi:
     """Tests for config/status endpoints."""
 
