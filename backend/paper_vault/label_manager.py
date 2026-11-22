@@ -19,7 +19,14 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None  # type: ignore[assignment]
 
 from .file_io import write_json
 from .models import LabelInfo
@@ -50,6 +57,26 @@ class LabelManager:
     def __init__(self, repo) -> None:
         self._repo = repo
         self._write_lock = threading.Lock()
+
+    @contextmanager
+    def _file_lock(self) -> Iterator[None]:
+        """Serialize ``labels.json`` read-modify-write across processes.
+
+        The in-process ``_write_lock`` covers threads; this advisory
+        ``flock`` covers a second process (a CLI script or another backend)
+        sharing the same data directory. Readers still rely on atomic writes.
+        """
+        if fcntl is None:  # pragma: no cover - non-POSIX
+            yield
+            return
+        lock_path = self._repo.root / "labels.json.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     # ── File I/O ──────────────────────────────────────────────────
 
@@ -189,7 +216,7 @@ class LabelManager:
 
         Returns False if the label doesn't exist.
         """
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             labels: list[str] = data.get("labels", [])
             if name not in labels:
@@ -212,7 +239,7 @@ class LabelManager:
         name = name.strip()
         if not name or name == "starred":
             return False
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             labels: list[str] = data.get("labels", [])
             name_lower = name.lower()
@@ -237,7 +264,7 @@ class LabelManager:
         Returns False if there are no labels to rename or any target
         name conflicts with an existing label.
         """
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             labels: list[str] = data.get("labels", [])
 
@@ -300,7 +327,7 @@ class LabelManager:
         Returns False if the label doesn't exist.
         Also updates the DB index for all affected papers.
         """
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             labels: list[str] = data.get("labels", [])
             if name not in labels:
@@ -359,7 +386,7 @@ class LabelManager:
         results: dict[str, str] = {}
         affected_keys: set[str] = set()
 
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             labels_list: list[str] = data.get("labels", [])
             paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
@@ -430,7 +457,7 @@ class LabelManager:
         """
         if old_key == new_key:
             return
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
             if old_key in paper_labels:
@@ -444,7 +471,7 @@ class LabelManager:
         Returns False if the label doesn't exist or is already applied.
         Syncs the DB index after modification.
         """
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             labels: list[str] = data.get("labels", [])
             if label not in labels:
@@ -467,7 +494,7 @@ class LabelManager:
         Returns False if the label is not applied to the paper.
         Syncs the DB index after modification.
         """
-        with self._write_lock:
+        with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
             current = paper_labels.get(key, [])
