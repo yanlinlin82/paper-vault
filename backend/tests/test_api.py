@@ -1157,6 +1157,17 @@ class TestUnknownPaperWrites:
         assert not (repo.papers_dir / "ghost").exists()
 
     @patch("paper_vault.api.get_repo")
+    def test_list_files_unknown_key_returns_404(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        repo = self._repo(tmp_path)
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).get("/api/papers/ghost/files")
+
+        assert resp.status_code == 404
+
+    @patch("paper_vault.api.get_repo")
     def test_reorder_returns_404_without_creating_directory(
         self, mock_get_repo: MagicMock, tmp_path: Path
     ) -> None:
