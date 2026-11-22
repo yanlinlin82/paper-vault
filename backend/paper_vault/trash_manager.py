@@ -96,7 +96,10 @@ class TrashManager:
         or None if the source paper does not exist.
         """
         src = self._repo.key_dir(key)
-        if not src.exists():
+        # Match ``list_keys``: only a directory with ``meta.bib`` is a paper.
+        # A leftover directory (interrupted import, manual cleanup) must not
+        # be moved into the trash as if it were one.
+        if not (src / "meta.bib").exists():
             return None
 
         from .repository import _resolve_unique_key
