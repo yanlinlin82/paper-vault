@@ -30,7 +30,7 @@ import {
   addPaperLabel,
   importPdfFile,
 } from "./api";
-import type { CitationRefreshProgress } from "./api";
+
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
 
@@ -73,6 +73,7 @@ import { useSidebarWidths } from "./useSidebarWidths";
 import { useAllPapers } from "./useAllPapers";
 import { usePaperList } from "./usePaperList";
 import { useReindexPolling } from "./useReindexPolling";
+import { useCitationPolling } from "./useCitationPolling";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -182,8 +183,12 @@ export default function App() {
   useEffect(() => {
     startReindexPolling();
   }, [startReindexPolling]);
-  const [citationProgress, setCitationProgress] =
-    useState<CitationRefreshProgress | null>(null);
+  const {
+    progress: citationProgress,
+    setProgress: setCitationProgress,
+    start: startCitationPolling,
+    stop: stopCitationPolling,
+  } = useCitationPolling();
   const [showGearMenu, setShowGearMenu] = useState(false);
   const [showSettingsSubmenu, setShowSettingsSubmenu] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
@@ -227,7 +232,7 @@ export default function App() {
   const [showSplitMenu, setShowSplitMenu] = useState(false);
   const [toolbarWidth, setToolbarWidth] = useState(0);
 
-  const stopCitationPollRef = useRef<(() => void) | null>(null);
+
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
   // Reset calendar views when the top-level view changes
@@ -635,47 +640,6 @@ export default function App() {
   });
 
 
-  // ── Citation refresh progress polling (on-demand) ─────────────
-
-  const startCitationPolling = useCallback(
-    (keepOnIdle = false) => {
-      if (stopCitationPollRef.current) {
-        stopCitationPollRef.current();
-        stopCitationPollRef.current = null;
-      }
-
-      let mounted = true;
-      let pollTimer: ReturnType<typeof setTimeout>;
-
-      const poll = async () => {
-        try {
-          const progress = await fetchCitationRefreshProgress();
-          if (!mounted) return;
-          if (progress.status !== "idle") {
-            setCitationProgress(progress);
-          }
-          if (progress.status === "building") {
-            pollTimer = setTimeout(poll, 1500);
-          } else if (keepOnIdle && progress.status === "idle") {
-            // A run was just started — give the backend thread a moment.
-            pollTimer = setTimeout(poll, 1000);
-          }
-        } catch {
-          // Network error: stop polling.
-        }
-      };
-
-      poll();
-
-      const cleanup = () => {
-        mounted = false;
-        clearTimeout(pollTimer);
-      };
-      stopCitationPollRef.current = cleanup;
-      return cleanup;
-    },
-    [],
-  );
 
   // Reattach to a citation refresh still running in the backend process.
   useEffect(() => {
@@ -3317,10 +3281,7 @@ export default function App() {
           onClose={() => {
             setShowCitationDialog(false);
             setCitationProgress(null);
-            if (stopCitationPollRef.current) {
-              stopCitationPollRef.current();
-              stopCitationPollRef.current = null;
-            }
+            stopCitationPolling();
           }}
         />
       )}
