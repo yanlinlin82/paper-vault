@@ -33,8 +33,7 @@ import {
 import type { CitationRefreshProgress, ReindexProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
-import { createLoadGuard } from "./loadGuard";
-import type { LoadGuard } from "./loadGuard";
+
 import { createLeaderKey } from "./leaderKey";
 import Sidebar from "./components/Sidebar";
 import CalendarView from "./components/CalendarView";
@@ -72,6 +71,7 @@ import { useTabs } from "./useTabs";
 import { useTheme } from "./useTheme";
 import { useSidebarWidths } from "./useSidebarWidths";
 import { useAllPapers } from "./useAllPapers";
+import { usePaperList } from "./usePaperList";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -87,11 +87,8 @@ const initialURL = parseHash();
 
 export default function App() {
   const [view, setView] = useState<View>(initialURL.view);
-  const [papers, setPapers] = useState<Paper[]>([]);
   const { allPapers, setAllPapers, allPapersRef, loadAllPapers } =
     useAllPapers();
-  const [paperTotal, setPaperTotal] = useState(0);
-  const [currentPage, setCurrentPage] = useState(0);
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
@@ -136,7 +133,6 @@ export default function App() {
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [dateFrom, setDateFrom] = useState<string | null>(null);
   const [dateTo, setDateTo] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [trashLoading, setTrashLoading] = useState(false);
   const [paperTabHint, setPaperTabHint] = useState<{
     sidebarTab?: string;
@@ -219,13 +215,6 @@ export default function App() {
   const stopReindexPollRef = useRef<(() => void) | null>(null);
   const stopCitationPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
-  const papersRef = useRef<Paper[]>([]);
-  const initialLoadRetriesRef = useRef(0);
-  // Monotonic guard that arbitrates racing paper fetches (see `goToPage`).
-  const loadGuardRef = useRef<LoadGuard>(createLoadGuard());
-  useEffect(() => {
-    papersRef.current = papers;
-  }, [papers]);
 
   // Reset calendar views when the top-level view changes
   const prevViewRef = useRef(view);
@@ -379,77 +368,20 @@ export default function App() {
     ],
   );
 
-  const goToPage = useCallback(
-    async (
-      page: number,
-      autoSelect?: "first" | "last",
-      skipSearch?: boolean,
-      overridePageSize?: number,
-    ) => {
-      if (page < 0) return;
-      const token = loadGuardRef.current.next();
-      const effectivePageSize = overridePageSize ?? pageSize;
-      setCurrentPage(page);
-      setLoading(true);
-      try {
-        const offset = page * effectivePageSize;
-        // Copy before deleting so the memoized `filterParams` is not mutated.
-        const filteredParams: Record<string, string | number | boolean> = {
-          ...filterParams,
-        };
-        if (skipSearch) {
-          delete filteredParams.query;
-        }
-        const params = { ...filteredParams, limit: effectivePageSize, offset };
-        const result = await fetchPapers(params);
-        // A newer request superseded this one — discard the stale response.
-        if (!loadGuardRef.current.isCurrent(token)) return;
-        setPapers(result.items);
-        initialLoadRetriesRef.current = 0;
-        setPaperTotal(result.total);
-        if (autoSelect === "first" && result.items.length > 0) {
-          setSelectedKey(result.items[0].key);
-        } else if (autoSelect === "last" && result.items.length > 0) {
-          setSelectedKey(result.items[result.items.length - 1].key);
-        }
-      } catch (e) {
-        if (!loadGuardRef.current.isCurrent(token)) return;
-        console.error("Failed to load papers:", e);
-        // Keep last known good state instead of showing empty list
-        // On the very first load there is no previous state to fall back to,
-        // so a transient backend error (e.g. the search index rebuilding at
-        // startup, or a dev worker restart) would leave the library stuck on
-        // "No papers found" with no automatic retry. Retry a few times with a
-        // small backoff; later failures keep the last known good list.
-        if (papersRef.current.length === 0 && initialLoadRetriesRef.current < 3) {
-          initialLoadRetriesRef.current += 1;
-          const delay = 500 * initialLoadRetriesRef.current;
-          setTimeout(
-            () =>
-              void goToPageRef.current(
-                page,
-                autoSelect,
-                skipSearch,
-                overridePageSize,
-              ),
-            delay,
-          );
-        }
-      } finally {
-        // Only the current request may clear the spinner; a superseded one
-        // must not hide the newer request's loading state.
-        if (loadGuardRef.current.isCurrent(token)) {
-          setLoading(false);
-        }
-      }
-    },
-    [filterParams, pageSize],
-  );
-
-  const loadPapers = useCallback(async () => {
-    await goToPage(0);
-  }, [goToPage]);
-
+  const {
+    papers,
+    setPapers,
+    paperTotal,
+    setPaperTotal,
+    currentPage,
+    setCurrentPage,
+    loading,
+    setLoading,
+    papersRef,
+    loadGuardRef,
+    goToPage,
+    loadPapers,
+  } = usePaperList(filterParams, pageSize, setSelectedKey);
 
   const goToPageRef = useRef(goToPage);
   goToPageRef.current = goToPage;
