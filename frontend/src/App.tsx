@@ -75,6 +75,7 @@ import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import { useClickOutside } from "./useClickOutside";
 import { PAGE_SIZE_OPTIONS, usePageSize } from "./usePageSize";
 import { useZoomPersistence } from "./useZoomPersistence";
+import { useFileDrop } from "./useFileDrop";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -160,12 +161,8 @@ export default function App() {
     loadNumber("paper-vault:lastPaperSidebarWidth", 380),
   );
   const [showAddDialog, setShowAddDialog] = useState(false);
-  const [pdfDragActive, setPdfDragActive] = useState(false);
   const [pdfImporting, setPdfImporting] = useState(false);
   const [pdfImportError, setPdfImportError] = useState("");
-  const pdfDragDepthRef = useRef(0);
-  const showAddDialogRef = useRef(showAddDialog);
-  showAddDialogRef.current = showAddDialog;
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showCreateLabel, setShowCreateLabel] = useState(false);
   const [showBatchLabel, setShowBatchLabel] = useState(false);
@@ -680,51 +677,10 @@ export default function App() {
   );
 
   // Global drag-and-drop: importing a PDF by dropping it anywhere in the app.
-  // Only reacts to drags carrying actual files, so tab/label drags are
-  // unaffected; skipped while the Add Paper dialog (which has its own drop
-  // zone) is open to avoid double imports.
-  useEffect(() => {
-    const hasFiles = (e: DragEvent) =>
-      Array.from(e.dataTransfer?.types ?? []).includes("Files");
-
-    const onDragEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      pdfDragDepthRef.current += 1;
-      setPdfDragActive(true);
-    };
-    const onDragOver = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    };
-    const onDragLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      pdfDragDepthRef.current = Math.max(0, pdfDragDepthRef.current - 1);
-      if (pdfDragDepthRef.current === 0) setPdfDragActive(false);
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      pdfDragDepthRef.current = 0;
-      setPdfDragActive(false);
-      if (showAddDialogRef.current) return;
-      const pdf = Array.from(e.dataTransfer?.files ?? []).find((f) =>
-        f.name.toLowerCase().endsWith(".pdf"),
-      );
-      if (pdf) void handlePdfImport(pdf);
-    };
-    window.addEventListener("dragenter", onDragEnter);
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
-    return () => {
-      window.removeEventListener("dragenter", onDragEnter);
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
-    };
-  }, [handlePdfImport]);
+  // Skipped while the Add Paper dialog (which has its own drop zone) is open.
+  const pdfDragActive = useFileDrop(handlePdfImport, {
+    disabled: showAddDialog,
+  });
 
   // ── Initial loads ───────────────────────────────────────────────
 
