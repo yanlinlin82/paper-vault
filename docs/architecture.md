@@ -520,6 +520,7 @@ App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hoo
 │   │   ├── Left: PdfViewer / image / TextViewer
 │   │   ├── Right sidebar tabs: Abstract / Info / Edit / Files / Notes / AI / Citations / BibTeX
 │   │   │   ├── PaperAbstract          # en/zh abstract tabs + AI translate
+│   │   │   ├── FileList               # Files tab: rename, reorder, default PDF, delete
 │   │   │   ├── AuthorEditor           # structured author list editor (Info / Edit tabs)
 │   │   │   ├── TranslatableTitle
 │   │   │   ├── AiPanel                # Translate / Summarize / Chat
@@ -541,21 +542,21 @@ App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hoo
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle
 ```
 
-Key component files in `frontend/src/components/` (36):
+Key component files in `frontend/src/components/` (37):
 
 ```
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
 AiPanel.tsx             AuthorEditor.tsx        BatchDownloadDialog.tsx
 BatchLabelDialog.tsx    CalendarView.tsx        CitationPanel.tsx
-CitationRefreshDialog.tsx EditLabelDialog.tsx      MetaFieldList.tsx
+CitationRefreshDialog.tsx EditLabelDialog.tsx      FileList.tsx
 FetchDialog.tsx         FilterChip.tsx          Inbox.tsx
 KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
 LabelManagerDialog.tsx  LabelSearchDialog.tsx   LocateDialog.tsx
-PaperAbstract.tsx       PaperDetail.tsx         PaperList.tsx
-PaperListContextMenu.tsx PdfViewer.tsx          PreviewToggle.tsx
-RebuildIndexDialog.tsx  ResizableHandle.tsx     RulesEditor.tsx
-Sidebar.tsx             SplitDetailLayout.tsx   Tabs.tsx
-TabContextMenu.tsx      TextViewer.tsx
+MetaFieldList.tsx       PaperAbstract.tsx       PaperDetail.tsx
+PaperList.tsx           PaperListContextMenu.tsx PdfViewer.tsx
+PreviewToggle.tsx       RebuildIndexDialog.tsx  ResizableHandle.tsx
+RulesEditor.tsx         Sidebar.tsx             SplitDetailLayout.tsx
+Tabs.tsx                TabContextMenu.tsx      TextViewer.tsx
 TranslatableTitle.tsx
 ```
 

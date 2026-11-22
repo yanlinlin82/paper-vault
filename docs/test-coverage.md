@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
 | Python backend | pytest | 33 | 861 | 2026-11-22 |
-| Frontend unit (src) | vitest | 48 | 448 | 2026-11-22 |
+| Frontend unit (src) | vitest | 49 | 460 | 2026-11-23 |
 | Frontend enhancer | vitest | 4 | 10 | 2026-11-22 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-11-22 |
 
@@ -46,6 +46,7 @@
 | `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
 | `api.ts` | 20 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, error handling | `src/__tests__/api.test.ts` |
 | `MetaFieldList` | 3 | Metadata rows, DOI/URL links, empty-value filtering | `src/__tests__/MetaFieldList.test.tsx` |
+| `FileList` | 12 | Empty hint, default/viewing badges, reorder and default callbacks, rename save/cancel, delete confirmation | `src/__tests__/FileList.test.tsx` |
 | `AuthorEditor` | 3 | Add blank row, name↔person toggle keeps split, single-token name conversion | `src/__tests__/AuthorEditor.test.tsx` |
 | `PaperList` | 5 | Scroll restore on remount/refresh, per-list positions, double-click open, tab-open indicator | `src/__tests__/PaperList.test.tsx` |
 | `ResizableHandle` | 2 | Horizontal delta callback, iframe pointer events during drag | `src/__tests__/ResizableHandle.test.tsx` |
@@ -57,7 +58,7 @@ Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; the
 
 ## Remaining Work
 
-- **Component tests for `App.tsx` (~3300 lines), `PaperDetail.tsx` (~1900 lines), `Inbox.tsx` (~2600 lines) and `PdfViewer.tsx` (~1550 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
+- **Component tests for `App.tsx` (~3300 lines), `PaperDetail.tsx` (~1700 lines), `Inbox.tsx` (~2600 lines) and `PdfViewer.tsx` (~1550 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
 - **E2E scenario expansion** — current suite is smoke-level; the harness is `tests/e2e/scripts/test-electron.sh`
 
 ---
