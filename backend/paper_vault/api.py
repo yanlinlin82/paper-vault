@@ -48,6 +48,7 @@ from paper_vault.downloader import download_paper_pdf, set_download_cookies
 from paper_vault.file_io import write_json
 from paper_vault.file_manager import FileConflictError, UploadTooLarge
 from paper_vault.inbox_store import InboxStore
+from paper_vault.label_routes import label_router
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
 from paper_vault.paths import InvalidPathError, safe_join
@@ -206,6 +207,7 @@ app.add_middleware(
 
 app.include_router(ai_router)
 app.include_router(citation_router)
+app.include_router(label_router)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
@@ -746,34 +748,6 @@ def store_download_cookies(data: DownloadCookiesRequest):
 
 class BatchDownloadRequest(BaseModel):
     keys: list[str]
-
-
-class LabelRequest(BaseModel):
-    label: str
-
-
-class BatchLabelOp(BaseModel):
-    key: str
-    label: str
-    action: str  # "add" or "remove"
-
-
-class BatchLabelRequest(BaseModel):
-    operations: list[BatchLabelOp]
-
-
-@app.post("/api/papers/labels/batch")
-def batch_label(body: BatchLabelRequest):
-    """Apply multiple label add/remove operations atomically.
-
-    Delegates to ``LabelManager.apply_batch``, which performs the whole,
-    lock-protected read-modify-write of ``labels.json`` -- avoiding the
-    concurrent read-modify-write race that individual parallel label
-    calls can suffer -- and syncs the DB index for affected papers.
-    """
-    repo = get_repo()
-    results = repo.labels.apply_batch(body.operations)
-    return {"results": results}
 
 
 @app.post("/api/papers/batch-download")
@@ -1327,99 +1301,6 @@ def update_paper(key: str, data: dict) -> dict:
     # Signal a re-key to the frontend so open tabs can be re-pointed.
     result["previous_key"] = key if final_key != key else None
     return result
-
-
-# ── Labels ─────────────────────────────────────────────────────
-
-
-@app.get("/api/labels")
-def list_labels():
-    repo = get_repo()
-    return [
-        {
-            "name": lb.name,
-            "count": lb.count,
-            "color": lb.color,
-            "count_with_sub": lb.count_with_sub,
-        }
-        for lb in repo.list_labels()
-    ]
-
-
-@app.post("/api/labels")
-def create_label(data: dict):
-    repo = get_repo()
-    name = (data.get("name") or "").strip()
-    if not name:
-        return JSONResponse({"error": "name is required"}, status_code=400)
-    ok = repo.create_label(name)
-    if not ok:
-        return JSONResponse({"error": "Label already exists or invalid"}, status_code=409)
-    return {"status": "ok"}
-
-
-@app.post("/api/labels/rename")
-def rename_label(data: dict):
-    repo = get_repo()
-    old = (data.get("name") or "").strip()
-    new = (data.get("new_name") or "").strip()
-    if not old or not new:
-        return JSONResponse({"error": "name and new_name are required"}, status_code=400)
-    ok = repo.rename_label(old, new)
-    if not ok:
-        return JSONResponse(
-            {"error": "Label not found or new name already exists"}, status_code=409
-        )
-    return {"status": "ok"}
-
-
-@app.post("/api/labels/color")
-def update_label_color(data: dict):
-    repo = get_repo()
-    name = (data.get("name") or "").strip()
-    color = (data.get("color") or "").strip() or None
-    if not name:
-        return JSONResponse({"error": "name is required"}, status_code=400)
-    ok = repo.update_label_color(name, color)
-    if not ok:
-        return JSONResponse({"error": "Label not found"}, status_code=404)
-    return {"status": "ok", "color": color}
-
-
-@app.post("/api/labels/delete")
-def delete_label(data: dict):
-    repo = get_repo()
-    name = (data.get("name") or "").strip()
-    if not name:
-        return JSONResponse({"error": "name is required"}, status_code=400)
-    ok = repo.delete_label(name)
-    if not ok:
-        return JSONResponse({"error": "Label not found"}, status_code=404)
-    return {"status": "ok"}
-
-
-@app.post("/api/papers/{key}/labels")
-def add_paper_label(key: str, data: LabelRequest):
-    repo = get_repo()
-    logging.info("add_paper_label key=%s label=%s", key, data.label)
-    ok = repo.add_paper_label(key, data.label)
-    if not ok:
-        logging.warning("add_paper_label FAILED key=%s label=%s", key, data.label)
-        return JSONResponse({"error": "Label not found or already applied"}, status_code=409)
-    logging.info("add_paper_label SUCCESS key=%s label=%s", key, data.label)
-    return {"labels": repo.get_paper_labels(key)}
-
-
-@app.post("/api/papers/{key}/labels/remove")
-def remove_paper_label(key: str, data: LabelRequest):
-    repo = get_repo()
-    logging.info("remove_paper_label key=%s label=%s", key, data.label)
-    ok = repo.remove_paper_label(key, data.label)
-    if not ok:
-        logging.warning("remove_paper_label FAILED key=%s label=%s", key, data.label)
-        return JSONResponse({"error": "Label not applied"}, status_code=409)
-    logging.info("remove_paper_label SUCCESS key=%s label=%s", key, data.label)
-    return {"labels": repo.get_paper_labels(key)}
 
 
 # ── Stars ──────────────────────────────────────────────────────
