@@ -153,6 +153,10 @@ const apiToken = randomBytes(32).toString("hex");
 // command line: `--api-token=...` is visible in `ps` / /proc to other local
 // users.  The preload reads it synchronously during window creation.
 ipcMain.on("get-api-token", (event) => {
+  if (!isMainWindowSender(event)) {
+    event.returnValue = {};
+    return;
+  }
   event.returnValue = { apiToken };
 });
 let isQuitting = false;
@@ -175,9 +179,28 @@ function loadWindowState(): WindowState | null {
   return null;
 }
 
+/**
+ * Write *content* via a unique temp file and rename, so a crash mid-write
+ * cannot leave a truncated state file behind.
+ */
+function writeFileAtomicSync(filePath: string, content: string): void {
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, content, "utf-8");
+  fs.renameSync(tmp, filePath);
+}
+
+async function writeFileAtomic(
+  filePath: string,
+  content: string,
+): Promise<void> {
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.promises.writeFile(tmp, content, "utf-8");
+  await fs.promises.rename(tmp, filePath);
+}
+
 function saveWindowState(state: WindowState): void {
   try {
-    fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), "utf-8");
+    writeFileAtomicSync(STATE_FILE, JSON.stringify(state, null, 2));
   } catch (e) {
     console.error(
       "[electron] Failed to save window state:",
@@ -707,7 +730,8 @@ ipcMain.handle("open-file", async (event, filePath: string) => {
   }
 });
 
-ipcMain.handle("open-folder-dialog", async (_event, defaultPath?: string) => {
+ipcMain.handle("open-folder-dialog", async (event, defaultPath?: string) => {
+  if (!isMainWindowSender(event)) return null;
   const result = await dialog.showOpenDialog({
     properties: ["openDirectory"],
     defaultPath,
@@ -1025,11 +1049,18 @@ ipcMain.handle(
     if (!isMainWindowSender(event) || !isUiStateKey(key)) return false;
     try {
       let state: Record<string, unknown> = {};
-      if (fs.existsSync(UI_STATE_FILE)) {
-        state = JSON.parse(fs.readFileSync(UI_STATE_FILE, "utf-8"));
+      try {
+        state = JSON.parse(await fs.promises.readFile(UI_STATE_FILE, "utf-8"));
+      } catch (err) {
+        // A missing file is the normal first-run case; any other error
+        // (including corrupt JSON) must not overwrite what is on disk.
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
       }
       state[key] = data;
-      fs.writeFileSync(UI_STATE_FILE, JSON.stringify(state, null, 2) + "\n");
+      await writeFileAtomic(
+        UI_STATE_FILE,
+        JSON.stringify(state, null, 2) + "\n",
+      );
       return true;
     } catch {
       return false;
@@ -1040,8 +1071,9 @@ ipcMain.handle(
 ipcMain.handle("load-ui-state", async (event, key: string) => {
   if (!isMainWindowSender(event) || !isUiStateKey(key)) return null;
   try {
-    if (!fs.existsSync(UI_STATE_FILE)) return null;
-    const state = JSON.parse(fs.readFileSync(UI_STATE_FILE, "utf-8"));
+    const state = JSON.parse(
+      await fs.promises.readFile(UI_STATE_FILE, "utf-8"),
+    );
     return state[key] ?? null;
   } catch {
     return null;
