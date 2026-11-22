@@ -910,8 +910,10 @@ def get_paper_resources(key: str):
 
 
 @app.get("/api/papers/{key}/files")
-def list_files(key: str) -> list[dict]:
+def list_files(key: str):
     repo = get_repo()
+    if not repo.exists(key):
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
     return repo.list_files(key)
 
 
