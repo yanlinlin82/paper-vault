@@ -1360,7 +1360,7 @@ class TestAiEndpoints:
     """Tests for the AI-related API endpoints."""
 
     @patch("paper_vault.api.get_repo")
-    @patch("paper_vault.api.translate_title_abstract")
+    @patch("paper_vault.ai_routes.translate_title_abstract")
     def test_ai_translate_no_paper_key(
         self, mock_translate: MagicMock, mock_get_repo: MagicMock
     ) -> None:
@@ -1394,7 +1394,7 @@ class TestAiEndpoints:
         assert kwargs.get("target_lang") == "Chinese"
 
     @patch("paper_vault.api.get_repo")
-    @patch("paper_vault.api.summarize_paper")
+    @patch("paper_vault.ai_routes.summarize_paper")
     def test_ai_summarize_no_paper_key(
         self, mock_summarize: MagicMock, mock_get_repo: MagicMock
     ) -> None:
@@ -1420,7 +1420,7 @@ class TestAiEndpoints:
         )
 
     @patch("paper_vault.api.get_repo")
-    @patch("paper_vault.api.chat_about_paper")
+    @patch("paper_vault.ai_routes.chat_about_paper")
     def test_ai_chat_no_paper_key(self, mock_chat: MagicMock, mock_get_repo: MagicMock) -> None:
         """chat_about_paper is called without paper_key."""
         repo = MagicMock()
