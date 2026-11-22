@@ -95,10 +95,13 @@ class SearchService:
                     m = re.match(r"\d{4}", date)
                     if m:
                         yr = m.group()
-                if yr:
-                    if year_l not in yr:
+                # Match the index path: exact year, with "unknown" meaning
+                # "no year recorded" (the old substring match made the two
+                # paths disagree, e.g. 202 vs 2024).
+                if year_l == "unknown":
+                    if yr:
                         continue
-                elif year_l != "unknown":
+                elif yr != year_l:
                     continue
             if author_l and author_l not in rec.fields.get("author", "").lower():
                 continue
