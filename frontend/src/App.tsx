@@ -74,6 +74,7 @@ import { useAllPapers } from "./useAllPapers";
 import { usePaperList } from "./usePaperList";
 import { useReindexPolling } from "./useReindexPolling";
 import { useCitationPolling } from "./useCitationPolling";
+import { useDebouncedValue } from "./useDebouncedValue";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -105,7 +106,7 @@ export default function App() {
   const [fullTextQuery, setFullTextQuery] = useState("");
   // The input reflects `fullTextQuery` immediately; fetches read the debounced
   // value below, so a burst of keystrokes yields exactly one search request.
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(fullTextQuery, 300);
 
   const handleFilterLabelChange = useCallback(
     (label: string | string[] | null) => {
@@ -413,13 +414,6 @@ export default function App() {
   useEffect(() => () => loadGuardRef.current.invalidate(), []);
   useEffect(() => () => pendingAppGKeyRef.current.dispose(), []);
 
-  // ── Debounced search term ───────────────────────────────────────
-  // `filterParams` (and therefore `loadPapers`) only changes once typing
-  // pauses, so the single filtered-fetch effect below fires one request.
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(fullTextQuery), 300);
-    return () => clearTimeout(timer);
-  }, [fullTextQuery]);
 
   // Locate a paper in the library: clear filters/sort, jump to the page
   // containing the paper, then select it.
