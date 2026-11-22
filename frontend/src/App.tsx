@@ -30,7 +30,7 @@ import {
   addPaperLabel,
   importPdfFile,
 } from "./api";
-import type { CitationRefreshProgress, ReindexProgress } from "./api";
+import type { CitationRefreshProgress } from "./api";
 import { parseHash, buildHash } from "./urlState";
 import type { View } from "./urlState";
 
@@ -72,6 +72,7 @@ import { useTheme } from "./useTheme";
 import { useSidebarWidths } from "./useSidebarWidths";
 import { useAllPapers } from "./useAllPapers";
 import { usePaperList } from "./usePaperList";
+import { useReindexPolling } from "./useReindexPolling";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -166,8 +167,21 @@ export default function App() {
     new Date().getFullYear(),
   );
   const [pageInput, setPageInput] = useState<string | null>(null);
-  const [reindexProgress, setReindexProgress] =
-    useState<ReindexProgress | null>(null);
+  const {
+    progress: reindexProgress,
+    setProgress: setReindexProgress,
+    start: startReindexPolling,
+    stop: stopReindexPolling,
+  } = useReindexPolling(() => {
+    loadPapers();
+    loadAllPapers();
+    loadStats();
+  });
+
+  // Check once on mount; only continue if a rebuild is already in progress.
+  useEffect(() => {
+    startReindexPolling();
+  }, [startReindexPolling]);
   const [citationProgress, setCitationProgress] =
     useState<CitationRefreshProgress | null>(null);
   const [showGearMenu, setShowGearMenu] = useState(false);
@@ -212,7 +226,7 @@ export default function App() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showSplitMenu, setShowSplitMenu] = useState(false);
   const [toolbarWidth, setToolbarWidth] = useState(0);
-  const stopReindexPollRef = useRef<(() => void) | null>(null);
+
   const stopCitationPollRef = useRef<(() => void) | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
@@ -620,62 +634,6 @@ export default function App() {
     setShowSettingsSubmenu(false);
   });
 
-  // ── Reindex progress polling (on-demand, no idle polling) ────
-
-  const startReindexPolling = useCallback(
-    (keepOnIdle = false) => {
-      // Stop any previous polling loop
-      if (stopReindexPollRef.current) {
-        stopReindexPollRef.current();
-        stopReindexPollRef.current = null;
-      }
-
-      let mounted = true;
-      let pollTimer: ReturnType<typeof setTimeout>;
-
-      const poll = async () => {
-        try {
-          const progress = await fetchReindexProgress();
-          if (!mounted) return;
-          if (progress.status !== "idle") {
-            setReindexProgress(progress);
-          }
-          if (progress.status === "building") {
-            pollTimer = setTimeout(poll, 1000);
-          } else if (progress.status === "ready") {
-            // Index is ready: refresh data
-            loadPapers();
-            loadAllPapers();
-            loadStats();
-          } else if (progress.status === "error") {
-            // Keep dialog open to show error
-          } else if (keepOnIdle) {
-            // idle but a rebuild was just initiated — keep polling
-            pollTimer = setTimeout(poll, 1000);
-          }
-          // idle → stop (unless keepOnIdle is true)
-        } catch {
-          // Network error, stop polling
-        }
-      };
-
-      poll();
-
-      const cleanup = () => {
-        mounted = false;
-        clearTimeout(pollTimer);
-      };
-      stopReindexPollRef.current = cleanup;
-      return cleanup;
-    },
-    [loadPapers, loadAllPapers, loadStats],
-  );
-
-  // Check once on mount; only continue if a build is already in progress
-  useEffect(() => {
-    const cleanup = startReindexPolling();
-    return cleanup;
-  }, [startReindexPolling]);
 
   // ── Citation refresh progress polling (on-demand) ─────────────
 
@@ -3346,10 +3304,7 @@ export default function App() {
           onClose={() => {
             setShowReindexDialog(false);
             setReindexProgress(null);
-            if (stopReindexPollRef.current) {
-              stopReindexPollRef.current();
-              stopReindexPollRef.current = null;
-            }
+            stopReindexPolling();
           }}
         />
       )}
