@@ -72,6 +72,10 @@ npm run check
 bash tests/e2e/scripts/test-electron.sh
 ```
 
+## CI
+
+`.github/workflows/check.yml` runs on pushes to `main` and on pull requests: it syncs the Python environment, runs `ruff` and `pytest`, then runs `tsc` and `vitest` for the frontend and the PDF enhancer. Coverage thresholds are not enforced yet; add them once a baseline has been measured in CI.
+
 ---
 
 ## Convention
