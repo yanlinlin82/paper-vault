@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import sqlite3
 import threading
 from pathlib import Path
@@ -152,6 +154,46 @@ def test_rule_label_search_is_shared_by_listing_and_counts(tmp_path: Path) -> No
     assert [row["id"] for row in rows] == [matched]
     assert counts["all_total"] == 1
     assert counts["unread_total"] == 1
+
+
+def test_migration_skips_malformed_legacy_rows(
+    tmp_path: Path, caplog
+) -> None:
+    """One bad legacy row must not wedge every inbox request."""
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "rules.json").write_text(
+        json.dumps(
+            {
+                "rules": [
+                    {"id": 1, "type": "keyword", "value": "crispr"},
+                    {"type": "keyword", "value": "no id"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (data / "entries.json").write_text(
+        json.dumps(
+            {
+                "entries": [
+                    {"id": 10, "pmid": "111", "title": "Good"},
+                    {"title": "Missing id"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    store = InboxStore(data)
+    with caplog.at_level(logging.WARNING):
+        entries, total = store.list_entries(limit=10)
+        rules = store.list_rules()
+
+    assert total == 1
+    assert entries[0]["pmid"] == "111"
+    assert len(rules) == 1
+    assert "skipping malformed" in caplog.text
 
 
 def test_text_search_matches_title_and_abstract(tmp_path: Path) -> None:
