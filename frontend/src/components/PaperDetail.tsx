@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { renderMarkdown } from "../markdown";
+
 import type { Paper } from "../types";
 import type { AuthorName } from "../types";
 import { paperAuthors, formatAuthorsDisplay } from "../authorNames";
@@ -39,27 +39,16 @@ import { useFileUrl } from "../useFileUrl";
 import AiPanel from "./AiPanel";
 import CitationPanel from "./CitationPanel";
 import PdfViewer from "./PdfViewer";
-import { isTextFile, TextViewer } from "./TextViewer";
+import { TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
 import ResizableHandle from "./ResizableHandle";
-
-function md(text: string | null | undefined): { __html: string } {
-  return { __html: renderMarkdown(text) };
-}
-
-function getBodyFile(atts?: FileInfo[]): FileInfo | undefined {
-  if (!atts) return undefined;
-  // Files are already sorted by sort_order from the API.
-  // The first PDF in the sorted list is the default body.
-  return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
-}
-
-function getFileType(name: string): "pdf" | "image" | "text" | "other" {
-  if (name.toLowerCase().endsWith(".pdf")) return "pdf";
-  if (name.match(/\.(png|jpg|jpeg|gif|webp|bmp|tiff?)$/i)) return "image";
-  if (isTextFile(name)) return "text";
-  return "other";
-}
+import {
+  formatDate,
+  formatSize,
+  getBodyFile,
+  getFileType,
+  md,
+} from "../paperDetailUtils";
 
 interface Props {
   paper: Paper | null;
@@ -980,20 +969,7 @@ export default function PaperDetail({
   ) : null;
 
   /* ---- info tab content ---- */
-  function formatDate(iso: string | undefined): string | undefined {
-    if (!iso) return undefined;
-    try {
-      const d = new Date(iso);
-      const y = d.getFullYear();
-      const mo = String(d.getMonth() + 1).padStart(2, "0");
-      const da = String(d.getDate()).padStart(2, "0");
-      const h = String(d.getHours()).padStart(2, "0");
-      const mi = String(d.getMinutes()).padStart(2, "0");
-      return `${y}-${mo}-${da} ${h}:${mi}`;
-    } catch {
-      return iso;
-    }
-  }
+
 
   const standardKeys = new Set([
     "key",
@@ -2027,8 +2003,3 @@ export default function PaperDetail({
   );
 }
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
