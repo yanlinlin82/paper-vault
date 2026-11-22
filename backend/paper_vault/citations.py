@@ -60,6 +60,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from .file_io import write_json
 from .http_client import fetch_json
 from .task_progress import TaskProgress
 
@@ -362,19 +363,16 @@ class CitationStore:
         return data
 
     def _save(self, data: dict) -> None:
-        """Persist the graph atomically, stamping the update time."""
+        """Persist the graph atomically, stamping the update time.
+
+        Uses the shared atomic writer (unique temp name, 0o644) instead of a
+        fixed ``.tmp`` sibling: two processes must not overwrite each other's
+        temp file, and the data directory must not be world-writable.
+        """
         data["version"] = SCHEMA_VERSION
         data["updated_at"] = _now()
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        tmp.replace(self.path)
-        try:
-            self.path.chmod(0o666)
-        except PermissionError:
-            pass  # Non-fatal: the file may be owned by another user
+        if not write_json(self.path, data):
+            raise OSError(f"Failed to write {self.path}")
 
     def get(self, node: str) -> dict | None:
         """Return the stored record for an exact graph key, or ``None``."""

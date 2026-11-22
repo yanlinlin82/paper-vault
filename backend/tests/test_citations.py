@@ -332,6 +332,14 @@ class TestCitationStore:
         on_disk = json.loads(store.path.read_text(encoding="utf-8"))
         assert on_disk["updated_at"]
 
+    def test_save_uses_atomic_writer_and_restrictive_mode(self, tmp_path: Path) -> None:
+        """The graph file must not be world-writable and must leave no temp file."""
+        store = CitationStore(tmp_path)
+        store.put({"id": "1", "pmid": "1", "doi": "", "references": [], "citations": []})
+
+        assert store.path.stat().st_mode & 0o777 == 0o644
+        assert list(tmp_path.glob("*.tmp")) == []
+
     def test_put_replaces_existing_node(self, tmp_path: Path) -> None:
         store = CitationStore(tmp_path)
         store.put({"id": "111", "pmid": "111", "doi": "", "references": [], "citations": []})
