@@ -28,36 +28,23 @@ import re
 import shutil
 import sqlite3
 import sys
-import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 
-def normalize_key(text: str, max_len: int = 100) -> str:
-    """Normalize arbitrary text into a spec-conforming key fragment."""
-    if not text:
-        return ""
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(c for c in text if not unicodedata.combining(c))
-    text = text.lower()
-    text = re.sub(r"[^a-z0-9]+", "_", text)
-    text = re.sub(r"_+", "_", text)
-    text = text.strip("_")
-    if max_len and len(text) > max_len:
-        text = text[:max_len].rstrip("_")
-    return text
-
-
 def final_key(name: str) -> str:
-    """Final key for an existing directory name (charset normalization)."""
-    n = normalize_key(name)
-    if not n:
-        return name  # cannot normalize; leave untouched
-    if n[0].isdigit():
-        n = "k_" + n
-    return n
+    """Final key for an existing directory name (charset normalization).
+
+    Delegates to the backend so the migration cannot drift from the rules the
+    application enforces at runtime. The import is local because ``sys.path``
+    is extended above this module's definitions.
+    """
+    from paper_vault.repository import finalize_key
+
+    normalized = finalize_key(name)
+    return normalized or name  # cannot normalize; leave untouched
 
 
 def parse_args() -> argparse.Namespace:
