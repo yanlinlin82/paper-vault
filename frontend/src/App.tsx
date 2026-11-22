@@ -31,7 +31,7 @@ import {
   importPdfFile,
 } from "./api";
 
-import { parseHash, buildHash } from "./urlState";
+import { parseHash } from "./urlState";
 import type { View } from "./urlState";
 
 import { createLeaderKey } from "./leaderKey";
@@ -75,6 +75,7 @@ import { usePaperList } from "./usePaperList";
 import { useReindexPolling } from "./useReindexPolling";
 import { useCitationPolling } from "./useCitationPolling";
 import { useDebouncedValue } from "./useDebouncedValue";
+import { useUrlHashSync } from "./useUrlHashSync";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -295,9 +296,6 @@ export default function App() {
     }
   }, []);
 
-  /* ── Guard against re-entrant hash updates ─────────────────────── */
-  const syncingFromHash = useRef(false);
-  const appChangedHash = useRef(false);
 
   const restoreSelectedRef = useRef(false);
 
@@ -934,50 +932,24 @@ export default function App() {
   }, [view, selectedKey, checkedKeys, allPapers, papers, previewVisible]);
 
 
-  // ── Sync URL hash → state (browser back/forward) ───────────────
-
-  useEffect(() => {
-    const onHashChange = () => {
-      syncingFromHash.current = true;
-      const u = parseHash();
-      setView(u.view);
-      setFilterYear(u.filterYear);
-      setFilterType(u.filterType);
-      setFilterPreset(u.filterPreset);
-      setSelectedKey(u.selectedKey);
-      // Only clear non-hash state on real browser navigation (back/forward),
-      // not when the app itself changes the hash (e.g. selectedKey during pagination).
-      if (!appChangedHash.current) {
-        setFilterLabel(u.filterLabel ? [u.filterLabel] : []);
-        setFullTextQuery("");
-        setDateFrom(null);
-        setDateTo(null);
-      }
-      appChangedHash.current = false;
-      syncingFromHash.current = false;
-    };
-
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
-  // ── Sync state → URL hash (user clicks) ────────────────────────
-
-  useEffect(() => {
-    if (syncingFromHash.current) return;
-    const hash = buildHash({
-      view,
-      filterYear,
-      filterType,
-      filterLabel: filterLabel[0] || null,
-      filterPreset,
-      selectedKey,
-    });
-    if (window.location.hash !== hash) {
-      appChangedHash.current = true;
-      window.location.hash = hash;
-    }
-  }, [view, filterYear, filterType, filterLabel, filterPreset, selectedKey]);
+  // ── Sync URL hash and state (back/forward + user actions) ─────
+  useUrlHashSync({
+    view,
+    filterYear,
+    filterType,
+    filterLabel,
+    filterPreset,
+    selectedKey,
+    setView,
+    setFilterYear,
+    setFilterType,
+    setFilterPreset,
+    setSelectedKey,
+    setFilterLabel,
+    setFullTextQuery,
+    setDateFrom,
+    setDateTo,
+  });
 
   // ── Actions ─────────────────────────────────────────────────────
 
