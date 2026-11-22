@@ -20,11 +20,16 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import threading
 from pathlib import Path
 
 from .file_io import write_json
 from .paths import safe_join, validate_component
+
+
+class UploadTooLarge(ValueError):
+    """Raised when a streamed upload exceeds its configured size budget."""
 
 
 class FileConflictError(ValueError):
@@ -87,6 +92,15 @@ class FileManager:
         """Compute the MD5 hex digest of *data*."""
         return hashlib.md5(data).hexdigest()
 
+    @staticmethod
+    def _md5_file(path: Path) -> str:
+        """Compute a file's MD5 in fixed-size chunks (no full read)."""
+        digest = hashlib.md5()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
     # ── CRUD ──────────────────────────────────────────────────────
 
     @_serialized
@@ -126,7 +140,7 @@ class FileManager:
         if files_dir.exists():
             for f in files_dir.iterdir():
                 if f.is_file() and f.name not in meta:
-                    if self._md5_hash(f.read_bytes()) == md5:
+                    if self._md5_file(f) == md5:
                         raise FileConflictError(f.name, md5)
 
         # Handle filename collision — rename to avoid overwrite
@@ -163,6 +177,100 @@ class FileManager:
             "md5": md5,
             "was_renamed": filename != original_name,
         }
+
+    @_serialized
+    def save_stream(
+        self,
+        key: str,
+        filename: str,
+        stream,
+        *,
+        size_limit: int | None = None,
+        display_name: str | None = None,
+        description: str | None = None,
+    ) -> dict:
+        """Save a file from a binary stream without buffering it in memory.
+
+        The stream is copied into a temporary file inside ``files/`` while its
+        MD5 is computed, then moved into place. Raises :class:`UploadTooLarge`
+        when *size_limit* is exceeded and :class:`FileConflictError` on
+        duplicate content. Temporary files are removed on every failure path.
+        """
+        filename = validate_component(filename, "filename")
+        files_dir = self._repo.files_dir(key)
+        files_dir.mkdir(parents=True, exist_ok=True)
+
+        digest = hashlib.md5()
+        fd, tmp_name = tempfile.mkstemp(
+            dir=files_dir, prefix=".upload-", suffix=".tmp"
+        )
+        tmp_path: Path | None = Path(tmp_name)
+        try:
+            written = 0
+            with os.fdopen(fd, "wb") as handle:
+                while chunk := stream.read(1024 * 1024):
+                    written += len(chunk)
+                    if size_limit is not None and written > size_limit:
+                        raise UploadTooLarge("upload exceeds size limit")
+                    digest.update(chunk)
+                    handle.write(chunk)
+            md5 = digest.hexdigest()
+
+            meta = self.load_files_meta(key)
+            for existing_name, existing_meta in meta.items():
+                if existing_meta.get("md5") == md5:
+                    raise FileConflictError(existing_name, md5)
+            for item in files_dir.iterdir():
+                if (
+                    item.is_file()
+                    and item.name not in meta
+                    and not item.name.startswith(".upload-")
+                    and self._md5_file(item) == md5
+                ):
+                    raise FileConflictError(item.name, md5)
+
+            original_name = filename
+            target = safe_join(files_dir, filename)
+            if target.exists():
+                base, ext = os.path.splitext(filename)
+                counter = 1
+                while (files_dir / f"{base} ({counter}){ext}").exists():
+                    counter += 1
+                filename = f"{base} ({counter}){ext}"
+                target = safe_join(files_dir, filename)
+
+            os.replace(tmp_path, target)
+            tmp_path = None
+
+            if filename not in meta:
+                max_order = max(
+                    (v.get("sort_order", 0) for v in meta.values()), default=-1
+                )
+                meta[filename] = {
+                    "display_name": display_name or filename,
+                    "sort_order": max_order + 1,
+                    "md5": md5,
+                }
+            if display_name:
+                meta[filename]["display_name"] = display_name
+            if description is not None:
+                meta[filename]["description"] = description
+            self._save_files_meta(key, meta)
+            self._repo.db_index.sync_file_info(key, self._repo)
+
+            return {
+                "name": filename,
+                "original_name": original_name,
+                "md5": md5,
+                "was_renamed": filename != original_name,
+                "size": written,
+            }
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     @_serialized
     def update_file_meta(

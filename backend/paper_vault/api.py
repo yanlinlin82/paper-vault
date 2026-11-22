@@ -46,7 +46,7 @@ from paper_vault.citation_routes import citation_router
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.downloader import download_paper_pdf, set_download_cookies
 from paper_vault.file_io import write_json
-from paper_vault.file_manager import FileConflictError
+from paper_vault.file_manager import FileConflictError, UploadTooLarge
 from paper_vault.inbox_store import InboxStore
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
@@ -828,21 +828,29 @@ def upload_file(
     repo = get_repo()
     if not repo.exists(key):
         return JSONResponse({"error": "Paper not found"}, status_code=404)
-    data = _read_upload_limited(file)
-    if data is None:
-        return JSONResponse(
-            {"error": f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
-            status_code=413,
-        )
     try:
-        result = repo.save_file(key, file.filename or "file", data, display_name, description)
+        # Stream the upload to disk so a large attachment is never held in
+        # memory; the MD5 is computed while copying.
+        result = repo.save_stream(
+            key,
+            file.filename or "file",
+            file.file,
+            size_limit=_MAX_UPLOAD_BYTES,
+            display_name=display_name,
+            description=description,
+        )
         return {
             "status": "ok",
             "name": result["name"],
             "md5": result["md5"],
             "was_renamed": result["was_renamed"],
-            "size": len(data),
+            "size": result["size"],
         }
+    except UploadTooLarge:
+        return JSONResponse(
+            {"error": f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
+            status_code=413,
+        )
     except FileConflictError as e:
         return JSONResponse(
             {"status": "duplicate", "existing_file": e.existing_file, "md5": e.md5},
