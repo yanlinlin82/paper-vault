@@ -1239,7 +1239,7 @@ class TestUploadSizeLimit:
         repo.init_layout()
         repo.save_fields("k1", "article", {"title": "T"})
         mock_get_repo.return_value = repo
-        monkeypatch.setattr("paper_vault.api._MAX_UPLOAD_BYTES", 8)
+        monkeypatch.setattr("paper_vault.file_routes._MAX_UPLOAD_BYTES", 8)
 
         resp = TestClient(app).post(
             "/api/papers/k1/files",
@@ -1273,7 +1273,7 @@ class TestUploadSizeLimit:
         repo = PaperRepository(tmp_path / "data")
         repo.init_layout()
         mock_get_repo.return_value = repo
-        monkeypatch.setattr("paper_vault.api._MAX_UPLOAD_BYTES", 8)
+        monkeypatch.setattr("paper_vault.file_routes._MAX_UPLOAD_BYTES", 8)
 
         resp = TestClient(app).post(
             "/api/papers/import-pdf",
