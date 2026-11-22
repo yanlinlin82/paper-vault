@@ -8,11 +8,14 @@ memory on every startup.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -231,6 +234,11 @@ class InboxStore:
                 try:
                     data = json.loads(rules_json.read_text(encoding="utf-8"))
                     for rule in data.get("rules", []):
+                        if not isinstance(rule, dict) or "id" not in rule:
+                            logger.warning(
+                                "inbox migration: skipping malformed rule %r", rule
+                            )
+                            continue
                         conn.execute(
                             "INSERT INTO rules (id, type, value, label_name, memo, created_at) "
                             "VALUES (?, ?, ?, ?, ?, ?)",
@@ -243,14 +251,21 @@ class InboxStore:
                                 rule.get("created_at", _now()),
                             ),
                         )
-                except (json.JSONDecodeError, OSError):
-                    pass
+                except (json.JSONDecodeError, OSError) as exc:
+                    logger.warning(
+                        "inbox migration: cannot read %s: %s", rules_json, exc
+                    )
 
             # Migrate entries
             if entries_json.exists():
                 try:
                     data = json.loads(entries_json.read_text(encoding="utf-8"))
                     for entry in data.get("entries", []):
+                        if not isinstance(entry, dict) or "id" not in entry:
+                            logger.warning(
+                                "inbox migration: skipping malformed entry %r", entry
+                            )
+                            continue
                         conn.execute(
                             """INSERT INTO entries (
                                 id, pmid, doi, title, journal, authors,
@@ -291,8 +306,10 @@ class InboxStore:
                                 entry.get("created_at", _now()),
                             ),
                         )
-                except (json.JSONDecodeError, OSError):
-                    pass
+                except (json.JSONDecodeError, OSError) as exc:
+                    logger.warning(
+                        "inbox migration: cannot read %s: %s", entries_json, exc
+                    )
 
             # Migrate scan records
             if scan_json.exists():
@@ -301,6 +318,11 @@ class InboxStore:
                     if isinstance(records, dict):
                         records = records.get("scan_records", [])
                     for rec in records:
+                        if not isinstance(rec, dict):
+                            logger.warning(
+                                "inbox migration: skipping malformed scan record %r", rec
+                            )
+                            continue
                         conn.execute(
                             "INSERT INTO scan_records "
                             "(source, scanned_at, num_articles, num_matched, success, rule_hash) "
@@ -314,8 +336,10 @@ class InboxStore:
                                 rec.get("rule_hash", ""),
                             ),
                         )
-                except (json.JSONDecodeError, OSError):
-                    pass
+                except (json.JSONDecodeError, OSError) as exc:
+                    logger.warning(
+                        "inbox migration: cannot read %s: %s", scan_json, exc
+                    )
 
             self._set_meta(conn, "migrated", "1")
             conn.commit()
