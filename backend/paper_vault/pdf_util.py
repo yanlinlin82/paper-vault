@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import io
+import logging
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 MAX_FULLTEXT_CHARS = 8000
 
@@ -31,6 +34,9 @@ def extract_text_from_pdf(pdf_path: Path, *, max_chars: int = MAX_FULLTEXT_CHARS
             total += len(text)
         return "\n\n".join(parts)
     except Exception:
+        # pypdf raises several unrelated exception types on malformed input;
+        # callers treat extraction as best-effort, so log and return "".
+        logger.debug("PDF text extraction failed for %s", pdf_path, exc_info=True)
         return ""
 
 
@@ -43,6 +49,7 @@ def extract_first_page_text(pdf_path: Path) -> str:
     try:
         return _first_page_text(PdfReader(str(pdf_path)))
     except Exception:
+        logger.debug("PDF first-page extraction failed for %s", pdf_path, exc_info=True)
         return ""
 
 
@@ -55,6 +62,7 @@ def extract_first_page_text_bytes(data: bytes) -> str:
     try:
         return _first_page_text(PdfReader(io.BytesIO(data)))
     except Exception:
+        logger.debug("PDF first-page extraction failed for in-memory data", exc_info=True)
         return ""
 
 

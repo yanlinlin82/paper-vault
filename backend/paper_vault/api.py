@@ -349,8 +349,10 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
                     translated_title = translate_result["title"]
                 if translate_result.get("abstract"):
                     translated_abstract = translate_result["abstract"]
-        except Exception:
-            pass
+        except (ValueError, OSError):
+            logging.debug(
+                "to_api_dict: could not read AI data for %s", source.key, exc_info=True
+            )
         return {
             "key": source.key,
             "entry_type": source.entry_type,
