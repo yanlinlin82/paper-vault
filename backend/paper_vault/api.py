@@ -800,6 +800,22 @@ def batch_download_pdfs(body: BatchDownloadRequest):
     return results
 
 
+#: Upper bound for one uploaded file, so a single request cannot exhaust
+#: memory before the attachment is written. Attachments are read whole
+#: (content hash + metadata), so the limit is deliberately generous.
+_MAX_UPLOAD_BYTES = 256 * 1024 * 1024
+
+
+def _read_upload_limited(upload: UploadFile) -> bytes | None:
+    """Read an upload, returning ``None`` when it exceeds the size budget."""
+    limit = _MAX_UPLOAD_BYTES
+    declared = getattr(upload, "size", None)
+    if isinstance(declared, int) and declared > limit:
+        return None
+    data = upload.file.read(limit + 1)
+    return None if len(data) > limit else data
+
+
 @app.post("/api/papers/{key}/files")
 def upload_file(
     key: str,
@@ -810,7 +826,12 @@ def upload_file(
     repo = get_repo()
     if not repo.exists(key):
         return JSONResponse({"error": "Paper not found"}, status_code=404)
-    data = file.file.read()
+    data = _read_upload_limited(file)
+    if data is None:
+        return JSONResponse(
+            {"error": f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
+            status_code=413,
+        )
     try:
         result = repo.save_file(key, file.filename or "file", data, display_name, description)
         return {
@@ -838,7 +859,12 @@ def import_pdf_paper(file: UploadFile):
     ``import_title_matched`` fields describing how the metadata was derived.
     """
     repo = get_repo()
-    data = file.file.read()
+    data = _read_upload_limited(file)
+    if data is None:
+        return JSONResponse(
+            {"error": f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
+            status_code=413,
+        )
     if not data:
         return JSONResponse({"error": "Empty file"}, status_code=400)
     if data.lstrip()[:4] != b"%PDF":
