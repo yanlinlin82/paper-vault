@@ -216,7 +216,7 @@ export default function PdfViewer({
     }
   }, []);
 
-  const postMessage = useCallback((type: string, data?: any) => {
+  const postMessage = useCallback((type: string, data?: unknown) => {
     if (iframeRef.current?.contentWindow) {
       iframeRef.current.contentWindow.postMessage(
         { type, data },
@@ -272,8 +272,8 @@ export default function PdfViewer({
           setPopup({
             mode: "new-highlight",
             pageNumber: data.pageNumber,
-            x: (event as any).x ?? window.innerWidth / 2,
-            y: (event as any).y ?? window.innerHeight / 2,
+            x: data?.x ?? window.innerWidth / 2,
+            y: data?.y ?? window.innerHeight / 2,
             rawRects: data.rects || [],
             selectedText: data.text,
           });
@@ -391,7 +391,12 @@ export default function PdfViewer({
   /* ---- Iframe load: inject enhancer script ---- */
   const handleIframeLoad = useCallback(() => {
     const iframe = iframeRef.current;
-    if (!iframe?.contentDocument) return;
+    if (!iframe?.contentDocument) {
+      // The viewer must load from the backend origin; when that fails the
+      // document is unreachable and the enhancer can never report READY.
+      setLoadError("Failed to initialize the PDF viewer.");
+      return;
+    }
 
     // Hide pdf.js built-in annotation editing tools and unnecessary buttons.
     // We provide our own annotation UI.
