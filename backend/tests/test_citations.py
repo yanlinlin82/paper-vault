@@ -610,6 +610,36 @@ class TestCitationBatchJob:
                 release.set()
             _wait_for(job)
 
+    def test_concurrent_start_calls_select_one_runner(self, tmp_path: Path) -> None:
+        """Eight simultaneous starts must elect exactly one batch."""
+        job = CitationBatchJob(CitationStore(tmp_path))
+        repo = _FakeRepo([{"key": "k1", "pmid": "1", "doi": "", "arxiv": ""}])
+        entered = threading.Event()
+        release = threading.Event()
+
+        def blocking_fetch(pmid=None, doi=None, arxiv=None):
+            entered.set()
+            release.wait(timeout=5)
+            return _node_record(pmid="1")
+
+        results: list[bool] = []
+        with patch("paper_vault.citations.fetch_relations", side_effect=blocking_fetch):
+            threads = [
+                threading.Thread(target=lambda: results.append(job.start(repo)))
+                for _ in range(8)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=5)
+
+            assert entered.wait(timeout=5)
+            release.set()
+            _wait_for(job)
+
+        assert results.count(True) == 1
+        assert results.count(False) == 7
+
 
 class TestCitationCandidates:
     """Repository-side candidate list for the batch refresh."""

@@ -464,6 +464,9 @@ class CitationBatchJob:
         self.last_error: str | None = None
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
+        # Guards the check-then-start sequence so two concurrent requests
+        # cannot both observe "not running" and launch a second batch.
+        self._start_lock = threading.Lock()
 
     @property
     def is_running(self) -> bool:
@@ -487,24 +490,27 @@ class CitationBatchJob:
     def start(self, repo, force: bool = False) -> bool:
         """Start the batch in a background thread.
 
-        Returns ``False`` when a run is already in flight.
+        Returns ``False`` when a run is already in flight.  The check and the
+        thread creation happen under one lock so concurrent callers cannot
+        start two batches.
         """
-        if self.is_running:
-            return False
+        with self._start_lock:
+            if self.is_running:
+                return False
 
-        self._cancel.clear()
-        with self._counts_lock:
-            self.updated = 0
-            self.skipped = 0
-            self.failed = 0
-            self.last_error = None
-        self.progress.reset()
+            self._cancel.clear()
+            with self._counts_lock:
+                self.updated = 0
+                self.skipped = 0
+                self.failed = 0
+                self.last_error = None
+            self.progress.reset()
 
-        self._thread = threading.Thread(
-            target=self._run, args=(repo, force), daemon=True
-        )
-        self._thread.start()
-        return True
+            self._thread = threading.Thread(
+                target=self._run, args=(repo, force), daemon=True
+            )
+            self._thread.start()
+            return True
 
     # ── Worker ────────────────────────────────────────────────────
 
