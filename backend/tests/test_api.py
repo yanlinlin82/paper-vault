@@ -1270,6 +1270,24 @@ class TestLifespan:
             resp = client.get("/api/config")
             assert resp.status_code == 200
 
+    def test_get_repo_initializes_once(self, tmp_path: Path, monkeypatch) -> None:
+        """Repeated calls must scan the library and check the index only once."""
+        import paper_vault.api as api
+
+        fake = MagicMock()
+        fake.db_index.ensure_index.return_value = False
+        monkeypatch.setattr(api, "PaperRepository", MagicMock(return_value=fake))
+        monkeypatch.setattr(api, "DATA_DIR", tmp_path / "data")
+        monkeypatch.setattr(api, "_repo_instance", None)
+        monkeypatch.setattr(api, "_repo_init_done", False)
+        monkeypatch.setattr(api, "_reindex_thread", None)
+
+        assert api.get_repo() is fake
+        assert api.get_repo() is fake
+
+        fake.init_layout.assert_called_once()
+        fake.db_index.ensure_index.assert_called_once()
+
 
 class TestAiEndpoints:
     """Tests for the AI-related API endpoints."""
