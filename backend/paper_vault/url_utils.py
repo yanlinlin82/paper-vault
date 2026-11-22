@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from .bibtex import BibEntry
+from .constants import USER_AGENT
 from .lookup import lookup_id
 
 logger = logging.getLogger(__name__)
@@ -211,8 +212,6 @@ TEXT_DOI_PATTERN = re.compile(r"\b(10\.\d{4,}/[^\s\"'<>()]+)")
 TEXT_ARXIV_PATTERN = re.compile(r"\b(?:(\d{4}\.\d{4,5}(?:v\d+)?)|([a-z-]+/\d{7}(?:v\d+)?))\b")
 
 TEXT_PMCID_PATTERN = re.compile(r"\b(PMC\d+)\b", re.IGNORECASE)
-
-USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 
 # ── CAPTCHA / bot-detection patterns ─────────────────────────────
 

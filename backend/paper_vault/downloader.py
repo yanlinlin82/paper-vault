@@ -11,10 +11,9 @@ from urllib.parse import urljoin, urlparse
 
 from paper_vault import http_client, pmc_cloud
 from paper_vault.bibtex import BibEntry
+from paper_vault.constants import USER_AGENT
 
 logger = logging.getLogger(__name__)
-
-USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 
 # 429 = rate limited; 503 = server busy / S3 SlowDown
 _RETRYABLE_STATUS = (429, 503)

@@ -46,7 +46,6 @@ import AddPaperDialog from "./components/AddPaperDialog";
 import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import LabelManagerDialog from "./components/LabelManagerDialog";
-import CreateLabelDialog from "./components/CreateLabelDialog";
 import LabelFormDialog from "./components/LabelFormDialog";
 import ResizableHandle from "./components/ResizableHandle";
 import SplitDetailLayout from "./components/SplitDetailLayout";

@@ -8,12 +8,11 @@ from typing import Any
 from xml.etree import ElementTree
 
 from paper_vault.bibtex import BibEntry, build_entry_text
+from paper_vault.constants import USER_AGENT
 from paper_vault.http_client import fetch_json, fetch_xml
 from paper_vault.repository import build_key
 
 logger = logging.getLogger(__name__)
-
-USER_AGENT = "PaperVault/0.1.0 (mailto:paper-vault@example.com)"
 
 # ── ID pattern detection ──────────────────────────────────────────
 

@@ -52,7 +52,6 @@ export async function fetchPapers(params?: {
   title?: string;
   label?: string;
   label_include_sub?: boolean;
-  project?: string;
   sort_by?: string;
   sort_dir?: string;
   preset?: string;
@@ -71,7 +70,6 @@ export async function fetchPapers(params?: {
   if (params?.label_include_sub) search.set("label_include_sub", "true");
   if (params?.sort_by) search.set("sort_by", params.sort_by);
   if (params?.sort_dir) search.set("sort_dir", params.sort_dir);
-  if (params?.project) search.set("project", params.project);
   if (params?.preset) search.set("preset", params.preset);
   if (params?.date_from) search.set("date_from", params.date_from);
   if (params?.date_to) search.set("date_to", params.date_to);
