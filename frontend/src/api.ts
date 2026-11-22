@@ -276,8 +276,7 @@ export async function fetchFileUrl(
 ): Promise<string> {
   const path = `${BASE}/files/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
   const res = await fetch(`${path}/url`, { method: "POST" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+  const data = await (await ensureOk(res)).json();
   return `${path}?token=${encodeURIComponent(data.token)}`;
 }
 
@@ -623,8 +622,7 @@ let _configCache: AppConfig | null = null;
 export async function fetchConfig(): Promise<AppConfig> {
   if (_configCache) return _configCache;
   const res = await fetch(`${BASE}/config`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data: AppConfig = await res.json();
+  const data: AppConfig = await (await ensureOk(res)).json();
   _configCache = data;
   return data;
 }
@@ -839,8 +837,7 @@ export async function updatePdfNote(data: {
 
 export async function fetchNotes(key: string): Promise<string> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/notes`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+  const data = await (await ensureOk(res)).json();
   return data.content ?? "";
 }
 
@@ -882,8 +879,7 @@ export async function fetchInboxNote(key: string): Promise<string> {
   const res = await fetch(
     `${BASE}/papers/${encodeURIComponent(key)}/inbox-note`,
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+  const data = await (await ensureOk(res)).json();
   return data.content ?? "";
 }
 
