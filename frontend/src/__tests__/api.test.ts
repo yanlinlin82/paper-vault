@@ -462,8 +462,17 @@ describe("error handling", () => {
     await expect(saveInboxEntryLabels(1, ["a"])).rejects.toThrow(/500/);
   });
 
-  it("fetchAnnotations rejects on a non-2xx response", async () => {
+  it("fetchAnnotations surfaces the server error message", async () => {
     mockFetch.mockResolvedValueOnce(fail());
-    await expect(fetchAnnotations("k", "f.pdf")).rejects.toThrow(/500/);
+    await expect(fetchAnnotations("k", "f.pdf")).rejects.toThrow("boom");
+  });
+
+  it("falls back to the status when the error body is not JSON", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      json: () => Promise.reject(new Error("not json")),
+    });
+    await expect(fetchAnnotations("k", "f.pdf")).rejects.toThrow(/502/);
   });
 });

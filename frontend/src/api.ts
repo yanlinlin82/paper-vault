@@ -39,6 +39,22 @@ function fetch(
   return globalThis.fetch(input, { ...(init ?? {}), headers });
 }
 
+/**
+ * Throw with the server's error message when a response is not ok.
+ * Returns the same response so callers can chain `.json()`.
+ */
+async function ensureOk(res: Response): Promise<Response> {
+  if (res.ok) return res;
+  let message = `HTTP ${res.status}`;
+  try {
+    const body = await res.json();
+    if (body && typeof body.error === "string") message = body.error;
+  } catch {
+    // Non-JSON error body: keep the status line.
+  }
+  throw new Error(message);
+}
+
 export interface PaginatedPapers {
   items: Paper[];
   total: number;
@@ -78,8 +94,7 @@ export async function fetchPapers(params?: {
   const qs = search.toString();
   const url = `${BASE}/papers${qs ? "?" + qs : ""}`;
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchPaper(key: string): Promise<Paper | null> {
@@ -117,14 +132,12 @@ export async function fetchCalendarCounts(
   if (source) params.set("source", source);
   if (label) params.set("label", label);
   const res = await fetch(`${BASE}/papers/calendar?${params}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchStats(): Promise<Stats> {
   const res = await fetch(`${BASE}/stats`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function downloadPdf(key: string): Promise<DownloadResult> {
@@ -132,8 +145,7 @@ export async function downloadPdf(key: string): Promise<DownloadResult> {
     `${BASE}/papers/${encodeURIComponent(key)}/download`,
     { method: "POST" },
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export interface AuthCookie {
@@ -164,8 +176,7 @@ export async function batchDownloadPdfs(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ keys }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export interface UploadResult {
@@ -229,8 +240,7 @@ export async function updateFileMeta(
       body: JSON.stringify(data),
     },
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function reorderFiles(
@@ -245,8 +255,7 @@ export async function reorderFiles(
       body: JSON.stringify({ ordered_names: orderedNames }),
     },
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function deleteFile(key: string, filename: string): Promise<void> {
@@ -283,16 +292,14 @@ export async function trashPaper(key: string): Promise<{ key: string }> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/trash`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function restorePaper(key: string): Promise<{ key: string }> {
   const res = await fetch(`${BASE}/trash/${encodeURIComponent(key)}/restore`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function deletePaperPermanently(key: string): Promise<void> {
@@ -304,14 +311,12 @@ export async function deletePaperPermanently(key: string): Promise<void> {
 
 export async function fetchTrashedPapers(): Promise<Paper[]> {
   const res = await fetch(`${BASE}/trash`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchTrashStats(): Promise<{ total: number }> {
   const res = await fetch(`${BASE}/trash/stats`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function lookupPaper(id: string): Promise<Paper> {
@@ -434,8 +439,7 @@ export async function fetchAnnotations(
   // no annotations exist, so !res.ok is a genuine error.  It must surface as
   // a rejection: treating it as an empty store would let the next autosave
   // overwrite the real annotations.
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function saveAnnotations(
@@ -469,8 +473,7 @@ export async function deleteAnnotationsFile(
 
 export async function fetchLabels(): Promise<LabelInfo[]> {
   const res = await fetch(`${BASE}/labels`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function createLabel(name: string): Promise<void> {
@@ -636,8 +639,7 @@ export interface AiConfig {
 
 export async function fetchAiConfig(): Promise<AiConfig> {
   const res = await fetch(`${BASE}/ai/config`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function translatePaper(data: {
@@ -914,14 +916,12 @@ export async function startReindex(): Promise<{
   progress: ReindexProgress;
 }> {
   const res = await fetch(`${BASE}/reindex`, { method: "POST" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchReindexProgress(): Promise<ReindexProgress> {
   const res = await fetch(`${BASE}/reindex/progress`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 // ── Inbox ──────────────────────────────────────────────────────
@@ -932,8 +932,7 @@ export interface InboxRulesResponse {
 
 export async function fetchInboxRules(): Promise<InboxRulesResponse> {
   const res = await fetch(`${BASE}/inbox/rules`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function createInboxRule(data: {
@@ -974,8 +973,7 @@ export async function deleteInboxRule(
   id: number,
 ): Promise<{ success: boolean }> {
   const res = await fetch(`${BASE}/inbox/rules/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export interface InboxEntriesResponse {
@@ -1004,8 +1002,7 @@ export async function fetchInboxEntries(params?: {
   if (params?.archived) qs.set("archived", params.archived);
   if (params?.sort_by) qs.set("sort_by", params.sort_by);
   const res = await fetch(`${BASE}/inbox/entries?${qs}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function archiveInboxEntry(
@@ -1016,8 +1013,7 @@ export async function archiveInboxEntry(
     headers: { "Content-Type": "application/json" },
     body: "{}",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function unarchiveInboxEntry(
@@ -1028,14 +1024,12 @@ export async function unarchiveInboxEntry(
     headers: { "Content-Type": "application/json" },
     body: "{}",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchInboxEntry(id: number): Promise<InboxEntry> {
   const res = await fetch(`${BASE}/inbox/entries/${id}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function markInboxEntryRead(
@@ -1046,8 +1040,7 @@ export async function markInboxEntryRead(
     headers: { "Content-Type": "application/json" },
     body: "{}",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function restoreInboxEntry(
@@ -1058,8 +1051,7 @@ export async function restoreInboxEntry(
     headers: { "Content-Type": "application/json" },
     body: "{}",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function addInboxEntryToLibrary(
@@ -1120,8 +1112,7 @@ export async function inboxFetchProgress(
   taskId: string,
 ): Promise<InboxFetchProgress> {
   const res = await fetch(`${BASE}/inbox/fetch-progress/${taskId}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function inboxFetchCancel(
@@ -1132,8 +1123,7 @@ export async function inboxFetchCancel(
     headers: { "Content-Type": "application/json" },
     body: "{}",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function inboxFetchCleanup(
@@ -1144,8 +1134,7 @@ export async function inboxFetchCleanup(
     headers: { "Content-Type": "application/json" },
     body: "{}",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function setPubmedDataDir(
@@ -1156,8 +1145,7 @@ export async function setPubmedDataDir(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pubmed_data_dir: dir }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function setInboxMaxAge(
@@ -1168,8 +1156,7 @@ export async function setInboxMaxAge(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ max_age_years: years }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchInboxStats(): Promise<{
@@ -1179,8 +1166,7 @@ export async function fetchInboxStats(): Promise<{
   archived_total: number;
 }> {
   const res = await fetch(`${BASE}/inbox/stats`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function inboxLoadProgress(): Promise<{
@@ -1188,8 +1174,7 @@ export async function inboxLoadProgress(): Promise<{
   warming_up: boolean;
 }> {
   const res = await fetch(`${BASE}/inbox/load-progress`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function translateInboxTitle(
@@ -1201,8 +1186,7 @@ export async function translateInboxTitle(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function translateInboxAbstract(
@@ -1214,8 +1198,7 @@ export async function translateInboxAbstract(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ abstract }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchScanRecords(): Promise<{
@@ -1228,8 +1211,7 @@ export async function fetchScanRecords(): Promise<{
   }>;
 }> {
   const res = await fetch(`${BASE}/inbox/scan-records`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export interface DownloadResult {
@@ -1269,8 +1251,7 @@ export async function fetchCitationRelations(
   key: string,
 ): Promise<CitationRelations> {
   const res = await fetch(`${BASE}/citations/${encodeURIComponent(key)}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 /** Fetch fresh relations for a library paper from Semantic Scholar. */
@@ -1315,14 +1296,12 @@ export async function startCitationRefresh(force = false): Promise<{
   const res = await fetch(`${BASE}/citations/refresh-all?force=${force}`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 export async function fetchCitationRefreshProgress(): Promise<CitationRefreshProgress> {
   const res = await fetch(`${BASE}/citations/refresh-all/progress`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
 
 /** Ask the running refresh to stop after the current paper. */
@@ -1330,6 +1309,5 @@ export async function cancelCitationRefresh(): Promise<{ status: string }> {
   const res = await fetch(`${BASE}/citations/refresh-all/cancel`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return (await ensureOk(res)).json();
 }
