@@ -733,6 +733,40 @@ def test_failed_rebuild_does_not_stay_ready(tmp_path: Path, monkeypatch) -> None
     assert db.is_ready() is False
 
 
+def test_rebuild_reindexes_papers_edited_during_build(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """An edit to an existing paper while rebuilding must not stay stale."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields(
+        "aaa", "article", {"title": "Old Title", "author": "A", "year": "2024"}
+    )
+    repo.save_fields(
+        "bbb", "article", {"title": "Other", "author": "B", "year": "2024"}
+    )
+
+    original = repo.db_index._load_for_index
+    edited = {"done": False}
+
+    def edit_during_build(key, repo_arg, labels):
+        record = original(key, repo_arg, labels)
+        if not edited["done"]:
+            edited["done"] = True
+            repo.save_fields(
+                "aaa",
+                "article",
+                {"title": "Fresh Title", "author": "A", "year": "2024"},
+            )
+        return record
+
+    monkeypatch.setattr(repo.db_index, "_load_for_index", edit_during_build)
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(query="Fresh", limit=10)
+    assert total == 1
+    assert rows[0]["key"] == "aaa"
+
+
 def test_position_of_matches_search_order(tmp_path: Path) -> None:
     """Locating a paper uses the same ordering as the list endpoint."""
     repo = _make_repo(tmp_path)
