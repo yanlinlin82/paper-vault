@@ -19,9 +19,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Form, Query, UploadFile
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -45,15 +45,17 @@ from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.citation_routes import citation_router
 from paper_vault.config import find_config_file, load_deepseek_config
 from paper_vault.config_routes import config_router
-from paper_vault.downloader import download_paper_pdf, set_download_cookies
-from paper_vault.file_manager import FileConflictError, UploadTooLarge
+
+# download_paper_pdf is used by create_paper; set_download_cookies is
+# re-exported for the existing test seam (tests patch it on this module).
+from paper_vault.downloader import download_paper_pdf, set_download_cookies  # noqa: F401
+from paper_vault.file_routes import file_router
 from paper_vault.inbox_store import InboxStore
 from paper_vault.label_routes import label_router
 from paper_vault.lookup import lookup_id
 from paper_vault.models import PaperRecord
-from paper_vault.paths import InvalidPathError, safe_join
-from paper_vault.pdf_import import import_pdf as import_pdf_service
-from paper_vault.pdf_util import find_pdf_file
+from paper_vault.paths import InvalidPathError
+from paper_vault.pdf_util import find_pdf_file  # noqa: F401
 from paper_vault.repository import PaperRepository, _validate_key, build_key, finalize_key
 from paper_vault.trash_routes import trash_router
 from paper_vault.url_utils import (
@@ -212,6 +214,7 @@ app.include_router(label_router)
 app.include_router(trash_router)
 app.include_router(config_router)
 app.include_router(ai_data_router)
+app.include_router(file_router)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)
@@ -668,273 +671,8 @@ def get_paper(key: str) -> dict:
     return to_api_dict(rec, repo)
 
 
-@app.post("/api/papers/{key}/download")
-def download_file(key: str):
-    repo = get_repo()
-    rec = repo.load(key)
-    if rec is None:
-        return JSONResponse({"error": "Paper not found"}, status_code=404)
-    pdf_path = find_pdf_file(repo.files_dir(key))
-    if pdf_path is not None:
-        return FileResponse(pdf_path, media_type="application/pdf")
-    # No existing PDF — build a BibEntry and try to download
-    entry = BibEntry(
-        entry_type=rec.entry_type,
-        key=rec.key,
-        fields=dict(rec.fields),
-        raw=rec.raw_bib,
-    )
-    result = download_paper_pdf(entry, repo.files_dir(key))
-    if result.get("status") == "ok":
-        # Sync the index so has_pdf / file_count are up to date
-        repo.db_index.sync_file_info(key, repo)
-    return result
 
 
-class DownloadCookiesRequest(BaseModel):
-    """Auth cookies captured from the Electron auth window."""
-
-    url: str
-    cookies: list[dict]
-
-
-@app.post("/api/download-cookies")
-def store_download_cookies(data: DownloadCookiesRequest):
-    """Store cookies from the user's manual sign-in so the downloader can
-    send them on the next download attempt.
-
-    The Electron auth window returns the session cookies (including
-    HttpOnly ones) after the user closes it; the renderer posts them here.
-    """
-    set_download_cookies(data.url, data.cookies)
-    return {"status": "ok"}
-
-
-class BatchDownloadRequest(BaseModel):
-    keys: list[str]
-
-
-@app.post("/api/papers/batch-download")
-def batch_download_pdfs(body: BatchDownloadRequest):
-    repo = get_repo()
-    results: dict[str, Any] = {}
-    for key in body.keys:
-        rec = repo.load(key)
-        if rec is None:
-            results[key] = {"status": "error", "message": "Paper not found"}
-            continue
-        pdf_path = find_pdf_file(repo.files_dir(key))
-        if pdf_path is not None:
-            results[key] = {"status": "ok", "message": "PDF already exists"}
-            continue
-        entry = BibEntry(
-            entry_type=rec.entry_type,
-            key=rec.key,
-            fields=dict(rec.fields),
-            raw=rec.raw_bib,
-        )
-        result = download_paper_pdf(entry, repo.files_dir(key))
-        if result.get("status") == "ok":
-            repo.db_index.sync_file_info(key, repo)
-        results[key] = result
-    return results
-
-
-#: Upper bound for one uploaded file, so a single request cannot exhaust
-#: memory before the attachment is written. Attachments are read whole
-#: (content hash + metadata), so the limit is deliberately generous.
-_MAX_UPLOAD_BYTES = 256 * 1024 * 1024
-
-
-def _read_upload_limited(upload: UploadFile) -> bytes | None:
-    """Read an upload, returning ``None`` when it exceeds the size budget."""
-    limit = _MAX_UPLOAD_BYTES
-    declared = getattr(upload, "size", None)
-    if isinstance(declared, int) and declared > limit:
-        return None
-    data = upload.file.read(limit + 1)
-    return None if len(data) > limit else data
-
-
-@app.post("/api/papers/{key}/files")
-def upload_file(
-    key: str,
-    file: UploadFile,
-    display_name: str | None = Form(None),
-    description: str | None = Form(None),
-):
-    repo = get_repo()
-    if not repo.exists(key):
-        return JSONResponse({"error": "Paper not found"}, status_code=404)
-    try:
-        # Stream the upload to disk so a large attachment is never held in
-        # memory; the MD5 is computed while copying.
-        result = repo.save_stream(
-            key,
-            file.filename or "file",
-            file.file,
-            size_limit=_MAX_UPLOAD_BYTES,
-            display_name=display_name,
-            description=description,
-        )
-        return {
-            "status": "ok",
-            "name": result["name"],
-            "md5": result["md5"],
-            "was_renamed": result["was_renamed"],
-            "size": result["size"],
-        }
-    except UploadTooLarge:
-        return JSONResponse(
-            {"error": f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
-            status_code=413,
-        )
-    except FileConflictError as e:
-        return JSONResponse(
-            {"status": "duplicate", "existing_file": e.existing_file, "md5": e.md5},
-            status_code=409,
-        )
-
-
-@app.post("/api/papers/import-pdf")
-def import_pdf_paper(file: UploadFile):
-    """Import a PDF file as a new paper record.
-
-    Extracts text from the first page, tries to find and look up a DOI,
-    verifies the resolved title against the first-page title (optionally
-    with a DeepSeek judgement), creates the record, and attaches the PDF.
-    Returns the created paper dict plus ``import_source`` and
-    ``import_title_matched`` fields describing how the metadata was derived.
-    """
-    repo = get_repo()
-    data = _read_upload_limited(file)
-    if data is None:
-        return JSONResponse(
-            {"error": f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
-            status_code=413,
-        )
-    if not data:
-        return JSONResponse({"error": "Empty file"}, status_code=400)
-    if data.lstrip()[:4] != b"%PDF":
-        return JSONResponse({"error": "Only PDF files are supported"}, status_code=400)
-    filename = Path(file.filename or "paper.pdf").name
-    try:
-        result = import_pdf_service(repo, data, filename)
-    except Exception as exc:  # noqa: BLE001 — surface any failure to the caller
-        logging.exception("PDF import failed")
-        return JSONResponse({"error": f"PDF import failed: {exc}"}, status_code=500)
-    if result["record"] is None:
-        return JSONResponse({"error": "PDF import failed: record was not created"}, status_code=500)
-    paper = to_api_dict(result["record"], repo)
-    paper["import_source"] = result["source"]
-    paper["import_title_matched"] = result["title_matched"]
-    if result["file_error"]:
-        paper["import_file_error"] = result["file_error"]
-    return paper
-
-
-@app.get("/api/papers/{key}/resources")
-def get_paper_resources(key: str):
-    """Unified resource metadata: files with annotation status."""
-    repo = get_repo()
-    if not repo.exists(key):
-        return JSONResponse({"error": "Paper not found"}, status_code=404)
-    files = repo.list_files(key)
-    ai_data = repo.load_ai_data(key)
-    annotations_map = ai_data.get("annotations") or {}
-    for f in files:
-        f["has_annotations"] = f["name"] in annotations_map
-    return {"key": key, "files": files}
-
-
-@app.get("/api/papers/{key}/files")
-def list_files(key: str):
-    repo = get_repo()
-    if not repo.exists(key):
-        return JSONResponse({"error": "Paper not found"}, status_code=404)
-    return repo.list_files(key)
-
-
-@app.post("/api/files/{key}/{filename:path}/url")
-def create_file_url(key: str, filename: str):
-    """Mint a short-lived, path-scoped URL token for a direct file load."""
-    repo = get_repo()
-    file_path = safe_join(repo.files_dir(key), filename)
-    if not file_path.is_file():
-        return JSONResponse({"error": "File not found"}, status_code=404)
-    # Sign the same decoded path the auth middleware sees on the GET request.
-    path = f"/api/files/{key}/{filename}"
-    return {
-        "token": mint_file_url_token(path),
-        "expires_in": _FILE_URL_TTL_SECONDS,
-    }
-
-
-#: Attachments whose content the browser may render inline. Everything else
-#: (HTML, SVG, unknown types) is served as a download so an uploaded file
-#: cannot execute script on the API origin.
-_INLINE_FILE_EXTENSIONS = frozenset(
-    {"pdf", "png", "jpg", "jpeg", "gif", "webp", "mp4", "txt", "md"}
-)
-
-
-def _is_inline_safe(filename: str) -> bool:
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    return ext in _INLINE_FILE_EXTENSIONS
-
-
-@app.get("/api/files/{key}/{filename:path}")
-def serve_file(key: str, filename: str):
-    repo = get_repo()
-    file_path = safe_join(repo.files_dir(key), filename)
-    if not file_path.is_file():
-        return JSONResponse({"error": "File not found"}, status_code=404)
-    media_type = _guess_media_type(filename)
-    headers = {
-        "Cache-Control": "private, no-store",
-        "Referrer-Policy": "no-referrer",
-        "X-Content-Type-Options": "nosniff",
-    }
-    if _is_inline_safe(filename):
-        return FileResponse(file_path, media_type=media_type, headers=headers)
-    return FileResponse(
-        file_path,
-        media_type=media_type,
-        headers=headers,
-        filename=Path(filename).name,
-    )
-
-
-@app.put("/api/papers/{key}/files/reorder")
-def reorder_files(key: str, data: dict):
-    repo = get_repo()
-    ordered = data.get("ordered_names", [])
-    if not ordered:
-        return JSONResponse({"error": "ordered_names required"}, status_code=400)
-    return repo.reorder_files(key, ordered)
-
-
-@app.put("/api/papers/{key}/files/{filename}")
-def update_file(key: str, filename: str, data: dict):
-    repo = get_repo()
-    result = repo.update_file_meta(
-        key,
-        filename,
-        display_name=data.get("display_name"),
-        description=data.get("description"),
-    )
-    if result is None:
-        return JSONResponse({"error": "File not found"}, status_code=404)
-    return result
-
-
-@app.delete("/api/papers/{key}/files/{filename}")
-def delete_file(key: str, filename: str):
-    repo = get_repo()
-    ok = repo.delete_file(key, filename)
-    if not ok:
-        return JSONResponse({"error": "File not found"}, status_code=404)
-    return {"status": "ok"}
 
 
 # ── Paper CRUD ─────────────────────────────────────────────────
@@ -2072,25 +1810,4 @@ def _find_pdf_filename(repo, key: str) -> str | None:
     return None
 
 
-def _guess_media_type(filename: str) -> str:
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    return {
-        "pdf": "application/pdf",
-        "png": "image/png",
-        "jpg": "image/jpeg",
-        "jpeg": "image/jpeg",
-        "gif": "image/gif",
-        "webp": "image/webp",
-        "svg": "image/svg+xml",
-        "mp4": "video/mp4",
-        "md": "text/markdown",
-        "txt": "text/plain",
-        "html": "text/html",
-        "htm": "text/html",
-        "json": "application/json",
-        "bib": "application/x-bibtex",
-        "epub": "application/epub+zip",
-        "zip": "application/zip",
-        "gz": "application/gzip",
-        "tar": "application/x-tar",
-    }.get(ext, "application/octet-stream")
+
