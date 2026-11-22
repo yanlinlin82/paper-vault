@@ -569,13 +569,17 @@ class PaperDbIndex:
     # ── Incremental sync ───────────────────────────────────────
 
     @_locked
-    def upsert(self, key: str, repo) -> None:
-        """Insert or update a single paper in the index."""
+    def upsert(self, key: str, repo, *, labels: list[str] | None = None) -> None:
+        """Insert or update a single paper in the index.
+
+        ``labels`` lets batch callers pass the already-written label list so
+        the upsert does not re-read ``labels.json`` for every affected paper.
+        """
         if not self._ready:
             return
         try:
             conn = self._get_conn()
-            rec = repo.load(key)
+            rec = repo.load(key, labels=labels)
             if rec is None:
                 self.delete(key)
                 return
