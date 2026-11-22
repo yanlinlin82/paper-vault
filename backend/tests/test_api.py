@@ -1173,6 +1173,50 @@ class TestUnknownPaperWrites:
         assert not (repo.papers_dir / "ghost").exists()
 
 
+class TestFileServingHeaders:
+    """Direct file URLs must not let uploaded content run on the API origin."""
+
+    @staticmethod
+    def _repo_with_file(
+        tmp_path: Path, name: str, content: bytes
+    ) -> PaperRepository:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        repo.save_fields("k1", "article", {"title": "T"})
+        files_dir = repo.files_dir("k1")
+        files_dir.mkdir(parents=True, exist_ok=True)
+        (files_dir / name).write_bytes(content)
+        return repo
+
+    @patch("paper_vault.api.get_repo")
+    def test_pdf_is_inline_with_nosniff(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        mock_get_repo.return_value = self._repo_with_file(
+            tmp_path, "paper.pdf", b"%PDF-1.4"
+        )
+
+        resp = TestClient(app).get("/api/files/k1/paper.pdf")
+
+        assert resp.status_code == 200
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert "attachment" not in resp.headers.get("content-disposition", "")
+
+    @patch("paper_vault.api.get_repo")
+    def test_html_is_served_as_attachment(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        mock_get_repo.return_value = self._repo_with_file(
+            tmp_path, "evil.html", b"<script>alert(1)</script>"
+        )
+
+        resp = TestClient(app).get("/api/files/k1/evil.html")
+
+        assert resp.status_code == 200
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert resp.headers["content-disposition"].startswith("attachment")
+
+
 class TestConfigApi:
     """Tests for config/status endpoints."""
 
