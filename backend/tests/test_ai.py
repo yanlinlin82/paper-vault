@@ -385,9 +385,9 @@ class TestAiEndpoints:
         repo = MagicMock()
         with (
             patch("paper_vault.api.get_repo", return_value=repo),
-            patch("paper_vault.api.get_fulltext_for_key", return_value="FULL"),
+            patch("paper_vault.ai_routes.get_fulltext_for_key", return_value="FULL"),
             patch(
-                "paper_vault.api.chat_about_paper",
+                "paper_vault.ai_routes.chat_about_paper",
                 return_value={"answer": "A", "warning": None},
             ) as mock_chat,
         ):
@@ -417,9 +417,9 @@ class TestAiEndpoints:
         repo = MagicMock()
         with (
             patch("paper_vault.api.get_repo", return_value=repo),
-            patch("paper_vault.api.get_fulltext_for_key", return_value=""),
+            patch("paper_vault.ai_routes.get_fulltext_for_key", return_value=""),
             patch(
-                "paper_vault.api.chat_about_paper",
+                "paper_vault.ai_routes.chat_about_paper",
                 return_value={"answer": "A", "warning": None},
             ) as mock_chat,
         ):
@@ -436,9 +436,9 @@ class TestAiEndpoints:
         images = [{"mime": "image/png", "data": "QUJD"}]
         with (
             patch("paper_vault.api.get_repo", return_value=repo),
-            patch("paper_vault.api.get_fulltext_for_key", return_value=""),
+            patch("paper_vault.ai_routes.get_fulltext_for_key", return_value=""),
             patch(
-                "paper_vault.api.chat_about_paper",
+                "paper_vault.ai_routes.chat_about_paper",
                 return_value={"answer": "A", "warning": None},
             ) as mock_chat,
         ):
@@ -454,9 +454,9 @@ class TestAiEndpoints:
         repo = MagicMock()
         with (
             patch("paper_vault.api.get_repo", return_value=repo),
-            patch("paper_vault.api.get_fulltext_for_key", return_value=""),
+            patch("paper_vault.ai_routes.get_fulltext_for_key", return_value=""),
             patch(
-                "paper_vault.api.chat_about_paper",
+                "paper_vault.ai_routes.chat_about_paper",
                 return_value={"answer": "A", "warning": None},
             ) as mock_chat,
         ):
