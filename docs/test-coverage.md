@@ -28,7 +28,7 @@
 | `paperListUtils.ts` — `hasPdfFile`, `hasNotes`, `firstLabel`, `sortPapers`, `truncateText`, `formatDate`, constants | 38 | `src/__tests__/paperListUtils.test.ts` |
 | `appUtils.ts` — `loadTheme`, `applyTheme`, `loadNumber`, `loadOpenTabs`, `saveOpenTabs`, constants | 25 | `src/__tests__/appUtils.test.ts` |
 | `starColors.ts` — `STAR_COLORS`, `getStarDef`, `nextStarColor`, `starChar` | 17 | `src/__tests__/starColors.test.ts` |
-| `paperDetailUtils.ts` — `md`, `getBodyFile`, `getFileType`, `formatDate`, `formatSize`, `buildMetaFields` | 10 | `src/__tests__/paperDetailUtils.test.ts` | |
+| `paperDetailUtils.ts` — `md`, `getBodyFile`, `getFileType`, `formatDate`, `formatSize`, `buildMetaFields` | 10 | `src/__tests__/paperDetailUtils.test.ts` |
 
 ### Fully covered (component tests)
 
@@ -36,7 +36,6 @@
 |---|---|---|---|
 | `FilterChip` | 3 | Rendering, remove button, click callback | `src/__tests__/FilterChip.test.tsx` |
 | `EditLabelDialog` | 6 | Rename, color, parent, error, empty name | `src/__tests__/EditLabelDialog.test.tsx` |
-
 | `LabelSearchDialog` | 11 | Search filter, keyboard nav, empty states, overlay close | `src/__tests__/LabelSearchDialog.test.tsx` |
 | `BatchLabelDialog` | 12 | Add/remove labels, indeterminate state, create, loading | `src/__tests__/BatchLabelDialog.test.tsx` |
 | `CalendarView` | 11 | Year/month render, year jump(+-1/+-5), date select | `src/__tests__/CalendarView.test.tsx` |
@@ -47,6 +46,10 @@
 | `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
 | `api.ts` | 20 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, error handling | `src/__tests__/api.test.ts` |
 | `MetaFieldList` | 3 | Metadata rows, DOI/URL links, empty-value filtering | `src/__tests__/MetaFieldList.test.tsx` |
+| `AuthorEditor` | 3 | Add blank row, name↔person toggle keeps split, single-token name conversion | `src/__tests__/AuthorEditor.test.tsx` |
+| `PaperList` | 5 | Scroll restore on remount/refresh, per-list positions, double-click open, tab-open indicator | `src/__tests__/PaperList.test.tsx` |
+| `ResizableHandle` | 2 | Horizontal delta callback, iframe pointer events during drag | `src/__tests__/ResizableHandle.test.tsx` |
+| `TabContextMenu` | 9 | Action set per tab type, disabled Close to Right, all close/locate callbacks | `src/__tests__/TabContextMenu.test.tsx` |
 
 Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; they are not repeated in the table above.
 
