@@ -944,8 +944,12 @@ class PaperDbIndex:
             conditions.append("papers.added_at < ?")
             params.append(next_day.isoformat())
         if year:
-            conditions.append("papers.year = ?")
-            params.append(year)
+            if year == "unknown":
+                # Same meaning as the filesystem path: no recorded year.
+                conditions.append("(papers.year IS NULL OR papers.year = '')")
+            else:
+                conditions.append("papers.year = ?")
+                params.append(year)
         if entry_type:
             conditions.append("papers.entry_type = ?")
             params.append(entry_type)
