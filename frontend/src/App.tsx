@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { Paper, Stats } from "./types";
 import type { AuthorName } from "./types";
 import { paperAuthors } from "./authorNames";
@@ -74,8 +74,8 @@ import { useAllPapers } from "./useAllPapers";
 import { usePaperList } from "./usePaperList";
 import { useReindexPolling } from "./useReindexPolling";
 import { useCitationPolling } from "./useCitationPolling";
-import { useDebouncedValue } from "./useDebouncedValue";
 import { useUrlHashSync } from "./useUrlHashSync";
+import { usePaperFilters } from "./usePaperFilters";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -101,42 +101,36 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
   );
-  const [filterLabel, setFilterLabel] = useState<string[]>(
-    initialURL.filterLabel ? [initialURL.filterLabel] : [],
-  );
-  const [fullTextQuery, setFullTextQuery] = useState("");
-  // The input reflects `fullTextQuery` immediately; fetches read the debounced
-  // value below, so a burst of keystrokes yields exactly one search request.
-  const debouncedQuery = useDebouncedValue(fullTextQuery, 300);
-
-  const handleFilterLabelChange = useCallback(
-    (label: string | string[] | null) => {
-      if (label === null) {
-        setFilterLabel([]);
-      } else if (typeof label === "string") {
-        setFilterLabel([label]);
-      } else {
-        setFilterLabel(label);
-      }
-      setLabelIncludeSub(true);
-    },
-    [],
-  );
-  const [filterYear, setFilterYear] = useState<string | null>(
-    initialURL.filterYear,
-  );
-  const [filterType, setFilterType] = useState<string | null>(
-    initialURL.filterType,
-  );
-
-  const [labelIncludeSub, setLabelIncludeSub] = useState(true);
-  const [filterPreset, setFilterPreset] = useState<string | null>(
-    initialURL.filterPreset ?? null,
-  );
-  const [sortColumn, setSortColumn] = useState("added_at");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  const [dateFrom, setDateFrom] = useState<string | null>(null);
-  const [dateTo, setDateTo] = useState<string | null>(null);
+  const {
+    filterLabel,
+    setFilterLabel,
+    handleFilterLabelChange,
+    filterYear,
+    setFilterYear,
+    filterType,
+    setFilterType,
+    labelIncludeSub,
+    setLabelIncludeSub,
+    filterPreset,
+    setFilterPreset,
+    sortColumn,
+    setSortColumn,
+    sortDirection,
+    setSortDirection,
+    dateFrom,
+    setDateFrom,
+    dateTo,
+    setDateTo,
+    fullTextQuery,
+    setFullTextQuery,
+    debouncedQuery,
+    filterParams,
+  } = usePaperFilters({
+    label: initialURL.filterLabel,
+    year: initialURL.filterYear,
+    type: initialURL.filterType,
+    preset: initialURL.filterPreset,
+  });
   const [trashLoading, setTrashLoading] = useState(false);
   const [paperTabHint, setPaperTabHint] = useState<{
     sidebarTab?: string;
@@ -353,38 +347,6 @@ export default function App() {
 
   // ── Load active papers (filtered for library) ────────────────
 
-  // Memoized so `goToPage` (and therefore `loadPapers`) keep a stable
-  // identity between renders; it only changes when a filter/sort value does.
-  const filterParams = useMemo<Record<string, string | number | boolean>>(
-    () => {
-      const params: Record<string, string | number | boolean> = {};
-      if (debouncedQuery) params.query = debouncedQuery;
-      if (filterLabel.length > 0) {
-        params.label = filterLabel.join(",");
-        if (labelIncludeSub) params.label_include_sub = true;
-      }
-      if (filterYear) params.year = filterYear;
-      if (filterType) params.type = filterType;
-      params.sort_by = sortColumn;
-      params.sort_dir = sortDirection;
-      if (filterPreset) params.preset = filterPreset;
-      if (dateFrom) params.date_from = dateFrom;
-      if (dateTo) params.date_to = dateTo;
-      return params;
-    },
-    [
-      debouncedQuery,
-      filterLabel,
-      filterYear,
-      filterType,
-      labelIncludeSub,
-      sortColumn,
-      sortDirection,
-      filterPreset,
-      dateFrom,
-      dateTo,
-    ],
-  );
 
   const {
     papers,
@@ -456,10 +418,6 @@ export default function App() {
     };
   }, [pendingLocateKey, loading, pageSize, sortColumn, sortDirection]);
 
-  // Reset labelIncludeSub to default (true) when switching to a different label
-  useEffect(() => {
-    setLabelIncludeSub(true);
-  }, [filterLabel]);
 
   // Reset to page 0 when filters change
   useEffect(() => {
