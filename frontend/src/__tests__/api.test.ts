@@ -437,9 +437,9 @@ describe("error handling", () => {
     json: () => Promise.resolve({ error: "boom" }),
   });
 
-  it("fetchNotes rejects on a non-2xx response", async () => {
+  it("fetchNotes surfaces the server error message", async () => {
     mockFetch.mockResolvedValueOnce(fail());
-    await expect(fetchNotes("k")).rejects.toThrow(/500/);
+    await expect(fetchNotes("k")).rejects.toThrow("boom");
   });
 
   it("saveNotes rejects on a non-2xx response", async () => {
@@ -447,9 +447,9 @@ describe("error handling", () => {
     await expect(saveNotes("k", "text")).rejects.toThrow(/500/);
   });
 
-  it("fetchInboxNote rejects on a non-2xx response", async () => {
+  it("fetchInboxNote surfaces the server error message", async () => {
     mockFetch.mockResolvedValueOnce(fail());
-    await expect(fetchInboxNote("k")).rejects.toThrow(/500/);
+    await expect(fetchInboxNote("k")).rejects.toThrow("boom");
   });
 
   it("saveInboxNote rejects on a non-2xx response", async () => {
