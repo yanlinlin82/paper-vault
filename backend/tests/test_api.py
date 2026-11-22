@@ -1239,6 +1239,23 @@ class TestUploadSizeLimit:
         assert not (repo.files_dir("k1") / "big.bin").exists()
 
     @patch("paper_vault.api.get_repo")
+    def test_attachment_is_streamed_to_disk(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        repo.save_fields("k1", "article", {"title": "T"})
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).post(
+            "/api/papers/k1/files",
+            files={"file": ("notes.txt", b"stream body", "text/plain")},
+        )
+
+        assert resp.status_code == 200
+        assert (repo.files_dir("k1") / "notes.txt").read_bytes() == b"stream body"
+
+    @patch("paper_vault.api.get_repo")
     def test_pdf_import_over_limit_returns_413(
         self, mock_get_repo: MagicMock, tmp_path: Path, monkeypatch
     ) -> None:

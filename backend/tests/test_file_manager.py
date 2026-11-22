@@ -6,6 +6,8 @@ and reorder operations independently of PaperRepository.
 
 from __future__ import annotations
 
+import hashlib
+import io
 import threading
 import time
 from pathlib import Path
@@ -13,7 +15,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from paper_vault.file_manager import FileManager
+from paper_vault.file_manager import FileConflictError, FileManager, UploadTooLarge
 
 
 def _make_fm(tmp_path: Path) -> FileManager:
@@ -181,6 +183,40 @@ class TestDeleteFile:
         names = [f["name"] for f in fm.list_files("p1")]
         assert "remove.pdf" not in names
         assert "keep.pdf" in names
+
+
+class TestSaveStream:
+    """Streamed uploads keep memory flat and clean up temp files."""
+
+    def test_stream_writes_file_and_hashes(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+        result = fm.save_stream("p1", "doc.pdf", io.BytesIO(b"hello stream"))
+
+        target = tmp_path / "data" / "papers" / "p1" / "files" / "doc.pdf"
+        assert target.read_bytes() == b"hello stream"
+        assert result["md5"] == hashlib.md5(b"hello stream").hexdigest()
+        assert result["size"] == len(b"hello stream")
+
+    def test_stream_rejects_duplicate_and_removes_temp(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+        fm.save_file("p1", "a.pdf", b"same content")
+        files_dir = tmp_path / "data" / "papers" / "p1" / "files"
+
+        with pytest.raises(FileConflictError):
+            fm.save_stream("p1", "b.pdf", io.BytesIO(b"same content"))
+
+        assert not (files_dir / "b.pdf").exists()
+        assert list(files_dir.glob(".upload-*.tmp")) == []
+
+    def test_stream_rejects_oversize_and_removes_temp(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+        files_dir = tmp_path / "data" / "papers" / "p1" / "files"
+
+        with pytest.raises(UploadTooLarge):
+            fm.save_stream("p1", "big.pdf", io.BytesIO(b"0123456789"), size_limit=4)
+
+        assert not (files_dir / "big.pdf").exists()
+        assert list(files_dir.glob(".upload-*.tmp")) == []
 
 
 class TestListFiles:

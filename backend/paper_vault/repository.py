@@ -714,6 +714,25 @@ class PaperRepository:
     ) -> dict:
         return self.files.save_file(key, filename, data, display_name, description)
 
+    def save_stream(
+        self,
+        key: str,
+        filename: str,
+        stream,
+        *,
+        size_limit: int | None = None,
+        display_name: str | None = None,
+        description: str | None = None,
+    ) -> dict:
+        return self.files.save_stream(
+            key,
+            filename,
+            stream,
+            size_limit=size_limit,
+            display_name=display_name,
+            description=description,
+        )
+
     def update_file_meta(
         self,
         key: str,
