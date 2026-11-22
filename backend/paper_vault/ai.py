@@ -53,11 +53,13 @@ def get_fulltext_for_key(repo, key: str) -> str:
     """
     try:
         files_dir = repo.files_dir(key)
-    except Exception:
+    except (ValueError, OSError):
+        # InvalidPathError (a ValueError) for a malformed key; OSError when the
+        # directory cannot be inspected. Anything else is a programming bug.
         return ""
     try:
         pdf = find_pdf_file(files_dir)
-    except Exception:
+    except OSError:
         return ""
     if pdf is None or not pdf.exists():
         return ""
