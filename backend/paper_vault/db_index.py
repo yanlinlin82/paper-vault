@@ -751,13 +751,16 @@ class PaperDbIndex:
         conn = self._get_conn()
         order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")
         order_dir = "ASC" if sort_dir == "asc" else "DESC"
-        rows = conn.execute(
-            f"SELECT key FROM papers ORDER BY {order_col} {order_dir}, key ASC"
-        ).fetchall()
-        for index, row in enumerate(rows):
-            if row["key"] == key:
-                return index
-        return None
+        # Let SQLite rank the rows and return only the requested one; the old
+        # implementation transferred the whole library to Python per lookup.
+        row = conn.execute(
+            "SELECT pos FROM ("
+            f"SELECT key, ROW_NUMBER() OVER (ORDER BY {order_col} {order_dir}, key ASC)"
+            " - 1 AS pos FROM papers"
+            ") WHERE key = ?",
+            (key,),
+        ).fetchone()
+        return row["pos"] if row else None
 
     def query_all(self, limit: int = 200, offset: int = 0) -> tuple[list[sqlite3.Row], int]:
         """Return paginated papers ordered by added_at descending.

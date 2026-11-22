@@ -779,3 +779,21 @@ def test_position_of_matches_search_for_equal_sort_values(tmp_path: Path) -> Non
             repo.db_index.position_of(key, sort_by="year", sort_dir="asc")
             == index
         )
+
+
+def test_position_of_matches_journal_sort_with_nulls(tmp_path: Path) -> None:
+    """The SQL ranking must reproduce ORDER BY for missing journal values."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields("aaa", "article", {"title": "A", "journal": "Zeta"})
+    repo.save_fields("bbb", "article", {"title": "B", "journal": "Alpha"})
+    repo.save_fields("ccc", "article", {"title": "C"})
+    repo.db_index.rebuild(repo)
+
+    rows, _total = repo.db_index.search(sort_by="journal", sort_dir="asc", limit=10)
+    ordered = [row["key"] for row in rows]
+
+    for index, key in enumerate(ordered):
+        assert (
+            repo.db_index.position_of(key, sort_by="journal", sort_dir="asc")
+            == index
+        )
