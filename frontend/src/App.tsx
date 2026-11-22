@@ -73,6 +73,8 @@ import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
 import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import { useClickOutside } from "./useClickOutside";
+import { PAGE_SIZE_OPTIONS, usePageSize } from "./usePageSize";
+import { useZoomPersistence } from "./useZoomPersistence";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -220,15 +222,7 @@ export default function App() {
   const [previewEditKey, setPreviewEditKey] = useState<string | null>(null);
   const pendingAppGKeyRef = useRef(createLeaderKey());
   const previewDismissedRef = useRef(false);
-  const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
-  type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
-  const [pageSize, setPageSize] = useState<PageSize>(() => {
-    const saved = localStorage.getItem("page-size");
-    const n = Number(saved);
-    return (PAGE_SIZE_OPTIONS as readonly number[]).includes(n)
-      ? (n as PageSize)
-      : 10;
-  });
+  const [pageSize, setPageSize] = usePageSize(10);
   const gearMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const splitMenuRef = useRef<HTMLDivElement>(null);
@@ -807,23 +801,7 @@ export default function App() {
     return () => mq.removeEventListener("change", handler);
   }, [theme]);
 
-  // Restore saved zoom level on mount
-  useEffect(() => {
-    const saved = loadNumber(LS_KEY_ZOOM, 1.0);
-    if (saved !== 1.0) {
-      document.body.style.zoom = String(saved);
-    }
-  }, []);
-
-  // Helper: persist zoom to localStorage
-  const saveZoom = useCallback((z: number) => {
-    document.body.style.zoom = String(z);
-    try {
-      localStorage.setItem(LS_KEY_ZOOM, String(z));
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  const saveZoom = useZoomPersistence(LS_KEY_ZOOM);
 
   // Close the gear menu on outside click
   useClickOutside(gearMenuRef, showGearMenu, () => {
@@ -2490,10 +2468,7 @@ export default function App() {
                   onPreviewPanelSizeChange={setPreviewPanelSize}
                   onPreviewPanelPosChange={setPreviewPanelPos}
                   pageSize={pageSize}
-                  onPageSizeChange={(s: number) => {
-                    setPageSize(s as PageSize);
-                    localStorage.setItem("page-size", String(s));
-                  }}
+                  onPageSizeChange={setPageSize}
                   showRulesDialog={showRulesDialog}
                   onCloseRulesDialog={() => setShowRulesDialog(false)}
                   onLabelsClick={(key) => setInboxLabelKey(key)}
@@ -2816,9 +2791,8 @@ export default function App() {
                         className="form-input inbox-page-size-select"
                         value={String(pageSize)}
                         onChange={(e) => {
-                          const newSize = Number(e.target.value) as PageSize;
+                          const newSize = Number(e.target.value);
                           setPageSize(newSize);
-                          localStorage.setItem("page-size", String(newSize));
                           goToPage(0, "first", false, newSize);
                         }}
                       >
