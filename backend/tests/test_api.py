@@ -230,6 +230,35 @@ class TestBatchDownload:
             assert data["has_pdf"]["status"] == "ok"
             assert "already exists" in data["has_pdf"]["message"].lower()
 
+    def test_rejects_an_oversized_batch(self) -> None:
+        """More keys than the per-request cap is a client error, not a long run."""
+        client = TestClient(app)
+        keys = [f"key{i}" for i in range(101)]
+
+        resp = client.post("/api/papers/batch-download", json={"keys": keys})
+
+        assert resp.status_code == 400
+        assert "100" in resp.json()["error"]
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.download_paper_pdf")
+    def test_accepts_a_batch_at_the_cap(
+        self, mock_download: MagicMock, mock_get_repo: MagicMock
+    ) -> None:
+        """The cap is inclusive: exactly 100 keys is still accepted."""
+        repo = MagicMock()
+        repo.load.return_value = _make_record("key", "Title", "Alice", "2024")
+        repo.files_dir.return_value = Path("/tmp/papers/key/files")
+        mock_get_repo.return_value = repo
+        mock_download.return_value = {"status": "ok"}
+        keys = [f"key{i}" for i in range(100)]
+
+        client = TestClient(app)
+        resp = client.post("/api/papers/batch-download", json={"keys": keys})
+
+        assert resp.status_code == 200
+        assert len(resp.json()) == 100
+
 
 class TestDownloadFile:
     """Tests for the POST /api/papers/{key}/download endpoint."""
