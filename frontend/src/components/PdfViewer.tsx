@@ -4,10 +4,9 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  type MouseEvent,
 } from "react";
 
-import { parseJsonArray } from "../appUtils";
+import { usePinnedPopups } from "../usePinnedPopups";
 
 import type {
   AnnotationStore,
@@ -97,16 +96,6 @@ interface PopupState {
   relY?: number;
 }
 
-interface PinnedPopupData {
-  id: string;
-  pageNumber: number;
-  selectedText: string;
-  translatedText: string;
-  x: number;
-  y: number;
-  tab: "original" | "translation";
-}
-
 /* ================================================================
    Component
    ================================================================ */
@@ -155,7 +144,6 @@ export default function PdfViewer({
   const [popupTab, setPopupTab] = useState<"original" | "translation">(
     "translation",
   );
-  const [pinnedPopups, setPinnedPopups] = useState<PinnedPopupData[]>([]);
 
   // Right-click context menu on existing highlights
   const [ctxMenu, setCtxMenu] = useState<{
@@ -172,18 +160,6 @@ export default function PdfViewer({
   const popupRef = useRef<HTMLDivElement>(null);
   const [readerReady, setReaderReady] = useState(false);
   const suppressSyncRef = useRef(false);
-  const dragStateRef = useRef<
-    Record<
-      string,
-      {
-        dragging: boolean;
-        startX: number;
-        startY: number;
-        startLeft: number;
-        startTop: number;
-      }
-    >
-  >({});
 
   // Persistence keys
   const zoomKey = useMemo(
@@ -194,6 +170,14 @@ export default function PdfViewer({
     () => `pdf-pinned:${paperKey}:${filename}`,
     [paperKey, filename],
   );
+
+  const {
+    pinnedPopups,
+    add: addPinned,
+    remove: removePinned,
+    setTab: setPinnedTab,
+    startDrag: startPinnedDrag,
+  } = usePinnedPopups(pinnedKey);
 
   /* ---- Viewer URL ---- */
   const viewerUrl = useMemo(() => {
@@ -502,17 +486,6 @@ export default function PdfViewer({
     localStorage.setItem(zoomKey, String(zoom));
   }, [zoom, zoomKey]);
 
-  /* ---- Restore pinned popups ---- */
-  useEffect(() => {
-    const saved = parseJsonArray(localStorage.getItem(pinnedKey)).filter(
-      (item): item is PinnedPopupData =>
-        typeof item === "object" && item !== null,
-    );
-    // Always replace, including with an empty list: switching files must not
-    // leave the previous PDF's pinned popups on screen.
-    setPinnedPopups(saved);
-  }, [pinnedKey]);
-
   /* ---- Reset when URL changes ---- */
   useEffect(() => {
     const savedZoom = localStorage.getItem(zoomKey);
@@ -715,15 +688,11 @@ export default function PdfViewer({
 
     const alreadyPinned = pinnedPopups.find((p) => p.id === popup.annotationId);
     if (alreadyPinned) {
-      setPinnedPopups((prev) => {
-        const next = prev.filter((p) => p.id !== popup.annotationId);
-        localStorage.setItem(pinnedKey, JSON.stringify(next));
-        return next;
-      });
+      removePinned(alreadyPinned.id);
       return;
     }
 
-    const newPinned: PinnedPopupData = {
+    addPinned({
       id: popup.annotationId || uid(),
       pageNumber: popup.pageNumber,
       selectedText: popup.selectedText,
@@ -731,63 +700,8 @@ export default function PdfViewer({
       x: popup.x,
       y: popup.y,
       tab: "translation",
-    };
-    setPinnedPopups((prev) => {
-      const next = [...prev, newPinned];
-      localStorage.setItem(pinnedKey, JSON.stringify(next));
-      return next;
     });
-  }, [popup, pinnedPopups, pinnedKey, translation]);
-
-  /* ---- Pinned drag handlers ---- */
-  const handlePinnedDragStart = useCallback(
-    (id: string) => (e: MouseEvent) => {
-      e.preventDefault();
-      dragStateRef.current[id] = {
-        dragging: true,
-        startX: e.clientX,
-        startY: e.clientY,
-        startLeft: e.clientX,
-        startTop: e.clientY,
-      };
-    },
-    [],
-  );
-
-  useEffect(() => {
-    const handleMouseMove = (e: globalThis.MouseEvent) => {
-      for (const [id, state] of Object.entries(dragStateRef.current)) {
-        if (!state.dragging) continue;
-        const dx = e.clientX - state.startX;
-        const dy = e.clientY - state.startY;
-        setPinnedPopups((prev) =>
-          prev.map((p) =>
-            p.id === id
-              ? { ...p, x: state.startLeft + dx, y: state.startTop + dy }
-              : p,
-          ),
-        );
-      }
-    };
-    const handleMouseUp = () => {
-      for (const [id, state] of Object.entries(dragStateRef.current)) {
-        if (state.dragging) {
-          state.dragging = false;
-          // persist positions
-          setPinnedPopups((prev) => {
-            localStorage.setItem(pinnedKey, JSON.stringify(prev));
-            return prev;
-          });
-        }
-      }
-    };
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
-    return () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [pinnedKey]);
+  }, [popup, pinnedPopups, addPinned, removePinned, translation]);
 
   /* ---- Page navigation ---- */
   const goToPage = useCallback(
@@ -1427,7 +1341,7 @@ export default function PdfViewer({
             top: pp.y,
             zIndex: 1001,
           }}
-          onMouseDown={handlePinnedDragStart(pp.id)}
+          onMouseDown={startPinnedDrag(pp.id)}
         >
           <div className="pdf-popup-colors">
             <span style={{ flex: 1 }} />
@@ -1466,7 +1380,7 @@ export default function PdfViewer({
                 if (existing) {
                   deleteAnnotation(existing.id);
                 }
-                setPinnedPopups((prev) => prev.filter((p) => p.id !== pp.id));
+                removePinned(pp.id);
               }}
               title="Remove highlight"
             />
@@ -1475,11 +1389,7 @@ export default function PdfViewer({
               className="pdf-popup-pin-btn pdf-popup-pin-btn--active"
               onClick={(e) => {
                 e.stopPropagation();
-                setPinnedPopups((prev) => {
-                  const next = prev.filter((p) => p.id !== pp.id);
-                  localStorage.setItem(pinnedKey, JSON.stringify(next));
-                  return next;
-                });
+                removePinned(pp.id);
               }}
               title="Unpin"
             >
@@ -1509,25 +1419,13 @@ export default function PdfViewer({
           <div className="pdf-popup-tab-bar">
             <button
               className={`pdf-popup-tab${pp.tab === "original" ? " pdf-popup-tab--active" : ""}`}
-              onClick={() => {
-                setPinnedPopups((prev) =>
-                  prev.map((p) =>
-                    p.id === pp.id ? { ...p, tab: "original" as const } : p,
-                  ),
-                );
-              }}
+              onClick={() => setPinnedTab(pp.id, "original")}
             >
               Original
             </button>
             <button
               className={`pdf-popup-tab${pp.tab === "translation" ? " pdf-popup-tab--active" : ""}`}
-              onClick={() => {
-                setPinnedPopups((prev) =>
-                  prev.map((p) =>
-                    p.id === pp.id ? { ...p, tab: "translation" as const } : p,
-                  ),
-                );
-              }}
+              onClick={() => setPinnedTab(pp.id, "translation")}
             >
               {"\u4e2d\u6587"}
             </button>
