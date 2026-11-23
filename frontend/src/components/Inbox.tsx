@@ -7,6 +7,7 @@ import {
 } from "../listNav";
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
+import { formatInboxDate } from "../inboxUtils";
 import { STAR_CYCLE_WINDOW } from "../paperListUtils";
 import {
   addInboxEntryToLibrary,
@@ -24,6 +25,7 @@ import {
   translateInboxAbstract,
 } from "../api";
 import TranslatableTitle from "./TranslatableTitle";
+import HighlightedText from "./HighlightedText";
 import AddToLibraryDialog from "./AddToLibraryDialog";
 import BatchLabelDialog from "./BatchLabelDialog";
 import FetchDialog from "./FetchDialog";
@@ -1110,37 +1112,6 @@ export default function Inbox({
     }
   };
 
-  const highlightMatch = (text: string, query: string): React.ReactNode => {
-    if (!query || !text) return text;
-    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const parts = text.split(new RegExp(`(${escaped})`, "gi"));
-    return parts.map((part, i) =>
-      part.toLowerCase() === query.toLowerCase() ? (
-        <mark key={i} className="inbox-highlight">
-          {part}
-        </mark>
-      ) : (
-        part
-      ),
-    );
-  };
-
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return "";
-    try {
-      const d = new Date(dateStr);
-      const y = d.getFullYear();
-      const mo = String(d.getMonth() + 1).padStart(2, "0");
-      const da = String(d.getDate()).padStart(2, "0");
-      const h = String(d.getHours()).padStart(2, "0");
-      const mi = String(d.getMinutes()).padStart(2, "0");
-      const s = String(d.getSeconds()).padStart(2, "0");
-      return `${y}-${mo}-${da} ${h}:${mi}:${s}`;
-    } catch {
-      return dateStr;
-    }
-  };
-
   const renderDetailView = () => {
     const isMulti = selectedIds.size > 1;
 
@@ -1400,7 +1371,7 @@ export default function Inbox({
             )}
             {e.archived_at && (
               <span className="inbox-detail-archived-label">
-                Archived: {formatDate(e.archived_at)}
+                Archived: {formatInboxDate(e.archived_at)}
               </span>
             )}
           </div>
@@ -2334,10 +2305,10 @@ export default function Inbox({
                                 <span
                                   className={`library-table-title-text ${isUnread ? "inbox-title-unread" : ""}`}
                                 >
-                                  {highlightMatch(
-                                    entry.title || "Untitled",
-                                    searchQuery,
-                                  )}
+                                  <HighlightedText
+                                    text={entry.title || "Untitled"}
+                                    query={searchQuery}
+                                  />
                                 </span>
                               </span>
 
@@ -2394,10 +2365,10 @@ export default function Inbox({
                                 <span className="inbox-translated-row">
                                   <span className="inbox-translated-text">
                                     <span className="library-table-title-translated">
-                                      {highlightMatch(
-                                        entry.translated_title,
-                                        searchQuery,
-                                      )}
+                                      <HighlightedText
+                                        text={entry.translated_title}
+                                        query={searchQuery}
+                                      />
                                     </span>
                                   </span>
                                 </span>
@@ -2427,9 +2398,11 @@ export default function Inbox({
                               }}
                             >
                               {entry.authors
-                                ? highlightMatch(
-                                    entry.authors.split("\n")[0],
-                                    searchQuery,
+                                ? (
+                                    <HighlightedText
+                                      text={entry.authors.split("\n")[0]}
+                                      query={searchQuery}
+                                    />
                                   )
                                 : ""}
                             </td>
@@ -2444,7 +2417,12 @@ export default function Inbox({
                               }}
                             >
                               {entry.journal
-                                ? highlightMatch(entry.journal, searchQuery)
+                                ? (
+                                    <HighlightedText
+                                      text={entry.journal}
+                                      query={searchQuery}
+                                    />
+                                  )
                                 : ""}
                             </td>
 
@@ -2494,10 +2472,10 @@ export default function Inbox({
                               }}
                             >
                               {archivedView === "archived"
-                                ? formatDate(
+                                ? formatInboxDate(
                                     entry.archived_at || entry.created_at,
                                   )
-                                : formatDate(entry.created_at)}
+                                : formatInboxDate(entry.created_at)}
                             </td>
                           </tr>
                         );

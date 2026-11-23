@@ -545,15 +545,15 @@ App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hoo
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle
 ```
 
-Key component files in `frontend/src/components/` (37):
+Key component files in `frontend/src/components/` (38):
 
 ```
 AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
 AiPanel.tsx             AuthorEditor.tsx        BatchDownloadDialog.tsx
 BatchLabelDialog.tsx    CalendarView.tsx        CitationPanel.tsx
 CitationRefreshDialog.tsx EditLabelDialog.tsx      FileList.tsx
-FetchDialog.tsx         FilterChip.tsx          Inbox.tsx
-KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
+FetchDialog.tsx         FilterChip.tsx          HighlightedText.tsx
+Inbox.tsx               KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
 LabelManagerDialog.tsx  LabelSearchDialog.tsx   LocateDialog.tsx
 MetaFieldList.tsx       PaperAbstract.tsx       PaperDetail.tsx
 PaperList.tsx           PaperListContextMenu.tsx PdfViewer.tsx
@@ -763,7 +763,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (50 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 54 files / 480 tests
+- **Location**: `frontend/src/__tests__/` (52 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 56 files / 489 tests
 - **Run**: `npm run test:frontend` from the repo root (or `cd frontend && npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
