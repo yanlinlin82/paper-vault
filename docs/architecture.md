@@ -136,7 +136,8 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 | Module | Responsibility |
 |---|---|
-| `api.py` | FastAPI app assembly: lifespan, security middleware, exception handlers, repository/inbox singletons and shared response serializers (589 loc). Entry: `app` |
+| `api.py` | FastAPI app assembly: lifespan, security middleware, exception handlers and shared response serializers (530 loc). Entry: `app` |
+| `providers.py` | Lazy process-wide providers: the `PaperRepository` and `InboxStore` singletons, their one-time initialisation, the index-rebuild thread, and the `configure()` / `reset()` seams used by tests |
 | `paper_routes.py` | Paper listing, CRUD, lookup, stats and reindex endpoints (`/api/papers`, `/api/stats`, `/api/reindex`) |
 | `file_routes.py` | Download, upload, PDF import, attachment and signed-URL endpoints |
 | `label_routes.py` | Label definitions, paper-label associations and batch label endpoints |
@@ -719,7 +720,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (33 test files, 861 tests)
+- **Location**: `backend/tests/` (34 test files, 869 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
@@ -750,6 +751,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_pdf_util.py` | PDF text extraction |
 | `test_pdf_import.py` | PDF import: DOI extraction, title comparison, fallback chain, DeepSeek-assisted verification |
 | `test_pmc_cloud.py` | PMC Cloud Service version resolution, PDF URL mapping |
+| `test_providers.py` | Repository / inbox provider registry: lazy build, `reset()`, `set_repo()`, single-flight rebuild |
 | `test_repository.py` | Paper CRUD, search, labels, import/export, files |
 | `test_search_service.py` | Filesystem search, date/star/preset filters |
 | `test_star_state.py` | Star set/remove/cycle |
@@ -759,7 +761,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (32 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 36 files / 380 tests
+- **Location**: `frontend/src/__tests__/` (49 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 53 files / 470 tests
 - **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
