@@ -223,7 +223,7 @@ export async function uploadFile(
   if (body.status === "duplicate") {
     throw new UploadConflictError(body as UploadDuplicate);
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
   return body as UploadResult;
 }
 
@@ -263,7 +263,7 @@ export async function deleteFile(key: string, filename: string): Promise<void> {
     `${BASE}/papers/${encodeURIComponent(key)}/files/${encodeURIComponent(filename)}`,
     { method: "DELETE" },
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 }
 
 /**
@@ -284,7 +284,7 @@ export async function touchPaper(key: string): Promise<void> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/touch`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 }
 
 export async function trashPaper(key: string): Promise<{ key: string }> {
@@ -305,7 +305,7 @@ export async function deletePaperPermanently(key: string): Promise<void> {
   const res = await fetch(`${BASE}/trash/${encodeURIComponent(key)}`, {
     method: "DELETE",
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 }
 
 export async function fetchTrashedPapers(): Promise<Paper[]> {
@@ -324,10 +324,7 @@ export async function lookupPaper(id: string): Promise<Paper> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -351,10 +348,7 @@ export async function extractWebPage(url: string): Promise<WebPageMeta> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -371,10 +365,7 @@ export async function createPaper(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -385,10 +376,8 @@ export async function importPdfFile(file: File): Promise<Paper> {
     method: "POST",
     body: form,
   });
+  await ensureOk(res);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(body.error || `HTTP ${res.status}`);
-  }
   return body as Paper;
 }
 
@@ -405,16 +394,13 @@ export async function updatePaper(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
 export async function emptyTrash(): Promise<void> {
   const res = await fetch(`${BASE}/trash/empty`, { method: "POST" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 }
 
 export async function fetchPaperResources(
@@ -481,10 +467,7 @@ export async function createLabel(name: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 export async function renameLabel(
@@ -496,10 +479,7 @@ export async function renameLabel(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: oldName, new_name: newName }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 export async function updateLabelColor(
@@ -511,10 +491,7 @@ export async function updateLabelColor(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, color }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 export async function deleteLabel(name: string): Promise<void> {
@@ -523,10 +500,7 @@ export async function deleteLabel(name: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 export async function addPaperLabel(
@@ -538,10 +512,7 @@ export async function addPaperLabel(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ label }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   const data = await res.json();
   return data.labels;
 }
@@ -558,10 +529,7 @@ export async function removePaperLabel(
       body: JSON.stringify({ label }),
     },
   );
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   const data = await res.json();
   return data.labels;
 }
@@ -574,10 +542,7 @@ export async function batchLabel(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ operations }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 /* ===== Star API ===== */
@@ -591,10 +556,7 @@ export async function setStar(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ color }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -602,10 +564,7 @@ export async function removeStar(key: string): Promise<void> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}/star`, {
     method: "DELETE",
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 export interface AppConfig {
@@ -651,10 +610,7 @@ export async function translatePaper(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -667,10 +623,7 @@ export async function translateText(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -685,10 +638,7 @@ export async function summarizePaper(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -708,10 +658,7 @@ export async function interpretPaper(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -733,10 +680,7 @@ export async function chatAboutPaper(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -750,10 +694,7 @@ export async function saveAiChat(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -769,10 +710,7 @@ export async function translatePapersBatch(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -795,10 +733,7 @@ export async function savePdfNote(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -811,10 +746,7 @@ export async function deletePdfNote(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 export async function updatePdfNote(data: {
@@ -827,10 +759,7 @@ export async function updatePdfNote(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
 }
 
 /* ===== Notes API ===== */
@@ -847,7 +776,7 @@ export async function saveNotes(key: string, content: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 }
 
 /* ===== Inbox Entry Labels API ===== */
@@ -870,7 +799,7 @@ export async function saveInboxEntryLabels(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ labels }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 }
 
 /* ===== Inbox Note API ===== */
@@ -892,7 +821,7 @@ export async function saveInboxNote(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 }
 
 /* ===== Reindex API ===== */
@@ -942,10 +871,7 @@ export async function createInboxRule(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -958,10 +884,7 @@ export async function updateInboxRule(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -1059,10 +982,7 @@ export async function addInboxEntryToLibrary(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ note: note ?? "" }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -1084,10 +1004,7 @@ export async function inboxFetch(data?: {
       force_rescan: data?.force_rescan ?? false,
     }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 
@@ -1236,7 +1153,7 @@ export async function locatePaper(params: {
 
   const res = await fetch(`${BASE}/citations/locate?${search}`);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await ensureOk(res);
 
   const data = await res.json();
   return data.paper ?? null;
@@ -1258,10 +1175,7 @@ export async function refreshCitationRelations(
     `${BASE}/citations/${encodeURIComponent(key)}/refresh`,
     { method: "POST" },
   );
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  await ensureOk(res);
   return res.json();
 }
 

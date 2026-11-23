@@ -589,6 +589,8 @@ Domain state (tabs, filters, paper list, polling, persisted preferences, URL syn
 
 All REST API calls go through `BASE = window.electronAPI?.apiUrl || "/api"` — in Electron the preload injects the real backend URL; in dev the Vite dev server proxies `/api` (and `/static`) to the Python backend on port 8000. Functions cover every API endpoint with typed return values.
 
+Error handling is centralised in `ensureOk(res)`: it throws the server's `error` field when the body has one and falls back to `HTTP <status>` otherwise. Every call awaits it after `fetch`, with a few intentional exceptions that encode a non-error outcome as a value instead of throwing — `fetchPaper`, `fetchPaperPosition` and `fetchPaperResources` return `null`, `locatePaper` returns `null` on a 404, `saveAnnotations`/`deleteAnnotationsFile` return a boolean, and `fetchAiData`/`fetchInboxEntryLabels` return an empty object/array.
+
 ### 4.5 Theming
 
 - Two CSS themes: `[data-theme="light"]` and `[data-theme="dark"]`
