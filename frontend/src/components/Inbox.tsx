@@ -94,9 +94,6 @@ export default function Inbox({
   // Entries state
   const [entries, setEntries] = useState<InboxEntry[]>([]);
   const [total, setTotal] = useState(0);
-  const [allTotal, setAllTotal] = useState(0);
-  const [unreadTotal, setUnreadTotal] = useState(0);
-  const [readTotal, setReadTotal] = useState(0);
   const [archivedView, setArchivedView] =
     useState<InboxView>(initialArchivedView);
 
@@ -121,9 +118,8 @@ export default function Inbox({
   // surfacing the error panel.
   const initialLoadRetriesRef = useRef(0);
 
-  // Selected entries and hovered for mark-read
+  // Selected entries
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [addingToLibraryId, setAddingToLibraryId] = useState<number | null>(
@@ -170,7 +166,6 @@ export default function Inbox({
   const detailEntryRef = useRef<InboxEntry | null>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [showSplitMenuInbox, setShowSplitMenuInbox] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -250,14 +245,11 @@ export default function Inbox({
 
   // Detail view (visibility controlled by parent via detailVisible prop)
   const [detailEntry, setDetailEntry] = useState<InboxEntry | null>(null);
-  const [detailNavEntries, setDetailNavEntries] = useState<InboxEntry[]>([]);
   const [detailTab, setDetailTab] = useState<"en" | "zh">("en");
 
   // Refresh trigger (increment to force reload)
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Translation toggle
-  const [showTranslation, setShowTranslation] = useState(true);
   const [translatingIds, setTranslatingIds] = useState<Set<number>>(new Set());
   const [pendingTranslateIds, setPendingTranslateIds] = useState<Set<number>>(
     new Set(),
@@ -323,15 +315,13 @@ export default function Inbox({
       setDetailEntry((prev) =>
         prev && prev.id === id ? { ...prev, is_read: 1 } : prev,
       );
-      setUnreadTotal((prev) => Math.max(0, prev - 1));
-      setReadTotal((prev) => prev + 1);
       onStatsChanged?.();
     },
     [onStatsChanged],
   );
 
-  // Optimistically mark an entry as unread in local state (row, detail panel
-  // and counters). Persistence is handled separately by the caller via
+  // Optimistically mark an entry as unread in local state (row and detail
+  // panel). Persistence is handled separately by the caller via
   // restoreInboxEntry().
   const markEntryUnreadLocal = useCallback(
     (id: number) => {
@@ -341,8 +331,6 @@ export default function Inbox({
       setDetailEntry((prev) =>
         prev && prev.id === id ? { ...prev, is_read: 0 } : prev,
       );
-      setReadTotal((prev) => Math.max(0, prev - 1));
-      setUnreadTotal((prev) => prev + 1);
       onStatsChanged?.();
     },
     [onStatsChanged],
@@ -393,9 +381,6 @@ export default function Inbox({
         initialLoadRetriesRef.current = 0;
         setEntries(data.items);
         setTotal(data.total);
-        setAllTotal(data.all_total);
-        setUnreadTotal(data.unread_total);
-        setReadTotal(data.read_total);
         setSelectedIds(new Set());
 
         // Apply pending cross-page focus after entries are loaded
@@ -442,37 +427,6 @@ export default function Inbox({
     doLoad();
   }, [archivedView, searchQuery, currentPage, pageSize, refreshTick]);
 
-  // Load all entries for the current filter to support prev/next
-  // navigation across the full result set, not just the current page.
-  // Query used by the last loadDetailNav() call, so we can tell whether the
-  // cached nav list still matches the current search filter.
-  const detailNavQueryRef = useRef("");
-  const loadDetailNav = useCallback(async () => {
-    detailNavQueryRef.current = searchQuery;
-    try {
-      const data = await fetchInboxEntries({
-        status: "all",
-        archived: archivedView === "archived" ? "true" : "false",
-        sort_by: archivedView === "archived" ? "archived_at" : "default",
-        query: searchQuery || undefined,
-        limit: 500,
-        offset: 0,
-      });
-      setDetailNavEntries(data.items);
-    } catch {
-      // non-fatal
-    }
-  }, [archivedView, searchQuery]);
-
-  // Load the detail nav list once per detail session — switching between
-  // entries must not refetch it on every click. It is reloaded only when the
-  // search filter changed since it was cached.
-  const ensureDetailNavLoaded = useCallback(() => {
-    if (!detailEntry || detailNavQueryRef.current !== searchQuery) {
-      loadDetailNav();
-    }
-  }, [detailEntry, searchQuery, loadDetailNav]);
-
   // ESC to close detail dialog
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -489,7 +443,6 @@ export default function Inbox({
   useEffect(() => {
     detailEntryRef.current = detailEntry;
     if (!detailEntry) {
-      setDetailNavEntries([]);
       setShowLabelPopup(false);
     }
   }, [detailEntry]);
@@ -582,7 +535,6 @@ export default function Inbox({
       const nextFocusId = nextIdAfterRemoval(entries, id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
       setTotal((prev) => Math.max(0, prev - 1));
-      setAllTotal((prev) => Math.max(0, prev - 1));
       // Update detail to next entry, or clear if none
       setDetailEntry((prev) => {
         if (prev && prev.id === id) {
@@ -600,7 +552,6 @@ export default function Inbox({
       } else {
         setFocusedId(null);
       }
-      setDetailNavEntries([]);
       setSelectedIds((prev) => {
         const next = new Set(prev);
         next.delete(id);
@@ -622,7 +573,6 @@ export default function Inbox({
       const nextFocusId = nextIdAfterRemoval(entries, id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
       setTotal((prev) => Math.max(0, prev - 1));
-      setAllTotal((prev) => Math.max(0, prev - 1));
       setDetailEntry((prev) => {
         if (prev && prev.id === id) {
           if (nextFocusId !== null) {
@@ -639,7 +589,6 @@ export default function Inbox({
       } else {
         setFocusedId(null);
       }
-      setDetailNavEntries([]);
       setSelectedIds((prev) => {
         const next = new Set(prev);
         next.delete(id);
@@ -779,7 +728,6 @@ export default function Inbox({
           setFocusedId(target.id);
           scrollToEntryId(target.id);
           if (detailVisible) {
-            ensureDetailNavLoaded();
             setDetailEntry(target);
             setDetailTab("en");
           }
@@ -816,7 +764,6 @@ export default function Inbox({
             }
             setDetailEntry(entry);
             setDetailTab("en");
-            ensureDetailNavLoaded();
             if (!detailVisible) {
               onToggleDetail();
             }
@@ -907,7 +854,6 @@ export default function Inbox({
       handleRestore,
       handleMarkRead,
       markEntryReadLocal,
-      ensureDetailNavLoaded,
       handleAddToLibrary,
       handleBatchAddToLibrary,
       handleArchive,
@@ -944,7 +890,6 @@ export default function Inbox({
         setDetailEntry(target);
         setFocusedId(target.id);
         setDetailTab("en");
-        ensureDetailNavLoaded();
         onToggleDetail();
       }
     }
@@ -954,7 +899,6 @@ export default function Inbox({
     focusedId,
     entries,
     handleMarkRead,
-    ensureDetailNavLoaded,
     onToggleDetail,
   ]);
 
@@ -986,10 +930,6 @@ export default function Inbox({
   if (page === "rules") {
     return <RulesEditor onBack={() => setPage("inbox")} />;
   }
-
-  const handleOpenRules = () => {
-    setPage("rules");
-  };
 
   const handleTranslateTitle = async (entry: InboxEntry) => {
     setTranslatingIds((prev) => new Set(prev).add(entry.id));
@@ -2164,7 +2104,6 @@ export default function Inbox({
                       {entries.map((entry, index) => {
                         const isUnread = !entry.is_read;
                         const isSelected = selectedIds.has(entry.id);
-                        const isActLoading = actionLoading === entry.id;
                         const isTranslating = translatingIds.has(entry.id);
                         const isPending = pendingTranslateIds.has(entry.id);
                         const transError = translatingError[entry.id];
@@ -2210,7 +2149,6 @@ export default function Inbox({
                               if (detailVisible) {
                                 setDetailEntry(entry);
                                 setDetailTab("en");
-                                ensureDetailNavLoaded();
                               }
                             }}
                           >
@@ -2512,7 +2450,6 @@ export default function Inbox({
               setFocusedId(entry.id);
               setDetailEntry(entry);
               setDetailTab("en");
-              ensureDetailNavLoaded();
               if (!detailVisible) {
                 onToggleDetail();
               }

@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { renameLabel, updateLabelColor } from "../api";
-import { labelColorClass, LABEL_COLOR_NAMES } from "../labelColors";
+import { LABEL_COLOR_NAMES } from "../labelColors";
 import type { LabelInfo } from "../types";
 
 interface Props {

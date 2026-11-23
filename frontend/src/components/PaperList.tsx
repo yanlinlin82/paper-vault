@@ -18,13 +18,12 @@ import { computeListNavAction } from "../listNav";
 import {
   hasPdfFile,
   hasNotes,
-  firstLabel,
   truncateText,
   formatDate,
   COLUMNS,
   STAR_CYCLE_WINDOW,
 } from "../paperListUtils";
-import type { SortColumn, SortConfig } from "../paperListUtils";
+import type { SortColumn } from "../paperListUtils";
 
 /**
  * Remembers each list's scroll position across remounts (switching to a paper
@@ -134,9 +133,7 @@ export default function PaperList({
 
   // ── Title translation state ────────────────────────────────
   const [translatingIds, setTranslatingIds] = useState<Set<string>>(new Set());
-  const [pendingTranslateIds, setPendingTranslateIds] = useState<Set<string>>(
-    new Set(),
-  );
+  const [pendingTranslateIds] = useState<Set<string>>(new Set());
   const [translatingError, setTranslatingError] = useState<
     Record<string, string>
   >({});
@@ -178,18 +175,6 @@ export default function PaperList({
       });
     }
   }, []);
-
-  const handleReTranslate = useCallback(
-    async (paper: Paper) => {
-      setLocalTranslatedTitles((prev) => {
-        const next = { ...prev };
-        delete next[paper.key];
-        return next;
-      });
-      await handleTranslateTitle(paper);
-    },
-    [handleTranslateTitle],
-  );
 
   const handleDismissTranslateError = useCallback((key: string) => {
     setTranslatingError((prev) => {
