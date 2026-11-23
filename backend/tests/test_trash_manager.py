@@ -200,7 +200,10 @@ class TestPermanentDelete:
         _create_paper_on_disk(tm._repo, "b")
         tm.trash_paper("a")
         tm.trash_paper("b")
-        assert tm.empty_trash() == 2
+        result = tm.empty_trash()
+        assert result.deleted == 2
+        assert result.failed == []
+        assert result.ok
         assert tm.list_trashed_keys() == []
 
     def test_delete_trashed_cleans_index(self, tmp_path: Path) -> None:
@@ -310,7 +313,10 @@ def test_empty_trash_continues_after_one_failure(
 
     monkeypatch.setattr(tm, "delete_paper_permanently", flaky)
 
-    assert tm.empty_trash() == 1
+    result = tm.empty_trash()
+    assert result.deleted == 1
+    assert result.failed == ["a"]
+    assert not result.ok
     assert (tm._repo.trash_dir / "a").exists()
     assert not (tm._repo.trash_dir / "b").exists()
 
@@ -385,7 +391,7 @@ class TestDeleteSnapshot:
             _create_paper_on_disk(tm._repo, key)
             tm.trash_paper(key)
 
-        assert tm.empty_trash() == 2
+        assert tm.empty_trash().deleted == 2
 
         snapshots = list((tm._repo.trash_dir / ".snapshots").iterdir())
         assert {p.name.rsplit("-", 1)[1] for p in snapshots} == {"a", "b"}

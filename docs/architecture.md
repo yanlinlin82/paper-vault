@@ -721,7 +721,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (34 test files, 871 tests)
+- **Location**: `backend/tests/` (34 test files, 872 tests)
 - **Run**: `npm run test:backend` from the repo root (equivalent to `uv run --locked pytest`)
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:

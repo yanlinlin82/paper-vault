@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -42,6 +43,18 @@ _SNAPSHOT_FILES = ("meta.bib", "meta.json", "files.json", "notes.md", "ai-data.j
 # Keep the most recent deletion snapshots; older ones are pruned so the
 # safety net cannot grow without bound.
 _MAX_SNAPSHOTS = 200
+
+
+@dataclass(frozen=True)
+class EmptyTrashResult:
+    """Outcome of a sweep: how many papers went, and which ones could not."""
+
+    deleted: int
+    failed: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed
 
 
 class TrashManager:
@@ -328,16 +341,19 @@ class TrashManager:
         self._repo.db_index.delete(key)
         return True
 
-    def empty_trash(self) -> int:
+    def empty_trash(self) -> EmptyTrashResult:
         """Permanently delete all trashed papers.
 
-        Returns the count of deleted papers.
+        Papers that cannot be deleted are skipped and reported in the result
+        instead of aborting the whole sweep.
         """
-        count = 0
+        deleted = 0
+        failed: list[str] = []
         for key in self.list_trashed_keys():
             try:
                 if self.delete_paper_permanently(key):
-                    count += 1
+                    deleted += 1
             except (OSError, InvalidPathError):
-                logging.exception("Failed to delete trashed paper %s", key)
-        return count
+                logger.exception("Failed to delete trashed paper %s", key)
+                failed.append(key)
+        return EmptyTrashResult(deleted=deleted, failed=failed)

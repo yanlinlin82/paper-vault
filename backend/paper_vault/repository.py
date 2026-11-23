@@ -22,7 +22,7 @@ from .label_manager import LabelManager
 from .models import ImportResult, LabelInfo, PaperRecord
 from .paths import validate_key
 from .search_service import SearchService
-from .trash_manager import TrashManager
+from .trash_manager import EmptyTrashResult, TrashManager
 
 
 def _parse_urldate(urldate: str) -> str:
@@ -693,7 +693,7 @@ class PaperRepository:
     def delete_paper_permanently(self, key: str) -> bool:
         return self.trash.delete_paper_permanently(key)
 
-    def empty_trash(self) -> int:
+    def empty_trash(self) -> EmptyTrashResult:
         return self.trash.empty_trash()
 
     def load_trashed(self, key: str) -> PaperRecord | None:
