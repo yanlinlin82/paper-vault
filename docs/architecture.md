@@ -763,7 +763,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Frontend unit — vitest
 
 - **Framework**: vitest + @testing-library/react + jsdom
-- **Location**: `frontend/src/__tests__/` (49 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 53 files / 470 tests
+- **Location**: `frontend/src/__tests__/` (50 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 54 files / 480 tests
 - **Run**: `npm run test:frontend` from the repo root (or `cd frontend && npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
