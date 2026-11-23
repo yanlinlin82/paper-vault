@@ -329,12 +329,24 @@ def lookup_paper(data: dict):
                     "doi": clean_id,
                     "url_suggestion": f"Metadata lookup failed (HTTP {exc.code}).",
                 }
+        logging.warning("Metadata lookup failed for %s: %s", clean_id, exc)
         return JSONResponse(
-            {"error": f"Lookup failed: HTTP {exc.code} ({exc.reason})"},
+            {
+                "error": (
+                    "Metadata lookup failed "
+                    f"(the provider returned HTTP {exc.code})."
+                )
+            },
             status_code=502,
         )
-    except Exception as exc:
-        return JSONResponse({"error": f"Lookup failed: {exc}"}, status_code=502)
+    except Exception:
+        # Log the detail server-side; the client gets a stable message so a
+        # traceback fragment or upstream response body cannot leak out.
+        logging.exception("Metadata lookup failed for %s", clean_id)
+        return JSONResponse(
+            {"error": "Metadata lookup failed due to an internal error."},
+            status_code=502,
+        )
 
     result: dict = {
         "key": entry.key,

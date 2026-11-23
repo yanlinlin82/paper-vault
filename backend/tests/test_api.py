@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -14,6 +15,7 @@ from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.inbox_store import InboxStore
 from paper_vault.models import PaperRecord
 from paper_vault.repository import PaperRepository
+from paper_vault.trash_manager import EmptyTrashResult
 
 
 def _make_record(key: str, title: str, author: str, year: str) -> PaperRecord:
@@ -258,6 +260,69 @@ class TestBatchDownload:
 
         assert resp.status_code == 200
         assert len(resp.json()) == 100
+
+
+class TestEmptyTrashRoute:
+    """POST /api/trash/empty reports partial failures instead of hiding them."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_reports_partial_failure(self, mock_get_repo: MagicMock) -> None:
+        repo = MagicMock()
+        repo.empty_trash.return_value = EmptyTrashResult(
+            deleted=2, failed=["broken"]
+        )
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).post("/api/trash/empty")
+
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "status": "partial",
+            "deleted": 2,
+            "failed": ["broken"],
+        }
+
+    @patch("paper_vault.api.get_repo")
+    def test_reports_a_clean_sweep(self, mock_get_repo: MagicMock) -> None:
+        repo = MagicMock()
+        repo.empty_trash.return_value = EmptyTrashResult(deleted=3)
+        mock_get_repo.return_value = repo
+
+        resp = TestClient(app).post("/api/trash/empty")
+
+        assert resp.json() == {"status": "ok", "deleted": 3, "failed": []}
+
+
+class TestLookupErrors:
+    """Lookup failures must not echo exception text back to the client."""
+
+    @patch("paper_vault.paper_routes.lookup_id")
+    def test_internal_error_is_not_leaked(self, mock_lookup: MagicMock) -> None:
+        mock_lookup.side_effect = RuntimeError("SECRET-internal-detail")
+
+        resp = TestClient(app).post(
+            "/api/papers/lookup", json={"id": "2401.00001"}
+        )
+
+        assert resp.status_code == 502
+        assert "SECRET-internal-detail" not in resp.text
+        assert resp.json()["error"] == (
+            "Metadata lookup failed due to an internal error."
+        )
+
+    @patch("paper_vault.paper_routes.lookup_id")
+    def test_http_error_reports_the_code_only(self, mock_lookup: MagicMock) -> None:
+        mock_lookup.side_effect = urllib.error.HTTPError(
+            "https://example.org", 503, "SECRET upstream reason", None, None
+        )
+
+        resp = TestClient(app).post(
+            "/api/papers/lookup", json={"id": "2401.00002"}
+        )
+
+        assert resp.status_code == 502
+        assert "SECRET upstream reason" not in resp.text
+        assert "503" in resp.json()["error"]
 
 
 class TestDownloadFile:

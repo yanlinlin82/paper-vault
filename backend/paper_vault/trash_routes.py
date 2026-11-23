@@ -147,5 +147,9 @@ def list_trashed_papers() -> list[dict]:
 @trash_router.post("/trash/empty")
 def empty_trash():
     repo = _get_repo()
-    count = repo.empty_trash()
-    return {"status": "ok", "deleted": count}
+    result = repo.empty_trash()
+    return {
+        "status": "ok" if result.ok else "partial",
+        "deleted": result.deleted,
+        "failed": result.failed,
+    }
