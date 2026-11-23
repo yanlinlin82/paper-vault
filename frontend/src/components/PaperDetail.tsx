@@ -573,7 +573,7 @@ export default function PaperDetail({
     ) => {
       if (!paper) return;
       try {
-        const saved = await savePdfNote({
+        await savePdfNote({
           key: paper.key,
           pageNumber: note.pageNumber,
           selectedText: note.selectedText,

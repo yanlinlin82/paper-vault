@@ -3,9 +3,6 @@ import type { CSSProperties } from "react";
 import type { LabelInfo, Stats } from "../types";
 import {
   fetchLabels,
-  createLabel,
-  renameLabel,
-  updateLabelColor,
   deleteLabel,
   addPaperLabel,
 } from "../api";
@@ -203,7 +200,6 @@ export default function Sidebar({
     }
     setLabels(deduped);
   };
-  const [showCreateInput, setShowCreateInput] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const collapsedRestored = useRef(false);
   const collapsedSaved = useRef(false);
@@ -258,22 +254,7 @@ export default function Sidebar({
       .catch(() => {});
   }, [stats, refreshTick]);
 
-  const years =
-    stats && stats.by_year
-      ? Object.entries(stats.by_year).sort(([a], [b]) => Number(b) - Number(a))
-      : [];
-  const types =
-    stats && stats.by_type
-      ? Object.entries(stats.by_type).sort(([, a], [, b]) => b - a)
-      : [];
-
-  const [labelHover, setLabelHover] = useState<string | null>(null);
-
   const tree = useMemo(() => buildTree(labels), [labels]);
-
-  const handleCreateLabel = async () => {
-    setShowCreateInput(false);
-  };
 
   const handleLabelClick = (label: string) => {
     if (filterLabel.length === 1 && filterLabel[0] === label) {

@@ -58,7 +58,6 @@ import Inbox from "./components/Inbox";
 import LabelSearchDialog from "./components/LabelSearchDialog";
 import {
   THEME_LABELS,
-  THEME_ICONS,
   THEME_OPTIONS,
 } from "./appUtils";
 import FilterChip from "./components/FilterChip";
@@ -218,7 +217,6 @@ export default function App() {
   // against saving a draft onto a different paper after the selection moves.
   const [previewEditKey, setPreviewEditKey] = useState<string | null>(null);
   const pendingAppGKeyRef = useRef(createLeaderKey());
-  const previewDismissedRef = useRef(false);
   const [pageSize, setPageSize] = usePageSize(10);
   const gearMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -352,11 +350,9 @@ export default function App() {
     papers,
     setPapers,
     paperTotal,
-    setPaperTotal,
     currentPage,
     setCurrentPage,
     loading,
-    setLoading,
     papersRef,
     loadGuardRef,
     goToPage,
@@ -2785,7 +2781,6 @@ export default function App() {
                     let years: number[] = [];
                     const typeCount: Record<string, number> = {};
                     if (isMulti) {
-                      const checkedCount = checkedKeys.size;
                       // Compute stats from papers we have in memory
                       checkedPapers = [...allPapers, ...papers].filter(
                         (cp, i, arr) =>

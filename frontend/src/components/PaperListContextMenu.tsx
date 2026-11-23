@@ -100,7 +100,6 @@ export default function PaperListContextMenu({
   );
   const hasDoi = targetPapers.some((p) => p.doi);
   const allStarred = targetPapers.every((p) => p.star);
-  const anyStarred = targetPapers.some((p) => p.star);
 
   // Paper identifiers for the "Copy paper ID" submenu (single paper only).
   const singlePaper = isSingle
