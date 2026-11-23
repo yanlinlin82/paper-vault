@@ -36,7 +36,6 @@ paper-vault/
 │   └── e2e/                  # Playwright E2E tests (Electron mode)
 ├── scripts/                  # Utility scripts
 │   ├── backup-split.sh       # Split core/attachment backup (archive or snapshot)
-│   ├── check.sh              # Legacy wrapper: lint + tsc + vitest (use `npm run verify`)
 │   ├── clean.sh
 │   ├── explore-zotero.py     # Zotero sqlite explorer
 │   ├── generate-icon.py      # App icon generation (SVG → PNG)
