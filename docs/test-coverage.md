@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last updated |
 |---|---|---|---|---|
 | Python backend | pytest | 34 | 876 | 2026-11-23 |
-| Frontend unit (src) | vitest | 52 | 479 | 2026-11-23 |
+| Frontend unit (src) | vitest | 53 | 491 | 2026-11-23 |
 | Frontend enhancer | vitest | 4 | 10 | 2026-11-22 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-11-22 |
 
@@ -60,7 +60,7 @@ Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; the
 
 ## Remaining Work
 
-- **Component tests for `App.tsx` (~3300 lines), `PaperDetail.tsx` (~1700 lines), `Inbox.tsx` (~2550 lines) and `PdfViewer.tsx` (~1450 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
+- **Component tests for `App.tsx` (~3300 lines), `PaperDetail.tsx` (~1700 lines), `Inbox.tsx` (~2450 lines) and `PdfViewer.tsx` (~1450 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
 - **E2E scenario expansion** — current suite is smoke-level; the harness is `tests/e2e/scripts/test-electron.sh`
 
 ---

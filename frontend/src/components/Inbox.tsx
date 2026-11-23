@@ -8,6 +8,8 @@ import {
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { formatInboxDate } from "../inboxUtils";
+import { useInboxTranslation } from "../useInboxTranslation";
+import type { EntryTranslationPatch } from "../useInboxTranslation";
 import { STAR_CYCLE_WINDOW } from "../paperListUtils";
 import {
   addInboxEntryToLibrary,
@@ -21,8 +23,6 @@ import {
   markInboxEntryRead,
   restoreInboxEntry,
   saveInboxNote,
-  translateInboxTitle,
-  translateInboxAbstract,
 } from "../api";
 import TranslatableTitle from "./TranslatableTitle";
 import HighlightedText from "./HighlightedText";
@@ -250,21 +250,39 @@ export default function Inbox({
   // Refresh trigger (increment to force reload)
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const [translatingIds, setTranslatingIds] = useState<Set<number>>(new Set());
-  const [pendingTranslateIds, setPendingTranslateIds] = useState<Set<number>>(
-    new Set(),
+  const updateEntryTranslation = useCallback(
+    (id: number, patch: EntryTranslationPatch) => {
+      setEntries((prev) =>
+        prev.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+      );
+    },
+    [],
   );
-  const [translatingError, setTranslatingError] = useState<
-    Record<number, string>
-  >({});
-
-  // Abstract translation (detail view only, one at a time)
-  const [abstractTranslatingId, setAbstractTranslatingId] = useState<
-    number | null
-  >(null);
-  const [abstractTranslatingError, setAbstractTranslatingError] = useState<
-    string | null
-  >(null);
+  const updateDetailTranslation = useCallback(
+    (id: number, patch: EntryTranslationPatch) => {
+      setDetailEntry((prev) =>
+        prev && prev.id === id ? { ...prev, ...patch } : prev,
+      );
+    },
+    [],
+  );
+  const {
+    translatingIds,
+    pendingTranslateIds,
+    translatingError,
+    abstractTranslatingId,
+    abstractTranslatingError,
+    translateTitle,
+    reTranslateTitle,
+    dismissTitleError,
+    translateAbstract,
+    reTranslateAbstract,
+    dismissAbstractError,
+    translateMany,
+  } = useInboxTranslation({
+    updateEntry: updateEntryTranslation,
+    updateDetailEntry: updateDetailTranslation,
+  });
 
   // Label popup state (inline popup in detail panel)
   const [showLabelPopup, setShowLabelPopup] = useState(false);
@@ -931,98 +949,6 @@ export default function Inbox({
     return <RulesEditor onBack={() => setPage("inbox")} />;
   }
 
-  const handleTranslateTitle = async (entry: InboxEntry) => {
-    setTranslatingIds((prev) => new Set(prev).add(entry.id));
-    setTranslatingError((prev) => {
-      const next = { ...prev };
-      delete next[entry.id];
-      return next;
-    });
-    try {
-      const result = await translateInboxTitle(entry.id, entry.title);
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.id === entry.id
-            ? { ...e, translated_title: result.translated_title }
-            : e,
-        ),
-      );
-    } catch (err) {
-      setTranslatingError((prev) => ({
-        ...prev,
-        [entry.id]: err instanceof Error ? err.message : "Translation failed",
-      }));
-    } finally {
-      setTranslatingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(entry.id);
-        return next;
-      });
-    }
-  };
-
-  const handleReTranslate = async (entry: InboxEntry) => {
-    setEntries((prev) =>
-      prev.map((e) => (e.id === entry.id ? { ...e, translated_title: "" } : e)),
-    );
-    await handleTranslateTitle(entry);
-  };
-
-  const handleDismissTranslateError = (id: number) => {
-    setTranslatingError((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-  };
-
-  const handleTranslateAbstract = async (entry: InboxEntry) => {
-    if (entry.translated_abstract) return;
-    setAbstractTranslatingId(entry.id);
-    setAbstractTranslatingError(null);
-    try {
-      const result = await translateInboxAbstract(entry.id, entry.abstract);
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.id === entry.id
-            ? { ...e, translated_abstract: result.translated_abstract }
-            : e,
-        ),
-      );
-      // Also update detail entry directly so the dialog shows the result immediately
-      setDetailEntry((prev) =>
-        prev && prev.id === entry.id
-          ? { ...prev, translated_abstract: result.translated_abstract }
-          : prev,
-      );
-    } catch (err) {
-      setAbstractTranslatingError(
-        err instanceof Error ? err.message : "Translation failed",
-      );
-    } finally {
-      setAbstractTranslatingId(null);
-    }
-  };
-
-  const handleReTranslateAbstract = async (entry: InboxEntry) => {
-    setEntries((prev) =>
-      prev.map((e) =>
-        e.id === entry.id ? { ...e, translated_abstract: "" } : e,
-      ),
-    );
-    setDetailEntry((prev) =>
-      prev && prev.id === entry.id
-        ? { ...prev, translated_abstract: "" }
-        : prev,
-    );
-    setAbstractTranslatingError(null);
-    await handleTranslateAbstract(entry);
-  };
-
-  const handleDismissAbstractError = () => {
-    setAbstractTranslatingError(null);
-  };
-
   const handleOpenFetchDialog = () => {
     setShowFetchDialog(true);
   };
@@ -1400,11 +1326,11 @@ export default function Inbox({
             error={translatingError[e.id]}
             onTranslate={
               e.translated_title
-                ? () => handleReTranslate(e)
-                : () => handleTranslateTitle(e)
+                ? () => reTranslateTitle(e)
+                : () => translateTitle(e)
             }
-            onRetry={() => handleTranslateTitle(e)}
-            onDismissError={() => handleDismissTranslateError(e.id)}
+            onRetry={() => translateTitle(e)}
+            onDismissError={() => dismissTitleError(e.id)}
           />
         </div>
         {e.authors && (
@@ -1451,7 +1377,7 @@ export default function Inbox({
                     className="inbox-detail-translate-btn"
                     onClick={(ev) => {
                       ev.stopPropagation();
-                      handleTranslateAbstract(e);
+                      translateAbstract(e);
                     }}
                   >
                     Translate
@@ -1462,7 +1388,7 @@ export default function Inbox({
                   className="inbox-detail-translate-btn"
                   onClick={(ev) => {
                     ev.stopPropagation();
-                    handleReTranslateAbstract(e);
+                    reTranslateAbstract(e);
                   }}
                 >
                   Re-translate
@@ -1480,7 +1406,7 @@ export default function Inbox({
                 className={`inbox-detail-tab ${detailTab === "zh" ? "inbox-detail-tab-active" : ""}`}
                 onClick={() => {
                   if (!e.translated_abstract) {
-                    handleTranslateAbstract(e);
+                    translateAbstract(e);
                   }
                   setDetailTab("zh");
                 }}
@@ -1511,13 +1437,13 @@ export default function Inbox({
                     </span>
                     <button
                       className="inbox-translate-retry-btn"
-                      onClick={() => handleTranslateAbstract(e)}
+                      onClick={() => translateAbstract(e)}
                     >
                       Retry
                     </button>
                     <button
                       className="inbox-translate-dismiss-btn"
-                      onClick={handleDismissAbstractError}
+                      onClick={dismissAbstractError}
                     >
                       &times;
                     </button>
@@ -1587,24 +1513,10 @@ export default function Inbox({
           {selectedIds.size > 0 && (
             <button
               className="btn btn-outline"
-              onClick={async () => {
-                const toTranslate = entries.filter(
-                  (e) => selectedIds.has(e.id) && !e.translated_title,
+              onClick={() => {
+                void translateMany(
+                  entries.filter((e) => selectedIds.has(e.id)),
                 );
-                if (toTranslate.length === 0) return;
-                setPendingTranslateIds(new Set(toTranslate.map((e) => e.id)));
-                const CHUNK = 3;
-                for (let i = 0; i < toTranslate.length; i += CHUNK) {
-                  const chunk = toTranslate.slice(i, i + CHUNK);
-                  setPendingTranslateIds((prev) => {
-                    const next = new Set(prev);
-                    for (const e of chunk) next.delete(e.id);
-                    return next;
-                  });
-                  await Promise.all(
-                    chunk.map((entry) => handleTranslateTitle(entry)),
-                  );
-                }
               }}
               title="Translate titles of selected entries (max 3 concurrent)"
             >
@@ -2279,7 +2191,7 @@ export default function Inbox({
                                     className="inbox-translate-retry-btn"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleTranslateTitle(entry);
+                                      translateTitle(entry);
                                     }}
                                     title="Retry"
                                   >
@@ -2289,7 +2201,7 @@ export default function Inbox({
                                     className="inbox-translate-dismiss-btn"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleDismissTranslateError(entry.id);
+                                      dismissTitleError(entry.id);
                                     }}
                                     title="Dismiss"
                                   >
