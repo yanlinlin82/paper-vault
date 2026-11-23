@@ -122,7 +122,7 @@ configured in `forge.config.ts` (ZIP, Deb, RPM).
 - **CI** — `npm run make` alone is sufficient; there is no need to run
   `npm run package` first, because make already packages internally.
 
-Note: in a validation chain like `npm run check && npm run test && npm run make`,
+Note: in a validation chain like `npm run verify && npm run make`,
 a trailing `npm run package` repeats the packaging work already done by `make`;
 only add it when you also want the runnable app directory kept in `out/`.
 

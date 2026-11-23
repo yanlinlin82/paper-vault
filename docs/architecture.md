@@ -36,7 +36,7 @@ paper-vault/
 │   └── e2e/                  # Playwright E2E tests (Electron mode)
 ├── scripts/                  # Utility scripts
 │   ├── backup-split.sh       # Split core/attachment backup (archive or snapshot)
-│   ├── check.sh              # Lint + tsc + vitest CI check
+│   ├── check.sh              # Legacy wrapper: lint + tsc + vitest (use `npm run verify`)
 │   ├── clean.sh
 │   ├── explore-zotero.py     # Zotero sqlite explorer
 │   ├── generate-icon.py      # App icon generation (SVG → PNG)
@@ -723,7 +723,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 ### Python backend — pytest
 
 - **Location**: `backend/tests/` (34 test files, 871 tests)
-- **Run**: `uv run pytest`
+- **Run**: `npm run test:backend` from the repo root (equivalent to `uv run --locked pytest`)
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
 
@@ -764,7 +764,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 - **Framework**: vitest + @testing-library/react + jsdom
 - **Location**: `frontend/src/__tests__/` (49 files) plus `frontend/pdf-enhancer/tests/` (4 files); one `npx vitest run` reports 53 files / 470 tests
-- **Run**: `cd frontend && npm test` (or `npm run test:watch` for watch mode)
+- **Run**: `npm run test:frontend` from the repo root (or `cd frontend && npm run test:watch` for watch mode)
 - **Pattern**: `vi.mock()` for API calls, `vi.fn()` for callbacks, `userEvent.setup()` for realistic interactions
 - **Full coverage details**: [`docs/test-coverage.md`](test-coverage.md)
 
@@ -775,7 +775,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 - **Run**:
   - `tests/e2e/scripts/test-electron.sh` resolves a packaged executable (`out/*/paper-vault`, else a legacy `release/*.AppImage`), creates an isolated temp data dir (`/tmp/paper-vault-e2e-electron-*`) seeded by `tests/e2e/fixtures/seed-data.sh`, sets `E2E_EXECUTABLE`/`E2E_DATA_DIR`, and runs Playwright (pass `--keep-data` to preserve the data dir for debugging)
   - `npm run test:e2e` invokes that script; it fails when no packaged build exists instead of self-skipping
-  - `CHECK_E2E=1 sh scripts/check.sh` also runs the suite after the unit checks (needs a display and a prior `npm run package`)
+  - `npm run verify && npm run test:e2e` runs the whole gate including the suite (needs a display and a prior `npm run package`)
   - Note: the `build:electron` / `test:e2e:electron` npm scripts referenced by older docs no longer exist; an AppImage must come from a prior build (current Forge makers produce DEB/RPM/ZIP)
 - **Scenarios covered**: app loads and shows core layout, search bar functional, static assets load without 404s, trash view loads, seeded paper visible, window size reasonable, backend API accessible, IPC bridge works (if exposed)
 

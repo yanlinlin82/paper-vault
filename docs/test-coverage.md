@@ -66,18 +66,20 @@ Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; the
 ## Running Tests
 
 ```bash
-# Frontend unit tests
-cd frontend && npm test              # single run
-cd frontend && npm run test:watch    # watch mode
+# All unit tests (backend + frontend + pdf-enhancer)
+npm test
 
-# Backend unit tests
-npm test                              # uv run pytest
+# One layer at a time
+npm run test:backend
+npm run test:frontend
+npm run test:enhancer
+cd frontend && npm run test:watch   # frontend watch mode
 
-# Full check (ruff + tsc + vitest)
-npm run check
+# Lint + typecheck + all unit tests (the pre-commit gate)
+npm run verify
 
 # E2E tests (Electron mode — needs a packaged build: `npm run package`; see docs/architecture.md §9)
-bash tests/e2e/scripts/test-electron.sh
+npm run test:e2e
 ```
 
 ---

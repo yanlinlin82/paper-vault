@@ -80,11 +80,8 @@ It rewrites the pin, downloads and checksum-verifies the release, then rebuilds 
 # Check Python backend
 uv run python -c "from paper_vault import api; print('OK')"
 
-# Check frontend compilation
-cd frontend && npx tsc --noEmit && cd ..
-
-# Full check (ruff + tsc + vitest)
-npm run check
+# Lint + typecheck + all unit tests
+npm run verify
 ```
 
 (Electron main/preload have no tsconfig — they are compiled by the Vite plugin during `npm run start`/`make`.)
