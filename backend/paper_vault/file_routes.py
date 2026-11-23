@@ -38,6 +38,10 @@ def _get_repo():
 #: memory before the attachment is written.
 _MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 
+#: Upper bound for one batch-download request. Each key may trigger a network
+#: download, so an unbounded list could hold a request thread for hours.
+_MAX_BATCH_DOWNLOAD_KEYS = 100
+
 
 def _read_upload_limited(upload: UploadFile) -> bytes | None:
     """Read an upload, returning ``None`` when it exceeds the size budget."""
@@ -135,6 +139,16 @@ class BatchDownloadRequest(BaseModel):
 
 @file_router.post("/papers/batch-download")
 def batch_download_pdfs(body: BatchDownloadRequest):
+    if len(body.keys) > _MAX_BATCH_DOWNLOAD_KEYS:
+        return JSONResponse(
+            {
+                "error": (
+                    f"At most {_MAX_BATCH_DOWNLOAD_KEYS} keys per batch-download "
+                    f"request (received {len(body.keys)})"
+                )
+            },
+            status_code=400,
+        )
     api = _api()
     repo = api.get_repo()
     results: dict[str, Any] = {}

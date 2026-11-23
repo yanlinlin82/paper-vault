@@ -181,6 +181,8 @@ FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron sh
 
 **Endpoints (91 total, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
+Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow download or lookup does not block the event loop. Network-bound endpoints (download, PDF import, AI calls) stay request-scoped rather than becoming queued jobs — the frontend already drives batch download one key at a time and shows per-item progress, and the AI client caps each call at 120 s. They are bounded instead: uploads by `_MAX_UPLOAD_BYTES`, batch download by `_MAX_BATCH_DOWNLOAD_KEYS`, and the index rebuild (the one genuinely long task) runs on its own thread with a progress endpoint.
+
 | Method | Path | Purpose |
 |---|---|---|
 | **Papers** | | |
@@ -194,7 +196,7 @@ FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron sh
 | `POST` | `/api/papers/lookup` | Lookup metadata by DOI/arXiv/PMID/PMCID/URL; may return `candidates`, `requires_browser`, or `url_fallback` |
 | `POST` | `/api/papers/import-pdf` | Import a PDF file as a new paper record (extract first-page text → find/lookup DOI → verify title, optionally with DeepSeek → attach the PDF). Returns the paper dict plus `import_source`/`import_title_matched` |
 | `POST` | `/api/papers/{key}/download` | Serve local PDF, else download from online sources |
-| `POST` | `/api/papers/batch-download` | Batch PDF download (sequential) |
+| `POST` | `/api/papers/batch-download` | Batch PDF download (sequential, at most 100 keys per request) |
 | `GET` | `/api/papers/{key}/notes` | Get notes markdown |
 | `PUT` | `/api/papers/{key}/notes` | Save notes markdown (writes `notes.md` directly) |
 | `GET` | `/api/papers/{key}/inbox-note` | Get inbox note (from `ai-data.json`) |
@@ -720,7 +722,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (34 test files, 869 tests)
+- **Location**: `backend/tests/` (34 test files, 871 tests)
 - **Run**: `uv run pytest`
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:
