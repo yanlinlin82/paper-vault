@@ -442,9 +442,9 @@ describe("error handling", () => {
     await expect(fetchNotes("k")).rejects.toThrow("boom");
   });
 
-  it("saveNotes rejects on a non-2xx response", async () => {
+  it("saveNotes surfaces the server error message", async () => {
     mockFetch.mockResolvedValueOnce(fail());
-    await expect(saveNotes("k", "text")).rejects.toThrow(/500/);
+    await expect(saveNotes("k", "text")).rejects.toThrow("boom");
   });
 
   it("fetchInboxNote surfaces the server error message", async () => {
@@ -452,14 +452,14 @@ describe("error handling", () => {
     await expect(fetchInboxNote("k")).rejects.toThrow("boom");
   });
 
-  it("saveInboxNote rejects on a non-2xx response", async () => {
+  it("saveInboxNote surfaces the server error message", async () => {
     mockFetch.mockResolvedValueOnce(fail());
-    await expect(saveInboxNote("k", "text")).rejects.toThrow(/500/);
+    await expect(saveInboxNote("k", "text")).rejects.toThrow("boom");
   });
 
-  it("saveInboxEntryLabels rejects on a non-2xx response", async () => {
+  it("saveInboxEntryLabels surfaces the server error message", async () => {
     mockFetch.mockResolvedValueOnce(fail());
-    await expect(saveInboxEntryLabels(1, ["a"])).rejects.toThrow(/500/);
+    await expect(saveInboxEntryLabels(1, ["a"])).rejects.toThrow("boom");
   });
 
   it("fetchAnnotations surfaces the server error message", async () => {
