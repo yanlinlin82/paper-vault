@@ -123,7 +123,9 @@ the UI render/edit authors as people rather than the raw BibTeX string.
 
 ### 2.4 Trash system
 
-When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. If the same key already exists in trash (e.g. trash+restore cycle), a letter suffix is appended (e.g. `keya`, `keyb`, ..., `keyz`, `keyaa`). Restore moves it back, adjusting the key if a paper with the same key already exists in the library.
+When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. The move itself reserves the trash name: `os.rename` is attempted in a single step and, when the name is taken, the next numeric suffix (`<key>_1`, `<key>_2`, …) is tried, so two writers racing on the same key cannot both win (legacy letter-suffixed keys such as `keya` are still tolerated in existing libraries). A cross-device move falls back to copy+delete. Restore moves it back, adjusting the key if a paper with that key already exists in the library; when the bib key has to be rewritten and that write fails, the restore aborts before moving anything, because the directory name is the paper's identity.
+
+Only the move is a required step. `meta.json`'s `deleted_at` is display-only: a failed write is logged and the entry simply carries no deletion time. The search index is a rebuildable cache, so index errors are logged and skipped, and the next rebuild reconciles. Neither is rolled back — a compensating move hits the same fault (`ENOSPC`/`EIO`/`EROFS`), can land on a path another writer has taken since, and does not exist at all if the process died between the two steps.
 
 Before a permanent delete (single or `empty_trash`), `TrashManager` copies the small per-paper metadata (`meta.bib`, `meta.json`, `files.json`, `notes.md`, `ai-data.json`) into `data/trash/.snapshots/<timestamp>-<key>/` and writes a `manifest.json` listing the attachments that were **not** copied. Attachments are excluded on purpose: duplicating multi-gigabyte PDFs on every delete would silently double disk usage, so full attachment protection stays with the external backup. A failed snapshot aborts the delete (`OSError`, HTTP 500), leaving the trash entry untouched; `empty_trash` continues with the other entries. The newest 200 snapshots are kept and older ones pruned; `.snapshots` is hidden from the trash API by the dot-prefix guard.
 
@@ -721,7 +723,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 ### Python backend — pytest
 
-- **Location**: `backend/tests/` (34 test files, 872 tests)
+- **Location**: `backend/tests/` (34 test files, 876 tests)
 - **Run**: `npm run test:backend` from the repo root (equivalent to `uv run --locked pytest`)
 - **Pattern**: `tmp_path` fixture for isolated file I/O; `unittest.mock.patch` for network calls
 - **Coverage by file**:

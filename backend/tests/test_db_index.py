@@ -7,6 +7,7 @@ build the index, and verify search/query results.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -393,6 +394,23 @@ class TestUpsert:
         db.delete("k1")
         rows, total = db.search()
         assert total == 0
+
+    def test_delete_tolerates_a_corrupt_database(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """The index is a cache: a broken database must not break the caller."""
+        repo = _make_repo(tmp_path)
+        _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+        db = PaperDbIndex(repo.root)
+        db.rebuild(repo)
+
+        def corrupt():
+            raise sqlite3.DatabaseError("database disk image is malformed")
+
+        monkeypatch.setattr(db, "_get_conn", corrupt)
+
+        db.delete("k1")
+        db.upsert("k1", repo)
 
     def test_upsert_nonexistent_does_not_crash(self, tmp_path: Path) -> None:
         repo = _make_repo(tmp_path)
