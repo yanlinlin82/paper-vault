@@ -9,7 +9,6 @@ import os
 import re
 import secrets
 import sys
-import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from paper_vault import providers
 from paper_vault.ai_data_routes import ai_data_router
 from paper_vault.ai_routes import ai_router
 from paper_vault.authors import (
@@ -212,75 +212,18 @@ _STATIC_DIR = _PACKAGE_DIR / "static"
 if _STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
-# Global state for async reindex
-_reindex_thread: threading.Thread | None = None
-_repo_instance: PaperRepository | None = None
-_repo_lock = threading.Lock()
-_repo_init_lock = threading.Lock()
-_repo_init_done = False
+# Wire the lazy providers to this module's DATA_DIR and PaperRepository.
+# They are callables, not instances, so monkeypatching either name here still
+# takes effect on the next lookup.
+providers.configure(
+    repo_factory=lambda: PaperRepository(DATA_DIR),
+    inbox_factory=lambda: InboxStore(DATA_DIR),
+)
 
-# Global inbox store
-_inbox_store: InboxStore | None = None
-
-
-def get_inbox_store() -> InboxStore:
-    global _inbox_store
-    if _inbox_store is None:
-        _inbox_store = InboxStore(DATA_DIR)
-    return _inbox_store
-
-
-def get_repo() -> PaperRepository:
-    """Get the repository singleton, initialising it once on first use.
-
-    Creating the instance only takes ``_repo_lock``; the filesystem scan and
-    index check run under a separate one-time guard so a first request cannot
-    hold the instance lock while walking tens of thousands of directories.
-    """
-    global _repo_instance, _repo_init_done, _reindex_thread
-    with _repo_lock:
-        if _repo_instance is None:
-            _repo_instance = PaperRepository(DATA_DIR)
-        repo = _repo_instance
-
-    if _repo_init_done:
-        return repo
-
-    with _repo_init_lock:
-        if not _repo_init_done:
-            repo.init_layout()
-            db = repo.db_index
-            needs_rebuild = db.ensure_index(repo)
-            _repo_init_done = True
-            if needs_rebuild:
-                _trigger_rebuild_async(repo, db)
-    return repo
-
-
-def _trigger_rebuild_async(repo: PaperRepository, db) -> None:
-    """Start index rebuild in a background thread."""
-    global _reindex_thread
-    if _reindex_thread and _reindex_thread.is_alive():
-        return
-
-    # Reset stale progress (e.g. "ready" from a previous run) immediately
-    # so the frontend poll never sees a completed status after initiating
-    # a new rebuild.
-    db.progress.reset()
-
-    def _rebuild_worker():
-        try:
-            print("  [index] Starting rebuild...", file=sys.stderr)
-            t0 = time.time()
-            db.rebuild(repo)
-            elapsed = time.time() - t0
-            print(f"  [index] Rebuild complete in {elapsed:.1f}s", file=sys.stderr)
-        except Exception:
-            logging.exception("Index rebuild failed")
-            print("  [index] Rebuild FAILED", file=sys.stderr)
-
-    _reindex_thread = threading.Thread(target=_rebuild_worker, daemon=True)
-    _reindex_thread.start()
+# Re-exported so the route modules can keep calling ``api.get_repo()`` etc.
+get_repo = providers.get_repo
+get_inbox_store = providers.get_inbox_store
+_trigger_rebuild_async = providers.trigger_rebuild_async
 
 
 def _extract_year_from_fields(fields: dict) -> None:
