@@ -694,7 +694,7 @@ class PaperDbIndex:
             # Update paper count
             self._sync_paper_count(conn)
 
-        except sqlite3.OperationalError as exc:
+        except sqlite3.Error as exc:
             logger.warning("Index upsert skipped for %s: %s", key, exc)
 
     @_locked
@@ -707,7 +707,7 @@ class PaperDbIndex:
             conn.execute("DELETE FROM papers WHERE key=?", (key,))
             conn.commit()
             self._sync_paper_count(conn)
-        except sqlite3.OperationalError as exc:
+        except sqlite3.Error as exc:
             logger.warning("Index delete skipped for %s: %s", key, exc)
 
     # ── Batch file/notes sync (lightweight updates) ────────────
@@ -739,7 +739,7 @@ class PaperDbIndex:
                 (file_count, has_pdf, has_notes, key),
             )
             conn.commit()
-        except sqlite3.OperationalError as exc:
+        except sqlite3.Error as exc:
             logger.warning("Index file sync skipped for %s: %s", key, exc)
 
     @_locked
@@ -766,7 +766,7 @@ class PaperDbIndex:
                 (has_ai_data, translated_title, key),
             )
             conn.commit()
-        except sqlite3.OperationalError as exc:
+        except sqlite3.Error as exc:
             logger.warning("Index AI sync skipped for %s: %s", key, exc)
 
     def _sync_paper_count(self, conn) -> None:
@@ -774,7 +774,7 @@ class PaperDbIndex:
             row = conn.execute("SELECT COUNT(*) AS cnt FROM papers").fetchone()
             conn.execute("UPDATE _meta SET paper_count=?", (row["cnt"],))
             conn.commit()
-        except sqlite3.OperationalError as exc:
+        except sqlite3.Error as exc:
             logger.warning("Index paper count sync skipped: %s", exc)
 
     # ── Query helpers ──────────────────────────────────────────
