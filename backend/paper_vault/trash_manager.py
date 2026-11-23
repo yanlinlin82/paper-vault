@@ -14,8 +14,10 @@ Usage::
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
+import os
 import shutil
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -115,13 +117,7 @@ class TrashManager:
         if not (src / "meta.bib").exists():
             return None
 
-        from .repository import _resolve_unique_key
-
-        trash_key = _resolve_unique_key(key, self._repo.trash_dir)
-
-        dst = self.trash_key_dir(trash_key)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dst))
+        trash_key, dst = self._move_into_trash(src, key)
 
         now = datetime.now(UTC).isoformat()
         trash_meta_path = dst / "meta.json"
@@ -140,6 +136,38 @@ class TrashManager:
 
         self._repo.db_index.delete(key)
         return trash_key
+
+    def _move_into_trash(self, src: Path, key: str) -> tuple[str, Path]:
+        """Move *src* into the trash, reserving a free name in the same step.
+
+        ``os.rename`` both reserves the name and moves the directory, so two
+        writers racing on the same key cannot both win: the loser sees
+        ``EEXIST``/``ENOTEMPTY`` and retries with the next suffix. Pre-checking
+        with ``_resolve_unique_key`` and then moving left a window in which the
+        target could appear.
+        """
+        from .repository import _candidate_keys
+
+        self._repo.trash_dir.mkdir(parents=True, exist_ok=True)
+
+        for candidate in _candidate_keys(key):
+            dst = self.trash_key_dir(candidate)
+            try:
+                os.rename(src, dst)
+            except OSError as exc:
+                if exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
+                    continue
+                if exc.errno == errno.EXDEV:
+                    # Renaming across mounts cannot work; fall back to
+                    # copy+delete once the name is known to be free.
+                    if dst.exists():
+                        continue
+                    shutil.move(str(src), str(dst))
+                else:
+                    raise
+            return candidate, dst
+
+        raise OSError(f"no free trash key for {key!r}")
 
     # ── Restore ───────────────────────────────────────────────────
 
@@ -195,10 +223,19 @@ class TrashManager:
             if entries:
                 entry = entries[0]
                 if entry.key != target_key:
-                    atomic_write_text(
-                        bib_file,
-                        build_entry_text(entry.entry_type, target_key, entry.fields) + "\n",
+                    rewritten = (
+                        build_entry_text(entry.entry_type, target_key, entry.fields)
+                        + "\n"
                     )
+                    if not atomic_write_text(bib_file, rewritten):
+                        # The directory name is the paper's identity, so abort
+                        # before the move rather than restoring a paper whose
+                        # bib key disagrees with its directory.
+                        logger.error(
+                            "restore_paper: could not rewrite the bib key for %s",
+                            key,
+                        )
+                        return None
 
         shutil.move(str(src), str(dst))
         self._repo.db_index.upsert(target_key, self._repo)
