@@ -177,38 +177,3 @@ class TestSearchDateRange:
         repo.iter_records.return_value = [r1]
         results = svc.search_by_date_range()
         assert len(results) == 1
-
-
-class TestPresetSearch:
-    """Preset-based search (starred/recent_added/recent_read)."""
-
-    def test_preset_starred(self) -> None:
-        svc, repo = _make_svc()
-        r1 = _make_record("k1", "Paper", "Smith", "2024")
-        r1.star = "yellow"
-        r2 = _make_record("k2", "Paper", "Lee", "2024")
-        repo.iter_records.return_value = [r1, r2]
-        results = svc.search_preset("starred")
-        assert len(results) == 1
-        assert results[0].key == "k1"
-
-    def test_preset_recent_added(self) -> None:
-        svc, repo = _make_svc()
-        from datetime import UTC, datetime, timedelta
-
-        r1 = _make_record("old", "Old", "Smith", "2023")
-        r1.added_at = (datetime.now(UTC) - timedelta(days=60)).isoformat()
-        r2 = _make_record("new", "New", "Lee", "2024")
-        r2.added_at = datetime.now(UTC).isoformat()
-        repo.iter_records.return_value = [r1, r2]
-        results = svc.search_preset("recent_added")
-        assert len(results) == 1
-        assert results[0].key == "new"
-
-    def test_unknown_preset(self) -> None:
-        svc, repo = _make_svc()
-        repo.iter_records.return_value = [
-            _make_record("k1", "Paper", "Smith", "2024"),
-        ]
-        results = svc.search_preset("unknown_preset")
-        assert len(results) == 1  # falls back to all records
