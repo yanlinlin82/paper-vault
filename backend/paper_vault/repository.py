@@ -6,6 +6,7 @@ import re
 import sqlite3
 import threading
 import unicodedata
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -161,27 +162,37 @@ def _validate_key(key: str) -> None:
     validate_key(key)
 
 
+def _candidate_keys(base_key: str, max_len: int = 100) -> Iterator[str]:
+    """Yield ``base_key``, then ``base_key_1``, ``base_key_2``, ...
+
+    The suffix counts inside the same ``max_len`` budget, so a collision on a
+    100-character key still produces a spec-conforming key. Callers that need
+    room for a concurrent writer (e.g. reserving a trash name) iterate this and
+    let the filesystem decide, instead of pre-checking existence.
+    """
+    yield base_key
+    counter = 1
+    while True:
+        suffix = f"_{counter}"
+        head = base_key[: max_len - len(suffix)].rstrip("_")
+        yield f"{head or 'key'}{suffix}"
+        counter += 1
+
+
 def _resolve_unique_key(base_key: str, parent_dir: Path, max_len: int = 100) -> str:
     """Find the next available unique key by appending numeric suffixes.
 
     If *base_key* itself is available (i.e. ``parent_dir / base_key``
     does not exist), returns it unchanged.  Otherwise tries
-    ``base_key_1``, ``base_key_2``, \u2026 (per the frozen key conventions,
+    ``base_key_1``, ``base_key_2``, … (per the frozen key conventions,
     which also allow legacy letter-suffixed keys already in the library).
     The suffix is counted inside the same ``max_len`` budget, so a collision
     on a 100-character key still produces a spec-conforming key.
     """
     _validate_key(base_key)
-    if not (parent_dir / base_key).exists():
-        return base_key
-    counter = 1
-    while True:
-        suffix = f"_{counter}"
-        head = base_key[: max_len - len(suffix)].rstrip("_")
-        candidate = f"{head or 'key'}{suffix}"
+    for candidate in _candidate_keys(base_key, max_len):
         if not (parent_dir / candidate).exists():
             return candidate
-        counter += 1
 
 
 class PaperRepository:

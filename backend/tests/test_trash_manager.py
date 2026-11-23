@@ -6,7 +6,9 @@ PaperRepository.
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -295,6 +297,80 @@ def test_restore_rewrites_nonstandard_bib_key(tmp_path: Path) -> None:
     assert restored != "abc"
     entries = parse_entries((tmp_path / "data" / "papers" / restored / "meta.bib").read_text())
     assert entries[0].key == restored
+
+
+def test_trash_paper_retries_when_the_name_is_taken_at_rename_time(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The name is reserved by the move itself, so a lost race retries."""
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+
+    attempts: list[str] = []
+    real_rename = os.rename
+
+    def racing_rename(src, dst):
+        attempts.append(Path(dst).name)
+        if len(attempts) == 1:
+            raise FileExistsError(errno.EEXIST, "simulated race", str(dst))
+        return real_rename(src, dst)
+
+    monkeypatch.setattr("paper_vault.trash_manager.os.rename", racing_rename)
+
+    assert tm.trash_paper("abc") == "abc_1"
+    assert attempts == ["abc", "abc_1"]
+    assert (tm._repo.trash_dir / "abc_1" / "meta.bib").exists()
+
+
+def test_trash_paper_falls_back_across_devices(tmp_path: Path, monkeypatch) -> None:
+    """A cross-device rename falls back to copy+delete instead of failing."""
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+
+    attempts: list[str] = []
+    real_rename = os.rename
+
+    def first_call_cross_device(src, dst):
+        attempts.append(str(dst))
+        if len(attempts) == 1:
+            raise OSError(errno.EXDEV, "cross-device link", str(dst))
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(
+        "paper_vault.trash_manager.os.rename", first_call_cross_device
+    )
+
+    assert tm.trash_paper("abc") == "abc"
+    assert len(attempts) == 2  # the EXDEV path delegated to shutil.move
+    assert (tm._repo.trash_dir / "abc" / "meta.bib").exists()
+    assert not tm._repo.key_dir("abc").exists()
+
+
+def test_restore_aborts_when_the_bib_key_cannot_be_rewritten(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The bib key is the paper's identity: never move it out of sync."""
+    tm = _make_tm(tmp_path)
+    _create_paper_on_disk(tm._repo, "abc")
+    tm.trash_paper("abc")
+    trash_bib = tm._repo.trash_dir / "abc" / "meta.bib"
+    raw = trash_bib.read_text(encoding="utf-8").replace(
+        "@article{abc,", "@article{abc ,", 1
+    )
+    trash_bib.write_text(raw, encoding="utf-8")
+
+    # Occupy ``abc`` in the library so restoring must rename to ``abc_1``.
+    _create_paper_on_disk(tm._repo, "abc", "New Title")
+    tm._repo.db_index.reset_mock()
+    monkeypatch.setattr(
+        "paper_vault.trash_manager.atomic_write_text", lambda *a, **k: False
+    )
+
+    assert tm.restore_paper("abc") is None
+
+    assert (tm._repo.trash_dir / "abc" / "meta.bib").exists()
+    assert not (tmp_path / "data" / "papers" / "abc_1").exists()
+    tm._repo.db_index.upsert.assert_not_called()
 
 
 def test_empty_trash_continues_after_one_failure(
