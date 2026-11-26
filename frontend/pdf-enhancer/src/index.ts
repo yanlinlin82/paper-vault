@@ -6,14 +6,17 @@
 
 import { pdfCore } from "./core";
 import { pdfHighlighter } from "./highlighter";
+import { pdfContextMenu } from "./context-menu";
 
 function initialize(): void {
   try {
     pdfCore.init();
     pdfHighlighter.init();
+    pdfContextMenu.init();
 
     window.pdfCore = pdfCore;
     window.pdfHighlighter = pdfHighlighter;
+    window.pdfContextMenu = pdfContextMenu;
   } catch (error) {
     console.error("[PDF Enhancer] Failed to initialize:", error);
   }
@@ -25,4 +28,4 @@ if (document.readyState === "loading") {
   initialize();
 }
 
-export { pdfCore, pdfHighlighter };
+export { pdfCore, pdfHighlighter, pdfContextMenu };

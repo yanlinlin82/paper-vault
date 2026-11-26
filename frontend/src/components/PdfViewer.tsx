@@ -7,6 +7,9 @@ import {
 } from "react";
 
 import { usePinnedPopups } from "../usePinnedPopups";
+import PdfContextMenu, { type PdfMenuItem } from "./PdfContextMenu";
+import { copyText } from "../clipboard";
+import { isExternalHttpUrl } from "../urlSafety";
 
 import type {
   AnnotationStore,
@@ -156,6 +159,13 @@ export default function PdfViewer({
     pageNumber: number;
   } | null>(null);
 
+  // Right-click context menu forwarded from the viewer (links, text, images)
+  const [pdfMenu, setPdfMenu] = useState<{
+    x: number;
+    y: number;
+    items: PdfMenuItem[];
+  } | null>(null);
+
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const [readerReady, setReaderReady] = useState(false);
@@ -209,6 +219,57 @@ export default function PdfViewer({
     }
   }, [viewerOrigin]);
 
+  /* ---- Build the right-click menu for a link annotation ---- */
+  const openLinkMenu = useCallback(
+    (data: any) => {
+      const url = String(data?.url || "");
+      const internal = !!data?.internal;
+      const items: PdfMenuItem[] = [];
+
+      if (internal) {
+        // Jump-to-destination links only make sense inside the viewer.
+        items.push({
+          key: "open",
+          label: "Go to Link",
+          icon: "\u2197",
+          onClick: () => postMessage("OPEN_LINK"),
+        });
+      } else if (isExternalHttpUrl(url)) {
+        items.push({
+          key: "open",
+          label: "Open Link",
+          icon: "\u2197",
+          onClick: () => {
+            window.open(url, "_blank", "noopener,noreferrer");
+          },
+        });
+      }
+
+      // Copying is safe for any parsed URL, including non-http ones.
+      if (url) {
+        items.push({
+          key: "copy",
+          label: "Copy Link Address",
+          icon: "\u29C9",
+          onClick: () => {
+            void copyText(url);
+          },
+        });
+      }
+
+      if (items.length === 0) {
+        setPdfMenu(null);
+        return;
+      }
+      setPdfMenu({
+        x: Number(data?.clientX) || 0,
+        y: Number(data?.clientY) || 0,
+        items,
+      });
+    },
+    [postMessage],
+  );
+
   /* ---- Handle messages from iframe ---- */
   const handleMessage = useCallback(
     (event: MessageEvent) => {
@@ -253,6 +314,7 @@ export default function PdfViewer({
           setTranslation(null);
           setTranslationError(false);
           setCtxMenu(null);
+          setPdfMenu(null);
           setPopup({
             mode: "new-highlight",
             pageNumber: data.pageNumber,
@@ -267,6 +329,7 @@ export default function PdfViewer({
         case "DOUBLE_CLICK": {
           if (popup) return;
           setCtxMenu(null);
+          setPdfMenu(null);
           setSelectedColor(ANNOTATION_COLORS[0]);
           setFreeText("");
           setPopup({
@@ -282,6 +345,7 @@ export default function PdfViewer({
 
         case "HIGHLIGHT_CLICKED": {
           setCtxMenu(null);
+          setPdfMenu(null);
           setSelectedColor(data.color);
           setNoteText(data.note || "");
           setPopup({
@@ -297,6 +361,7 @@ export default function PdfViewer({
 
         case "FREE_ANNOTATION_CLICKED": {
           setCtxMenu(null);
+          setPdfMenu(null);
           setSelectedColor(data.color);
           setNoteText(data.text);
           setPopup({
@@ -311,6 +376,7 @@ export default function PdfViewer({
         }
 
         case "HIGHLIGHT_CONTEXT_MENU": {
+          setPdfMenu(null);
           setCtxMenu({
             x: data.clientX,
             y: data.clientY,
@@ -320,6 +386,13 @@ export default function PdfViewer({
             note: data.note,
             pageNumber: data.pageNumber,
           });
+          break;
+        }
+
+        case "PDF_LINK_CONTEXT_MENU": {
+          if (popup) return;
+          setCtxMenu(null);
+          openLinkMenu(data);
           break;
         }
 
@@ -369,7 +442,7 @@ export default function PdfViewer({
           break;
       }
     },
-    [popup, viewerOrigin],
+    [popup, viewerOrigin, openLinkMenu],
   );
 
   /* ---- Iframe load: inject enhancer script ---- */
@@ -496,6 +569,7 @@ export default function PdfViewer({
     setPopup(null);
     setTranslation(null);
     setPopupTab("translation");
+    setPdfMenu(null);
     setReaderReady(false);
   }, [url, zoomKey]);
 
@@ -1328,6 +1402,16 @@ export default function PdfViewer({
           </button>
           </div>
         </>
+      )}
+
+      {/* Viewer right-click menu (links, text, images) */}
+      {pdfMenu && (
+        <PdfContextMenu
+          x={pdfMenu.x}
+          y={pdfMenu.y}
+          items={pdfMenu.items}
+          onClose={() => setPdfMenu(null)}
+        />
       )}
 
       {/* Pinned popups */}
