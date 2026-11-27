@@ -103,8 +103,15 @@ export class PDFContextMenu {
     const target = event.target as Element | null;
 
     // Our own annotation overlays carry their own right-click handler; let it
-    // run instead of opening a page-image menu underneath.
-    if (target?.closest?.(".pv-highlight-overlay, .pv-free-marker")) return;
+    // run instead of opening a page-image menu underneath. The capture overlay
+    // is excluded too so right-clicking mid-capture does not open a menu.
+    if (
+      target?.closest?.(
+        ".pv-highlight-overlay, .pv-free-marker, .pv-capture-overlay",
+      )
+    ) {
+      return;
+    }
 
     const link = this.findLink(target);
     if (link) {

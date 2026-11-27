@@ -2211,6 +2211,48 @@ body,
     pointer-events: none;
 }
 
+.pdf-capture-modal {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 1100;
+}
+
+.pdf-capture-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: min(90vw, 900px);
+    max-height: 88vh;
+    padding: 12px;
+    background: var(--bg-primary);
+    border-radius: 8px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+
+.pdf-capture-image {
+    max-width: 100%;
+    max-height: 70vh;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 4px;
+}
+
+.pdf-capture-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.pdf-capture-actions-right {
+    display: flex;
+    gap: 8px;
+}
+
 .pdf-context-menu-item--danger {
     color: var(--danger);
 }

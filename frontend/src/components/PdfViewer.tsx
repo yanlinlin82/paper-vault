@@ -8,6 +8,7 @@ import {
 
 import { usePinnedPopups } from "../usePinnedPopups";
 import PdfContextMenu from "./PdfContextMenu";
+import PdfCapturePreview from "./PdfCapturePreview";
 import {
   buildImageMenuItems,
   buildLinkMenuItems,
@@ -174,6 +175,15 @@ export default function PdfViewer({
     x: number;
     y: number;
     items: PdfMenuItem[];
+  } | null>(null);
+
+  // Region capture requested from the toolbar
+  const [capturing, setCapturing] = useState(false);
+  const [capture, setCapture] = useState<{
+    dataUrl: string;
+    pageNumber: number;
+    width: number;
+    height: number;
   } | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -503,6 +513,35 @@ export default function PdfViewer({
           break;
         }
 
+        case "CAPTURE_STARTED": {
+          setCapturing(true);
+          break;
+        }
+
+        case "CAPTURE_CANCELLED": {
+          setCapturing(false);
+          break;
+        }
+
+        case "CAPTURE_RESULT": {
+          setCapturing(false);
+          const dataUrl = String(data?.dataUrl || "");
+          if (!dataUrl) break;
+          setCapture({
+            dataUrl,
+            pageNumber: Number(data?.pageNumber) || 0,
+            width: Number(data?.width) || 0,
+            height: Number(data?.height) || 0,
+          });
+          break;
+        }
+
+        case "CAPTURE_ERROR": {
+          setCapturing(false);
+          showNotice(String(data?.message || "Capture failed."));
+          break;
+        }
+
         case "ANNOTATIONS_CHANGED": {
           suppressSyncRef.current = true;
           setStore(data);
@@ -685,6 +724,8 @@ export default function PdfViewer({
     setTranslation(null);
     setPopupTab("translation");
     setPdfMenu(null);
+    setCapturing(false);
+    setCapture(null);
     setReaderReady(false);
   }, [url, zoomKey]);
 
@@ -1100,6 +1141,16 @@ export default function PdfViewer({
         </div>
 
         <div className="pdf-toolbar-right">
+          <button
+            className={`pdf-toolbar-btn${capturing ? " active" : ""}`}
+            onClick={() =>
+              postMessage(capturing ? "CAPTURE_CANCEL" : "CAPTURE_START")
+            }
+            disabled={!readerReady}
+            title={capturing ? "Cancel capture" : "Capture region"}
+          >
+            {"\u2316"}
+          </button>
           <button
             className={`pdf-toolbar-btn${showAnnotations ? " active" : ""}`}
             onClick={() => setShowAnnotations((v) => !v)}
@@ -1526,6 +1577,25 @@ export default function PdfViewer({
           y={pdfMenu.y}
           items={pdfMenu.items}
           onClose={() => setPdfMenu(null)}
+        />
+      )}
+
+      {/* Captured region preview */}
+      {capture && (
+        <PdfCapturePreview
+          dataUrl={capture.dataUrl}
+          onCopy={() => {
+            void copyImageToClipboard(capture.dataUrl).then((ok) => {
+              if (!ok) showNotice("Could not copy the image to the clipboard.");
+            });
+          }}
+          onSave={() =>
+            downloadDataUrl(
+              capture.dataUrl,
+              imageFileName(filename, capture.pageNumber, "capture"),
+            )
+          }
+          onClose={() => setCapture(null)}
         />
       )}
 
