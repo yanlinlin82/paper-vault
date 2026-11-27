@@ -1,12 +1,6 @@
-import type { ReactNode } from "react";
+import type { PdfMenuItem } from "../pdfMenu";
 
-export interface PdfMenuItem {
-  key: string;
-  label: string;
-  icon?: ReactNode;
-  danger?: boolean;
-  onClick: () => void;
-}
+export type { PdfMenuItem };
 
 interface Props {
   x: number;

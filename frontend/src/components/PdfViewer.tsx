@@ -7,9 +7,19 @@ import {
 } from "react";
 
 import { usePinnedPopups } from "../usePinnedPopups";
-import PdfContextMenu, { type PdfMenuItem } from "./PdfContextMenu";
+import PdfContextMenu from "./PdfContextMenu";
+import {
+  buildImageMenuItems,
+  buildLinkMenuItems,
+  buildTextMenuItems,
+  type PdfMenuItem,
+} from "../pdfMenu";
 import { copyText } from "../clipboard";
-import { isExternalHttpUrl } from "../urlSafety";
+import {
+  copyImageToClipboard,
+  downloadDataUrl,
+  imageFileName,
+} from "../imageExport";
 
 import type {
   AnnotationStore,
@@ -219,43 +229,20 @@ export default function PdfViewer({
     }
   }, [viewerOrigin]);
 
-  /* ---- Build the right-click menu for a link annotation ---- */
+  /* ---- Right-click menus for content forwarded from the viewer ---- */
   const openLinkMenu = useCallback(
     (data: any) => {
-      const url = String(data?.url || "");
-      const internal = !!data?.internal;
-      const items: PdfMenuItem[] = [];
-
-      if (internal) {
-        // Jump-to-destination links only make sense inside the viewer.
-        items.push({
-          key: "open",
-          label: "Go to Link",
-          icon: "\u2197",
-          onClick: () => postMessage("OPEN_LINK"),
-        });
-      } else if (isExternalHttpUrl(url)) {
-        items.push({
-          key: "open",
-          label: "Open Link",
-          icon: "\u2197",
-          onClick: () => {
-            window.open(url, "_blank", "noopener,noreferrer");
-          },
-        });
-      }
-
-      // Copying is safe for any parsed URL, including non-http ones.
-      if (url) {
-        items.push({
-          key: "copy",
-          label: "Copy Link Address",
-          icon: "\u29C9",
-          onClick: () => {
-            void copyText(url);
-          },
-        });
-      }
+      const items = buildLinkMenuItems({
+        url: String(data?.url || ""),
+        internal: !!data?.internal,
+        onOpenInternal: () => postMessage("OPEN_LINK"),
+        onOpenExternal: (url) => {
+          window.open(url, "_blank", "noopener,noreferrer");
+        },
+        onCopy: (url) => {
+          void copyText(url);
+        },
+      });
 
       if (items.length === 0) {
         setPdfMenu(null);
@@ -268,6 +255,91 @@ export default function PdfViewer({
       });
     },
     [postMessage],
+  );
+
+  const openTextMenu = useCallback((data: any) => {
+    const text = String(data?.text || "");
+    if (!text) return;
+
+    const pageNumber = Number(data?.pageNumber) || 0;
+    const rawRects: AnnotationRect[] = Array.isArray(data?.rects)
+      ? data.rects
+      : [];
+    const x = Number(data?.clientX) || 0;
+    const y = Number(data?.clientY) || 0;
+
+    const items = buildTextMenuItems({
+      text,
+      onCopy: (value) => {
+        void copyText(value);
+      },
+      onHighlight: () => {
+        setCtxMenu(null);
+        setSelectedColor(ANNOTATION_COLORS[0]);
+        setNoteText("");
+        setTranslation(null);
+        setTranslationError(false);
+        setPopup({
+          mode: "new-highlight",
+          pageNumber,
+          x,
+          y,
+          rawRects,
+          selectedText: text,
+        });
+      },
+      onSearch: (value) => {
+        setShowSearch(true);
+        setSearchQuery(value);
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+      },
+    });
+
+    setPdfMenu({ x, y, items });
+  }, []);
+
+  const openImageMenu = useCallback(
+    (data: any) => {
+      const pageNumber = Number(data?.pageNumber) || 0;
+      if (pageNumber <= 0) return;
+
+      const items = buildImageMenuItems({
+        pageNumber,
+        onCopyImage: (page) =>
+          postMessage("GET_PAGE_IMAGE", { purpose: "copy", pageNumber: page }),
+        onSaveImage: (page) =>
+          postMessage("GET_PAGE_IMAGE", { purpose: "save", pageNumber: page }),
+      });
+
+      setPdfMenu({
+        x: Number(data?.clientX) || 0,
+        y: Number(data?.clientY) || 0,
+        items,
+      });
+    },
+    [postMessage],
+  );
+
+  /* ---- Transient notice ---- */
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<number | null>(null);
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    if (noticeTimer.current !== null) {
+      window.clearTimeout(noticeTimer.current);
+    }
+    noticeTimer.current = window.setTimeout(() => {
+      setNotice(null);
+      noticeTimer.current = null;
+    }, 3000);
+  }, []);
+  useEffect(
+    () => () => {
+      if (noticeTimer.current !== null) {
+        window.clearTimeout(noticeTimer.current);
+      }
+    },
+    [],
   );
 
   /* ---- Handle messages from iframe ---- */
@@ -396,6 +468,41 @@ export default function PdfViewer({
           break;
         }
 
+        case "PDF_TEXT_CONTEXT_MENU": {
+          if (popup) return;
+          setCtxMenu(null);
+          openTextMenu(data);
+          break;
+        }
+
+        case "PDF_IMAGE_CONTEXT_MENU": {
+          if (popup) return;
+          setCtxMenu(null);
+          openImageMenu(data);
+          break;
+        }
+
+        case "PAGE_IMAGE_DATA": {
+          const dataUrl = String(data?.dataUrl || "");
+          if (!dataUrl) break;
+          if (data?.purpose === "copy") {
+            void copyImageToClipboard(dataUrl).then((ok) => {
+              if (!ok) showNotice("Could not copy the image to the clipboard.");
+            });
+          } else if (data?.purpose === "save") {
+            downloadDataUrl(
+              dataUrl,
+              imageFileName(filename, Number(data?.pageNumber) || 0),
+            );
+          }
+          break;
+        }
+
+        case "PAGE_IMAGE_ERROR": {
+          showNotice("Could not read the page image.");
+          break;
+        }
+
         case "ANNOTATIONS_CHANGED": {
           suppressSyncRef.current = true;
           setStore(data);
@@ -442,7 +549,15 @@ export default function PdfViewer({
           break;
       }
     },
-    [popup, viewerOrigin, openLinkMenu],
+    [
+      popup,
+      viewerOrigin,
+      openLinkMenu,
+      openTextMenu,
+      openImageMenu,
+      showNotice,
+      filename,
+    ],
   );
 
   /* ---- Iframe load: inject enhancer script ---- */
@@ -1412,6 +1527,12 @@ export default function PdfViewer({
           items={pdfMenu.items}
           onClose={() => setPdfMenu(null)}
         />
+      )}
+
+      {notice && (
+        <div className="pdf-notice" role="status">
+          {notice}
+        </div>
       )}
 
       {/* Pinned popups */}

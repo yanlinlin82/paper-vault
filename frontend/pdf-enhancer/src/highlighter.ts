@@ -5,6 +5,12 @@
  */
 
 import { pdfCore } from "./core";
+import {
+  getElementPageNumber,
+  getPageContentRect,
+  getSelectionPageNumber,
+  getSelectionRects,
+} from "./selection-utils";
 
 interface AnnotationRect {
   left: number;
@@ -231,15 +237,18 @@ export class PDFHighlighter {
   }
 
   private setupSelectionListener(): void {
-    document.addEventListener("mouseup", () => {
+    document.addEventListener("mouseup", (event) => {
+      // A right-click also fires mouseup; the context-menu module owns that
+      // gesture, so ignore it here to avoid opening the annotation popup.
+      if (event.button !== 0) return;
       setTimeout(() => {
         const sel = window.getSelection();
         if (!sel || sel.isCollapsed || !sel.toString().trim()) return;
         const text = sel.toString().trim();
-        const pageNumber = this.getSelectionPageNumber(sel);
+        const pageNumber = getSelectionPageNumber(sel);
         if (pageNumber === null) return;
 
-        const rects = this.getSelectionRects(sel, pageNumber);
+        const rects = getSelectionRects(sel, pageNumber);
         pdfCore.notifyParent("SELECTION_MADE", {
           text,
           pageNumber,
@@ -249,13 +258,13 @@ export class PDFHighlighter {
     });
 
     document.addEventListener("dblclick", (e) => {
-      const pageNumber = this.getElementPageNumber(e.target as HTMLElement);
+      const pageNumber = getElementPageNumber(e.target as HTMLElement);
       if (pageNumber === null) return;
       const pageEl = document.querySelector(
         `.page[data-page-number="${pageNumber}"]`,
       );
       if (!pageEl) return;
-      const pc = this.getPageContentRect(pageEl);
+      const pc = getPageContentRect(pageEl);
       pdfCore.notifyParent("DOUBLE_CLICK", {
         pageNumber,
         x: e.clientX,
@@ -264,82 +273,6 @@ export class PDFHighlighter {
         relY: (e.clientY - pc.top) / pc.height,
       });
     });
-  }
-
-  private getSelectionPageNumber(sel: Selection): number | null {
-    if (sel.rangeCount === 0) return null;
-    let node: Node | null = sel.getRangeAt(0).startContainer;
-    while (node) {
-      if (node instanceof HTMLElement) {
-        const pn = node.getAttribute("data-page-number");
-        if (pn) return Number(pn);
-      }
-      node = node.parentNode;
-    }
-    return null;
-  }
-
-  private getElementPageNumber(el: HTMLElement): number | null {
-    let node: HTMLElement | null = el;
-    while (node) {
-      const pn = node.getAttribute("data-page-number");
-      if (pn) return Number(pn);
-      node = node.parentElement;
-    }
-    return null;
-  }
-
-  /**
-   * Content-box rect of a page element. pdf.js `.page` elements carry a
-   * transparent border (--page-border: 9px solid transparent), so
-   * getBoundingClientRect() includes it while the text layer and our
-   * highlight overlays live inside the content box. All annotation
-   * coordinates must be computed against this rect to avoid a right/down
-   * offset of one border width.
-   */
-  private getPageContentRect(pageEl: Element): {
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  } {
-    const pp = pageEl.getBoundingClientRect();
-    const cs = getComputedStyle(pageEl);
-    const bLeft = parseFloat(cs.borderLeftWidth) || 0;
-    const bTop = parseFloat(cs.borderTopWidth) || 0;
-    const bRight = parseFloat(cs.borderRightWidth) || 0;
-    const bBottom = parseFloat(cs.borderBottomWidth) || 0;
-    return {
-      left: pp.left + bLeft,
-      top: pp.top + bTop,
-      width: pp.width - bLeft - bRight,
-      height: pp.height - bTop - bBottom,
-    };
-  }
-
-  private getSelectionRects(
-    sel: Selection,
-    pageNumber: number,
-  ): AnnotationRect[] {
-    const pageEl = document.querySelector(
-      `.page[data-page-number="${pageNumber}"]`,
-    );
-    if (!pageEl) return [];
-    const pc = this.getPageContentRect(pageEl);
-
-    const rawRects: AnnotationRect[] = [];
-    for (let i = 0; i < sel.rangeCount; i++) {
-      const crs = sel.getRangeAt(i).getClientRects();
-      for (let j = 0; j < crs.length; j++) {
-        rawRects.push({
-          left: (crs[j].left - pc.left) / pc.width,
-          top: (crs[j].top - pc.top) / pc.height,
-          width: crs[j].width / pc.width,
-          height: crs[j].height / pc.height,
-        });
-      }
-    }
-    return rawRects;
   }
 
   /* ---- Render annotations ---- */
@@ -384,7 +317,7 @@ export class PDFHighlighter {
       "rects:",
       h.rects?.length,
     );
-    const pc = this.getPageContentRect(pageEl);
+    const pc = getPageContentRect(pageEl);
 
     const container = document.createElement("div");
     container.className = "pv-highlight-container";
