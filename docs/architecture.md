@@ -487,7 +487,7 @@ identifier set so it does not re-read the graph file per paper.
 
 - **React 18** with TypeScript
 - **Vite** for dev/build
-- **pdf.js web viewer** (iframe + injected `pdf-enhancer`) for PDF rendering and annotations
+- **pdf.js web viewer** (iframe + injected `pdf-enhancer`) for PDF rendering, annotations, right-click actions, and region capture
 - **marked** for Markdown rendering in notes and AI output
 - No React Router — URL state via hash-based routing (`urlState.ts`)
 
@@ -521,7 +521,7 @@ App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hoo
 │   │   │   └── detail: multi-select summary | inline edit | PaperAbstract
 │   │   └── (libraryShowCalendar → CalendarView)
 │   ├── Paper tabs → PaperDetail       # Per-paper detail
-│   │   ├── Left: PdfViewer / image / TextViewer
+│   │   ├── Left: PdfViewer (right-click link/text/image; region capture) / image / TextViewer
 │   │   ├── Right sidebar tabs: Abstract / Info / Edit / Files / Notes / AI / Citations / BibTeX
 │   │   │   ├── PaperAbstract          # en/zh abstract tabs + AI translate
 │   │   │   ├── FileList               # Files tab: rename, reorder, default PDF, delete
@@ -546,21 +546,22 @@ App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hoo
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle
 ```
 
-Key component files in `frontend/src/components/` (38):
+Key component files in `frontend/src/components/` (40):
 
 ```
-AboutDialog.tsx         AddPaperDialog.tsx      AddToLibraryDialog.tsx
-AiPanel.tsx             AuthorEditor.tsx        BatchDownloadDialog.tsx
-BatchLabelDialog.tsx    CalendarView.tsx        CitationPanel.tsx
-CitationRefreshDialog.tsx EditLabelDialog.tsx      FileList.tsx
-FetchDialog.tsx         FilterChip.tsx          HighlightedText.tsx
-Inbox.tsx               KeyboardShortcutsDialog.tsx LabelContextMenu.tsx LabelFormDialog.tsx
-LabelManagerDialog.tsx  LabelSearchDialog.tsx   LocateDialog.tsx
-MetaFieldList.tsx       PaperAbstract.tsx       PaperDetail.tsx
-PaperList.tsx           PaperListContextMenu.tsx PdfViewer.tsx
-PreviewToggle.tsx       RebuildIndexDialog.tsx  ResizableHandle.tsx
-RulesEditor.tsx         Sidebar.tsx             SplitDetailLayout.tsx
-Tabs.tsx                TabContextMenu.tsx      TextViewer.tsx
+AboutDialog.tsx          AddPaperDialog.tsx       AddToLibraryDialog.tsx
+AiPanel.tsx              AuthorEditor.tsx         BatchDownloadDialog.tsx
+BatchLabelDialog.tsx     CalendarView.tsx         CitationPanel.tsx
+CitationRefreshDialog.tsx EditLabelDialog.tsx     FileList.tsx
+FetchDialog.tsx          FilterChip.tsx           HighlightedText.tsx
+Inbox.tsx                KeyboardShortcutsDialog.tsx LabelContextMenu.tsx
+LabelFormDialog.tsx      LabelManagerDialog.tsx   LabelSearchDialog.tsx
+LocateDialog.tsx         MetaFieldList.tsx        PaperAbstract.tsx
+PaperDetail.tsx          PaperList.tsx            PaperListContextMenu.tsx
+PdfCapturePreview.tsx    PdfContextMenu.tsx       PdfViewer.tsx
+PreviewToggle.tsx        RebuildIndexDialog.tsx   ResizableHandle.tsx
+RulesEditor.tsx          Sidebar.tsx              SplitDetailLayout.tsx
+Tabs.tsx                 TabContextMenu.tsx       TextViewer.tsx
 TranslatableTitle.tsx
 ```
 
@@ -570,6 +571,14 @@ Structured-author helpers live in `frontend/src/authorNames.ts` (parse
 preview dialog.
 
 (Plus styles: `Inbox.css`, `FetchDialog.css`, `RulesEditor.css`.)
+
+The injected viewer bundle lives in `frontend/pdf-enhancer/src/`: `core.ts`
+readiness and parent messaging, `highlighter.ts` annotations, `context-menu.ts`
+right-click classification, and `capture.ts` region cropping.
+`selection-utils.ts` and `capture-geometry.ts` hold the shared geometry.
+Right-clicks arrive as messages (`PDF_LINK_CONTEXT_MENU`,
+`PDF_TEXT_CONTEXT_MENU`, `PDF_IMAGE_CONTEXT_MENU`); the parent renders
+`PdfContextMenu` and, for captures, `PdfCapturePreview`.
 
 ### 4.3 State management
 
