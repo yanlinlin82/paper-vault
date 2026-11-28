@@ -485,7 +485,7 @@ identifier set so it does not re-read the graph file per paper.
 
 ### 4.1 Tech stack
 
-- **React 18** with TypeScript
+- **React 19** with TypeScript
 - **Vite** for dev/build
 - **pdf.js web viewer** (iframe + injected `pdf-enhancer`) for PDF rendering, annotations, right-click actions, and region capture
 - **marked** for Markdown rendering in notes and AI output

@@ -10,8 +10,8 @@ set -e
 # Usage: bash scripts/setup-pdfjs.sh [--force]
 #   --force  Re-download even when the pinned version is already installed.
 
-PDFJS_VERSION="6.4.299"
-PDFJS_SHA256="f2245eb7ef3f674c872fe568a177bfec15874f5c034613e55d8e307f93ebd86d"
+PDFJS_VERSION="6.5.438"
+PDFJS_SHA256="fcbe9ba21d9911843e3502adc178a7f549a524a4055f887bedc942e5490c6ba1"
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'

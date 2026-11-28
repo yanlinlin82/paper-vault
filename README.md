@@ -74,7 +74,7 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 ## Tech Stack
 
 - **Python 3.11+** with **FastAPI** REST API
-- **React 18** + **Vite** frontend (TypeScript)
+- **React 19** + **Vite** frontend (TypeScript)
 - **Electron** desktop wrapper
 - **SQLite FTS5** for full-text search
 - **uv** for Python dependency management
