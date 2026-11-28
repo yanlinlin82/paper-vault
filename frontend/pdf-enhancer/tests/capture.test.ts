@@ -44,22 +44,39 @@ function makeRect(
   } as DOMRect;
 }
 
+interface RectSpec {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const DEFAULT_PAGE_RECT: RectSpec = {
+  left: 50,
+  top: 50,
+  width: 600,
+  height: 800,
+};
+
 function addPage(
   pageNumber: number,
   canvasWidth = 1200,
   canvasHeight = 1600,
+  rect: RectSpec = DEFAULT_PAGE_RECT,
 ): { page: HTMLDivElement; canvas: HTMLCanvasElement } {
   const page = document.createElement("div");
   page.className = "page";
   page.setAttribute("data-page-number", String(pageNumber));
-  page.getBoundingClientRect = () => makeRect(50, 50, 600, 800);
+  page.getBoundingClientRect = () =>
+    makeRect(rect.left, rect.top, rect.width, rect.height);
 
   const wrapper = document.createElement("div");
   wrapper.className = "canvasWrapper";
   const canvas = document.createElement("canvas");
   canvas.width = canvasWidth;
   canvas.height = canvasHeight;
-  canvas.getBoundingClientRect = () => makeRect(50, 50, 600, 800);
+  canvas.getBoundingClientRect = () =>
+    makeRect(rect.left, rect.top, rect.width, rect.height);
   wrapper.appendChild(canvas);
   page.appendChild(wrapper);
   document.body.appendChild(page);
@@ -173,16 +190,50 @@ describe("PDFCapture", () => {
     expect(messagesOfType(postMessage, "CAPTURE_CANCELLED")).toHaveLength(1);
   });
 
-  it("reports starting outside a page", () => {
+  it("uses the page that the selection overlaps", () => {
+    addPage(1);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,EDGE",
+    );
+
+    capture.start();
+    drag(document.querySelector(".pv-capture-overlay")!, [10, 10], [200, 200]);
+
+    const results = messagesOfType(postMessage, "CAPTURE_RESULT");
+    expect(results).toHaveLength(1);
+    expect(results[0].data.pageNumber).toBe(1);
+  });
+
+  it("reports a selection that misses every page", () => {
     addPage(1);
     capture.start();
 
-    drag(document.querySelector(".pv-capture-overlay")!, [10, 10], [200, 200]);
+    drag(document.querySelector(".pv-capture-overlay")!, [0, 0], [20, 20]);
 
     const errors = messagesOfType(postMessage, "CAPTURE_ERROR");
     expect(errors).toHaveLength(1);
     expect(errors[0].data.message).toMatch(/page/i);
-    expect(messagesOfType(postMessage, "CAPTURE_RESULT")).toHaveLength(0);
+  });
+
+  it("picks the page with the largest overlap", () => {
+    addPage(1, 1200, 1600, { left: 0, top: 0, width: 600, height: 800 });
+    addPage(2, 1200, 1600, { left: 600, top: 0, width: 600, height: 800 });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,EDGE",
+    );
+
+    capture.start();
+    drag(document.querySelector(".pv-capture-overlay")!, [550, 100], [700, 200]);
+
+    const results = messagesOfType(postMessage, "CAPTURE_RESULT");
+    expect(results).toHaveLength(1);
+    expect(results[0].data.pageNumber).toBe(2);
   });
 
   it("reports an unavailable canvas context", () => {

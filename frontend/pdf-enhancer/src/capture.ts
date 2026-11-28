@@ -188,7 +188,7 @@ export class PDFCapture {
   }
 
   private finish(selection: CaptureRect): void {
-    const page = this.pageAtPoint(this.startX, this.startY);
+    const page = this.pageForSelection(selection);
     const pageNumber = page
       ? Number(page.getAttribute("data-page-number"))
       : 0;
@@ -202,7 +202,7 @@ export class PDFCapture {
 
     if (!page || !pageNumber) {
       pdfCore.notifyParent("CAPTURE_ERROR", {
-        message: "Start the selection on a page.",
+        message: "Select an area over a page.",
       });
       return;
     }
@@ -269,20 +269,28 @@ export class PDFCapture {
     }
   }
 
-  private pageAtPoint(x: number, y: number): Element | null {
-    const pages = document.querySelectorAll(".page");
-    for (const page of Array.from(pages)) {
+  /** Page with the largest overlap with the selection (drags may start in a margin). */
+  private pageForSelection(selection: CaptureRect): Element | null {
+    let best: Element | null = null;
+    let bestArea = 0;
+
+    for (const page of Array.from(document.querySelectorAll(".page"))) {
       const rect = page.getBoundingClientRect();
-      if (
-        x >= rect.left &&
-        x <= rect.right &&
-        y >= rect.top &&
-        y <= rect.bottom
-      ) {
-        return page;
+      const overlap = intersectRect(selection, {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      });
+      if (!overlap) continue;
+
+      const area = overlap.width * overlap.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = page;
       }
     }
-    return null;
+    return best;
   }
 }
 

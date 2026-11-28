@@ -101,18 +101,26 @@ describe("buildTextMenuItems", () => {
 });
 
 describe("buildImageMenuItems", () => {
-  it("wires copy and save to the page number", () => {
+  it("offers region capture plus whole-page copy and save", () => {
+    const onCaptureRegion = vi.fn();
     const onCopyImage = vi.fn();
     const onSaveImage = vi.fn();
     const items = buildImageMenuItems({
       pageNumber: 4,
+      onCaptureRegion,
       onCopyImage,
       onSaveImage,
     });
 
-    expect(labels(items)).toEqual(["Copy Image", "Save Image As\u2026"]);
+    expect(labels(items)).toEqual([
+      "Capture Region\u2026",
+      "Copy Image",
+      "Save Image As\u2026",
+    ]);
     items[0].onClick();
     items[1].onClick();
+    items[2].onClick();
+    expect(onCaptureRegion).toHaveBeenCalledTimes(1);
     expect(onCopyImage).toHaveBeenCalledWith(4);
     expect(onSaveImage).toHaveBeenCalledWith(4);
   });
