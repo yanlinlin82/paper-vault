@@ -87,12 +87,19 @@ export function buildTextMenuItems(input: TextMenuInput): PdfMenuItem[] {
 
 export interface ImageMenuInput {
   pageNumber: number;
+  onCaptureRegion: () => void;
   onCopyImage: (pageNumber: number) => void;
   onSaveImage: (pageNumber: number) => void;
 }
 
 export function buildImageMenuItems(input: ImageMenuInput): PdfMenuItem[] {
   return [
+    {
+      key: "capture",
+      label: "Capture Region\u2026",
+      icon: "\u2316",
+      onClick: input.onCaptureRegion,
+    },
     {
       key: "copy",
       label: "Copy Image",

@@ -315,6 +315,7 @@ export default function PdfViewer({
 
       const items = buildImageMenuItems({
         pageNumber,
+        onCaptureRegion: () => postMessage("CAPTURE_START"),
         onCopyImage: (page) =>
           postMessage("GET_PAGE_IMAGE", { purpose: "copy", pageNumber: page }),
         onSaveImage: (page) =>
@@ -1149,7 +1150,20 @@ export default function PdfViewer({
             disabled={!readerReady}
             title={capturing ? "Cancel capture" : "Capture region"}
           >
-            {"\u2316"}
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              style={{ display: "block" }}
+            >
+              <path
+                d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
           <button
             className={`pdf-toolbar-btn${showAnnotations ? " active" : ""}`}
