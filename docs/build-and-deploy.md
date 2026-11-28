@@ -182,7 +182,7 @@ Pull requests run only the `test` job.
 - **CI builds no RPM.** On Debian/Ubuntu, `rpmbuild` runs `%install` inside
   `BUILD/<name>-<version>-build` (its `%mkbuilddir` macro), while the spec that
   `electron-installer-redhat` generates copies `usr/*` relative to `BUILD/`. The
-  RPM maker therefore fails on these runners, so the workflow installs only
-  `fakeroot` and ships `.deb`. `forge.config.ts` still enables the RPM maker, so
-  a host with a stock (Fedora) `rpmbuild` still produces a `.rpm` from
-  `npm run make`.
+  RPM maker therefore fails on these runners. The image ships `rpmbuild`, so
+  skipping the `apt` install is not enough: `forge.config.ts` honours
+  `PAPER_VAULT_SKIP_RPM=1`, which the Linux job sets. Without that variable a
+  host with a stock (Fedora) `rpmbuild` still produces a `.rpm`.

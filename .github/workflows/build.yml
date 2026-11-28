@@ -63,6 +63,11 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Debian/Ubuntu's rpmbuild cannot build the spec that
+      # electron-installer-redhat generates (see the toolchain step below);
+      # the runner ships rpmbuild, so the check alone does not skip it.
+      PAPER_VAULT_SKIP_RPM: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -76,12 +81,7 @@ jobs:
             frontend/package-lock.json
             frontend/pdf-enhancer/package-lock.json
 
-      # MakerDeb needs fakeroot. RPM is deliberately not installed here: on
-      # Debian/Ubuntu, rpmbuild's %mkbuilddir switches into
-      # BUILD/<name>-<version>-build before %install runs, while
-      # electron-installer-redhat's spec copies `usr/*` relative to BUILD/.
-      # The RPM maker therefore cannot work on these runners; build RPMs on a
-      # Fedora host instead (forge.config.ts still enables the maker there).
+      # MakerDeb needs fakeroot (dpkg is preinstalled).
       - name: Install packaging toolchain
         run: sudo apt-get update && sudo apt-get install -y fakeroot
 
