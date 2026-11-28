@@ -143,21 +143,41 @@ Launches the app in development mode with hot-reload:
 
 ## 4. CI/CD integration
 
-The build command is designed to work in CI pipelines. Example GitHub Actions
-workflow:
+`.github/workflows/build.yml` builds installers on every push to `main` and
+publishes them as a GitHub Release on every `v*` tag push.
 
-```yaml
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-      - uses: astral-sh/setup-uv@v3
-      - run: npm install
-      - run: npm run make
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-artifacts
-          path: out/make/
-```
+| Job | Runner | Trigger | Output |
+|---|---|---|---|
+| `test` | ubuntu-latest | every run | `npm run verify`: ruff, tsc, pytest, vitest |
+| `build-linux` | ubuntu-latest | pushes, manual | `.deb` + `.rpm` |
+| `build-macos` | macos-latest | pushes, manual | `.zip` (arm64) |
+| `release` | ubuntu-latest | `v*` tags only | GitHub Release with all packages |
+
+`build-linux` and `build-macos` declare `needs: test`, and `release` needs both
+builds, so a failing lint, typecheck or test blocks packaging and publishing.
+Pull requests run only the `test` job.
+
+### Getting an installer
+
+- **Tagged release** — `git tag v0.2.0 && git push origin v0.2.0`. The tag's
+  version (`v` prefix stripped) is injected via `npm pkg set version=...` before
+  building, so `package.json` stays untouched in the repository.
+- **Any other push** — open the Actions run and download the `package-linux` /
+  `package-macos` artifact (retained 14 days). The version is
+  `<package.json version>-dev.<run_number>`; the makers render it as
+  `0.1.0~dev.7` (deb) and `0.1.0.dev.7` (rpm).
+
+### Notes and caveats
+
+- **E2E is not in the gate.** `npm run test:e2e` needs a packaged app plus a
+  display and is still run locally.
+- **The macOS artifact is arm64 only** (`macos-latest`) and unsigned; users must
+  allow it under System Settings → Privacy & Security on first launch.
+- **The test job needs the Aliyun PyPI mirror.** `uv.lock` pins 743 source URLs
+  at `mirrors.aliyun.com`, so `uv sync --locked` downloads from there. If that
+  mirror becomes unreachable, re-lock against another index
+  (`uv lock --default-index <url>`) and commit the new `uv.lock`.
+- **No packaged venv.** The installers ship backend sources only, so the target
+  machine needs `uv` and network access on first launch (see §1 caveat).
+- **Linux RPM maker** requires `rpmbuild`; the workflow installs `rpm` before
+  building, otherwise `forge.config.ts` silently skips the RPM.
