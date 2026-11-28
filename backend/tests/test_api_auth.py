@@ -173,12 +173,12 @@ def _request_as(addr: tuple[str, int], headers: dict[str, str] | None = None):
     """Issue GET /api/trash/stats from a specific client address."""
     import asyncio
 
-    import httpx
+    import httpx2
 
-    transport = httpx.ASGITransport(app=app, client=addr)
+    transport = httpx2.ASGITransport(app=app, client=addr)
 
     async def run():
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             transport=transport, base_url="http://127.0.0.1"
         ) as client:
             return await client.get("/api/trash/stats", headers=headers or {})
