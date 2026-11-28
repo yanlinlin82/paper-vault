@@ -3,7 +3,22 @@ import { VitePlugin } from "@electron-forge/plugin-vite";
 import { MakerZIP } from "@electron-forge/maker-zip";
 import { MakerDeb } from "@electron-forge/maker-deb";
 import { MakerRpm } from "@electron-forge/maker-rpm";
+import { cp, rm } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+
+// @electron/packager copies each extraResource string to resources/<basename>,
+// which would flatten backend/paper_vault to resources/paper_vault. The shipped
+// pyproject.toml declares packages = ["backend/paper_vault"], so stage the
+// package under a `backend` directory and ship that directory instead.
+const STAGED_BACKEND_DIR = ".vite/forge-extra/backend";
+
+async function stageBackendPackage(): Promise<void> {
+  await rm(STAGED_BACKEND_DIR, { recursive: true, force: true });
+  await cp("backend/paper_vault", join(STAGED_BACKEND_DIR, "paper_vault"), {
+    recursive: true,
+  });
+}
 
 /** Whether an external binary is available on PATH. */
 function hasBin(name: string): boolean {
@@ -28,15 +43,13 @@ const config: ForgeConfig = {
     executableName: "paper-vault",
     icon: "assets/icon",
     extraResource: [
-      // Keep the source layout: the shipped pyproject.toml declares
-      // packages = ["backend/paper_vault"], so flattening this directory
-      // breaks `uv run` in the packaged app.
-      { from: "backend/paper_vault", to: "backend/paper_vault" },
+      STAGED_BACKEND_DIR,
       "assets",
       "pyproject.toml",
       "uv.lock",
       "README.md",
     ],
+    beforeCopyExtraResources: [stageBackendPackage],
   },
   makers: [
     new MakerZIP({}, ["darwin"]),
