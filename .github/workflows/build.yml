@@ -1,0 +1,227 @@
+name: Build
+
+# Every push builds installers; a `v*` tag push also publishes them as a
+# GitHub Release. Pull requests only run the test job.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  # Never cancel a tag build half way through: its release is being created.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+env:
+  NODE_VERSION: "22"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  # Gate for everything below: no package is built unless lint, typecheck and
+  # all unit tests pass. E2E (tests/e2e) is not part of this gate: it needs a
+  # packaged app plus a display and is run locally.
+  test:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+            frontend/pdf-enhancer/package-lock.json
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python dependencies
+        run: uv sync --locked
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Run lint, typecheck and unit tests
+        run: npm run verify
+
+  build-linux:
+    name: Build Linux packages
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+            frontend/pdf-enhancer/package-lock.json
+
+      # dpkg + fakeroot are required for the DEB maker, rpmbuild for the RPM
+      # maker; forge.config.ts silently skips a maker whose toolchain is absent.
+      - name: Install packaging toolchain
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      # npm run make requires the pinned pdf.js tree; the vendor assets are
+      # not tracked in git.
+      - name: Install pinned pdf.js viewer
+        run: bash scripts/setup-pdfjs.sh
+
+      - name: Set build version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        shell: bash
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION="${REF_NAME#v}"
+          else
+            BASE="$(node -p "require('./package.json').version")"
+            VERSION="${BASE}-dev.${RUN_NUMBER}"
+          fi
+          npm pkg set "version=$VERSION"
+          echo "Version: $VERSION"
+
+      - name: Build packages
+        run: npm run make
+
+      - name: Collect distributables
+        run: |
+          mkdir -p dist
+          find out/make -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.zip' \) \
+            -exec cp -v {} dist/ \;
+          ls -lh dist
+          # Fail instead of shipping a release without one of the packages.
+          ls dist/*.deb dist/*.rpm
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-linux
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-macos:
+    name: Build macOS package
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+            frontend/pdf-enhancer/package-lock.json
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install pinned pdf.js viewer
+        run: bash scripts/setup-pdfjs.sh
+
+      - name: Set build version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        shell: bash
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION="${REF_NAME#v}"
+          else
+            BASE="$(node -p "require('./package.json').version")"
+            VERSION="${BASE}-dev.${RUN_NUMBER}"
+          fi
+          npm pkg set "version=$VERSION"
+          echo "Version: $VERSION"
+
+      - name: Build packages
+        run: npm run make
+
+      - name: Collect distributables
+        run: |
+          mkdir -p dist
+          find out/make -type f -name '*.zip' -exec cp -v {} dist/ \;
+          ls -lh dist
+          ls dist/*.zip
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-macos
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: [test, build-linux, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+
+      - name: List packages
+        run: ls -lh dist
+
+      - name: Create release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            ### 安装
+
+            | 平台 | 文件 | 安装方式 |
+            |---|---|---|
+            | Debian / Ubuntu | `paper-vault_*.deb` | `sudo apt install ./paper-vault_*.deb` |
+            | Fedora / RHEL / openSUSE | `paper-vault-*.rpm` | `sudo rpm -i paper-vault-*.rpm` |
+            | macOS | `Paper Vault-*.zip` | 解压后拖入“应用程序” |
+
+            ### 运行前提
+
+            安装包内置 Electron 与后端源码，**不包含 Python 环境**。首次启动时应用会调用 `uv` 把依赖同步到应用数据目录：
+
+            - 目标机器需自行安装 [uv](https://docs.astral.sh/uv/) 并在 `PATH` 中可用；
+            - 首次启动需要联网（之后可离线运行）；
+            - macOS 包未签名，首次打开需在“系统设置 → 隐私与安全性”中放行。
