@@ -52,10 +52,9 @@ afterEach(() => {
 describe("getPageContentRect", () => {
   it("excludes the transparent page border", () => {
     const page = makePage(1);
-    page.style.borderLeftWidth = "9px";
-    page.style.borderTopWidth = "9px";
-    page.style.borderRightWidth = "9px";
-    page.style.borderBottomWidth = "9px";
+    // pdf.js declares the page border with the `border` shorthand. jsdom 31's
+    // getComputedStyle resolves the shorthand but not longhand-only widths.
+    page.style.border = "9px solid transparent";
     page.getBoundingClientRect = () => makeRect(100, 200, 618, 818);
 
     expect(getPageContentRect(page)).toEqual({

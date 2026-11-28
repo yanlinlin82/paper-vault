@@ -33,8 +33,8 @@ and UI-state persistence.
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Node.js | 22.13+ (LTS recommended) | Frontend build, Electron (electron 43 requires >= 22.12; electron-forge 8 requires >= 22.13) |
-| npm | 10+ | Frontend package manager |
+| Node.js | 22.22.2+ (LTS recommended) | Frontend build, Electron (electron 45 requires >= 22.12; electron-forge 8 requires >= 22.13; jsdom 31 requires >= 22.22.2) |
+| npm | 12+ | Frontend package manager (uses `allowScripts`) |
 | Python | 3.12+ | Backend runtime |
 | uv | 0.5+ | Python package manager (by Astral) |
 | `zstd` | system | Data backup compression (`scripts/backup-split.sh`) |
