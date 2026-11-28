@@ -76,10 +76,14 @@ jobs:
             frontend/package-lock.json
             frontend/pdf-enhancer/package-lock.json
 
-      # dpkg + fakeroot are required for the DEB maker, rpmbuild for the RPM
-      # maker; forge.config.ts silently skips a maker whose toolchain is absent.
+      # MakerDeb needs fakeroot. RPM is deliberately not installed here: on
+      # Debian/Ubuntu, rpmbuild's %mkbuilddir switches into
+      # BUILD/<name>-<version>-build before %install runs, while
+      # electron-installer-redhat's spec copies `usr/*` relative to BUILD/.
+      # The RPM maker therefore cannot work on these runners; build RPMs on a
+      # Fedora host instead (forge.config.ts still enables the maker there).
       - name: Install packaging toolchain
-        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
 
       - name: Install Node dependencies
         run: npm ci
@@ -111,11 +115,11 @@ jobs:
       - name: Collect distributables
         run: |
           mkdir -p dist
-          find out/make -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.zip' \) \
+          find out/make -type f \( -name '*.deb' -o -name '*.zip' \) \
             -exec cp -v {} dist/ \;
           ls -lh dist
-          # Fail instead of shipping a release without one of the packages.
-          ls dist/*.deb dist/*.rpm
+          # Fail instead of shipping a release without the package.
+          ls dist/*.deb
 
       - name: Upload packages
         uses: actions/upload-artifact@v7
@@ -215,7 +219,6 @@ jobs:
             | 平台 | 文件 | 安装方式 |
             |---|---|---|
             | Debian / Ubuntu | `paper-vault_*.deb` | `sudo apt install ./paper-vault_*.deb` |
-            | Fedora / RHEL / openSUSE | `paper-vault-*.rpm` | `sudo rpm -i paper-vault-*.rpm` |
             | macOS | `Paper Vault-*.zip` | 解压后拖入“应用程序” |
 
             ### 运行前提

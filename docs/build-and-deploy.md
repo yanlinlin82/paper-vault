@@ -149,7 +149,7 @@ publishes them as a GitHub Release on every `v*` tag push.
 | Job | Runner | Trigger | Output |
 |---|---|---|---|
 | `test` | ubuntu-latest | every run | `npm run verify`: ruff, tsc, pytest, vitest |
-| `build-linux` | ubuntu-latest | pushes, manual | `.deb` + `.rpm` |
+| `build-linux` | ubuntu-latest | pushes, manual | `.deb` |
 | `build-macos` | macos-latest | pushes, manual | `.zip` (arm64) |
 | `release` | ubuntu-latest | `v*` tags only | GitHub Release with all packages |
 
@@ -179,5 +179,10 @@ Pull requests run only the `test` job.
   (`uv lock --default-index <url>`) and commit the new `uv.lock`.
 - **No packaged venv.** The installers ship backend sources only, so the target
   machine needs `uv` and network access on first launch (see §1 caveat).
-- **Linux RPM maker** requires `rpmbuild`; the workflow installs `rpm` before
-  building, otherwise `forge.config.ts` silently skips the RPM.
+- **CI builds no RPM.** On Debian/Ubuntu, `rpmbuild` runs `%install` inside
+  `BUILD/<name>-<version>-build` (its `%mkbuilddir` macro), while the spec that
+  `electron-installer-redhat` generates copies `usr/*` relative to `BUILD/`. The
+  RPM maker therefore fails on these runners, so the workflow installs only
+  `fakeroot` and ships `.deb`. `forge.config.ts` still enables the RPM maker, so
+  a host with a stock (Fedora) `rpmbuild` still produces a `.rpm` from
+  `npm run make`.
