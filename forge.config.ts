@@ -35,7 +35,12 @@ const isLinux = process.platform === "linux";
 // the corresponding maker and fall back to a plain ZIP so `npm run make`
 // still produces a Linux artifact.
 const canBuildDeb = isLinux && hasBin("dpkg") && hasBin("fakeroot");
-const canBuildRpm = isLinux && hasBin("rpmbuild");
+// Debian/Ubuntu patched rpmbuild to run %install inside
+// BUILD/<name>-<version>-build, while the spec electron-installer-redhat
+// generates copies `usr/*` relative to BUILD/. rpmbuild is installed there, so
+// the binary check alone is not enough; such hosts opt out explicitly.
+const skipRpm = process.env.PAPER_VAULT_SKIP_RPM === "1";
+const canBuildRpm = isLinux && hasBin("rpmbuild") && !skipRpm;
 
 const config: ForgeConfig = {
   packagerConfig: {
