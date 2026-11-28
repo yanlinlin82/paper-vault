@@ -44,7 +44,7 @@ jobs:
             frontend/pdf-enhancer/package-lock.json
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
