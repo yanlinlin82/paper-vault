@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -108,3 +110,62 @@ def test_discover_development_default(monkeypatch):
     resolved = inst.discover(probe=False)
     assert resolved.api_url == f"http://127.0.0.1:{inst.DEFAULT_PORT}"
     assert resolved.source == "development-default"
+
+
+def test_read_instance_rejects_corrupt_json(tmp_path):
+    path = tmp_path / "instance.json"
+    path.write_text("not json", encoding="utf-8")
+
+    with pytest.raises(inst.InstanceUnavailable):
+        inst.read_instance(path)
+
+
+def test_explicit_arguments_override_environment(monkeypatch):
+    monkeypatch.setenv("PAPER_VAULT_API_URL", "http://127.0.0.1:1111")
+    monkeypatch.setenv("PAPER_VAULT_API_TOKEN", "from-env")
+
+    resolved = inst.discover(
+        api_url="http://127.0.0.1:2222", api_token="from-arg", probe=False
+    )
+    assert resolved.api_url == "http://127.0.0.1:2222"
+    assert resolved.api_token == "from-arg"
+    assert resolved.source == "arguments"
+
+
+def test_probe_connection_refused_is_unavailable():
+    with pytest.raises(inst.InstanceUnavailable) as raised:
+        inst.discover(api_url="http://127.0.0.1:1", probe=True, timeout=0.5)
+    assert raised.value.code == "unavailable"
+
+
+class _StatusHandler(BaseHTTPRequestHandler):
+    status = 401
+
+    def do_GET(self):
+        self.send_response(self.status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"error": "no"}')
+
+    def log_message(self, *_args):
+        pass
+
+
+def _serve_status(status: int):
+    handler = type("StatusHandler", (_StatusHandler,), {"status": status})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_probe_auth_failure_is_unauthorized(status):
+    server = _serve_status(status)
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        with pytest.raises(inst.InstanceUnavailable) as raised:
+            inst.discover(api_url=url, probe=True, timeout=1)
+        assert raised.value.code == "unauthorized"
+    finally:
+        server.shutdown()
+        server.server_close()

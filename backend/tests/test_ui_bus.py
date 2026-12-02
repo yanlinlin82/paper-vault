@@ -113,3 +113,40 @@ def test_cancel():
     command = bus.enqueue("toast", {"message": "x"})
     assert bus.cancel(command["id"])["status"] == "cancelled"
     assert bus.claim(wait=0) is None
+
+
+def test_renderer_connection_expires():
+    bus = UiBus(connected_ttl=0.01)
+    bus.set_state({"view": "library"})
+    assert bus.get_state()["renderer_connected"] is True
+
+    time.sleep(0.02)
+    assert bus.get_state()["renderer_connected"] is False
+
+
+def test_claim_waits_for_a_later_enqueue():
+    bus = UiBus()
+
+    def enqueue_later():
+        time.sleep(0.05)
+        bus.enqueue("toast", {"message": "x"})
+
+    threading.Thread(target=enqueue_later, daemon=True).start()
+
+    command = bus.claim(wait=1.0)
+    assert command is not None
+    assert command["type"] == "toast"
+
+
+def test_terminal_history_is_pruned():
+    bus = UiBus(history=2)
+    ids = []
+    for _ in range(3):
+        command = bus.enqueue("toast", {"message": "x"})
+        bus.claim(wait=0)
+        bus.complete(command["id"], ok=True, result={})
+        ids.append(command["id"])
+
+    assert bus.get(ids[0]) is None
+    assert bus.get(ids[1]) is not None
+    assert bus.get(ids[2]) is not None
