@@ -216,7 +216,7 @@ describe("DuplicateView", () => {
     expect(screen.getByText("title")).toBeInTheDocument();
   });
 
-  it("batch-merges selected high-confidence groups with the suggested values", async () => {
+  it("batch-merges selected groups with the suggested values", async () => {
     const user = userEvent.setup();
     const onChanged = vi.fn();
     vi.mocked(fetchDuplicates).mockResolvedValue(scanResult);
@@ -247,8 +247,11 @@ describe("DuplicateView", () => {
     await waitFor(() => {
       expect(mergeDuplicateBatch).toHaveBeenCalledWith([["a", "b"]]);
     });
-    expect(onChanged).toHaveBeenCalled();
     expect(await screen.findByText(/Merged 1 group/)).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onChanged).toHaveBeenCalled();
   });
 
   it("shows progress and merges each selected group in turn", async () => {
@@ -321,6 +324,26 @@ describe("DuplicateView", () => {
     expect(await screen.findByText("boom")).toBeInTheDocument();
   });
 
+  it("offers batch merge for low-confidence groups without warnings", async () => {
+    const lowGroup: DuplicateGroup = {
+      ...scanResult.groups[0],
+      confidence: "low",
+      warnings: [],
+    };
+    vi.mocked(fetchDuplicates).mockResolvedValue({
+      ...scanResult,
+      groups: [lowGroup],
+    });
+
+    render(<DuplicateView onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByText("Deep Learning");
+
+    expect(screen.getByRole("checkbox")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Select all eligible \(1\)/ }),
+    ).toBeEnabled();
+  });
+
   it("does not offer batch merge for groups that need review", async () => {
     const warned: DuplicateScanResult = {
       ...scanResult,
@@ -345,7 +368,7 @@ describe("DuplicateView", () => {
     ).toBeDisabled();
   });
 
-  it("creates a merged entry and calls onChanged", async () => {
+  it("creates a merged entry, advances, and refreshes on close", async () => {
     const user = userEvent.setup();
     const onChanged = vi.fn();
     vi.mocked(fetchDuplicates).mockResolvedValue(scanResult);
@@ -382,8 +405,49 @@ describe("DuplicateView", () => {
     expect(payload.ai?.translate).toBe(true);
     expect(payload.ai?.summary).toBe(false);
 
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Merged newkey/)).toBeInTheDocument();
+    // The list updates locally; it must not fall back to the scan screen.
+    expect(screen.queryByText("Scanning library...")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onChanged).toHaveBeenCalled();
-    expect(await screen.findByText("newkey")).toBeInTheDocument();
+  });
+
+  it("selects the next group after a merge", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchDuplicates).mockResolvedValue({
+      ...scanResult,
+      group_count: 2,
+      paper_count: 4,
+      groups: [scanResult.groups[0], secondGroup],
+    });
+    vi.mocked(fetchDuplicatePlan).mockResolvedValue(plan);
+    vi.mocked(mergeDuplicates).mockResolvedValue({
+      key: "newkey",
+      entry_type: "article",
+      fields: {},
+      trashed: [
+        { key: "a", trash_key: "a" },
+        { key: "b", trash_key: "b" },
+      ],
+      files: { copied: 1, skipped: 0 },
+      ai: emptyAi,
+      labels: [],
+      notes_merged: false,
+      errors: [],
+    });
+
+    render(<DuplicateView onClose={() => {}} onChanged={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: /Deep Learning/ }));
+    await screen.findByDisplayValue("Deep Learning for Science");
+
+    await user.click(screen.getByRole("button", { name: "Create merged entry" }));
+
+    await waitFor(() => {
+      expect(fetchDuplicatePlan).toHaveBeenLastCalledWith(["c", "d"]);
+    });
+    expect(await screen.findByText(/Merged newkey/)).toBeInTheDocument();
   });
 
   it("requires confirmation when the group has identifier warnings", async () => {

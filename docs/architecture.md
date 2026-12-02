@@ -287,7 +287,7 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `GET` | `/api/papers/duplicates` | Scan the library; groups that share a PMID, normalized DOI, or distinctive title+year |
 | `POST` | `/api/papers/duplicates/plan` | Load every source's fields/files/AI data plus a suggested merged result |
 | `POST` | `/api/papers/duplicates/merge` | Create a new merged paper from the chosen fields, copy selected files/AI data, then trash the sources |
-| `POST` | `/api/papers/duplicates/merge-batch` | Merge several high-confidence groups with the backend's suggested values; groups that need review are skipped and reported |
+| `POST` | `/api/papers/duplicates/merge-batch` | Merge several groups that need no review with the backend's suggested values; groups with identifier warnings are skipped and reported |
 | **Config / Stats** | | |
 | `GET` | `/api/config` | Frontend config (data dirs, version, pubmed dir) |
 | `POST` | `/api/config/pubmed-data-dir` | Set pubmed data dir (writes `config.json`) |
@@ -529,6 +529,11 @@ typed value. "Fetch latest" reuses the existing `POST /api/papers/lookup`
 (DOI/PMID/PMCID/arXiv); the result is offered as an extra **Latest** column
 rather than being applied silently.
 
+After a merge the workspace removes the merged group from its local list and
+selects the next one in the current filtered order, so the list never falls
+back to the scan screen; the library behind is refreshed once when the
+workspace is closed.
+
 `POST /api/papers/duplicates/merge` creates a **new** paper, so no source's
 metadata wins by default. It takes:
 
@@ -554,13 +559,14 @@ merge can be re-run without data loss.
 `POST /api/papers/duplicates/merge-batch` takes `{groups: [[key, ...], ...]}`
 (at most 200 groups per request) and merges each group with the same suggested
 values the editor pre-fills, copying every file and every AI category. Only a
-`high`-confidence group with no `warnings` is eligible; low-confidence or
-warned groups are reported back as per-group errors and left untouched. One
-failing group does not stop the rest, so a large batch can be re-run after
-cleaning up the reported cases. The workspace calls the endpoint one group at
-a time so it can show `done/total` progress and the current group's title;
-the endpoint still accepts a list so other callers can process several groups
-in one request.
+group with no `warnings` is eligible; a low-confidence title+year match without
+warnings is accepted, while warned groups are reported back as per-group errors
+and left untouched. One failing group does not stop the rest, so a large batch
+can be re-run after cleaning up the reported cases. The workspace calls the
+endpoint one group at a time so it can show `done/total` progress, the current
+group's title, and a per-group queued/merging/merged/failed tag; the endpoint
+still accepts a list so other callers can process several groups in one
+request.
 
 ---
 

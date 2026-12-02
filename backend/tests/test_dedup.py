@@ -578,16 +578,18 @@ def test_merge_suggested_groups_merges_eligible_groups(tmp_path: Path) -> None:
     assert [f["name"] for f in repo.list_files(merged_a["key"])] == ["paper.pdf"]
 
 
-def test_merge_suggested_groups_skips_low_confidence(tmp_path: Path) -> None:
+def test_merge_suggested_groups_merges_low_confidence_groups(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path)
     repo.save_entry(_make_entry("d2024", "A Comprehensive Study of Neural Networks"))
     repo.save_entry(_make_entry("e2024", "A Comprehensive Study of Neural Networks"))
 
     results = merge_suggested_groups(repo, [["d2024", "e2024"]])
 
-    assert results[0]["error"]
-    assert repo.exists("d2024")
-    assert repo.exists("e2024")
+    # A title+year group without identifier warnings is accepted for the batch.
+    assert "error" not in results[0]
+    assert results[0]["key"]
+    assert not repo.exists("d2024")
+    assert not repo.exists("e2024")
 
 
 def test_merge_suggested_groups_skips_warned_groups(tmp_path: Path) -> None:
@@ -610,10 +612,14 @@ def test_merge_suggested_groups_skips_warned_groups(tmp_path: Path) -> None:
 def test_merge_suggested_groups_keeps_going_after_a_failure(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path)
     _two_duplicates(repo)
-    repo.save_entry(_make_entry("d2024", "A Comprehensive Study of Neural Networks"))
-    repo.save_entry(_make_entry("e2024", "A Comprehensive Study of Neural Networks"))
+    repo.save_entry(
+        _make_entry("w2024", "Deep learning for protein structure prediction", pmid="777")
+    )
+    repo.save_entry(
+        _make_entry("x2024", "A review of soil carbon sequestration methods", pmid="777")
+    )
 
-    results = merge_suggested_groups(repo, [["d2024", "e2024"], ["a2024", "b2024"]])
+    results = merge_suggested_groups(repo, [["w2024", "x2024"], ["a2024", "b2024"]])
 
     assert results[0]["error"]
     assert "error" not in results[1]
