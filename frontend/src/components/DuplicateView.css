@@ -1,0 +1,521 @@
+/* Full-window duplicate review workspace (not a modal dialog). */
+
+.dup-workspace {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+}
+
+.dup-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.6rem;
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.dup-header h2 {
+    font-size: 0.95rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.dup-count {
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.dup-search {
+    flex: 1 1 16rem;
+    max-width: 36rem;
+    min-width: 12rem;
+    padding: 0.3rem 0.5rem;
+    font-size: 0.8rem;
+    font-family: inherit;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--input-bg, var(--bg-primary));
+    color: var(--text-primary);
+}
+
+.dup-search:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.dup-filters {
+    display: flex;
+    gap: 0.2rem;
+}
+
+.dup-filter-btn {
+    padding: 0.2rem 0.45rem;
+    font-size: 0.72rem;
+    font-family: inherit;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: var(--bg-primary);
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.dup-filter-btn:hover {
+    background: var(--bg-hover);
+}
+
+.dup-filter-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.dup-header-actions {
+    display: flex;
+    gap: 0.3rem;
+    margin-left: auto;
+}
+
+.dup-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+
+/* ── Left: group list ─────────────────────────────────────────── */
+
+.dup-groups {
+    width: 360px;
+    min-width: 240px;
+    max-width: 45%;
+    border-right: 1px solid var(--border);
+    background: var(--bg-secondary);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    flex-shrink: 0;
+}
+
+.dup-groups-status {
+    padding: 1rem;
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.dup-group {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 0.45rem 0.6rem;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.dup-group:hover {
+    background: var(--bg-hover);
+}
+
+.dup-group.active {
+    background: var(--bg-selected);
+}
+
+.dup-group-head {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.68rem;
+    color: var(--text-muted);
+}
+
+.dup-badge {
+    padding: 0 0.3rem;
+    border-radius: 3px;
+    font-size: 0.64rem;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.dup-badge.high {
+    background: var(--bg-selected);
+    color: var(--accent);
+}
+
+.dup-badge.low {
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+}
+
+.dup-warn-tag {
+    color: var(--danger);
+    font-weight: 700;
+}
+
+.dup-group-title {
+    margin: 0.15rem 0 0.1rem;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.dup-group-meta {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dup-group-warn {
+    margin-top: 0.15rem;
+    font-size: 0.68rem;
+    color: var(--danger);
+    line-height: 1.35;
+}
+
+/* ── Right: comparison workspace ──────────────────────────────── */
+
+.dup-detail {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding: 0.6rem 0.75rem 1.2rem;
+    overscroll-behavior: contain;
+}
+
+.dup-empty {
+    padding: 2rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.dup-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.78rem;
+}
+
+.dup-toolbar input[type="text"],
+.dup-toolbar input:not([type]) {
+    padding: 0.22rem 0.4rem;
+    font-size: 0.76rem;
+    font-family: inherit;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: var(--input-bg, var(--bg-primary));
+    color: var(--text-primary);
+}
+
+.dup-toolbar-label {
+    color: var(--text-muted);
+}
+
+.dup-lookup {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-left: auto;
+}
+
+.dup-lookup input {
+    min-width: 14rem;
+}
+
+.dup-warning {
+    margin-bottom: 0.4rem;
+    font-size: 0.76rem;
+    color: var(--danger);
+    line-height: 1.4;
+}
+
+.dup-confirm {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.78rem;
+}
+
+.dup-compare-wrap {
+    margin-bottom: 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow-x: auto;
+}
+
+.dup-compare {
+    border-collapse: collapse;
+    width: max-content;
+    min-width: 100%;
+    font-size: 0.75rem;
+}
+
+.dup-compare th,
+.dup-compare td {
+    padding: 0.28rem 0.4rem;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    text-align: left;
+}
+
+.dup-compare th:last-child,
+.dup-compare td:last-child {
+    border-right: none;
+}
+
+.dup-compare thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bg-secondary);
+    font-weight: 700;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.dup-th-sub {
+    font-weight: 400;
+    font-size: 0.66rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 14rem;
+}
+
+.dup-field {
+    width: 7.5rem;
+    min-width: 7.5rem;
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.dup-field.differs::after {
+    content: "≠";
+    margin-left: 0.2rem;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.dup-compare td {
+    min-width: 10rem;
+    max-width: 26rem;
+}
+
+.dup-cell-btn {
+    display: block;
+    width: 100%;
+    padding: 0.12rem 0.2rem;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 10rem;
+    overflow-y: auto;
+    cursor: pointer;
+}
+
+.dup-cell-btn:hover {
+    background: var(--bg-hover);
+}
+
+.dup-cell-btn.selected {
+    border-color: var(--accent);
+    background: var(--bg-selected);
+}
+
+.dup-cell-btn.empty {
+    color: var(--text-muted);
+    cursor: default;
+}
+
+.dup-cell-btn.empty:hover {
+    background: transparent;
+}
+
+.dup-merged-cell {
+    position: relative;
+    min-width: 14rem;
+}
+
+.dup-merge-control {
+    position: absolute;
+    inset: 0.28rem 0.4rem;
+    display: flex;
+}
+
+.dup-merge-control > textarea {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    resize: none;
+}
+
+/* Long fields get a usable minimum row height; the absolute textarea above
+   then stretches to whatever height the source cells give the row. */
+.dup-compare tbody tr.long-field td {
+    height: 4rem;
+}
+
+.dup-merged-cell input,
+.dup-merged-cell textarea {
+    width: 100%;
+    padding: 0.15rem 0.25rem;
+    font: inherit;
+    font-size: 0.74rem;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: var(--input-bg, var(--bg-primary));
+    color: var(--text-primary);
+    box-sizing: border-box;
+}
+
+.dup-merged-cell textarea {
+    resize: none;
+}
+
+.dup-section {
+    margin-bottom: 0.7rem;
+}
+
+.dup-section h3 {
+    margin-bottom: 0.3rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.dup-section-actions {
+    display: flex;
+    gap: 0.3rem;
+    margin-bottom: 0.35rem;
+}
+
+.dup-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.2rem;
+}
+
+.dup-file-group {
+    min-width: 13rem;
+}
+
+.dup-file-source {
+    margin-bottom: 0.15rem;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.dup-file {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    line-height: 1.5;
+}
+
+.dup-file-size {
+    color: var(--text-muted);
+    font-size: 0.68rem;
+}
+
+.dup-file-empty {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.dup-ai {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+}
+
+.dup-ai label {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.76rem;
+}
+
+.dup-ai label.unavailable {
+    opacity: 0.45;
+}
+
+.dup-actions {
+    display: flex;
+    gap: 0.4rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.dup-result {
+    max-width: 40rem;
+    font-size: 0.82rem;
+    line-height: 1.6;
+}
+
+.dup-result h3 {
+    margin-bottom: 0.4rem;
+    font-size: 0.95rem;
+}
+
+/* ── Same vs different rows ───────────────────────────────────── */
+
+.dup-compare tbody tr.same td,
+.dup-compare tbody tr.same .dup-cell-btn {
+    color: var(--text-muted);
+}
+
+.dup-compare tbody tr.same .dup-field {
+    opacity: 0.75;
+}
+
+.dup-compare tbody tr.differs td {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.dup-compare tbody tr.differs td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.dup-compare tbody tr.differs .dup-field {
+    color: var(--accent);
+}
+
+.dup-compare tbody tr.differs .dup-cell-btn.distinct {
+    font-weight: 700;
+}
+
+.dup-diff-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+}

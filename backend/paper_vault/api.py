@@ -29,6 +29,7 @@ from paper_vault.authors import (
 )
 from paper_vault.citation_routes import citation_router
 from paper_vault.config_routes import config_router
+from paper_vault.dedup_routes import dedup_router
 
 # download_paper_pdf is used by create_paper; set_download_cookies is
 # re-exported for the existing test seam (tests patch it on this module).
@@ -197,6 +198,9 @@ app.include_router(config_router)
 app.include_router(ai_data_router)
 app.include_router(file_router)
 app.include_router(inbox_router)
+# Include before paper_router so /papers/duplicates is not captured by
+# /papers/{key}.
+app.include_router(dedup_router)
 app.include_router(paper_router)
 
 

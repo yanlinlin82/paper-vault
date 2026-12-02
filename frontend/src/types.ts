@@ -210,3 +210,117 @@ export interface CitationRelations {
   references: CitationNode[];
   citations: CitationNode[];
 }
+
+/* ===== Duplicate detection ===== */
+
+export interface DuplicateMember {
+  key: string;
+  title: string;
+  author: string;
+  year: string;
+  journal: string;
+  pmid: string;
+  doi: string;
+  star?: string | null;
+  added_at?: string | null;
+  has_pdf: boolean;
+  file_count: number;
+  labels: string[];
+}
+
+export interface DuplicateReason {
+  type: "pmid" | "doi" | "title";
+  value: string;
+}
+
+export interface DuplicateGroup {
+  id: string;
+  confidence: "high" | "low";
+  reasons: DuplicateReason[];
+  /** Suspicious identifiers, e.g. a shared PMID contradicted by the titles. */
+  warnings: string[];
+  members: DuplicateMember[];
+}
+
+export interface DuplicateScanResult {
+  groups: DuplicateGroup[];
+  group_count: number;
+  paper_count: number;
+}
+
+/** What AI data a source paper has (counts used by the merge editor). */
+export interface DuplicateAiSummary {
+  translate: boolean;
+  summary: boolean;
+  chat: number;
+  interpret: boolean;
+  annotations: number;
+  pdf_notes: number;
+}
+
+/** One paper offered as a merge source, with everything the editor needs. */
+export interface DuplicateSource {
+  key: string;
+  entry_type: string;
+  fields: Record<string, string>;
+  authors: AuthorName[];
+  files: FileInfo[];
+  labels: string[];
+  star?: string | null;
+  has_notes: boolean;
+  added_at?: string | null;
+  ai: DuplicateAiSummary;
+}
+
+/** Pre-filled result of a merge, computed by the backend. */
+export interface DuplicateSuggestion {
+  key: string;
+  entry_type: string;
+  fields: Record<string, string>;
+  authors: AuthorName[];
+}
+
+export interface DuplicateMergePlan {
+  sources: DuplicateSource[];
+  suggested: DuplicateSuggestion;
+}
+
+export interface DuplicateAiOptions {
+  translate: boolean;
+  summary: boolean;
+  chat: boolean;
+  interpret: boolean;
+  annotations: boolean;
+  pdf_notes: boolean;
+}
+
+/** A file selected for copying: which source paper it comes from. */
+export interface DuplicateFileRef {
+  key: string;
+  name: string;
+}
+
+export interface DuplicateMergePayload {
+  keys: string[];
+  entry_type: string;
+  fields: Record<string, string>;
+  /** Omit (or empty) to let the backend generate the key from the fields. */
+  key?: string;
+  files?: DuplicateFileRef[] | null;
+  ai?: DuplicateAiOptions;
+  authors?: AuthorName[];
+}
+
+export interface DuplicateMergeResult {
+  key: string;
+  entry_type: string;
+  fields: Record<string, string>;
+  trashed: { key: string; trash_key: string }[];
+  files: { copied: number; skipped: number };
+  ai: DuplicateAiSummary;
+  labels: string[];
+  notes_merged: boolean;
+  errors: string[];
+  /** The created paper, resolved by the API. */
+  paper?: Paper;
+}

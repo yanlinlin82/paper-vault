@@ -1095,6 +1095,45 @@ class PaperDbIndex:
         return pmids, dois
 
     @_locked
+    def dedup_rows(self) -> list[dict]:
+        """Return identity + display columns for every paper in the index.
+
+        One pass over the papers table, used by the duplicate finder so it
+        does not read every ``meta.bib``.  DOIs are normalized the same way
+        as :meth:`identifier_rows`.  On a database error an empty list is
+        returned (the caller falls back to the filesystem).
+        """
+        out: list[dict] = []
+        try:
+            rows = self._exec(
+                "SELECT key, title, author, year, fields_json, star, added_at, "
+                "has_pdf, file_count FROM papers"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return out
+        for row in rows:
+            try:
+                fields = json.loads(row["fields_json"] or "{}")
+            except (json.JSONDecodeError, TypeError):
+                fields = {}
+            out.append(
+                {
+                    "key": row["key"],
+                    "title": row["title"] or "",
+                    "author": row["author"] or "",
+                    "year": row["year"] or "",
+                    "journal": fields.get("journal", ""),
+                    "pmid": (fields.get("pmid") or "").strip(),
+                    "doi": (fields.get("doi") or "").strip().lower().rstrip("."),
+                    "star": row["star"],
+                    "added_at": row["added_at"],
+                    "has_pdf": bool(row["has_pdf"]),
+                    "file_count": row["file_count"] or 0,
+                }
+            )
+        return out
+
+    @_locked
     def get_stats(self) -> dict:
         """Return aggregate stats from the index."""
         conn = self._get_conn()
