@@ -15,6 +15,13 @@ server = [
   "python-multipart>=0.0.9",
   "pypdf>=5.0.0",
 ]
+agent = [
+  "mcp>=1.0.0",
+]
+
+[project.scripts]
+paper-vault = "paper_vault.cli:main"
+paper-vault-mcp = "paper_vault.mcp_server:main"
 
 [build-system]
 requires = ["hatchling>=1.25.0"]

@@ -44,6 +44,7 @@ from paper_vault.paths import InvalidPathError
 from paper_vault.pdf_util import find_pdf_file  # noqa: F401
 from paper_vault.repository import PaperRepository, build_key
 from paper_vault.trash_routes import trash_router
+from paper_vault.ui_routes import ui_router
 from paper_vault.url_utils import (
     ArticleMetadata,
 )
@@ -202,6 +203,7 @@ app.include_router(inbox_router)
 # /papers/{key}.
 app.include_router(dedup_router)
 app.include_router(paper_router)
+app.include_router(ui_router)
 
 
 # Default: XDG_DATA_HOME/paper-vault (typically ~/.local/share/paper-vault)

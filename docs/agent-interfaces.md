@@ -1,6 +1,6 @@
 # Paper Vault Agent 接口设计（MCP 与 CLI）
 
-> 状态：设计稿，2026-12-02。
+> 状态：首版已实现，2026-12-02。
 > 范围：为 AI Agent 与命令行用户暴露 Paper Vault 的业务能力与界面控制。
 > 相关文档：`docs/architecture.md`（现有 REST API 与模块边界）、`docs/ai-interaction-design.md`（AI 论文解读交互）。
 
@@ -433,7 +433,7 @@ paper-vault mcp
 
 - 传输：stdio（MCP 客户端启动子进程；无需端口）。
 - 服务端：使用 Python MCP SDK 的 `FastMCP`，模块 `paper_vault/mcp_server.py`。
-- 可选依赖：`mcp>=1.0`，放在 `agent` extra；未安装时 `paper-vault mcp` 给出清晰错误，其余 CLI 不受影响。
+- 可选依赖：`mcp>=1.0`，放在 `agent` extra；同时兼容 1.x 的 `FastMCP` 与 2.x 的 `MCPServer`。未安装时 `paper-vault mcp` 给出清晰错误，其余 CLI 不受影响。
 - 生命周期：启动时发现实例；每个工具调用前不重复发现，失败时重新发现一次。
 - 工具注册：一个工具对应 §4 的一个 MCP 工具名；参数使用 Pydantic 模型，描述写清单位、边界与默认值。
 
@@ -805,10 +805,11 @@ docs/agent-interfaces.md
 | 单元 | `test_ui_bus.py`：入队/领取/回报、TTL、租约重入队、队列上限、`reload` 合并 |
 | 单元 | `test_client.py`：发现、token header、错误码映射、超时 |
 | API | `test_ui_routes.py`：鉴权、严格校验、`wait_ms` 超时、未知命令拒绝、状态快照 |
-| CLI | `test_cli.py`：参数解析、`--json` envelope、退出码、`--yes` 缺失时不执行 |
-| MCP | `test_mcp_server.py`：工具注册数量、schema、注解、错误映射；未安装 `mcp` 时跳过 |
-| 前端 | `useUiCommandChannel.test.ts`：防抖上报、dispatch 映射、abort、重复 id |
-| E2E | 启动应用后 CLI `ui open` 打开正确标签页；`ui screenshot` 返回 PNG；写操作后列表更新 |
+| CLI | `test_cli.py` + `test_cli_matrix.py`：全部子命令调用一次，断言退出码 2/3/4/5/6 与客户端调用目标 |
+| MCP | `test_mcp_server.py` + `test_mcp_tools.py`：98 个工具全部调用一次，断言注解、确认门禁、参数映射 |
+| 前端 | `uiCommands.test.ts` + `useUiCommandChannel.test.ts`：命令映射、防抖上报、心跳、轮询、重复 id、ack、卸载中止 |
+| Electron | `instancePath.test.ts`：发现文件路径规则与 Python 一致；capture/focus IPC 待 E2E |
+| E2E | 未实现：需要先 `npm run package` 并具备显示器 |
 
 测试不访问外网；涉及 OpenAlex/CrossRef/DeepSeek 的路径用 monkeypatch 替换。
 
@@ -819,3 +820,17 @@ docs/agent-interfaces.md
 3. 写操作后自动 `reload` 是否会让用户正在编辑的表单丢失草稿？可改成只刷新列表与计数，不动编辑态。
 4. MCP 是否需要在应用未启动时自动拉起 headless 后端？这会引入第二个写者，需要与单实例锁协调。
 5. 是否引入独立 agent token 与 scope（只读 / UI-only / 允许破坏性）？这会影响发现文件与配置格式。
+
+## 12. 实现状态（首版）
+
+| 模块 | 文件 |
+|---|---|
+| 实例发现 | `backend/paper_vault/instance.py`、`shared/instancePath.ts`、`electron/main.ts` |
+| 共享 REST 客户端 | `backend/paper_vault/client.py` |
+| CLI | `backend/paper_vault/cli.py`，console script `paper-vault` |
+| MCP | `backend/paper_vault/mcp_server.py`，console script `paper-vault-mcp` |
+| UI 通道 | `backend/paper_vault/ui_bus.py`、`ui_routes.py`、`frontend/src/useUiCommandChannel.ts` |
+| 截图/聚焦窗口 | `electron/main.ts`、`electron/preload.js` |
+| 测试 | `backend/tests/test_instance.py`、`test_ui_bus.py`、`test_ui_routes.py`、`test_client.py`、`test_cli.py`、`test_cli_matrix.py`、`test_mcp_server.py`、`test_mcp_tools.py`；`frontend/src/__tests__/uiCommands.test.ts`、`useUiCommandChannel.test.ts`、`instancePath.test.ts` |
+
+已实现 P0/P1 与 P2 的大部分数据面工具。尚未实现：MCP 资源与提示、headless 自动拉起、独立 agent token、审计日志、SSE/多窗口、E2E（需 packaged build + 显示器）、capture/focus IPC 单测。

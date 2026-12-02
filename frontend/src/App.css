@@ -5518,3 +5518,33 @@ body,
     margin-top: 1rem;
     line-height: 1.5;
 }
+
+/* Agent-issued transient message (UI command `toast`) */
+.ui-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 10000;
+    max-width: 420px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+    font-size: 13px;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.ui-toast-info {
+    border-left: 4px solid var(--accent);
+}
+
+.ui-toast-warning {
+    border-left: 4px solid #d9a400;
+}
+
+.ui-toast-error {
+    border-left: 4px solid var(--danger);
+}

@@ -26,6 +26,13 @@ declare global {
         }[]
       >;
       quitApp: () => void;
+      captureWindow?: () => Promise<{
+        mime: string;
+        data_base64: string;
+        width: number;
+        height: number;
+      } | null>;
+      focusWindow?: () => Promise<boolean>;
       saveUiState: (key: string, data: unknown) => Promise<void>;
       loadUiState: (key: string) => Promise<unknown>;
       onCloseActiveTab?: (callback: () => void) => () => void;

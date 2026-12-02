@@ -177,6 +177,12 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `task_progress.py` | `TaskProgress` — thread-safe progress tracker shared by the index rebuild and the citation batch refresh |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
+| `instance.py` | Discovery file read/write and the CLI/MCP client-side resolution order |
+| `client.py` | Standard-library REST client shared by the CLI and MCP server |
+| `cli.py` | `paper-vault` command-line interface (argparse, no third-party dependency) |
+| `mcp_server.py` | MCP stdio server exposing the REST surface as tools (optional `agent` extra) |
+| `ui_bus.py` | In-memory UI state snapshot and bounded, leased command queue |
+| `ui_routes.py` | `/api/ui/*` presentation-channel endpoints |
 | `_version.py` | Dynamic version computation from git tags |
 | `static/` | pdf.js viewer assets (web viewer + `pdf-enhancer`), served at `/static` |
 
@@ -184,7 +190,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
-**Endpoints (95 total, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
+**Endpoints (108 operations across 94 paths, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
 Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow download or lookup does not block the event loop. Network-bound endpoints (download, PDF import, AI calls) stay request-scoped rather than becoming queued jobs — the frontend already drives batch download one key at a time and shows per-item progress, and the AI client caps each call at 120 s. They are bounded instead: uploads by `_MAX_UPLOAD_BYTES`, batch download by `_MAX_BATCH_DOWNLOAD_KEYS`, and the index rebuild (the one genuinely long task) runs on its own thread with a progress endpoint.
 
@@ -294,6 +300,18 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `GET` | `/api/config` | Frontend config (data dirs, version, pubmed dir) |
 | `POST` | `/api/config/pubmed-data-dir` | Set pubmed data dir (writes `config.json`) |
 | `GET` | `/api/stats` | Library statistics |
+| **UI presentation (agent control)** | | |
+| `GET` | `/api/ui/state` | Renderer snapshot and heartbeat status |
+| `PUT` | `/api/ui/state` | Renderer reports its presentation state |
+| `GET` | `/api/ui/snapshot` | Queue diagnostics (connection, pending, recent commands) |
+| `POST` | `/api/ui/commands` | Enqueue a whitelisted UI command; `wait_ms` waits for the result |
+| `GET` | `/api/ui/commands/next` | Renderer long-polls for the next command |
+| `GET` | `/api/ui/commands/{id}` | Command status and result |
+| `POST` | `/api/ui/commands/{id}/result` | Renderer reports completion |
+| `POST` | `/api/ui/commands/{id}/cancel` | Cancel a pending command |
+| `GET` | `/api/ui/idle` | Wait until the command queue is empty |
+
+The CLI (`paper_vault.cli`) and MCP server (`paper_vault.mcp_server`) are thin clients of this REST API. They discover the running app through `paper_vault/instance.py` (`instance.json` with port and per-launch token) and share `paper_vault/client.py`; neither writes paper data directly. See `docs/agent-interfaces.md` for the full design and command catalog.
 
 ### 3.3 Repository layer
 
