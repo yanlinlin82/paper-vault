@@ -91,6 +91,25 @@ class TrashManager:
             keys.append(item.name)
         return sorted(keys)
 
+    def trashed_library_keys(self) -> set[str]:
+        """Return the library key of every trashed paper.
+
+        The trash directory name can differ from the key recorded in
+        ``meta.bib`` (a name collision adds a suffix), and ``labels.json`` is
+        keyed by the bib key.
+        """
+        keys: set[str] = set()
+        for candidate in self.list_trashed_keys():
+            bib = self.trash_key_dir(candidate) / "meta.bib"
+            if not bib.exists():
+                continue
+            try:
+                entries = parse_entries(bib.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            keys.add(entries[0].key if entries else candidate)
+        return keys
+
     def trash_key_dir(self, key: str) -> Path:
         """Return the trash directory path for a validated key."""
         validated = validate_key(key)
@@ -128,11 +147,31 @@ class TrashManager:
             except (json.JSONDecodeError, OSError):
                 pass
         trash_meta["deleted_at"] = now
+
+        # Keep the labels with the trashed entry so restore can bring them
+        # back, and drop them from the live store so sidebar counts stay right.
+        try:
+            labels = self._repo.get_paper_labels(key)
+        except (OSError, RuntimeError):
+            labels = []
+            logger.warning("trash_paper: labels unreadable for %s; leaving them", key)
+        if not isinstance(labels, list):
+            labels = []
+        if labels:
+            trash_meta["labels"] = labels
+
         if not write_json(trash_meta_path, trash_meta):
             logger.error(
                 "trash_paper: failed to write meta.json for %s; deleted_at may be missing",
                 trash_key,
             )
+        elif labels:
+            try:
+                self._repo.labels.remove_paper_key(key)
+            except (OSError, RuntimeError) as exc:
+                logger.warning(
+                    "trash_paper: could not detach labels for %s: %s", key, exc
+                )
 
         self._repo.db_index.delete(key)
         return trash_key
@@ -237,8 +276,38 @@ class TrashManager:
                         )
                         return None
 
+        restored_labels: list[str] = []
+        trash_meta_file = src / "meta.json"
+        if trash_meta_file.exists():
+            try:
+                trash_meta = json.loads(trash_meta_file.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                trash_meta = {}
+            raw_labels = trash_meta.get("labels")
+            if isinstance(raw_labels, list):
+                restored_labels = [
+                    label
+                    for label in raw_labels
+                    if isinstance(label, str) and label.strip()
+                ]
+                trash_meta.pop("labels", None)
+                write_json(trash_meta_file, trash_meta)
+
         shutil.move(str(src), str(dst))
         self._repo.db_index.upsert(target_key, self._repo)
+
+        # A trashed paper carries its labels in meta.json; re-apply them to the
+        # restored (possibly re-keyed) paper.
+        for label in restored_labels:
+            try:
+                self._repo.add_paper_label(target_key, label)
+            except (OSError, RuntimeError) as exc:
+                logger.warning(
+                    "restore_paper: could not restore label %r for %s: %s",
+                    label,
+                    target_key,
+                    exc,
+                )
         return target_key
 
     # ── Load trashed records ──────────────────────────────────────
@@ -371,11 +440,40 @@ class TrashManager:
         if not resolved.exists():
             return False
 
+        # The label store is keyed by the bib key, which may differ from the
+        # directory name when a trash collision added a suffix.
+        library_key: str | None = None
+        bib_path = resolved / "meta.bib"
+        if bib_path.exists():
+            try:
+                entries = parse_entries(bib_path.read_text(encoding="utf-8"))
+                if entries:
+                    library_key = entries[0].key
+            except (OSError, ValueError):
+                library_key = None
+
         # Protect against accidental deletion before removing anything.
         self._snapshot_before_delete(resolved, key)
 
         shutil.rmtree(resolved)
         self._repo.db_index.delete(key)
+
+        # A legacy trash entry can still own associations in labels.json; drop
+        # them unless a live paper has since taken the same key.
+        if library_key:
+            try:
+                live = self._repo.exists(library_key)
+            except (OSError, ValueError):
+                live = True
+            if not live:
+                try:
+                    self._repo.labels.remove_paper_key(library_key)
+                except (OSError, RuntimeError) as exc:
+                    logger.warning(
+                        "delete_paper_permanently: could not drop labels for %s: %s",
+                        library_key,
+                        exc,
+                    )
         return True
 
     def empty_trash(self) -> EmptyTrashResult:

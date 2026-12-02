@@ -19,6 +19,7 @@ from paper_vault.dedup import (
     merge_suggested_groups,
     normalize_title,
 )
+from paper_vault.file_io import write_json
 from paper_vault.repository import PaperRepository
 
 
@@ -448,6 +449,58 @@ def test_merge_copies_labels_notes_star_and_added_at(tmp_path: Path) -> None:
 
     meta = repo._load_meta(new_key)
     assert meta["added_at"] == "2020-01-01T00:00:00+00:00"
+
+
+def test_merge_preserves_labels_from_every_source(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    for key in ["a2024", "b2024", "c2024"]:
+        repo.save_entry(_make_entry(key, "Deep Learning for Science", pmid="111"))
+    for name in ["alpha", "beta", "gamma", "delta"]:
+        repo.create_label(name)
+    repo.add_paper_label("a2024", "alpha")
+    repo.add_paper_label("a2024", "beta")
+    repo.add_paper_label("b2024", "beta")
+    repo.add_paper_label("b2024", "gamma")
+    repo.add_paper_label("c2024", "delta")
+
+    result = merge_papers(
+        repo,
+        ["a2024", "b2024", "c2024"],
+        "article",
+        {"title": "Deep Learning for Science", "author": "Smith", "year": "2024"},
+    )
+
+    # The union of every source's labels, in source order, without duplicates.
+    assert result["labels"] == ["alpha", "beta", "gamma", "delta"]
+    assert repo.get_paper_labels(result["key"]) == [
+        "alpha",
+        "beta",
+        "gamma",
+        "delta",
+    ]
+
+
+def test_merge_records_a_label_missing_from_the_library(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    _two_duplicates(repo)
+    repo.create_label("orphan")
+    repo.add_paper_label("a2024", "orphan")
+
+    # Simulate an inconsistent store: the paper keeps the association while
+    # the label itself is gone from the library-wide list.
+    data = repo.labels.load_labels_data()
+    data["labels"] = [name for name in data["labels"] if name != "orphan"]
+    assert write_json(repo.root / "labels.json", data)
+
+    result = merge_papers(
+        repo,
+        ["a2024", "b2024"],
+        "article",
+        {"title": "T", "author": "S", "year": "2024"},
+    )
+
+    assert any("orphan" in error for error in result["errors"])
+    assert "orphan" not in result["labels"]
 
 
 def test_merge_updates_the_search_index(tmp_path: Path) -> None:

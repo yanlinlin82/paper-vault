@@ -746,6 +746,10 @@ def _merge_labels(repo, keys, new_key, errors) -> list[str]:
                 if repo.add_paper_label(new_key, label):
                     existing.add(label)
                     merged.append(label)
+                elif label not in repo.get_paper_labels(new_key):
+                    errors.append(
+                        f"label {label!r}: not in the library's label list"
+                    )
             except (OSError, RuntimeError) as exc:
                 errors.append(f"label {label!r}: {exc}")
     return merged

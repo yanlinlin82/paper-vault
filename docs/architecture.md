@@ -93,7 +93,7 @@ data/papers/<citekey>/
 | `meta.json` | Runtime metadata: `added_at`, `last_read_at`, `star` (color). Not the canonical source. | JSON |
 | `files.json` | Per-file display names, descriptions, sort_order. | JSON |
 | `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`; PDF annotations under `annotations`; PDF translation notes under `pdfNotes`. | JSON |
-| `labels.json` | Global label store: list of label names + paper-key-to-labels mapping. | JSON |
+| `labels.json` | Global label store: label registry + live paper-key-to-labels mapping (a trashed paper's labels move into its trash `meta.json`). | JSON |
 | `citations.json` | Citation graph over the whole library: one node per work (keyed by PMID, else DOI) holding its ``references`` and ``citations`` lists. Rebuildable cache — deleting it only forces the next refresh to re-query OpenAlex. | JSON |
 
 ### 2.3 Records layer (`models.py`)
@@ -123,7 +123,7 @@ the UI render/edit authors as people rather than the raw BibTeX string.
 
 ### 2.4 Trash system
 
-When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. The move itself reserves the trash name: `os.rename` is attempted in a single step and, when the name is taken, the next numeric suffix (`<key>_1`, `<key>_2`, …) is tried, so two writers racing on the same key cannot both win (legacy letter-suffixed keys such as `keya` are still tolerated in existing libraries). A cross-device move falls back to copy+delete. Restore moves it back, adjusting the key if a paper with that key already exists in the library; when the bib key has to be rewritten and that write fails, the restore aborts before moving anything, because the directory name is the paper's identity.
+When a paper is trashed, the entire key directory is moved from `data/papers/<key>/` to `data/trash/<key>/`. The move itself reserves the trash name: `os.rename` is attempted in a single step and, when the name is taken, the next numeric suffix (`<key>_1`, `<key>_2`, …) is tried, so two writers racing on the same key cannot both win (legacy letter-suffixed keys such as `keya` are still tolerated in existing libraries). A cross-device move falls back to copy+delete. Restore moves it back, adjusting the key if a paper with that key already exists in the library; when the bib key has to be rewritten and that write fails, the restore aborts before moving anything, because the directory name is the paper's identity. Label associations travel with the paper: trashing writes them into the trashed `meta.json` and removes them from `labels.json` (so sidebar counts cover only live papers), and restore re-applies them to the possibly re-keyed paper. Permanently deleting an entry drops any leftover association that no live paper owns.
 
 Only the move is a required step. `meta.json`'s `deleted_at` is display-only: a failed write is logged and the entry simply carries no deletion time. The search index is a rebuildable cache, so index errors are logged and skipped, and the next rebuild reconciles. Neither is rolled back — a compensating move hits the same fault (`ENOSPC`/`EIO`/`EROFS`), can land on a path another writer has taken since, and does not exist at all if the process died between the two steps.
 
@@ -311,7 +311,7 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 **Key design decisions:**
 
 - **File system as source of truth**: The SQLite index (`index.db`) is a cache for fast reads. Every write path simultaneously updates the index via `upsert()`.
-- **Labels**: Stored in `data/labels.json`, containing both the label registry and the paper→labels mapping.
+- **Labels**: Stored in `data/labels.json`, containing both the label registry and the live paper→labels mapping. A trashed paper's associations live in its trash `meta.json` until it is restored or permanently deleted.
 - **Metadata**: `meta.json` stores runtime-only data (timestamps, star). The canonical bib data is always `meta.bib`.
 - **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
 - **Permissions**: All written files get `chmod 0o666` for shared access. Errors are non-fatal.

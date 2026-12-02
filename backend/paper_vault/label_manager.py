@@ -170,8 +170,19 @@ class LabelManager:
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         label_colors: dict[str, str] = data.get("label_colors", {})
 
+        # A trashed paper keeps its associations (so restore can bring them
+        # back) but must not contribute to the sidebar counts.
+        trashed: set[str] = set()
+        if repo is not None:
+            try:
+                trashed = repo.trashed_library_keys()
+            except (OSError, ValueError):
+                trashed = set()
+
         counts: dict[str, int] = {}
-        for lbls in paper_labels.values():
+        for key, lbls in paper_labels.items():
+            if key in trashed:
+                continue
             for lbl in lbls:
                 if lbl != "starred":
                     counts[lbl] = counts.get(lbl, 0) + 1
@@ -186,6 +197,8 @@ class LabelManager:
         # Build label -> set of paper keys for efficient sub-label counting
         label_to_papers: dict[str, set[str]] = {}
         for key, lbls in paper_labels.items():
+            if key in trashed:
+                continue
             for lbl in lbls:
                 if lbl != "starred":
                     label_to_papers.setdefault(lbl, set()).add(key)
@@ -448,6 +461,22 @@ class LabelManager:
         """
         data = self.load_labels_data()
         return data.get("paper_labels", {})
+
+    def remove_paper_key(self, key: str) -> bool:
+        """Drop every label association for *key*.
+
+        Trashing keeps the associations (restore brings them back); this is
+        for a paper that is leaving the library for good.
+        """
+        with self._write_lock, self._file_lock():
+            data = self.load_labels_data()
+            paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
+            if key not in paper_labels:
+                return False
+            del paper_labels[key]
+            data["paper_labels"] = paper_labels
+            self._save_labels_data(data)
+        return True
 
     def remap_paper_key(self, old_key: str, new_key: str) -> None:
         """Re-map a paper-label association from *old_key* to *new_key*.

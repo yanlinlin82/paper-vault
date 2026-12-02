@@ -695,6 +695,9 @@ class PaperRepository:
     def list_trashed_keys(self) -> list[str]:
         return self.trash.list_trashed_keys()
 
+    def trashed_library_keys(self) -> set[str]:
+        return self.trash.trashed_library_keys()
+
     def trash_paper(self, key: str) -> str | None:
         return self.trash.trash_paper(key)
 
