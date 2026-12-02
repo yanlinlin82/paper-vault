@@ -19,6 +19,7 @@ import {
   resolvePythonCommand,
   shouldRetryBackendStart,
 } from "../shared/runtime";
+import { instanceFilePath } from "../shared/instancePath";
 
 /* ------------------------------------------------------------------ */
 /*  Adaptive display scaling                                          */
@@ -142,6 +143,50 @@ function resolveDataDir(): string {
   const xdgDataHome =
     process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
   return process.env.PAPER_VAULT_DATA_DIR || path.join(xdgDataHome, "paper-vault");
+}
+
+/**
+ * Discovery file for external clients (CLI, MCP).  The path rules mirror
+ * ``backend/paper_vault/instance.py``; keep the two in sync.
+ */
+function resolveInstanceStateFile(): string {
+  return instanceFilePath(process.env, os.homedir(), process.platform);
+}
+
+function writeInstanceFile(): void {
+  const target = resolveInstanceStateFile();
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    const payload = {
+      schema: 1,
+      app: "paper-vault",
+      version: app.getVersion(),
+      pid: process.pid,
+      api_url: `http://127.0.0.1:${apiPort}`,
+      api_token: apiToken,
+      data_dir: resolveDataDir(),
+      started_at: new Date().toISOString(),
+    };
+    const tmp = `${target}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + "\n", {
+      mode: 0o600,
+    });
+    fs.renameSync(tmp, target);
+    fs.chmodSync(target, 0o600);
+  } catch (err) {
+    console.error(
+      "[electron] Failed to write instance file:",
+      (err as Error).message,
+    );
+  }
+}
+
+function removeInstanceFile(): void {
+  try {
+    fs.unlinkSync(resolveInstanceStateFile());
+  } catch {
+    // Absent or already removed: nothing to do.
+  }
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -1037,6 +1082,26 @@ ipcMain.handle("open-auth-window", async (event, url: string) => {
   });
 });
 
+ipcMain.handle("capture-window", async (event) => {
+  if (!isMainWindowSender(event) || !mainWindow) return null;
+  const image = await mainWindow.webContents.capturePage();
+  const size = image.getSize();
+  return {
+    mime: "image/png",
+    data_base64: image.toPNG().toString("base64"),
+    width: size.width,
+    height: size.height,
+  };
+});
+
+ipcMain.handle("focus-window", async (event) => {
+  if (!isMainWindowSender(event) || !mainWindow) return false;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  return true;
+});
+
 ipcMain.handle("quit-app", async () => {
   app.quit();
 });
@@ -1128,6 +1193,7 @@ function cleanup(): void {
     pythonProcess.kill();
     pythonProcess = null;
   }
+  removeInstanceFile();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1179,6 +1245,7 @@ app
 
     console.log("[electron] Creating window...");
     createWindow(scaleFactor);
+    writeInstanceFile();
   })
   .catch((err) => {
     console.error("[electron] Fatal error during startup:", err);

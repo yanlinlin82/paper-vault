@@ -14,6 +14,8 @@ import type {
   LabelInfo,
   Paper,
   Stats,
+  UiCommand,
+  UiSnapshot,
 } from "./types";
 
 // In Electron (production), the API URL is provided by the preload script.
@@ -1321,4 +1323,41 @@ export async function mergeDuplicateBatch(
     body: JSON.stringify({ groups }),
   });
   return (await ensureOk(res)).json();
+}
+
+/* ===== UI presentation channel ===== */
+
+/** Report the renderer's current state (also acts as a heartbeat). */
+export async function reportUiState(state: UiSnapshot): Promise<void> {
+  const res = await fetch(`${BASE}/ui/state`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(state),
+  });
+  await ensureOk(res);
+}
+
+/** Long-poll for the next UI command; `null` on timeout. */
+export async function pollUiCommand(
+  waitSeconds = 20,
+): Promise<UiCommand | null> {
+  const res = await fetch(`${BASE}/ui/commands/next?wait=${waitSeconds}`);
+  const body = await (await ensureOk(res)).json();
+  return (body.command as UiCommand | null) ?? null;
+}
+
+/** Report the result of a UI command. */
+export async function completeUiCommand(
+  id: string,
+  payload: { ok: boolean; result?: unknown; error?: unknown },
+): Promise<void> {
+  const res = await fetch(
+    `${BASE}/ui/commands/${encodeURIComponent(id)}/result`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  await ensureOk(res);
 }

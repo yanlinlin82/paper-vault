@@ -93,6 +93,35 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - **Backup** — `scripts/backup-split.sh` writes core/attachment/aux `.tar.zst` archives that preserve POSIX metadata, or rsync hardlink snapshots on POSIX filesystems; see `--help`
 - **Import/Export** — BibTeX import/export, Zotero library migration (`scripts/import-zotero.py`)
 
+## Agent Interfaces (CLI + MCP)
+
+The desktop app publishes `instance.json` with the backend port and a per-launch token under `$XDG_RUNTIME_DIR/paper-vault/` (fallback `~/.local/state/paper-vault/`). The CLI and MCP server discover it automatically; business writes go through the REST API, and UI control is limited to a whitelisted presentation vocabulary.
+
+```bash
+uv sync --extra agent
+uv run paper-vault status
+uv run paper-vault papers list --query crispr --limit 10
+uv run paper-vault papers add --doi 10.1038/s41586-023-00000-0 --download
+uv run paper-vault ui open <key> --sidebar-tab abstract
+uv run paper-vault ui screenshot -o /tmp/paper-vault.png
+uv run paper-vault mcp
+```
+
+MCP client configuration:
+
+```json
+{
+  "mcpServers": {
+    "paper-vault": {
+      "command": "uv",
+      "args": ["run", "--project", "/path/to/paper-vault", "paper-vault", "mcp"]
+    }
+  }
+}
+```
+
+Destructive tools require `confirm=true`. See [Agent interfaces](docs/agent-interfaces.md) for the command catalog, UI vocabulary, and security boundaries.
+
 ## Docs
 
 - [Architecture](docs/architecture.md)

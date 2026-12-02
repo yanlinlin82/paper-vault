@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-import type { Paper, Stats } from "./types";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import type { Paper, Stats, UiCommand, UiSnapshot } from "./types";
 import type { AuthorName } from "./types";
 import { paperAuthors } from "./authorNames";
 import AuthorEditor from "./components/AuthorEditor";
@@ -61,6 +61,7 @@ import {
   THEME_LABELS,
   THEME_OPTIONS,
 } from "./appUtils";
+import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
 import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import { useClickOutside } from "./useClickOutside";
@@ -76,6 +77,8 @@ import { useReindexPolling } from "./useReindexPolling";
 import { useCitationPolling } from "./useCitationPolling";
 import { useUrlHashSync } from "./useUrlHashSync";
 import { usePaperFilters } from "./usePaperFilters";
+import { useUiCommandChannel } from "./useUiCommandChannel";
+import { dispatchUiCommand, type UiCommandActions } from "./uiCommands";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -135,6 +138,16 @@ export default function App() {
   const [paperTabHint, setPaperTabHint] = useState<{
     sidebarTab?: string;
   }>({});
+  const [uiToast, setUiToast] = useState<{
+    message: string;
+    level: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!uiToast) return;
+    const timer = setTimeout(() => setUiToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [uiToast]);
   const {
     sidebarWidth,
     setSidebarWidth,
@@ -1239,6 +1252,209 @@ export default function App() {
     },
     [allPapers, handleOpenPaper, handleLocateInLibrary],
   );
+
+  // ── UI presentation channel (agent control) ─────────────────────
+
+  const uiSnapshot = useMemo<UiSnapshot>(
+    () => ({
+      view,
+      filters: {
+        labels: filterLabel,
+        year: filterYear,
+        type: filterType,
+        preset: filterPreset,
+        query: fullTextQuery,
+        date_from: dateFrom,
+        date_to: dateTo,
+        label_include_sub: labelIncludeSub,
+      },
+      sort: { by: sortColumn, dir: sortDirection },
+      selected_key: selectedKey,
+      checked_keys: Array.from(checkedKeys),
+      open_tabs: openTabs.map((tab) => ({
+        key: tab.key,
+        title: tab.title,
+      })),
+      active_tab: activeTabId,
+      preview: { visible: previewVisible, position: previewPanelPos },
+      theme,
+      dialogs: [
+        showAddDialog ? "add-paper" : null,
+        showLabelManager ? "label-manager" : null,
+        showCreateLabel ? "label-create" : null,
+        showBatchLabel ? "batch-label" : null,
+        showBatchDownload ? "batch-download" : null,
+        showAboutDialog ? "about" : null,
+        showShortcutsHelp ? "shortcuts" : null,
+        showLocateDialog ? "locate" : null,
+        showCitationDialog ? "citation-refresh" : null,
+        showReindexDialog ? "reindex" : null,
+        showDuplicateView ? "duplicates" : null,
+      ].filter((name): name is string => name !== null),
+      counts: {
+        papers_total: stats?.total ?? 0,
+        trash: trashCount,
+        inbox_unread: inboxUnreadCount,
+        inbox_archived: inboxArchivedCount,
+      },
+    }),
+    [
+      view,
+      filterLabel,
+      filterYear,
+      filterType,
+      filterPreset,
+      fullTextQuery,
+      dateFrom,
+      dateTo,
+      labelIncludeSub,
+      sortColumn,
+      sortDirection,
+      selectedKey,
+      checkedKeys,
+      openTabs,
+      activeTabId,
+      previewVisible,
+      previewPanelPos,
+      theme,
+      showAddDialog,
+      showLabelManager,
+      showCreateLabel,
+      showBatchLabel,
+      showBatchDownload,
+      showAboutDialog,
+      showShortcutsHelp,
+      showLocateDialog,
+      showCitationDialog,
+      showReindexDialog,
+      showDuplicateView,
+      stats,
+      trashCount,
+      inboxUnreadCount,
+      inboxArchivedCount,
+    ],
+  );
+
+  const uiActions: UiCommandActions = {
+    navigate: (nextView, filters, nextSelectedKey) => {
+      handleViewChange(nextView as View);
+      if (filters.labels !== undefined) setFilterLabel(filters.labels);
+      if (filters.year !== undefined) setFilterYear(filters.year);
+      if (filters.type !== undefined) setFilterType(filters.type);
+      if (filters.preset !== undefined) setFilterPreset(filters.preset);
+      if (filters.query !== undefined) setFullTextQuery(filters.query);
+      if (filters.date_from !== undefined) setDateFrom(filters.date_from);
+      if (filters.date_to !== undefined) setDateTo(filters.date_to);
+      if (filters.sort_by !== undefined) setSortColumn(filters.sort_by);
+      if (filters.sort_dir !== undefined) setSortDirection(filters.sort_dir);
+      if (filters.label_include_sub !== undefined) {
+        setLabelIncludeSub(filters.label_include_sub);
+      }
+      if (nextSelectedKey !== undefined) setSelectedKey(nextSelectedKey);
+    },
+
+    openPaper: (key, sidebarTab) => {
+      handleOpenPaperByKey(key);
+      if (sidebarTab) setPaperTabHint({ sidebarTab });
+    },
+
+    activateTab: (key) => setActiveTabId(key),
+
+    closeTabs: (mode, key) => {
+      if (mode === "all") handleCloseAllTabs();
+      else if (mode === "others") handleCloseOtherTabs(key);
+      else if (mode === "right") handleCloseTabsToRight(key);
+      else if (mode === "one") handleCloseTab(key);
+    },
+
+    setFilter: (filters) => {
+      if (filters.labels !== undefined) setFilterLabel(filters.labels);
+      if (filters.year !== undefined) setFilterYear(filters.year);
+      if (filters.type !== undefined) setFilterType(filters.type);
+      if (filters.preset !== undefined) setFilterPreset(filters.preset);
+      if (filters.query !== undefined) setFullTextQuery(filters.query);
+      if (filters.date_from !== undefined) setDateFrom(filters.date_from);
+      if (filters.date_to !== undefined) setDateTo(filters.date_to);
+      if (filters.sort_by !== undefined) setSortColumn(filters.sort_by);
+      if (filters.sort_dir !== undefined) setSortDirection(filters.sort_dir);
+      if (filters.label_include_sub !== undefined) {
+        setLabelIncludeSub(filters.label_include_sub);
+      }
+    },
+
+    setSelection: (keys) => setCheckedKeys(new Set(keys)),
+
+    setPreview: (visible, position) => {
+      if (visible !== undefined) setPreviewVisible(visible);
+      if (position !== undefined) setPreviewPanelPos(position);
+    },
+
+    setTheme: (next) => setTheme(next as Theme),
+
+    showDialog: (name) => {
+      switch (name) {
+        case "add-paper":
+          setShowAddDialog(true);
+          break;
+        case "label-manager":
+          setShowLabelManager(true);
+          break;
+        case "label-create":
+          setShowCreateLabel(true);
+          break;
+        case "batch-label":
+          setShowBatchLabel(true);
+          break;
+        case "batch-download":
+          setShowBatchDownload(true);
+          break;
+        case "about":
+          setShowAboutDialog(true);
+          break;
+        case "shortcuts":
+          setShowShortcutsHelp(true);
+          break;
+        case "locate":
+          setShowLocateDialog(true);
+          break;
+        case "citation-refresh":
+          setShowCitationDialog(true);
+          break;
+        case "reindex":
+          setShowReindexDialog(true);
+          break;
+        case "duplicates":
+          setShowDuplicateView(true);
+          break;
+      }
+    },
+
+    toast: (message, level) => setUiToast({ message, level }),
+
+    reload: (scope) => {
+      if (scope === "library" || scope === "all") void loadPapers();
+      if (scope === "trash" || scope === "all") void loadTrash();
+      if (scope === "stats" || scope === "all") void loadStats();
+      if (scope === "inbox" || scope === "all") void refreshInboxStats();
+    },
+
+    capture: async () => {
+      const api = window.electronAPI;
+      if (!api?.captureWindow) {
+        throw new Error("Screenshot is only available in the desktop app");
+      }
+      return await api.captureWindow();
+    },
+
+    focusWindow: async () => {
+      await window.electronAPI?.focusWindow?.();
+    },
+  };
+
+  const uiDispatch = (command: UiCommand) =>
+    dispatchUiCommand(command, uiActions);
+
+  useUiCommandChannel({ snapshot: uiSnapshot, dispatch: uiDispatch });
 
   // ── Keyboard shortcuts ──────────────────────────────────────────
 
@@ -3312,6 +3528,15 @@ export default function App() {
           onClick={() => setPdfImportError("")}
         >
           {pdfImportError}
+        </div>
+      )}
+      {uiToast && (
+        <div
+          className={`ui-toast ui-toast-${uiToast.level}`}
+          title="Click to dismiss"
+          onClick={() => setUiToast(null)}
+        >
+          {uiToast.message}
         </div>
       )}
     </div>

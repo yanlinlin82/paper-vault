@@ -386,3 +386,27 @@ export interface DuplicateBatchResult {
   merged: number;
   failed: number;
 }
+
+/* ===== UI presentation channel ===== */
+
+/** Renderer snapshot reported to the backend for agent inspection. */
+export interface UiSnapshot {
+  view: string;
+  filters: Record<string, unknown>;
+  sort: Record<string, unknown>;
+  selected_key: string | null;
+  checked_keys: string[];
+  open_tabs: { key: string; title: string }[];
+  active_tab: string;
+  preview: { visible?: boolean; position?: string };
+  theme: string;
+  dialogs: string[];
+  counts: Record<string, number>;
+}
+
+/** One whitelisted presentation command from the backend queue. */
+export interface UiCommand {
+  id: string;
+  type: string;
+  args: Record<string, unknown>;
+}

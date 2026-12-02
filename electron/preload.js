@@ -82,6 +82,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
     };
   },
 
+  /** Capture the app window as a PNG (base64) for agent screenshots. */
+  captureWindow() {
+    return ipcRenderer.invoke("capture-window");
+  },
+
+  /** Bring the app window to the front. */
+  focusWindow() {
+    return ipcRenderer.invoke("focus-window");
+  },
+
   /** Quit the application. */
   quitApp() {
     ipcRenderer.invoke("quit-app");
