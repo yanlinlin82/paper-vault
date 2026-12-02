@@ -37,6 +37,10 @@ def _make_tm(tmp_path: Path) -> TrashManager:
     repo.trash_dir = trash_dir
     repo.key_dir = MagicMock(side_effect=_key_dir)
     repo.db_index = MagicMock()
+    repo.get_paper_labels = MagicMock(return_value=[])
+    repo.labels = MagicMock()
+    repo.exists = MagicMock(return_value=False)
+    repo.add_paper_label = MagicMock(return_value=True)
 
     return TrashManager(repo)
 

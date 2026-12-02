@@ -32,6 +32,7 @@ def _make_repo(tmp_path: Path, name: str = "data") -> LabelManager:
     repo = MagicMock()
     repo.root = root
     repo.db_index = MagicMock()
+    repo.trashed_library_keys = MagicMock(return_value=set())
     return LabelManager(repo)
 
 
@@ -677,3 +678,80 @@ class TestCorruptLabelsFile:
         monkeypatch.setattr(Path, "read_text", _boom)
         with pytest.raises(LabelsDataError):
             mgr.list_labels()
+
+
+class TestTrashLabels:
+    """Labels follow a paper through the trash and leave labels.json."""
+
+    def test_remove_paper_key(self, tmp_path: Path) -> None:
+        lm = _make_repo(tmp_path)
+        lm.create_label("L")
+        lm.add_paper_label("p1", "L")
+
+        assert lm.remove_paper_key("p1") is True
+        assert lm.get_paper_labels("p1") == []
+        assert lm.remove_paper_key("p1") is False
+
+    def test_trash_moves_labels_into_the_entry_and_restore_returns_them(
+        self, tmp_path: Path
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data2")
+        repo.init_layout()
+        repo.create_label("L")
+        _save_paper(repo, "p1")
+        repo.add_paper_label("p1", "L")
+
+        assert repo.trash_paper("p1") == "p1"
+        assert repo.get_paper_labels("p1") == []
+        trash_meta = json.loads(
+            (repo.trash_dir / "p1" / "meta.json").read_text(encoding="utf-8")
+        )
+        assert trash_meta["labels"] == ["L"]
+
+        assert repo.restore_paper("p1") == "p1"
+        assert repo.get_paper_labels("p1") == ["L"]
+        restored_meta = json.loads(
+            (repo.key_dir("p1") / "meta.json").read_text(encoding="utf-8")
+        )
+        assert "labels" not in restored_meta
+
+    def test_list_labels_excludes_trashed_and_legacy_entries(
+        self, tmp_path: Path
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data3")
+        repo.init_layout()
+        repo.create_label("L")
+        _save_paper(repo, "p1")
+        repo.add_paper_label("p1", "L")
+
+        assert repo.list_labels()[0].count == 1
+
+        repo.trash_paper("p1")
+        assert repo.list_labels()[0].count == 0
+
+        # A legacy entry kept its association in labels.json while trashed.
+        repo.add_paper_label("p1", "L")
+        assert repo.list_labels()[0].count == 0
+
+        repo.delete_paper_permanently("p1")
+        assert repo.get_paper_labels("p1") == []
+        assert repo.list_labels()[0].count == 0
+
+    def test_delete_permanently_keeps_a_live_papers_labels(
+        self, tmp_path: Path
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data4")
+        repo.init_layout()
+        repo.create_label("L")
+        _save_paper(repo, "p1")
+        repo.add_paper_label("p1", "L")
+        repo.trash_paper("p1")
+
+        # A new live paper reuses the key while the old one sits in trash.
+        _save_paper(repo, "p1")
+        repo.add_paper_label("p1", "L")
+
+        repo.delete_paper_permanently("p1")
+
+        # The live paper's labels must survive the trash cleanup.
+        assert repo.get_paper_labels("p1") == ["L"]
