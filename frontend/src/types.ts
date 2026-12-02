@@ -324,3 +324,19 @@ export interface DuplicateMergeResult {
   /** The created paper, resolved by the API. */
   paper?: Paper;
 }
+
+export interface DuplicateBatchGroupResult {
+  keys: string[];
+  key?: string;
+  trashed?: { key: string; trash_key: string }[];
+  files?: { copied: number; skipped: number };
+  ai?: DuplicateAiSummary;
+  errors?: string[];
+  error?: string;
+}
+
+export interface DuplicateBatchResult {
+  results: DuplicateBatchGroupResult[];
+  merged: number;
+  failed: number;
+}

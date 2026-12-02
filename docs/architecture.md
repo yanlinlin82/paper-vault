@@ -182,7 +182,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
-**Endpoints (94 total, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
+**Endpoints (95 total, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
 Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow download or lookup does not block the event loop. Network-bound endpoints (download, PDF import, AI calls) stay request-scoped rather than becoming queued jobs — the frontend already drives batch download one key at a time and shows per-item progress, and the AI client caps each call at 120 s. They are bounded instead: uploads by `_MAX_UPLOAD_BYTES`, batch download by `_MAX_BATCH_DOWNLOAD_KEYS`, and the index rebuild (the one genuinely long task) runs on its own thread with a progress endpoint.
 
@@ -287,6 +287,7 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `GET` | `/api/papers/duplicates` | Scan the library; groups that share a PMID, normalized DOI, or distinctive title+year |
 | `POST` | `/api/papers/duplicates/plan` | Load every source's fields/files/AI data plus a suggested merged result |
 | `POST` | `/api/papers/duplicates/merge` | Create a new merged paper from the chosen fields, copy selected files/AI data, then trash the sources |
+| `POST` | `/api/papers/duplicates/merge-batch` | Merge several high-confidence groups with the backend's suggested values; groups that need review are skipped and reported |
 | **Config / Stats** | | |
 | `GET` | `/api/config` | Frontend config (data dirs, version, pubmed dir) |
 | `POST` | `/api/config/pubmed-data-dir` | Set pubmed data dir (writes `config.json`) |
@@ -549,6 +550,17 @@ the new paper and all copies are written first and only then are the sources
 moved to the trash (`TrashManager.trash_paper`, which updates the search
 index). A failure before the trash step leaves every paper in place, so the
 merge can be re-run without data loss.
+
+`POST /api/papers/duplicates/merge-batch` takes `{groups: [[key, ...], ...]}`
+(at most 200 groups per request) and merges each group with the same suggested
+values the editor pre-fills, copying every file and every AI category. Only a
+`high`-confidence group with no `warnings` is eligible; low-confidence or
+warned groups are reported back as per-group errors and left untouched. One
+failing group does not stop the rest, so a large batch can be re-run after
+cleaning up the reported cases. The workspace calls the endpoint one group at
+a time so it can show `done/total` progress and the current group's title;
+the endpoint still accepts a list so other callers can process several groups
+in one request.
 
 ---
 
