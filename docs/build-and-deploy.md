@@ -171,6 +171,13 @@ Pull requests run only the `test` job.
 
 - **E2E is not in the gate.** `npm run test:e2e` needs a packaged app plus a
   display and is still run locally.
+- **Electron packaging downloads from GitHub.** `electron-forge package` fetches
+  the Electron zip through `@electron/get`; a slow or blocked GitHub connection
+  stalls the “Copying files” stage. Run
+  `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run package` to
+  use a reachable mirror. The zip is cached under `~/.cache/electron`, but the
+  cache key includes the mirror URL, so keep using the same mirror for repeat
+  builds.
 - **The macOS artifact is arm64 only** (`macos-latest`) and unsigned; users must
   allow it under System Settings → Privacy & Security on first launch.
 - **The test job needs the Aliyun PyPI mirror.** `uv.lock` pins 743 source URLs
