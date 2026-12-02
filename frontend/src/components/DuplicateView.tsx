@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchDuplicates } from "../api";
-import type { DuplicateGroup } from "../types";
+import { fetchDuplicates, mergeDuplicateBatch } from "../api";
+import type {
+  DuplicateBatchGroupResult,
+  DuplicateBatchResult,
+  DuplicateGroup,
+} from "../types";
 import DuplicateMergeEditor from "./DuplicateMergeEditor";
 import "./DuplicateView.css";
 
@@ -45,6 +49,11 @@ function reasonText(group: DuplicateGroup): string {
     .join(" · ");
 }
 
+/** Only high-confidence groups without warnings may be merged automatically. */
+function isBatchEligible(group: DuplicateGroup): boolean {
+  return group.confidence === "high" && group.warnings.length === 0;
+}
+
 export default function DuplicateView({ onClose, onChanged }: Props) {
   const [groups, setGroups] = useState<DuplicateGroup[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,12 +61,23 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
   const [query, setQuery] = useState("");
   const [confidence, setConfidence] = useState<"all" | "high" | "low">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [checkedGroups, setCheckedGroups] = useState<Set<string>>(new Set());
+  const [batchConfirm, setBatchConfirm] = useState(false);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchTotal, setBatchTotal] = useState(0);
+  const [batchDone, setBatchDone] = useState(0);
+  const [batchLabel, setBatchLabel] = useState("");
+  const [batchResult, setBatchResult] = useState<DuplicateBatchResult | null>(null);
+  const [batchError, setBatchError] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
     setError("");
     fetchDuplicates()
-      .then((data) => setGroups(data.groups))
+      .then((data) => {
+        setGroups(data.groups);
+        setCheckedGroups(new Set());
+      })
       .catch((err: unknown) => {
         console.error("DuplicateView: scan failed", err);
         setError(err instanceof Error ? err.message : "Duplicate scan failed");
@@ -87,7 +107,77 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
     });
   }, [groups, query, confidence]);
 
+  const eligibleGroups = groups.filter(isBatchEligible);
+  const selectedGroups = eligibleGroups.filter((group) => checkedGroups.has(group.id));
+  const allSelected =
+    eligibleGroups.length > 0 &&
+    eligibleGroups.every((group) => checkedGroups.has(group.id));
+
   const selected = groups.find((group) => group.id === selectedId) ?? null;
+
+  const toggleGroup = (id: string) => {
+    setCheckedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllEligible = () => {
+    setCheckedGroups(
+      allSelected ? new Set() : new Set(eligibleGroups.map((group) => group.id)),
+    );
+  };
+
+  const runBatch = async () => {
+    if (batchRunning) return;
+    const groupsToMerge = selectedGroups.map((group) => ({
+      title: groupTitle(group),
+      keys: group.members.map((member) => member.key),
+    }));
+    if (groupsToMerge.length === 0) return;
+
+    setBatchConfirm(false);
+    setBatchRunning(true);
+    setBatchTotal(groupsToMerge.length);
+    setBatchDone(0);
+    setBatchError("");
+    setBatchResult(null);
+
+    const results: DuplicateBatchGroupResult[] = [];
+    let merged = 0;
+    let failed = 0;
+
+    try {
+      // One request per group keeps the progress real and isolates failures.
+      for (const [index, group] of groupsToMerge.entries()) {
+        setBatchLabel(group.title);
+        try {
+          const result = await mergeDuplicateBatch([group.keys]);
+          results.push(...result.results);
+          merged += result.merged;
+          failed += result.failed;
+        } catch (err: unknown) {
+          failed += 1;
+          results.push({
+            keys: group.keys,
+            error: err instanceof Error ? err.message : "Batch merge failed",
+          });
+        }
+        setBatchDone(index + 1);
+      }
+      setBatchResult({ results, merged, failed });
+      setCheckedGroups(new Set());
+      onChanged();
+      load();
+    } catch (err: unknown) {
+      setBatchError(err instanceof Error ? err.message : "Batch merge failed");
+    } finally {
+      setBatchRunning(false);
+      setBatchLabel("");
+    }
+  };
 
   return (
     <div className="dup-workspace">
@@ -117,14 +207,88 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
           ))}
         </div>
         <div className="dup-header-actions">
-          <button className="btn btn-small" onClick={load}>
+          <button className="btn btn-small" onClick={load} disabled={batchRunning}>
             Rescan
           </button>
-          <button className="btn btn-small btn-cancel" onClick={onClose}>
+          <button
+            className="btn btn-small btn-cancel"
+            onClick={onClose}
+            disabled={batchRunning}
+          >
             Close
           </button>
         </div>
       </header>
+
+      <div className="dup-batch-bar">
+        <button
+          className="btn btn-small"
+          disabled={eligibleGroups.length === 0 || batchRunning}
+          onClick={selectAllEligible}
+        >
+          {allSelected
+            ? "Clear selection"
+            : `Select all eligible (${eligibleGroups.length})`}
+        </button>
+        <button
+          className="btn btn-small"
+          disabled={selectedGroups.length === 0 || batchRunning}
+          onClick={() => setBatchConfirm(true)}
+        >
+          Merge selected ({selectedGroups.length})
+        </button>
+        <span className="dup-batch-note">
+          High-confidence groups only; every file and AI category is copied, then
+          the sources move to Trash.
+        </span>
+        {batchConfirm && (
+          <span className="dup-batch-confirm">
+            <button className="btn btn-small" disabled={batchRunning} onClick={runBatch}>
+              Confirm merge
+            </button>
+            <button
+              className="btn btn-small btn-cancel"
+              disabled={batchRunning}
+              onClick={() => setBatchConfirm(false)}
+            >
+              Cancel
+            </button>
+          </span>
+        )}
+        {batchRunning && (
+          <span className="dup-batch-status">
+            Merging {batchDone}/{batchTotal}
+            {batchLabel ? ` · ${batchLabel}` : ""}…
+          </span>
+        )}
+        {batchRunning && batchTotal > 0 && (
+          <span className="dup-batch-progress" aria-hidden="true">
+            <span style={{ width: `${(batchDone / batchTotal) * 100}%` }} />
+          </span>
+        )}
+        {batchError && <span className="dialog-error">{batchError}</span>}
+        {batchResult && (
+          <>
+            <span className="dup-batch-status">
+              Merged {batchResult.merged} group(s); {batchResult.failed} failed.
+            </span>
+            {batchResult.failed > 0 && (
+              <span className="dialog-error">
+                {batchResult.results
+                  .filter((result) => result.error)
+                  .map((result) => result.error)
+                  .join("; ")}
+              </span>
+            )}
+            <button
+              className="btn btn-small btn-cancel"
+              onClick={() => setBatchResult(null)}
+            >
+              Dismiss
+            </button>
+          </>
+        )}
+      </div>
 
       <div className="dup-body">
         <aside className="dup-groups">
@@ -143,36 +307,55 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
             <div className="dup-groups-status">No groups match your filter.</div>
           ) : (
             filtered.map((group) => (
-              <button
+              <div
                 key={group.id}
-                type="button"
                 className={`dup-group${selectedId === group.id ? " active" : ""}`}
-                onClick={() => setSelectedId(group.id)}
               >
-                <div className="dup-group-head">
-                  <span className={`dup-badge ${group.confidence}`}>
-                    {group.confidence === "high" ? "High" : "Possible"}
-                  </span>
-                  <span>{group.members.length} papers</span>
-                  {group.warnings.length > 0 && (
-                    <span className="dup-warn-tag">verify</span>
-                  )}
-                </div>
-                <div className="dup-group-title">{groupTitle(group)}</div>
-                <div className="dup-group-meta">
-                  {group.members.map((member) => member.key).join(" · ")}
-                </div>
-                <div className="dup-group-meta">{reasonText(group)}</div>
-                {group.warnings.length > 0 && (
-                  <div className="dup-group-warn">{group.warnings.join(" ")}</div>
+                {isBatchEligible(group) && (
+                  <input
+                    type="checkbox"
+                    className="dup-group-check"
+                    aria-label={`Select ${groupTitle(group)} for batch merge`}
+                    checked={checkedGroups.has(group.id)}
+                    disabled={batchRunning}
+                    onChange={() => toggleGroup(group.id)}
+                  />
                 )}
-              </button>
+                <button
+                  type="button"
+                  className="dup-group-main"
+                  onClick={() => setSelectedId(group.id)}
+                >
+                  <div className="dup-group-head">
+                    <span className={`dup-badge ${group.confidence}`}>
+                      {group.confidence === "high" ? "High" : "Possible"}
+                    </span>
+                    <span>{group.members.length} papers</span>
+                    {group.warnings.length > 0 && (
+                      <span className="dup-warn-tag">verify</span>
+                    )}
+                  </div>
+                  <div className="dup-group-title">{groupTitle(group)}</div>
+                  <div className="dup-group-meta">
+                    {group.members.map((member) => member.key).join(" · ")}
+                  </div>
+                  <div className="dup-group-meta">{reasonText(group)}</div>
+                  {group.warnings.length > 0 && (
+                    <div className="dup-group-warn">{group.warnings.join(" ")}</div>
+                  )}
+                </button>
+              </div>
             ))
           )}
         </aside>
 
         <section className="dup-detail">
-          {selected ? (
+          {batchRunning ? (
+            <div className="dup-empty">
+              Merging {batchDone}/{batchTotal}
+              {batchLabel ? ` · ${batchLabel}` : ""}…
+            </div>
+          ) : selected ? (
             <DuplicateMergeEditor
               key={selected.id}
               keys={selected.members.map((member) => member.key)}

@@ -2,12 +2,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DuplicateView from "../components/DuplicateView";
-import type { DuplicateMergePlan, DuplicateScanResult, Paper } from "../types";
+import type {
+  DuplicateGroup,
+  DuplicateMergePlan,
+  DuplicateScanResult,
+  Paper,
+} from "../types";
 
 vi.mock("../api", () => ({
   fetchDuplicates: vi.fn(),
   fetchDuplicatePlan: vi.fn(),
   mergeDuplicates: vi.fn(),
+  mergeDuplicateBatch: vi.fn(),
   lookupPaper: vi.fn(),
 }));
 
@@ -15,6 +21,7 @@ import {
   fetchDuplicates,
   fetchDuplicatePlan,
   lookupPaper,
+  mergeDuplicateBatch,
   mergeDuplicates,
 } from "../api";
 
@@ -58,6 +65,15 @@ const scanResult: DuplicateScanResult = {
         },
       ],
     },
+  ],
+};
+
+const secondGroup: DuplicateGroup = {
+  ...scanResult.groups[0],
+  id: "c+d",
+  members: [
+    { ...scanResult.groups[0].members[0], key: "c", title: "Second Duplicate" },
+    { ...scanResult.groups[0].members[1], key: "d", title: "Second Duplicate Work" },
   ],
 };
 
@@ -198,6 +214,135 @@ describe("DuplicateView", () => {
     // year is identical across the two sources, so it is hidden.
     expect(screen.queryByText("year")).not.toBeInTheDocument();
     expect(screen.getByText("title")).toBeInTheDocument();
+  });
+
+  it("batch-merges selected high-confidence groups with the suggested values", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    vi.mocked(fetchDuplicates).mockResolvedValue(scanResult);
+    vi.mocked(mergeDuplicateBatch).mockResolvedValue({
+      merged: 1,
+      failed: 0,
+      results: [
+        {
+          keys: ["a", "b"],
+          key: "newkey",
+          trashed: [],
+          files: { copied: 1, skipped: 0 },
+          ai: emptyAi,
+          errors: [],
+        },
+      ],
+    });
+
+    render(<DuplicateView onClose={() => {}} onChanged={onChanged} />);
+    await screen.findByText("Deep Learning");
+
+    await user.click(
+      screen.getByRole("button", { name: /Select all eligible \(1\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: /Merge selected \(1\)/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm merge" }));
+
+    await waitFor(() => {
+      expect(mergeDuplicateBatch).toHaveBeenCalledWith([["a", "b"]]);
+    });
+    expect(onChanged).toHaveBeenCalled();
+    expect(await screen.findByText(/Merged 1 group/)).toBeInTheDocument();
+  });
+
+  it("shows progress and merges each selected group in turn", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    const twoGroups: DuplicateScanResult = {
+      ...scanResult,
+      group_count: 2,
+      paper_count: 4,
+      groups: [scanResult.groups[0], secondGroup],
+    };
+    vi.mocked(fetchDuplicates).mockResolvedValue(twoGroups);
+    vi.mocked(mergeDuplicateBatch)
+      .mockResolvedValueOnce({
+        merged: 1,
+        failed: 0,
+        results: [{ keys: ["a", "b"], key: "ka", errors: [] }],
+      })
+      .mockResolvedValueOnce({
+        merged: 1,
+        failed: 0,
+        results: [{ keys: ["c", "d"], key: "kd", errors: [] }],
+      });
+
+    render(<DuplicateView onClose={() => {}} onChanged={onChanged} />);
+    await screen.findByText("Deep Learning");
+
+    await user.click(
+      screen.getByRole("button", { name: /Select all eligible \(2\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: /Merge selected \(2\)/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm merge" }));
+
+    await waitFor(() => {
+      expect(mergeDuplicateBatch).toHaveBeenCalledTimes(2);
+    });
+    expect(vi.mocked(mergeDuplicateBatch).mock.calls[0][0]).toEqual([["a", "b"]]);
+    expect(vi.mocked(mergeDuplicateBatch).mock.calls[1][0]).toEqual([["c", "d"]]);
+    expect(await screen.findByText(/Merged 2 group/)).toBeInTheDocument();
+  });
+
+  it("keeps going when one group fails", async () => {
+    const user = userEvent.setup();
+    const twoGroups: DuplicateScanResult = {
+      ...scanResult,
+      group_count: 2,
+      paper_count: 4,
+      groups: [scanResult.groups[0], secondGroup],
+    };
+    vi.mocked(fetchDuplicates).mockResolvedValue(twoGroups);
+    vi.mocked(mergeDuplicateBatch)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({
+        merged: 1,
+        failed: 0,
+        results: [{ keys: ["c", "d"], key: "kd", errors: [] }],
+      });
+
+    render(<DuplicateView onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByText("Deep Learning");
+
+    await user.click(
+      screen.getByRole("button", { name: /Select all eligible \(2\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: /Merge selected \(2\)/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm merge" }));
+
+    expect(await screen.findByText(/Merged 1 group/)).toBeInTheDocument();
+    expect(screen.getByText(/1 failed/)).toBeInTheDocument();
+    expect(await screen.findByText("boom")).toBeInTheDocument();
+  });
+
+  it("does not offer batch merge for groups that need review", async () => {
+    const warned: DuplicateScanResult = {
+      ...scanResult,
+      groups: [
+        {
+          ...scanResult.groups[0],
+          confidence: "low",
+          warnings: [
+            "Shared pmid 0 but the member titles do not match; verify the identifier.",
+          ],
+        },
+      ],
+    };
+    vi.mocked(fetchDuplicates).mockResolvedValue(warned);
+
+    render(<DuplicateView onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByText("Deep Learning");
+
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Select all eligible \(0\)/ }),
+    ).toBeDisabled();
   });
 
   it("creates a merged entry and calls onChanged", async () => {

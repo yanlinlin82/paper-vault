@@ -27,9 +27,13 @@ from paper_vault.dedup import (
     build_merge_preview,
     find_duplicate_groups,
     merge_papers,
+    merge_suggested_groups,
 )
 
 dedup_router = APIRouter(prefix="/api", tags=["dedup"])
+
+# Bound one request so a mis-selection cannot start an unbounded batch.
+_MAX_BATCH_GROUPS = 200
 
 
 def _get_repo():
@@ -69,6 +73,40 @@ def duplicate_merge_plan(data: dict) -> dict:
         return build_merge_preview(repo, keys)
     except DuplicateMergeError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@dedup_router.post("/papers/duplicates/merge-batch")
+def merge_duplicate_batch(data: dict) -> dict:
+    """Merge several high-confidence groups using their suggested values."""
+    groups = data.get("groups")
+    if not isinstance(groups, list) or not groups:
+        return JSONResponse(
+            {"error": "groups must be a non-empty list of key lists"},
+            status_code=400,
+        )
+    if len(groups) > _MAX_BATCH_GROUPS:
+        return JSONResponse(
+            {"error": f"at most {_MAX_BATCH_GROUPS} groups per batch"},
+            status_code=400,
+        )
+
+    key_lists: list[list[str]] = []
+    for item in groups:
+        keys = _key_list(item)
+        if keys is None:
+            return JSONResponse(
+                {"error": "each group must be a list of paper keys"},
+                status_code=400,
+            )
+        key_lists.append(keys)
+
+    repo = _get_repo()
+    results = merge_suggested_groups(repo, key_lists)
+    return {
+        "results": results,
+        "merged": sum(1 for result in results if result.get("key")),
+        "failed": sum(1 for result in results if result.get("error")),
+    }
 
 
 @dedup_router.post("/papers/duplicates/merge")

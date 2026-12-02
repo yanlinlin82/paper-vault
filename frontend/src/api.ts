@@ -2,6 +2,7 @@ import type {
   AnnotationStore,
   AuthorName,
   CitationRelations,
+  DuplicateBatchResult,
   DuplicateMergePayload,
   DuplicateMergePlan,
   DuplicateMergeResult,
@@ -1252,6 +1253,18 @@ export async function mergeDuplicates(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+  });
+  return (await ensureOk(res)).json();
+}
+
+/** Merge several high-confidence groups with the backend's suggested values. */
+export async function mergeDuplicateBatch(
+  groups: string[][],
+): Promise<DuplicateBatchResult> {
+  const res = await fetch(`${BASE}/papers/duplicates/merge-batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ groups }),
   });
   return (await ensureOk(res)).json();
 }

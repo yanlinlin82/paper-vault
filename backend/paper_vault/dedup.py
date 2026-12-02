@@ -583,6 +583,64 @@ def merge_papers(
     }
 
 
+def _ensure_auto_mergeable(repo, keys: list[str]) -> None:
+    """Reject groups that must be reviewed before an automatic merge.
+
+    Only a high-confidence group with no identifier warnings is safe to merge
+    without a per-field review; everything else stays a manual decision.
+    """
+    group = _find_group_for(repo, keys[0])
+    if group is None:
+        raise DuplicateMergeError("Not a duplicate group: " + ", ".join(keys))
+
+    group_keys = {member["key"] for member in group["members"]}
+    stray = [key for key in keys if key not in group_keys]
+    if stray:
+        raise DuplicateMergeError("Not in the same duplicate group: " + ", ".join(stray))
+    if group["confidence"] != "high":
+        raise DuplicateMergeError(
+            "Only high-confidence groups can be merged automatically; review this one manually"
+        )
+    if group.get("warnings"):
+        raise DuplicateMergeError(
+            "This group needs review before merging: " + " ".join(group["warnings"])
+        )
+
+
+def merge_suggested_groups(repo, key_lists: list[list[str]]) -> list[dict]:
+    """Merge several high-confidence groups using their suggested values.
+
+    Each group is validated first, then merged with the editor's defaults
+    (every file, every AI category).  A failing group is reported and does not
+    stop the others; its sources stay in place.
+    """
+    results: list[dict] = []
+    for raw_keys in key_lists:
+        try:
+            keys = _normalise_keys(raw_keys)
+            _ensure_auto_mergeable(repo, keys)
+            suggested = build_merge_preview(repo, keys)["suggested"]
+            merged = merge_papers(
+                repo,
+                keys,
+                suggested["entry_type"],
+                suggested["fields"],
+            )
+            results.append(
+                {
+                    "keys": keys,
+                    "key": merged["key"],
+                    "trashed": merged["trashed"],
+                    "files": merged["files"],
+                    "ai": merged["ai"],
+                    "errors": merged["errors"],
+                }
+            )
+        except DuplicateMergeError as exc:
+            results.append({"keys": list(raw_keys), "error": str(exc)})
+    return results
+
+
 def _dominant_entry_type(repo, keys: list[str]) -> str:
     counts: Counter[str] = Counter()
     for key in keys:

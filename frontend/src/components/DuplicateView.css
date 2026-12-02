@@ -82,6 +82,48 @@
     margin-left: auto;
 }
 
+.dup-batch-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+    padding: 0.35rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-secondary);
+    font-size: 0.76rem;
+    flex-shrink: 0;
+}
+
+.dup-batch-note {
+    color: var(--text-muted);
+    font-size: 0.72rem;
+}
+
+.dup-batch-confirm {
+    display: flex;
+    gap: 0.3rem;
+}
+
+.dup-batch-status {
+    font-size: 0.76rem;
+}
+
+.dup-batch-progress {
+    flex: 1 1 12rem;
+    min-width: 6rem;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--bg-tertiary);
+    overflow: hidden;
+}
+
+.dup-batch-progress > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s ease;
+}
+
 .dup-body {
     flex: 1;
     display: flex;
@@ -109,16 +151,11 @@
 }
 
 .dup-group {
-    display: block;
-    width: 100%;
-    text-align: left;
-    padding: 0.45rem 0.6rem;
-    border: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.4rem 0.6rem;
     border-bottom: 1px solid var(--border);
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
 }
 
 .dup-group:hover {
@@ -127,6 +164,23 @@
 
 .dup-group.active {
     background: var(--bg-selected);
+}
+
+.dup-group-check {
+    margin-top: 0.15rem;
+    flex-shrink: 0;
+}
+
+.dup-group-main {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
 }
 
 .dup-group-head {

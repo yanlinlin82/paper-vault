@@ -16,6 +16,7 @@ from paper_vault.dedup import (
     find_duplicate_groups,
     identity_tokens,
     merge_papers,
+    merge_suggested_groups,
     normalize_title,
 )
 from paper_vault.repository import PaperRepository
@@ -492,6 +493,81 @@ def test_merge_rejects_a_single_key(tmp_path: Path) -> None:
         merge_papers(repo, ["a2024"], "article", {"title": "T"})
 
 
+# ── Batch merge ──────────────────────────────────────────────────
+
+
+def test_merge_suggested_groups_merges_eligible_groups(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    _two_duplicates(repo)
+    repo.save_entry(
+        _make_entry("c2024", "Another Duplicate Work on Neural Networks", pmid="222")
+    )
+    repo.save_entry(
+        _make_entry("d2024", "Another Duplicate Work on Neural Networks", pmid="222")
+    )
+    repo.files.save_file("a2024", "paper.pdf", b"%PDF-a")
+
+    results = merge_suggested_groups(
+        repo, [["a2024", "b2024"], ["c2024", "d2024"]]
+    )
+
+    assert len(results) == 2
+    assert all("error" not in result for result in results)
+    assert len({result["key"] for result in results}) == 2
+    assert not repo.exists("a2024") and not repo.exists("b2024")
+    assert not repo.exists("c2024") and not repo.exists("d2024")
+
+    merged_a = next(result for result in results if "a2024" in result["keys"])
+    rec = repo.load(merged_a["key"])
+    assert rec is not None
+    # The suggested (longest) title is used, and all files are copied.
+    assert rec.fields["title"] == "Deep Learning for Science"
+    assert [f["name"] for f in repo.list_files(merged_a["key"])] == ["paper.pdf"]
+
+
+def test_merge_suggested_groups_skips_low_confidence(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    repo.save_entry(_make_entry("d2024", "A Comprehensive Study of Neural Networks"))
+    repo.save_entry(_make_entry("e2024", "A Comprehensive Study of Neural Networks"))
+
+    results = merge_suggested_groups(repo, [["d2024", "e2024"]])
+
+    assert results[0]["error"]
+    assert repo.exists("d2024")
+    assert repo.exists("e2024")
+
+
+def test_merge_suggested_groups_skips_warned_groups(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    repo.save_entry(
+        _make_entry("a2024", "Deep learning for protein structure prediction", pmid="123")
+    )
+    repo.save_entry(
+        _make_entry("b2024", "A review of soil carbon sequestration methods", pmid="123")
+    )
+
+    results = merge_suggested_groups(repo, [["a2024", "b2024"]])
+
+    assert results[0]["error"]
+    assert "review" in results[0]["error"].lower()
+    assert repo.exists("a2024")
+    assert repo.exists("b2024")
+
+
+def test_merge_suggested_groups_keeps_going_after_a_failure(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    _two_duplicates(repo)
+    repo.save_entry(_make_entry("d2024", "A Comprehensive Study of Neural Networks"))
+    repo.save_entry(_make_entry("e2024", "A Comprehensive Study of Neural Networks"))
+
+    results = merge_suggested_groups(repo, [["d2024", "e2024"], ["a2024", "b2024"]])
+
+    assert results[0]["error"]
+    assert "error" not in results[1]
+    assert not repo.exists("a2024")
+    assert not repo.exists("b2024")
+
+
 # ── REST routing ─────────────────────────────────────────────────
 
 
@@ -555,6 +631,37 @@ def test_api_merge_rejects_non_duplicates(tmp_path: Path) -> None:
                 "fields": {"title": "Merged"},
             },
         )
+
+    assert resp.status_code == 400
+    assert "error" in resp.json()
+
+
+def test_api_merge_batch(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    _two_duplicates(repo)
+
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/duplicates/merge-batch",
+            json={"groups": [["a2024", "b2024"]]},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["merged"] == 1
+    assert body["failed"] == 0
+    assert body["results"][0]["key"]
+    assert not repo.exists("a2024")
+    assert not repo.exists("b2024")
+
+
+def test_api_merge_batch_rejects_bad_payload(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        client = TestClient(app)
+        resp = client.post("/api/papers/duplicates/merge-batch", json={"groups": []})
 
     assert resp.status_code == 400
     assert "error" in resp.json()
