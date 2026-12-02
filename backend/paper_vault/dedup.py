@@ -36,6 +36,7 @@ from datetime import UTC, datetime
 
 from .authors import format_authors, from_payload, parse_authors
 from .citations import normalize_doi
+from .dedup_dismiss import group_signature
 from .file_manager import FileConflictError
 from .repository import build_key, finalize_key, surname_of, year_of
 
@@ -251,15 +252,31 @@ def _paper_labels(repo) -> dict[str, list[str]]:
 # ── Grouping ─────────────────────────────────────────────────────
 
 
-def find_duplicate_groups(repo) -> list[dict]:
+def _dismissed_signatures(repo) -> set[str]:
+    """Return dismissed group signatures, degrading to empty on I/O errors."""
+    store = getattr(repo, "dismissed", None)
+    if store is None:
+        return set()
+    try:
+        return store.signatures()
+    except OSError as exc:  # pragma: no cover - defensive
+        logger.warning("duplicate scan: dismissed store unreadable; ignoring: %s", exc)
+        return set()
+
+
+def find_duplicate_groups(repo, *, include_dismissed: bool = False) -> list[dict]:
     """Return groups of library papers that refer to the same work.
 
-    Each group is ``{id, confidence, reasons, warnings, members}``.
-    ``confidence`` is ``"high"`` when a PMID or DOI joins the members and the
-    member titles corroborate it, ``"low"`` when only title+year does or when a
-    shared identifier is contradicted by unrelated titles.  ``reasons`` lists
-    the shared keys, ``warnings`` the suspicious ones, and ``members`` are
-    display summaries used by the review UI.
+    Each group is ``{id, signature, confidence, reasons, warnings, dismissed,
+    members}``.  ``confidence`` is ``"high"`` when a PMID or DOI joins the
+    members and the member titles corroborate it, ``"low"`` when only
+    title+year does or when a shared identifier is contradicted by unrelated
+    titles.  ``reasons`` lists the shared keys, ``warnings`` the suspicious
+    ones, and ``members`` are display summaries used by the review UI.
+
+    A group the user marked "not a duplicate" is left out unless
+    ``include_dismissed`` is true (the review UI's dismissed view), in which
+    case it is returned with ``dismissed: True`` so it can be restored.
     """
     rows = _identity_rows(repo)
     if len(rows) < 2:
@@ -306,6 +323,7 @@ def find_duplicate_groups(repo) -> list[dict]:
 
     by_key = {row["key"]: row for row in rows}
     labels_map = _paper_labels(repo)
+    dismissed = _dismissed_signatures(repo)
 
     groups: list[dict] = []
     for root, keys in components.items():
@@ -317,6 +335,11 @@ def find_duplicate_groups(repo) -> list[dict]:
         reasons.sort(key=lambda r: (_TYPE_ORDER.get(r["type"], 9), r["value"]))
 
         keys_sorted = sorted(keys)
+        signature = group_signature(keys_sorted)
+        is_dismissed = signature in dismissed
+        if is_dismissed and not include_dismissed:
+            continue
+
         members = []
         for key in keys_sorted:
             row = by_key[key]
@@ -342,6 +365,8 @@ def find_duplicate_groups(repo) -> list[dict]:
         groups.append(
             {
                 "id": "+".join(keys_sorted),
+                "signature": signature,
+                "dismissed": is_dismissed,
                 "confidence": "high" if is_high else "low",
                 "reasons": reasons,
                 "warnings": warnings,
@@ -350,7 +375,7 @@ def find_duplicate_groups(repo) -> list[dict]:
         )
 
     groups.sort(
-        key=lambda g: (g["confidence"] != "high", g["members"][0]["key"])
+        key=lambda g: (g["dismissed"], g["confidence"] != "high", g["members"][0]["key"])
     )
     return groups
 
@@ -360,6 +385,23 @@ def _find_group_for(repo, key: str) -> dict | None:
         if any(member["key"] == key for member in group["members"]):
             return group
     return None
+
+
+def dismiss_group(repo, keys) -> dict:
+    """Mark the duplicate group containing *keys* as "not a duplicate".
+
+    The keys may be a subset of a detected group; the whole group's signature
+    is stored so the dismissal matches what the scan reports next time.  The
+    keys must currently form (or belong to) a detected group, so dismissing
+    an unrelated pair is a caller error rather than a silent no-op.
+    """
+    key_list = _normalise_keys(keys, min_count=1)
+    wanted = set(key_list)
+    for group in find_duplicate_groups(repo, include_dismissed=True):
+        group_keys = {member["key"] for member in group["members"]}
+        if wanted <= group_keys:
+            return repo.dismissed.dismiss(sorted(group_keys))
+    raise DuplicateMergeError("Not a duplicate group: " + ", ".join(key_list))
 
 
 # ── Merge preview ────────────────────────────────────────────────

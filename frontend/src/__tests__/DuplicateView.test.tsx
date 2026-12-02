@@ -6,6 +6,7 @@ import type {
   DuplicateGroup,
   DuplicateMergePlan,
   DuplicateScanResult,
+  DuplicateVerifyResult,
   Paper,
 } from "../types";
 
@@ -15,22 +16,32 @@ vi.mock("../api", () => ({
   mergeDuplicates: vi.fn(),
   mergeDuplicateBatch: vi.fn(),
   lookupPaper: vi.fn(),
+  dismissDuplicates: vi.fn(),
+  undismissDuplicates: vi.fn(),
+  verifyDuplicates: vi.fn(),
+  applyIdentifierCorrection: vi.fn(),
 }));
 
 import {
+  applyIdentifierCorrection,
+  dismissDuplicates,
   fetchDuplicates,
   fetchDuplicatePlan,
   lookupPaper,
   mergeDuplicateBatch,
   mergeDuplicates,
+  verifyDuplicates,
 } from "../api";
 
 const scanResult: DuplicateScanResult = {
   group_count: 1,
   paper_count: 2,
+  dismissed_count: 0,
   groups: [
     {
       id: "a+b",
+      signature: "a|b",
+      dismissed: false,
       confidence: "high",
       reasons: [{ type: "pmid", value: "111" }],
       warnings: [],
@@ -128,6 +139,40 @@ const plan: DuplicateMergePlan = {
     },
     authors: [],
   },
+};
+
+const twoSuggestionVerify: DuplicateVerifyResult = {
+  members: [
+    {
+      key: "a",
+      title: "Deep Learning",
+      verdict: "suspect",
+      checks: [
+        {
+          field: "pmid",
+          value: "111",
+          status: "mismatch",
+          resolved_title: "Deep Learning for Science",
+          matches_member: "b",
+          message: "PMID 111 resolves to another member's paper (b).",
+        },
+      ],
+      suggestions: [
+        { field: "pmid", action: "clear", value: "", reason: "wrong PMID" },
+        {
+          field: "doi",
+          action: "set",
+          value: "10.9/right",
+          reason: "canonical DOI",
+        },
+      ],
+    },
+  ],
+  mismatch_count: 1,
+  unverified_count: 0,
+  belongs_to: [{ key: "a", field: "pmid", value: "111", other: "b" }],
+  likely_not_duplicates: true,
+  summary: "Suggestions available.",
 };
 
 async function openGroup(user: ReturnType<typeof userEvent.setup>) {
@@ -516,6 +561,7 @@ describe("DuplicateView", () => {
       groups: [],
       group_count: 0,
       paper_count: 0,
+      dismissed_count: 0,
     });
 
     render(<DuplicateView onClose={() => {}} onChanged={() => {}} />);
@@ -530,5 +576,111 @@ describe("DuplicateView", () => {
 
     expect(await screen.findByText("scan failed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("marks a group as not a duplicate and removes it from the list", async () => {
+    const user = userEvent.setup();
+    vi.mocked(dismissDuplicates).mockResolvedValue({
+      dismissed: { keys: ["a", "b"], dismissed_at: "2024-01-01" },
+    });
+    await openGroup(user);
+
+    await user.click(screen.getByRole("button", { name: "Not a duplicate" }));
+
+    expect(dismissDuplicates).toHaveBeenCalledWith(["a", "b"]);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Deep Learning/ }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("renders identifier verification results and a dismiss action", async () => {
+    const user = userEvent.setup();
+    vi.mocked(verifyDuplicates).mockResolvedValue({
+      members: [
+        {
+          key: "a",
+          title: "Deep Learning",
+          verdict: "suspect",
+          checks: [
+            {
+              field: "pmid",
+              value: "111",
+              status: "mismatch",
+              resolved_title: "Deep Learning for Science",
+              matches_member: "b",
+              message: "PMID 111 resolves to another member's paper (b).",
+            },
+          ],
+          suggestions: [
+            {
+              field: "pmid",
+              action: "clear",
+              value: "",
+              reason: "PMID 111 resolves to another member's paper (b).",
+            },
+          ],
+        },
+      ],
+      mismatch_count: 1,
+      unverified_count: 0,
+      belongs_to: [{ key: "a", field: "pmid", value: "111", other: "b" }],
+      likely_not_duplicates: true,
+      summary: "These look like different papers.",
+    });
+    await openGroup(user);
+
+    await user.click(screen.getByRole("button", { name: "Check identifiers" }));
+
+    expect(await screen.findByText(/different papers/)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: "Mark as not a duplicate" }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("keeps the verification panel after applying one correction", async () => {
+    const user = userEvent.setup();
+    vi.mocked(verifyDuplicates).mockResolvedValue(twoSuggestionVerify);
+    vi.mocked(applyIdentifierCorrection).mockResolvedValue({
+      key: "a",
+      field: "pmid",
+      value: "",
+    });
+    await openGroup(user);
+
+    await user.click(screen.getByRole("button", { name: "Check identifiers" }));
+    await screen.findByText("Suggestions available.");
+    expect(screen.getAllByRole("button", { name: "Apply" })).toHaveLength(2);
+
+    await user.click(screen.getAllByRole("button", { name: "Apply" })[0]);
+
+    // One suggestion is now applied; the panel survives so the other can be
+    // applied too.
+    expect(await screen.findByText("Applied")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Apply" })).toHaveLength(1);
+    expect(screen.getByText("Suggestions available.")).toBeInTheDocument();
+  });
+
+  it("applies every pending correction in one pass", async () => {
+    const user = userEvent.setup();
+    vi.mocked(verifyDuplicates).mockResolvedValue(twoSuggestionVerify);
+    vi.mocked(applyIdentifierCorrection).mockResolvedValue({
+      key: "a",
+      field: "pmid",
+      value: "",
+    });
+    await openGroup(user);
+
+    await user.click(screen.getByRole("button", { name: "Check identifiers" }));
+    await screen.findByText("Suggestions available.");
+
+    await user.click(
+      screen.getByRole("button", { name: /Apply all corrections/ }),
+    );
+
+    await waitFor(() =>
+      expect(applyIdentifierCorrection).toHaveBeenCalledTimes(2),
+    );
   });
 });

@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchDuplicatePlan, lookupPaper, mergeDuplicates } from "../api";
+import {
+  applyIdentifierCorrection,
+  fetchDuplicatePlan,
+  lookupPaper,
+  mergeDuplicates,
+  verifyDuplicates,
+} from "../api";
 import type {
   DuplicateAiOptions,
   DuplicateAiSummary,
   DuplicateMergePlan,
   DuplicateMergeResult,
   DuplicateSource,
+  DuplicateVerifyResult,
   Paper,
 } from "../types";
 
@@ -13,8 +20,18 @@ interface Props {
   keys: string[];
   /** Suspicious identifiers reported by the scan; require explicit confirmation. */
   warnings?: string[];
+  /** The group is currently marked "not a duplicate". */
+  dismissed?: boolean;
   /** Called with the merged result; the parent advances to the next group. */
   onMerged: (result: DuplicateMergeResult) => void;
+  /** Mark this group as not a duplicate and hide it from the pending list. */
+  onDismiss?: () => void;
+  /** Restore a dismissed group to the pending list. */
+  onRestore?: () => void;
+  /** Re-scan the library after a correction changes the grouping. */
+  onReload?: () => void;
+  /** Notify the parent that a paper was edited (so the library reloads on exit). */
+  onEdited?: () => void;
 }
 
 
@@ -160,7 +177,12 @@ function orderedFieldNames(
 export default function DuplicateMergeEditor({
   keys,
   warnings,
+  dismissed = false,
   onMerged,
+  onDismiss,
+  onRestore,
+  onReload,
+  onEdited,
 }: Props) {
   const [plan, setPlan] = useState<DuplicateMergePlan | null>(null);
   const [loading, setLoading] = useState(true);
@@ -188,6 +210,14 @@ export default function DuplicateMergeEditor({
   const [message, setMessage] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [onlyDiff, setOnlyDiff] = useState(false);
+  const [verify, setVerify] = useState<DuplicateVerifyResult | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState("");
+  const [correctionNote, setCorrectionNote] = useState("");
+  const [applying, setApplying] = useState("");
+  const [applyingAll, setApplyingAll] = useState(false);
+  /** Suggestions already applied, keyed by member key + field. */
+  const [applied, setApplied] = useState<Set<string>>(new Set());
 
   // The parent re-renders while the user types in the search box; keying the
   // loader on the joined keys keeps the plan from being re-fetched on every
@@ -197,40 +227,54 @@ export default function DuplicateMergeEditor({
   const groupWarnings = warnings ?? [];
   const needsConfirmation = groupWarnings.length > 0;
 
+  /** Fill every editor field from a freshly loaded plan. */
+  const applyPlan = useCallback((data: DuplicateMergePlan) => {
+    setPlan(data);
+    setEntryType(data.suggested.entry_type || "article");
+    setFieldValues({ ...data.suggested.fields });
+    const sourceMap: Record<string, string> = {};
+    for (const name of Object.keys(data.suggested.fields)) {
+      sourceMap[name] = SUGGESTED_ID;
+    }
+    setFieldSource(sourceMap);
+
+    const selected = new Set<string>();
+    for (const source of data.sources) {
+      for (const file of source.files) selected.add(fileId(source.key, file.name));
+    }
+    setSelectedFiles(selected);
+
+    const nextTotals = aiTotals(data.sources);
+    setAiOptions({
+      translate: nextTotals.translate,
+      summary: nextTotals.summary,
+      chat: nextTotals.chat > 0,
+      interpret: nextTotals.interpret,
+      annotations: nextTotals.annotations > 0,
+      pdf_notes: nextTotals.pdf_notes > 0,
+    });
+  }, []);
+
   const load = useCallback(() => {
     setLoading(true);
     setError("");
     fetchDuplicatePlan(keys)
-      .then((data) => {
-        setPlan(data);
-        setEntryType(data.suggested.entry_type || "article");
-        setFieldValues({ ...data.suggested.fields });
-        const sourceMap: Record<string, string> = {};
-        for (const name of Object.keys(data.suggested.fields)) {
-          sourceMap[name] = SUGGESTED_ID;
-        }
-        setFieldSource(sourceMap);
-
-        const selected = new Set<string>();
-        for (const source of data.sources) {
-          for (const file of source.files) selected.add(fileId(source.key, file.name));
-        }
-        setSelectedFiles(selected);
-
-        const totals = aiTotals(data.sources);
-        setAiOptions({
-          translate: totals.translate,
-          summary: totals.summary,
-          chat: totals.chat > 0,
-          interpret: totals.interpret,
-          annotations: totals.annotations > 0,
-          pdf_notes: totals.pdf_notes > 0,
-        });
-      })
+      .then(applyPlan)
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Could not load merge sources");
       })
       .finally(() => setLoading(false));
+  }, [keysKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Re-read the plan in place (after a correction) without a loading flash. */
+  const refreshPlan = useCallback(async () => {
+    try {
+      applyPlan(await fetchDuplicatePlan(keys));
+    } catch (err: unknown) {
+      setVerifyError(
+        err instanceof Error ? err.message : "Could not reload merge sources",
+      );
+    }
   }, [keysKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -320,6 +364,97 @@ export default function DuplicateMergeEditor({
     }
   };
 
+  const runVerify = async () => {
+    setVerifying(true);
+    setVerifyError("");
+    setCorrectionNote("");
+    setApplied(new Set());
+    try {
+      setVerify(await verifyDuplicates(keys));
+    } catch (err: unknown) {
+      setVerifyError(
+        err instanceof Error
+          ? err.message
+          : "Could not verify identifiers (network access may be unavailable).",
+      );
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const suggestionId = (memberKey: string, field: string) =>
+    `${memberKey}\u0000${field}`;
+
+  /** Apply one correction, keeping the verification panel usable for the rest. */
+  const applyCorrection = async (
+    memberKey: string,
+    field: string,
+    value: string,
+  ) => {
+    const id = suggestionId(memberKey, field);
+    setApplying(id);
+    setVerifyError("");
+    try {
+      await applyIdentifierCorrection({ key: memberKey, field, value });
+      setApplied((prev) => new Set(prev).add(id));
+      setCorrectionNote(
+        value
+          ? `Set ${field.toUpperCase()} on ${memberKey} to ${value}.`
+          : `Cleared ${field.toUpperCase()} on ${memberKey}.`,
+      );
+      if (onEdited) onEdited();
+      // Refresh the comparison table in place; the verification panel stays so
+      // the other suggestions can still be applied one by one.
+      await refreshPlan();
+    } catch (err: unknown) {
+      setVerifyError(err instanceof Error ? err.message : "Could not apply correction");
+    } finally {
+      setApplying("");
+    }
+  };
+
+  /** Apply every pending correction, then re-check and re-scan once. */
+  const applyAllCorrections = async () => {
+    if (!verify || applyingAll) return;
+    setApplyingAll(true);
+    setVerifyError("");
+    setCorrectionNote("");
+    const done = new Set(applied);
+    const failedFields: string[] = [];
+
+    for (const member of verify.members) {
+      for (const suggestion of member.suggestions) {
+        const id = suggestionId(member.key, suggestion.field);
+        if (done.has(id)) continue;
+        try {
+          await applyIdentifierCorrection({
+            key: member.key,
+            field: suggestion.field,
+            value: suggestion.value,
+          });
+          done.add(id);
+          setApplied(new Set(done));
+        } catch (err: unknown) {
+          failedFields.push(
+            `${member.key} ${suggestion.field} (${
+              err instanceof Error ? err.message : "failed"
+            })`,
+          );
+        }
+      }
+    }
+
+    if (failedFields.length) {
+      setVerifyError("Could not apply: " + failedFields.join("; "));
+    }
+    if (onEdited) onEdited();
+    await refreshPlan();
+    await runVerify();
+    setCorrectionNote(`Applied ${done.size - applied.size} correction(s).`);
+    if (onReload) onReload();
+    setApplyingAll(false);
+  };
+
   const createMerged = async () => {
     if (!plan || busy) return;
     const fields: Record<string, string> = {};
@@ -379,6 +514,17 @@ export default function DuplicateMergeEditor({
     ? fieldNames.filter(rowDiffers)
     : fieldNames;
   const columnCount = 1 + plan.sources.length + (latestFields ? 1 : 0) + 1;
+  const pendingCorrections = verify
+    ? verify.members.reduce(
+        (total, member) =>
+          total +
+          member.suggestions.filter(
+            (suggestion) =>
+              !applied.has(suggestionId(member.key, suggestion.field)),
+          ).length,
+        0,
+      )
+    : 0;
 
   return (
     <div>
@@ -414,6 +560,14 @@ export default function DuplicateMergeEditor({
           />
           Only differences ({differingCount})
         </label>
+        <button
+          className="btn btn-small"
+          disabled={verifying}
+          onClick={runVerify}
+          title="Resolve each PMID/DOI/PMCID against its external record"
+        >
+          {verifying ? "Checking identifiers…" : "Check identifiers"}
+        </button>
         <span className="dup-lookup">
           <input
             value={lookupId}
@@ -446,6 +600,117 @@ export default function DuplicateMergeEditor({
         </div>
       )}
       {lookupError && <div className="dialog-error">{lookupError}</div>}
+
+      {dismissed && (
+        <div className="dup-dismissed-banner">
+          <span>
+            This group is marked as not a duplicate and is hidden from the
+            pending list.
+          </span>
+          {onRestore && (
+            <button className="btn btn-small" onClick={onRestore}>
+              Restore to pending
+            </button>
+          )}
+        </div>
+      )}
+
+      {verifyError && <div className="dialog-error">{verifyError}</div>}
+      {correctionNote && <div className="dup-count">{correctionNote}</div>}
+      {verify && (
+        <div
+          className={`dup-verify${verify.likely_not_duplicates ? " suspect" : ""}`}
+        >
+          <div className="dup-verify-summary">{verify.summary}</div>
+          {verify.members.map((member) => (
+            <div key={member.key} className="dup-verify-member">
+              <div className="dup-verify-head">
+                <span
+                  className={`dup-badge ${member.verdict === "ok" ? "high" : "low"}`}
+                >
+                  {member.verdict}
+                </span>
+                <span className="dup-verify-key">{member.key}</span>
+              </div>
+              {member.checks.map((check) => (
+                <div
+                  key={`${member.key}:${check.field}`}
+                  className={`dup-verify-check dup-verify-${check.status}`}
+                  title={check.message}
+                >
+                  <span className="dup-verify-field">
+                    {check.field.toUpperCase()}
+                  </span>
+                  <span className="dup-verify-value">{check.value}</span>
+                  <span className="dup-verify-status">
+                    {check.status === "mismatch"
+                      ? "wrong"
+                      : check.status.replace("_", " ")}
+                  </span>
+                  {check.resolved_title && (
+                    <span className="dup-verify-resolved">
+                      resolves to: {check.resolved_title}
+                    </span>
+                  )}
+                </div>
+              ))}
+              {member.suggestions.map((suggestion) => {
+                const id = suggestionId(member.key, suggestion.field);
+                const isApplied = applied.has(id);
+                return (
+                  <div
+                    key={`${member.key}:${suggestion.field}`}
+                    className="dup-verify-suggestion"
+                  >
+                    <span>
+                      {suggestion.action === "set"
+                        ? `Set ${suggestion.field.toUpperCase()} to ${suggestion.value}`
+                        : `Clear ${suggestion.field.toUpperCase()}`}
+                      {" — "}
+                      {suggestion.reason}
+                    </span>
+                    {isApplied ? (
+                      <span className="dup-verify-applied">Applied</span>
+                    ) : (
+                      <button
+                        className="btn btn-small"
+                        disabled={applying === id || applyingAll}
+                        onClick={() =>
+                          applyCorrection(
+                            member.key,
+                            suggestion.field,
+                            suggestion.value,
+                          )
+                        }
+                      >
+                        {applying === id ? "Applying…" : "Apply"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          <div className="dup-verify-actions">
+            {pendingCorrections > 0 && (
+              <button
+                className="btn btn-small"
+                disabled={applyingAll || verifying}
+                onClick={applyAllCorrections}
+              >
+                {applyingAll
+                  ? "Applying all…"
+                  : `Apply all corrections (${pendingCorrections})`}
+              </button>
+            )}
+            {verify.likely_not_duplicates && onDismiss && !dismissed && (
+              <button className="btn btn-small" onClick={onDismiss}>
+                Mark as not a duplicate
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {needsConfirmation && (
         <div>
@@ -646,13 +911,32 @@ export default function DuplicateMergeEditor({
       {message && <div className="dialog-error">{message}</div>}
 
       <div className="dup-actions">
-        <button
-          className="btn btn-small"
-          disabled={busy || (needsConfirmation && !confirmed)}
-          onClick={createMerged}
-        >
-          {busy ? "Merging..." : "Create merged entry"}
-        </button>
+        {dismissed ? (
+          onRestore && (
+            <button className="btn btn-small" onClick={onRestore}>
+              Restore to pending
+            </button>
+          )
+        ) : (
+          <>
+            {onDismiss && (
+              <button
+                className="btn btn-small btn-cancel"
+                onClick={onDismiss}
+                disabled={busy}
+              >
+                Not a duplicate
+              </button>
+            )}
+            <button
+              className="btn btn-small"
+              disabled={busy || (needsConfirmation && !confirmed)}
+              onClick={createMerged}
+            >
+              {busy ? "Merging..." : "Create merged entry"}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
