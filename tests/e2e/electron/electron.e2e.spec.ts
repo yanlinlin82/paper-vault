@@ -1,5 +1,8 @@
 import { test, expect, _electron as electron } from "@playwright/test";
 import type { ElectronApplication, Page } from "playwright";
+import fs from "fs";
+import os from "os";
+import path from "path";
 
 /**
  * End-to-end tests for the Paper Vault Electron app.
@@ -13,10 +16,80 @@ import type { ElectronApplication, Page } from "playwright";
 const EXECUTABLE = process.env.E2E_EXECUTABLE || process.env.E2E_APPIMAGE;
 const DATA_DIR = process.env.E2E_DATA_DIR;
 
+interface AgentInstance {
+  api_url: string;
+  api_token?: string;
+}
+
+let runtimeDir = "";
+let instanceFile = "";
+let instance!: AgentInstance;
+let paperKey = "";
+let paperTitle = "";
+
 test.describe("Paper Vault Electron App", () => {
   // Shared app instance — tests run in serial order
   let electronApp: ElectronApplication;
   let appPage: Page;
+
+  async function waitForInstance(timeoutMs = 30_000): Promise<AgentInstance> {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      try {
+        return JSON.parse(
+          fs.readFileSync(instanceFile, "utf-8"),
+        ) as AgentInstance;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
+    throw new Error(`instance.json was not written at ${instanceFile}`);
+  }
+
+  async function api(method: string, apiPath: string, body?: unknown) {
+    const headers: Record<string, string> = {};
+    if (instance.api_token) {
+      headers["X-Paper-Vault-Token"] = instance.api_token;
+    }
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    const response = await fetch(`${instance.api_url}${apiPath}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      throw new Error(`${method} ${apiPath} -> ${response.status}: ${text}`);
+    }
+    return text ? JSON.parse(text) : null;
+  }
+
+  async function uiCommand(
+    type: string,
+    args: Record<string, unknown> = {},
+    waitMs = 15_000,
+  ) {
+    return api("POST", "/api/ui/commands", {
+      type,
+      args,
+      wait_ms: waitMs,
+    });
+  }
+
+  async function waitForState(
+    predicate: (state: any) => boolean,
+    timeoutMs = 15_000,
+  ) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      const state = await api("GET", "/api/ui/state");
+      if (predicate(state)) return state;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    throw new Error("UI state condition was not met");
+  }
 
   test.beforeAll(async () => {
     // Fail loudly instead of silently skipping: a green run with zero tests
@@ -33,6 +106,11 @@ test.describe("Paper Vault Electron App", () => {
     }
 
     // Launch the packaged app with the isolated data directory
+    runtimeDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "paper-vault-e2e-runtime-"),
+    );
+    instanceFile = path.join(runtimeDir, "paper-vault", "instance.json");
+
     electronApp = await electron.launch({
       executablePath: EXECUTABLE,
       args: [],
@@ -40,6 +118,7 @@ test.describe("Paper Vault Electron App", () => {
         ...(process.env as Record<string, string>),
         PAPER_VAULT_DATA_DIR: DATA_DIR,
         PAPER_VAULT_LOCAL_DATA_DIR: DATA_DIR,
+        XDG_RUNTIME_DIR: runtimeDir,
         NODE_ENV: "production",
       },
     });
@@ -47,11 +126,23 @@ test.describe("Paper Vault Electron App", () => {
     // Wait for the main window
     appPage = await electronApp.firstWindow();
     await appPage.waitForLoadState("domcontentloaded");
+
+    instance = await waitForInstance();
+    const papers = await api("GET", "/api/papers?limit=5");
+    const paper = papers?.items?.[0];
+    if (!paper) {
+      throw new Error("Seeded paper was not found");
+    }
+    paperKey = paper.key;
+    paperTitle = paper.title || paperKey;
   });
 
   test.afterAll(async () => {
     if (electronApp) {
       await electronApp.close();
+    }
+    if (runtimeDir) {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
 
@@ -115,5 +206,55 @@ test.describe("Paper Vault Electron App", () => {
 
     expect(api.length).toBeGreaterThan(0);
     expect(api).toContain("apiUrl");
+  });
+
+  test("6. renderer is connected to the UI channel", async () => {
+    const state = await waitForState((s) => s.renderer_connected === true);
+    expect(state.renderer_connected).toBe(true);
+  });
+
+  test("7. an agent command opens a paper tab", async () => {
+    const command = await uiCommand("open_paper", {
+      key: paperKey,
+      sidebar_tab: "abstract",
+    });
+    expect(command.status).toBe("done");
+
+    const state = await waitForState((s) =>
+      (s.open_tabs ?? []).some((tab: any) => tab.key === paperKey),
+    );
+    expect(
+      state.open_tabs.some((tab: any) => tab.key === paperKey),
+    ).toBe(true);
+    await expect(appPage.getByText(paperTitle).first()).toBeVisible({
+      timeout: 15_000,
+    });
+  });
+
+  test("8. an agent command shows a toast", async () => {
+    const command = await uiCommand("toast", {
+      message: "agent-e2e",
+      level: "info",
+    });
+    expect(command.status).toBe("done");
+    await expect(appPage.getByText("agent-e2e")).toBeVisible({
+      timeout: 10_000,
+    });
+  });
+
+  test("9. an agent command navigates views", async () => {
+    await uiCommand("navigate", { view: "trash" });
+    await waitForState((s) => s.view === "trash");
+    await uiCommand("navigate", { view: "library" });
+    await waitForState((s) => s.view === "library");
+  });
+
+  test("10. an agent screenshot returns PNG data", async () => {
+    const command = await uiCommand("capture", {}, 20_000);
+    expect(command.status).toBe("done");
+    expect(command.result?.mime).toBe("image/png");
+    expect(String(command.result?.data_base64 ?? "").startsWith("iVBOR")).toBe(
+      true,
+    );
   });
 });

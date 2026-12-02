@@ -20,6 +20,18 @@ import {
   shouldRetryBackendStart,
 } from "../shared/runtime";
 import { instanceFilePath } from "../shared/instancePath";
+import {
+  removeInstanceFile as removeInstanceFileAt,
+  writeInstanceFile as writeInstanceFileAt,
+} from "../shared/instanceFile";
+import type {
+  InstanceFileSystem,
+  InstancePayload,
+} from "../shared/instanceFile";
+import {
+  captureWindowPayload,
+  focusWindow,
+} from "../shared/windowBridge";
 
 /* ------------------------------------------------------------------ */
 /*  Adaptive display scaling                                          */
@@ -153,26 +165,29 @@ function resolveInstanceStateFile(): string {
   return instanceFilePath(process.env, os.homedir(), process.platform);
 }
 
+const instanceFs: InstanceFileSystem = {
+  mkdirSync: (target, options) => fs.mkdirSync(target, options),
+  writeFileSync: (target, data, options) =>
+    fs.writeFileSync(target, data, options),
+  renameSync: (from, to) => fs.renameSync(from, to),
+  chmodSync: (target, mode) => fs.chmodSync(target, mode),
+  unlinkSync: (target) => fs.unlinkSync(target),
+};
+
 function writeInstanceFile(): void {
   const target = resolveInstanceStateFile();
+  const payload: InstancePayload = {
+    schema: 1,
+    app: "paper-vault",
+    version: app.getVersion(),
+    pid: process.pid,
+    api_url: `http://127.0.0.1:${apiPort}`,
+    api_token: apiToken,
+    data_dir: resolveDataDir(),
+    started_at: new Date().toISOString(),
+  };
   try {
-    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-    const payload = {
-      schema: 1,
-      app: "paper-vault",
-      version: app.getVersion(),
-      pid: process.pid,
-      api_url: `http://127.0.0.1:${apiPort}`,
-      api_token: apiToken,
-      data_dir: resolveDataDir(),
-      started_at: new Date().toISOString(),
-    };
-    const tmp = `${target}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + "\n", {
-      mode: 0o600,
-    });
-    fs.renameSync(tmp, target);
-    fs.chmodSync(target, 0o600);
+    writeInstanceFileAt(target, path.dirname(target), payload, instanceFs);
   } catch (err) {
     console.error(
       "[electron] Failed to write instance file:",
@@ -182,11 +197,7 @@ function writeInstanceFile(): void {
 }
 
 function removeInstanceFile(): void {
-  try {
-    fs.unlinkSync(resolveInstanceStateFile());
-  } catch {
-    // Absent or already removed: nothing to do.
-  }
+  removeInstanceFileAt(resolveInstanceStateFile(), instanceFs);
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -1083,23 +1094,13 @@ ipcMain.handle("open-auth-window", async (event, url: string) => {
 });
 
 ipcMain.handle("capture-window", async (event) => {
-  if (!isMainWindowSender(event) || !mainWindow) return null;
-  const image = await mainWindow.webContents.capturePage();
-  const size = image.getSize();
-  return {
-    mime: "image/png",
-    data_base64: image.toPNG().toString("base64"),
-    width: size.width,
-    height: size.height,
-  };
+  if (!isMainWindowSender(event)) return null;
+  return captureWindowPayload(mainWindow);
 });
 
 ipcMain.handle("focus-window", async (event) => {
-  if (!isMainWindowSender(event) || !mainWindow) return false;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
-  return true;
+  if (!isMainWindowSender(event)) return false;
+  return focusWindow(mainWindow);
 });
 
 ipcMain.handle("quit-app", async () => {

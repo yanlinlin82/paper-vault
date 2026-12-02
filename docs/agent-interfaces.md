@@ -801,15 +801,15 @@ docs/agent-interfaces.md
 
 | 层 | 用例 |
 |---|---|
-| 单元 | `test_instance.py`：路径优先级、权限、损坏 JSON、stale pid |
-| 单元 | `test_ui_bus.py`：入队/领取/回报、TTL、租约重入队、队列上限、`reload` 合并 |
-| 单元 | `test_client.py`：发现、token header、错误码映射、超时 |
+| 单元 | `test_instance.py`：路径优先级、权限、损坏 JSON、stale pid、probe 401/403/连接失败 |
+| 单元 | `test_ui_bus.py`：入队/领取/回报、TTL、租约重入队、队列上限、`reload` 合并、历史裁剪、等待领取、心跳过期 |
+| 单元 | `test_client.py` + `test_client_paths.py`：传输层 + 每个高层方法的 HTTP method/path、multipart、下载分支 |
 | API | `test_ui_routes.py`：鉴权、严格校验、`wait_ms` 超时、未知命令拒绝、状态快照 |
 | CLI | `test_cli.py` + `test_cli_matrix.py`：全部子命令调用一次，断言退出码 2/3/4/5/6 与客户端调用目标 |
-| MCP | `test_mcp_server.py` + `test_mcp_tools.py`：98 个工具全部调用一次，断言注解、确认门禁、参数映射 |
+| MCP | `test_mcp_server.py` + `test_mcp_tools.py` + `test_mcp_stdio.py`：工具矩阵 + 真实 stdio 握手（`list_tools`/`call_tool`） |
 | 前端 | `uiCommands.test.ts` + `useUiCommandChannel.test.ts`：命令映射、防抖上报、心跳、轮询、重复 id、ack、卸载中止 |
-| Electron | `instancePath.test.ts`：发现文件路径规则与 Python 一致；capture/focus IPC 待 E2E |
-| E2E | 未实现：需要先 `npm run package` 并具备显示器 |
+| Electron | `instancePath.test.ts`、`instanceFile.test.ts`、`windowBridge.test.ts`：路径、写入/删除、capture/focus 逻辑 |
+| E2E | `electron.e2e.spec.ts` 已加入 10 条（含 5 条 agent）；需要 packaged build 与显示器，本环境未执行 |
 
 测试不访问外网；涉及 OpenAlex/CrossRef/DeepSeek 的路径用 monkeypatch 替换。
 
@@ -825,12 +825,12 @@ docs/agent-interfaces.md
 
 | 模块 | 文件 |
 |---|---|
-| 实例发现 | `backend/paper_vault/instance.py`、`shared/instancePath.ts`、`electron/main.ts` |
+| 实例发现 | `backend/paper_vault/instance.py`、`shared/instancePath.ts`、`shared/instanceFile.ts`、`electron/main.ts` |
 | 共享 REST 客户端 | `backend/paper_vault/client.py` |
 | CLI | `backend/paper_vault/cli.py`，console script `paper-vault` |
 | MCP | `backend/paper_vault/mcp_server.py`，console script `paper-vault-mcp` |
 | UI 通道 | `backend/paper_vault/ui_bus.py`、`ui_routes.py`、`frontend/src/useUiCommandChannel.ts` |
-| 截图/聚焦窗口 | `electron/main.ts`、`electron/preload.js` |
-| 测试 | `backend/tests/test_instance.py`、`test_ui_bus.py`、`test_ui_routes.py`、`test_client.py`、`test_cli.py`、`test_cli_matrix.py`、`test_mcp_server.py`、`test_mcp_tools.py`；`frontend/src/__tests__/uiCommands.test.ts`、`useUiCommandChannel.test.ts`、`instancePath.test.ts` |
+| 截图/聚焦窗口 | `shared/windowBridge.ts`、`electron/main.ts`、`electron/preload.js` |
+| 测试 | `backend/tests/test_instance.py`、`test_ui_bus.py`、`test_ui_routes.py`、`test_client.py`、`test_client_paths.py`、`test_cli.py`、`test_cli_matrix.py`、`test_mcp_server.py`、`test_mcp_tools.py`、`test_mcp_stdio.py`；`frontend/src/__tests__/uiCommands.test.ts`、`useUiCommandChannel.test.ts`、`instancePath.test.ts`、`instanceFile.test.ts`、`windowBridge.test.ts`；`tests/e2e/electron/electron.e2e.spec.ts` |
 
-已实现 P0/P1 与 P2 的大部分数据面工具。尚未实现：MCP 资源与提示、headless 自动拉起、独立 agent token、审计日志、SSE/多窗口、E2E（需 packaged build + 显示器）、capture/focus IPC 单测。
+已实现 P0/P1 与 P2 的大部分数据面工具。尚未实现：MCP 资源与提示、headless 自动拉起、独立 agent token、审计日志、SSE/多窗口。E2E 已加入 `tests/e2e/electron/electron.e2e.spec.ts`（10 条，含 5 条 agent），但本环境没有 packaged build/显示器，未执行；其余新增逻辑均有单测或协议测试覆盖。
