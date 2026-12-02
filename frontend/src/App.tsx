@@ -44,6 +44,7 @@ import PaperAbstract from "./components/PaperAbstract";
 import AddPaperDialog from "./components/AddPaperDialog";
 import BatchLabelDialog from "./components/BatchLabelDialog";
 import BatchDownloadDialog from "./components/BatchDownloadDialog";
+import DuplicateView from "./components/DuplicateView";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import LabelFormDialog from "./components/LabelFormDialog";
 import ResizableHandle from "./components/ResizableHandle";
@@ -188,6 +189,7 @@ export default function App() {
   const [showSettingsSubmenu, setShowSettingsSubmenu] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [showReindexDialog, setShowReindexDialog] = useState(false);
+  const [showDuplicateView, setShowDuplicateView] = useState(false);
   const [showCitationDialog, setShowCitationDialog] = useState(false);
   const [showAboutDialog, setShowAboutDialog] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
@@ -1871,6 +1873,15 @@ export default function App() {
                   className="gear-menu-item"
                   onClick={() => {
                     setShowGearMenu(false);
+                    setShowDuplicateView(true);
+                  }}
+                >
+                  Find duplicates
+                </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
                     setShowAboutDialog(true);
                   }}
                 >
@@ -3209,6 +3220,13 @@ export default function App() {
         <AboutDialog
           version={appVersion}
           onClose={() => setShowAboutDialog(false)}
+        />
+      )}
+
+      {showDuplicateView && (
+        <DuplicateView
+          onClose={() => setShowDuplicateView(false)}
+          onChanged={handleRefreshAll}
         />
       )}
 

@@ -2,6 +2,10 @@ import type {
   AnnotationStore,
   AuthorName,
   CitationRelations,
+  DuplicateMergePayload,
+  DuplicateMergePlan,
+  DuplicateMergeResult,
+  DuplicateScanResult,
   FileInfo,
   InboxEntry,
   InboxRule,
@@ -1218,6 +1222,36 @@ export async function fetchCitationRefreshProgress(): Promise<CitationRefreshPro
 export async function cancelCitationRefresh(): Promise<{ status: string }> {
   const res = await fetch(`${BASE}/citations/refresh-all/cancel`, {
     method: "POST",
+  });
+  return (await ensureOk(res)).json();
+}
+
+/** Scan the library for papers that refer to the same work. */
+export async function fetchDuplicates(): Promise<DuplicateScanResult> {
+  const res = await fetch(`${BASE}/papers/duplicates`);
+  return (await ensureOk(res)).json();
+}
+
+/** Load every source's fields/files/AI data plus a suggested merge result. */
+export async function fetchDuplicatePlan(
+  keys: string[],
+): Promise<DuplicateMergePlan> {
+  const res = await fetch(`${BASE}/papers/duplicates/plan`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keys }),
+  });
+  return (await ensureOk(res)).json();
+}
+
+/** Create a new merged paper and move the sources to trash. */
+export async function mergeDuplicates(
+  payload: DuplicateMergePayload,
+): Promise<DuplicateMergeResult> {
+  const res = await fetch(`${BASE}/papers/duplicates/merge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
   return (await ensureOk(res)).json();
 }

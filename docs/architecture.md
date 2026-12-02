@@ -170,6 +170,8 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
 | `citations.py` | `CitationStore` — citation graph (references / cited-by) persisted in `data/citations.json`; OpenAlex lookup + identifier normalization. `CitationBatchJob` — library-wide background refresh |
 | `citation_routes.py` | Citation + identifier-locate REST endpoints (`/api/citations/*`) |
+| `dedup.py` | Library-wide duplicate detection (union-find over PMID / normalized DOI / title+year), merge preview, and merge into a new entry |
+| `dedup_routes.py` | Duplicate scan and merge REST endpoints (`/api/papers/duplicates*`) |
 | `task_progress.py` | `TaskProgress` — thread-safe progress tracker shared by the index rebuild and the citation batch refresh |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
@@ -180,7 +182,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
-**Endpoints (91 total, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
+**Endpoints (94 total, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
 Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow download or lookup does not block the event loop. Network-bound endpoints (download, PDF import, AI calls) stay request-scoped rather than becoming queued jobs — the frontend already drives batch download one key at a time and shows per-item progress, and the AI client caps each call at 120 s. They are bounded instead: uploads by `_MAX_UPLOAD_BYTES`, batch download by `_MAX_BATCH_DOWNLOAD_KEYS`, and the index rebuild (the one genuinely long task) runs on its own thread with a progress endpoint.
 
@@ -281,6 +283,10 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `POST` | `/api/citations/refresh-all` | Start a background refresh for the whole library (`force=true` re-fetches papers that already have data) |
 | `GET` | `/api/citations/refresh-all/progress` | Batch refresh progress (total/current/percent + updated/skipped/failed) |
 | `POST` | `/api/citations/refresh-all/cancel` | Stop the batch refresh after the current paper |
+| **Duplicates** | |
+| `GET` | `/api/papers/duplicates` | Scan the library; groups that share a PMID, normalized DOI, or distinctive title+year |
+| `POST` | `/api/papers/duplicates/plan` | Load every source's fields/files/AI data plus a suggested merged result |
+| `POST` | `/api/papers/duplicates/merge` | Create a new merged paper from the chosen fields, copy selected files/AI data, then trash the sources |
 | **Config / Stats** | | |
 | `GET` | `/api/config` | Frontend config (data dirs, version, pubmed dir) |
 | `POST` | `/api/config/pubmed-data-dir` | Set pubmed data dir (writes `config.json`) |
@@ -478,6 +484,71 @@ failed) are exposed through `TaskProgress`; results are flushed to disk every
 50 papers, and the run can be cancelled between papers. Requests are paced to
 OpenAlex's polite-pool limit (~10 req/s), and the skip test uses an in-memory
 identifier set so it does not re-read the graph file per paper.
+
+### 3.10 Library duplicate detection (`dedup.py`)
+
+The inbox scanner only dedups *new* entries (§3.8). Papers that reach the
+library through different paths (BibTeX import, PDF import, a manual entry and
+later a lookup) can still exist twice. `GET /api/papers/duplicates` scans the
+whole library and returns groups of papers that share an identity key:
+
+- **PMID** — exact match of a valid identifier: 1–9 digits, no leading zero,
+  with an optional leading `PMID:` label stripped. Sentinels seen in imported
+  libraries (`0`, ten-digit placeholders such as `1000000221`) are ignored, so
+  they cannot collapse unrelated papers into one group (strong);
+- **DOI** — normalized like the citation graph (`normalize_doi`: prefix,
+  whitespace and trailing dot stripped, lowercased) (strong);
+- **title + year** — normalized title (case, braces, HTML tags, punctuation and
+  whitespace removed) with the same year (weak). The weak key is only used when
+  the normalized title is at least 20 characters, so generic titles such as
+  "Editorial" never collapse unrelated papers.
+
+Groups are built with union-find over these keys, so a transitive match (A
+shares a PMID with B, B shares a DOI with C) is one group. A group joined by a
+PMID or DOI is `high` confidence; one joined only by title+year is `low`
+confidence. A PMID/DOI group stays `high` only when the members' normalized
+titles corroborate the identifier; when they have almost nothing in common the
+group is downgraded to `low` and carries a `warnings` entry, because a wrong
+identifier is a common import defect. The review UI shows that warning and
+requires an explicit acknowledgement before merging. Identity rows come from
+`PaperDbIndex.dedup_rows()` (one query) when the index is ready, with a
+filesystem fallback otherwise.
+
+`POST /api/papers/duplicates/plan` takes `{keys: [...]}` and returns every
+source's full BibTeX fields, structured authors, files, labels, star and an
+AI-data summary, plus a `suggested` result: the most complete title/abstract
+(longest value), exact identifiers taken from the first source that has them,
+the dominant entry type, and a generated key. The review UI is a full-window
+workspace rather than a modal dialog: a searchable, confidence-filtered group
+list on the left, and on the right the selected group as a comparison table
+where each source is a column and each field a row, so differing values are
+visible side by side. Clicking a cell picks that value for the merged entry
+(differing rows are marked with `≠`); the Merged column stays editable for a
+typed value. "Fetch latest" reuses the existing `POST /api/papers/lookup`
+(DOI/PMID/PMCID/arXiv); the result is offered as an extra **Latest** column
+rather than being applied silently.
+
+`POST /api/papers/duplicates/merge` creates a **new** paper, so no source's
+metadata wins by default. It takes:
+
+- `keys` — the group members (validated to be one detected group);
+- `entry_type` and `fields` — the chosen merged values;
+- `key` — optional; omitted means the key is generated from the merged
+  author/year/title;
+- `files` — selected `{key, name}` attachments (omitted copies all, `[]` copies
+  none);
+- `ai` — which AI categories to copy (translations, summary, interpretation,
+  chat, PDF annotations, PDF notes).
+
+Files stream through `FileManager.save_stream`, so identical content is skipped
+by MD5 and display metadata is kept. Chat histories are concatenated and
+deduplicated, annotations follow the file they belong to (even when it was
+renamed or deduplicated), and PDF notes are merged by id. Labels, the star,
+notes and the earliest `added_at` are carried over. The order is deliberate:
+the new paper and all copies are written first and only then are the sources
+moved to the trash (`TrashManager.trash_paper`, which updates the search
+index). A failure before the trash step leaves every paper in place, so the
+merge can be re-run without data loss.
 
 ---
 
