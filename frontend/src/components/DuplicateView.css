@@ -111,8 +111,8 @@
 .dup-batch-progress {
     flex: 1 1 12rem;
     min-width: 6rem;
-    height: 4px;
-    border-radius: 2px;
+    height: 6px;
+    border-radius: 3px;
     background: var(--bg-tertiary);
     overflow: hidden;
 }
@@ -237,6 +237,28 @@
     font-size: 0.68rem;
     color: var(--danger);
     line-height: 1.35;
+}
+
+.dup-group-batch {
+    margin-top: 0.2rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.dup-group-batch--pending {
+    color: var(--text-muted);
+}
+
+.dup-group-batch--running {
+    color: var(--accent);
+}
+
+.dup-group-batch--merged {
+    color: var(--success);
+}
+
+.dup-group-batch--failed {
+    color: var(--danger);
 }
 
 /* ── Right: comparison workspace ──────────────────────────────── */

@@ -586,8 +586,10 @@ def merge_papers(
 def _ensure_auto_mergeable(repo, keys: list[str]) -> None:
     """Reject groups that must be reviewed before an automatic merge.
 
-    Only a high-confidence group with no identifier warnings is safe to merge
-    without a per-field review; everything else stays a manual decision.
+    A group is safe to merge without a per-field review when the scan did not
+    flag it: a ``warnings`` entry means a shared identifier is contradicted by
+    the member titles.  Low-confidence title+year groups without warnings are
+    accepted.
     """
     group = _find_group_for(repo, keys[0])
     if group is None:
@@ -597,10 +599,6 @@ def _ensure_auto_mergeable(repo, keys: list[str]) -> None:
     stray = [key for key in keys if key not in group_keys]
     if stray:
         raise DuplicateMergeError("Not in the same duplicate group: " + ", ".join(stray))
-    if group["confidence"] != "high":
-        raise DuplicateMergeError(
-            "Only high-confidence groups can be merged automatically; review this one manually"
-        )
     if group.get("warnings"):
         raise DuplicateMergeError(
             "This group needs review before merging: " + " ".join(group["warnings"])
@@ -608,7 +606,7 @@ def _ensure_auto_mergeable(repo, keys: list[str]) -> None:
 
 
 def merge_suggested_groups(repo, key_lists: list[list[str]]) -> list[dict]:
-    """Merge several high-confidence groups using their suggested values.
+    """Merge several groups that need no review using their suggested values.
 
     Each group is validated first, then merged with the editor's defaults
     (every file, every AI category).  A failing group is reported and does not

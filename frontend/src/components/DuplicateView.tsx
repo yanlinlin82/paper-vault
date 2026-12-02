@@ -4,6 +4,7 @@ import type {
   DuplicateBatchGroupResult,
   DuplicateBatchResult,
   DuplicateGroup,
+  DuplicateMergeResult,
 } from "../types";
 import DuplicateMergeEditor from "./DuplicateMergeEditor";
 import "./DuplicateView.css";
@@ -49,9 +50,9 @@ function reasonText(group: DuplicateGroup): string {
     .join(" · ");
 }
 
-/** Only high-confidence groups without warnings may be merged automatically. */
+/** Groups without identifier warnings may be merged automatically. */
 function isBatchEligible(group: DuplicateGroup): boolean {
-  return group.confidence === "high" && group.warnings.length === 0;
+  return group.warnings.length === 0;
 }
 
 export default function DuplicateView({ onClose, onChanged }: Props) {
@@ -67,8 +68,13 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
   const [batchTotal, setBatchTotal] = useState(0);
   const [batchDone, setBatchDone] = useState(0);
   const [batchLabel, setBatchLabel] = useState("");
+  const [batchStatus, setBatchStatus] = useState<
+    Record<string, "pending" | "running" | "merged" | "failed">
+  >({});
   const [batchResult, setBatchResult] = useState<DuplicateBatchResult | null>(null);
   const [batchError, setBatchError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [mergedAny, setMergedAny] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -77,6 +83,9 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
       .then((data) => {
         setGroups(data.groups);
         setCheckedGroups(new Set());
+        setBatchStatus({});
+        setNotice("");
+        setBatchResult(null);
       })
       .catch((err: unknown) => {
         console.error("DuplicateView: scan failed", err);
@@ -89,13 +98,21 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
     load();
   }, [load]);
 
+  const handleClose = useCallback(() => {
+    if (batchRunning) return;
+    // The library behind the workspace only needs refreshing once, on exit,
+    // instead of after every merge.
+    if (mergedAny) onChanged();
+    onClose();
+  }, [batchRunning, mergedAny, onChanged, onClose]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [handleClose]);
 
   const filtered = useMemo(() => {
     const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -130,9 +147,30 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
     );
   };
 
+  const handleMerged = (groupId: string, result: DuplicateMergeResult) => {
+    // Advance to the next group in the current filtered order without
+    // re-scanning: the other groups do not overlap the merged one.
+    const index = filtered.findIndex((group) => group.id === groupId);
+    const remaining = filtered.filter((group) => group.id !== groupId);
+    const next =
+      remaining.length === 0
+        ? null
+        : remaining[Math.min(Math.max(index, 0), remaining.length - 1)];
+
+    setGroups((prev) => prev.filter((group) => group.id !== groupId));
+    setSelectedId(next ? next.id : null);
+    setBatchResult(null);
+    setNotice(
+      `Merged ${result.key}: ${result.files.copied} file(s) copied, ` +
+        `${result.files.skipped} duplicate(s) skipped.`,
+    );
+    setMergedAny(true);
+  };
+
   const runBatch = async () => {
     if (batchRunning) return;
     const groupsToMerge = selectedGroups.map((group) => ({
+      id: group.id,
       title: groupTitle(group),
       keys: group.members.map((member) => member.key),
     }));
@@ -144,6 +182,12 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
     setBatchDone(0);
     setBatchError("");
     setBatchResult(null);
+    setNotice("");
+    setBatchStatus(
+      Object.fromEntries(
+        groupsToMerge.map((group) => [group.id, "pending" as const]),
+      ),
+    );
 
     const results: DuplicateBatchGroupResult[] = [];
     let merged = 0;
@@ -153,11 +197,14 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
       // One request per group keeps the progress real and isolates failures.
       for (const [index, group] of groupsToMerge.entries()) {
         setBatchLabel(group.title);
+        setBatchStatus((prev) => ({ ...prev, [group.id]: "running" }));
+        let ok = false;
         try {
           const result = await mergeDuplicateBatch([group.keys]);
           results.push(...result.results);
           merged += result.merged;
           failed += result.failed;
+          ok = result.failed === 0 && result.merged > 0;
         } catch (err: unknown) {
           failed += 1;
           results.push({
@@ -165,12 +212,46 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
             error: err instanceof Error ? err.message : "Batch merge failed",
           });
         }
+        setBatchStatus((prev) => ({
+          ...prev,
+          [group.id]: ok ? "merged" : "failed",
+        }));
         setBatchDone(index + 1);
       }
+
+      // Keep the failed groups for review and drop the rest locally instead of
+      // re-scanning the whole library.
+      const failedSignatures = new Set(
+        results
+          .filter((result) => result.error)
+          .map((result) => result.keys.join("\u0000")),
+      );
+      const removedIds = new Set(
+        groupsToMerge
+          .filter((group) => !failedSignatures.has(group.keys.join("\u0000")))
+          .map((group) => group.id),
+      );
+      setGroups((prev) => prev.filter((group) => !removedIds.has(group.id)));
+      if (selectedId && removedIds.has(selectedId)) {
+        const remaining = filtered.filter((group) => !removedIds.has(group.id));
+        setSelectedId(remaining.length > 0 ? remaining[0].id : null);
+      }
+
       setBatchResult({ results, merged, failed });
       setCheckedGroups(new Set());
-      onChanged();
-      load();
+      setBatchStatus((prev) => {
+        const next: Record<
+          string,
+          "pending" | "running" | "merged" | "failed"
+        > = {};
+        for (const group of groupsToMerge) {
+          if (failedSignatures.has(group.keys.join("\u0000"))) {
+            next[group.id] = "failed";
+          }
+        }
+        return next;
+      });
+      if (merged > 0) setMergedAny(true);
     } catch (err: unknown) {
       setBatchError(err instanceof Error ? err.message : "Batch merge failed");
     } finally {
@@ -212,7 +293,7 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
           </button>
           <button
             className="btn btn-small btn-cancel"
-            onClick={onClose}
+            onClick={handleClose}
             disabled={batchRunning}
           >
             Close
@@ -238,8 +319,8 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
           Merge selected ({selectedGroups.length})
         </button>
         <span className="dup-batch-note">
-          High-confidence groups only; every file and AI category is copied, then
-          the sources move to Trash.
+          Groups without identifier warnings; every file and AI category is
+          copied, then the sources move to Trash.
         </span>
         {batchConfirm && (
           <span className="dup-batch-confirm">
@@ -255,14 +336,31 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
             </button>
           </span>
         )}
-        {batchRunning && (
+        {notice && (
           <span className="dup-batch-status">
+            {notice}
+            <button className="btn btn-small btn-cancel" onClick={() => setNotice("")}>
+              Dismiss
+            </button>
+          </span>
+        )}
+        {batchRunning && (
+          <span className="dup-batch-status" role="status">
             Merging {batchDone}/{batchTotal}
+            {batchTotal > 0
+              ? ` (${Math.round((batchDone / batchTotal) * 100)}%)`
+              : ""}
             {batchLabel ? ` · ${batchLabel}` : ""}…
           </span>
         )}
         {batchRunning && batchTotal > 0 && (
-          <span className="dup-batch-progress" aria-hidden="true">
+          <span
+            className="dup-batch-progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={batchTotal}
+            aria-valuenow={batchDone}
+          >
             <span style={{ width: `${(batchDone / batchTotal) * 100}%` }} />
           </span>
         )}
@@ -343,6 +441,16 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
                   {group.warnings.length > 0 && (
                     <div className="dup-group-warn">{group.warnings.join(" ")}</div>
                   )}
+                  {batchStatus[group.id] && (
+                    <div
+                      className={`dup-group-batch dup-group-batch--${batchStatus[group.id]}`}
+                    >
+                      {batchStatus[group.id] === "pending" && "Queued"}
+                      {batchStatus[group.id] === "running" && "Merging…"}
+                      {batchStatus[group.id] === "merged" && "Merged"}
+                      {batchStatus[group.id] === "failed" && "Failed"}
+                    </div>
+                  )}
                 </button>
               </div>
             ))
@@ -360,11 +468,7 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
               key={selected.id}
               keys={selected.members.map((member) => member.key)}
               warnings={selected.warnings}
-              onChanged={onChanged}
-              onDone={() => {
-                setSelectedId(null);
-                load();
-              }}
+              onMerged={(result) => handleMerged(selected.id, result)}
             />
           ) : (
             <div className="dup-empty">

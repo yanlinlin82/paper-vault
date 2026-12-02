@@ -77,7 +77,7 @@ def duplicate_merge_plan(data: dict) -> dict:
 
 @dedup_router.post("/papers/duplicates/merge-batch")
 def merge_duplicate_batch(data: dict) -> dict:
-    """Merge several high-confidence groups using their suggested values."""
+    """Merge several groups that need no review using their suggested values."""
     groups = data.get("groups")
     if not isinstance(groups, list) or not groups:
         return JSONResponse(

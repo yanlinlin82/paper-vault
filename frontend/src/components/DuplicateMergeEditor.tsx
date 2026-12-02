@@ -13,10 +13,8 @@ interface Props {
   keys: string[];
   /** Suspicious identifiers reported by the scan; require explicit confirmation. */
   warnings?: string[];
-  /** Called after a merge so the caller can reload the paper list. */
-  onChanged: () => void;
-  /** Called when the user leaves the result view. */
-  onDone: () => void;
+  /** Called with the merged result; the parent advances to the next group. */
+  onMerged: (result: DuplicateMergeResult) => void;
 }
 
 
@@ -162,8 +160,7 @@ function orderedFieldNames(
 export default function DuplicateMergeEditor({
   keys,
   warnings,
-  onChanged,
-  onDone,
+  onMerged,
 }: Props) {
   const [plan, setPlan] = useState<DuplicateMergePlan | null>(null);
   const [loading, setLoading] = useState(true);
@@ -189,7 +186,6 @@ export default function DuplicateMergeEditor({
   const [lookupError, setLookupError] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [result, setResult] = useState<DuplicateMergeResult | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [onlyDiff, setOnlyDiff] = useState(false);
 
@@ -325,7 +321,7 @@ export default function DuplicateMergeEditor({
   };
 
   const createMerged = async () => {
-    if (!plan || busy || result) return;
+    if (!plan || busy) return;
     const fields: Record<string, string> = {};
     for (const [name, value] of Object.entries(fieldValues)) {
       if (value.trim()) fields[name] = value.trim();
@@ -342,8 +338,7 @@ export default function DuplicateMergeEditor({
         files,
         ai: aiOptions,
       });
-      setResult(merged);
-      onChanged();
+      onMerged(merged);
     } catch (err: unknown) {
       setMessage(err instanceof Error ? err.message : "Merge failed");
     } finally {
@@ -362,40 +357,6 @@ export default function DuplicateMergeEditor({
         <button className="btn btn-small" onClick={load}>
           Retry
         </button>
-      </div>
-    );
-  }
-
-  if (result) {
-    const aiParts: string[] = [];
-    if (result.ai.translate) aiParts.push("translation");
-    if (result.ai.summary) aiParts.push("summary");
-    if (result.ai.interpret) aiParts.push("interpretation");
-    if (result.ai.chat) aiParts.push(`${result.ai.chat} chat message(s)`);
-    if (result.ai.annotations) aiParts.push(`${result.ai.annotations} annotated file(s)`);
-    if (result.ai.pdf_notes) aiParts.push(`${result.ai.pdf_notes} PDF note(s)`);
-
-    return (
-      <div className="dup-result">
-        <h3>Merged</h3>
-        <p>
-          Created <strong>{result.key}</strong> from {plan.sources.length} papers.
-        </p>
-        <p className="dup-group-meta">
-          {result.files.copied} file(s) copied, {result.files.skipped} duplicate file(s)
-          skipped. Trashed: {result.trashed.map((item) => item.key).join(", ") || "none"}.
-        </p>
-        {aiParts.length > 0 && (
-          <p className="dup-group-meta">Copied {aiParts.join(", ")}.</p>
-        )}
-        {result.errors.length > 0 && (
-          <div className="dialog-error">{result.errors.join("; ")}</div>
-        )}
-        <div className="dup-actions" style={{ marginTop: "0.7rem" }}>
-          <button className="btn btn-small" onClick={onDone}>
-            Done
-          </button>
-        </div>
       </div>
     );
   }
