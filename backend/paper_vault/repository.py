@@ -17,6 +17,7 @@ from .citations import (
     normalize_doi,
 )
 from .db_index import PaperDbIndex
+from .dedup_dismiss import DismissedGroups
 from .file_io import atomic_write_text, write_json
 from .file_manager import FileManager
 from .label_manager import LabelManager
@@ -210,6 +211,7 @@ class PaperRepository:
         self.search_svc = SearchService(self)
         self.citations = CitationStore(self.root)
         self.citation_job = CitationBatchJob(self.citations)
+        self.dismissed = DismissedGroups(self.root)
 
     # ── Paper metadata (meta.json) ────────────────────────────
 

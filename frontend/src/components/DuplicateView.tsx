@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchDuplicates, mergeDuplicateBatch } from "../api";
+import {
+  dismissDuplicates,
+  fetchDuplicates,
+  mergeDuplicateBatch,
+  undismissDuplicates,
+} from "../api";
 import type {
   DuplicateBatchGroupResult,
   DuplicateBatchResult,
@@ -52,7 +57,7 @@ function reasonText(group: DuplicateGroup): string {
 
 /** Groups without identifier warnings may be merged automatically. */
 function isBatchEligible(group: DuplicateGroup): boolean {
-  return group.warnings.length === 0;
+  return group.warnings.length === 0 && !group.dismissed;
 }
 
 export default function DuplicateView({ onClose, onChanged }: Props) {
@@ -75,13 +80,16 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
   const [batchError, setBatchError] = useState("");
   const [notice, setNotice] = useState("");
   const [mergedAny, setMergedAny] = useState(false);
+  const [showDismissed, setShowDismissed] = useState(false);
+  const [dismissedCount, setDismissedCount] = useState(0);
 
   const load = useCallback(() => {
     setLoading(true);
     setError("");
-    fetchDuplicates()
+    fetchDuplicates(showDismissed)
       .then((data) => {
         setGroups(data.groups);
+        setDismissedCount(data.dismissed_count);
         setCheckedGroups(new Set());
         setBatchStatus({});
         setNotice("");
@@ -92,7 +100,7 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
         setError(err instanceof Error ? err.message : "Duplicate scan failed");
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [showDismissed]);
 
   useEffect(() => {
     load();
@@ -165,6 +173,57 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
         `${result.files.skipped} duplicate(s) skipped.`,
     );
     setMergedAny(true);
+  };
+
+  /** Remove a group locally and select the next one in the current order. */
+  const advanceAfterRemoval = (groupId: string) => {
+    const index = filtered.findIndex((group) => group.id === groupId);
+    const remaining = filtered.filter((group) => group.id !== groupId);
+    const next =
+      remaining.length === 0
+        ? null
+        : remaining[Math.min(Math.max(index, 0), remaining.length - 1)];
+    setGroups((prev) => prev.filter((group) => group.id !== groupId));
+    setSelectedId(next ? next.id : null);
+  };
+
+  const dismissSelected = async (group: DuplicateGroup) => {
+    try {
+      await dismissDuplicates(group.members.map((member) => member.key));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not dismiss group");
+      return;
+    }
+    if (showDismissed) {
+      setGroups((prev) =>
+        prev.map((item) =>
+          item.id === group.id ? { ...item, dismissed: true } : item,
+        ),
+      );
+    } else {
+      advanceAfterRemoval(group.id);
+      setDismissedCount((count) => count + 1);
+    }
+    setNotice(`Marked “${groupTitle(group)}” as not a duplicate.`);
+  };
+
+  const restoreSelected = async (group: DuplicateGroup) => {
+    try {
+      await undismissDuplicates(group.members.map((member) => member.key));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not restore group");
+      return;
+    }
+    if (showDismissed) {
+      setGroups((prev) =>
+        prev.map((item) =>
+          item.id === group.id ? { ...item, dismissed: false } : item,
+        ),
+      );
+      setNotice(`Restored “${groupTitle(group)}” to pending.`);
+    } else {
+      load();
+    }
   };
 
   const runBatch = async () => {
@@ -266,6 +325,9 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
         <h2>Find Duplicates</h2>
         <span className="dup-count">
           {filtered.length} of {groups.length} group{groups.length === 1 ? "" : "s"}
+          {!showDismissed && dismissedCount > 0
+            ? ` · ${dismissedCount} dismissed`
+            : ""}
         </span>
         <input
           className="dup-search"
@@ -286,6 +348,16 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
               {value === "all" ? "All" : value === "high" ? "High" : "Possible"}
             </button>
           ))}
+          <button
+            type="button"
+            className={`dup-filter-btn${showDismissed ? " active" : ""}`}
+            onClick={() => setShowDismissed((value) => !value)}
+            disabled={batchRunning}
+          >
+            {showDismissed
+              ? "Hide dismissed"
+              : `Show dismissed${dismissedCount > 0 ? ` (${dismissedCount})` : ""}`}
+          </button>
         </div>
         <div className="dup-header-actions">
           <button className="btn btn-small" onClick={load} disabled={batchRunning}>
@@ -432,6 +504,9 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
                     {group.warnings.length > 0 && (
                       <span className="dup-warn-tag">verify</span>
                     )}
+                    {group.dismissed && (
+                      <span className="dup-dismissed-tag">dismissed</span>
+                    )}
                   </div>
                   <div className="dup-group-title">{groupTitle(group)}</div>
                   <div className="dup-group-meta">
@@ -468,7 +543,12 @@ export default function DuplicateView({ onClose, onChanged }: Props) {
               key={selected.id}
               keys={selected.members.map((member) => member.key)}
               warnings={selected.warnings}
+              dismissed={selected.dismissed}
               onMerged={(result) => handleMerged(selected.id, result)}
+              onDismiss={() => dismissSelected(selected)}
+              onRestore={() => restoreSelected(selected)}
+              onReload={load}
+              onEdited={() => setMergedAny(true)}
             />
           ) : (
             <div className="dup-empty">

@@ -7,6 +7,7 @@ import type {
   DuplicateMergePlan,
   DuplicateMergeResult,
   DuplicateScanResult,
+  DuplicateVerifyResult,
   FileInfo,
   InboxEntry,
   InboxRule,
@@ -1228,8 +1229,61 @@ export async function cancelCitationRefresh(): Promise<{ status: string }> {
 }
 
 /** Scan the library for papers that refer to the same work. */
-export async function fetchDuplicates(): Promise<DuplicateScanResult> {
-  const res = await fetch(`${BASE}/papers/duplicates`);
+export async function fetchDuplicates(
+  includeDismissed = false,
+): Promise<DuplicateScanResult> {
+  const query = includeDismissed ? "?include_dismissed=true" : "";
+  const res = await fetch(`${BASE}/papers/duplicates${query}`);
+  return (await ensureOk(res)).json();
+}
+
+/** Mark a reviewed group as "not a duplicate" so it stops being listed. */
+export async function dismissDuplicates(
+  keys: string[],
+): Promise<{ dismissed: { keys: string[]; dismissed_at: string } }> {
+  const res = await fetch(`${BASE}/papers/duplicates/dismiss`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keys }),
+  });
+  return (await ensureOk(res)).json();
+}
+
+/** Restore a group that was marked "not a duplicate". */
+export async function undismissDuplicates(
+  keys: string[],
+): Promise<{ undismissed: boolean }> {
+  const res = await fetch(`${BASE}/papers/duplicates/undismiss`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keys }),
+  });
+  return (await ensureOk(res)).json();
+}
+
+/** Resolve each member's identifiers and propose field corrections. */
+export async function verifyDuplicates(
+  keys: string[],
+): Promise<DuplicateVerifyResult> {
+  const res = await fetch(`${BASE}/papers/duplicates/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keys }),
+  });
+  return (await ensureOk(res)).json();
+}
+
+/** Apply one identifier correction suggested by `verifyDuplicates`. */
+export async function applyIdentifierCorrection(payload: {
+  key: string;
+  field: string;
+  value: string;
+}): Promise<{ key: string; field: string; value: string }> {
+  const res = await fetch(`${BASE}/papers/duplicates/verify/apply`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
   return (await ensureOk(res)).json();
 }
 

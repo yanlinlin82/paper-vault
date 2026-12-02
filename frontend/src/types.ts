@@ -235,6 +235,10 @@ export interface DuplicateReason {
 
 export interface DuplicateGroup {
   id: string;
+  /** Sorted member keys; identifies the group for dismissal. */
+  signature: string;
+  /** The user marked this group "not a duplicate". */
+  dismissed: boolean;
   confidence: "high" | "low";
   reasons: DuplicateReason[];
   /** Suspicious identifiers, e.g. a shared PMID contradicted by the titles. */
@@ -246,6 +250,48 @@ export interface DuplicateScanResult {
   groups: DuplicateGroup[];
   group_count: number;
   paper_count: number;
+  dismissed_count: number;
+}
+
+/** One identifier resolved against an external record. */
+export interface DuplicateVerifyCheck {
+  field: string;
+  value: string;
+  status: "match" | "mismatch" | "unresolved" | "no_title";
+  similarity?: number;
+  resolved_title?: string;
+  resolved_doi?: string;
+  resolved_pmid?: string;
+  resolved_pmcid?: string;
+  /** Set when the identifier resolves to another member's paper. */
+  matches_member?: string;
+  message?: string;
+}
+
+/** A suggested field correction; an empty value clears the field. */
+export interface DuplicateCorrection {
+  field: string;
+  action: "set" | "clear";
+  value: string;
+  reason: string;
+}
+
+export interface DuplicateVerifyMember {
+  key: string;
+  title: string;
+  verdict: "ok" | "suspect" | "unverified";
+  checks: DuplicateVerifyCheck[];
+  suggestions: DuplicateCorrection[];
+}
+
+export interface DuplicateVerifyResult {
+  members: DuplicateVerifyMember[];
+  mismatch_count: number;
+  unverified_count: number;
+  /** Identifiers that resolve to a different member's paper. */
+  belongs_to: { key: string; field: string; value: string; other: string }[];
+  likely_not_duplicates: boolean;
+  summary: string;
 }
 
 /** What AI data a source paper has (counts used by the merge editor). */

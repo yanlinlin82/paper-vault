@@ -171,7 +171,9 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `citations.py` | `CitationStore` — citation graph (references / cited-by) persisted in `data/citations.json`; OpenAlex lookup + identifier normalization. `CitationBatchJob` — library-wide background refresh |
 | `citation_routes.py` | Citation + identifier-locate REST endpoints (`/api/citations/*`) |
 | `dedup.py` | Library-wide duplicate detection (union-find over PMID / normalized DOI / title+year), merge preview, and merge into a new entry |
-| `dedup_routes.py` | Duplicate scan and merge REST endpoints (`/api/papers/duplicates*`) |
+| `dedup_dismiss.py` | Persistence for groups marked “not a duplicate” (`data/duplicates_dismissed.json`) |
+| `dedup_verify.py` | Resolve a group's identifiers against external records, flag wrong fields, propose PMID/DOI/PMCID corrections |
+| `dedup_routes.py` | Duplicate scan, dismiss/restore, verify and merge REST endpoints (`/api/papers/duplicates*`) |
 | `task_progress.py` | `TaskProgress` — thread-safe progress tracker shared by the index rebuild and the citation batch refresh |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
@@ -567,6 +569,49 @@ endpoint one group at a time so it can show `done/total` progress, the current
 group's title, and a per-group queued/merging/merged/failed tag; the endpoint
 still accepts a list so other callers can process several groups in one
 request.
+
+#### Not a duplicate: dismissal and identifier verification
+
+A shared PMID or DOI is sometimes wrong on one record (a common import
+defect), and the titles almost never agree; merging such a group would destroy
+one of two distinct papers. Two mechanisms handle that case without loosening
+the merge rules themselves.
+
+**Dismissal.** `POST /api/papers/duplicates/dismiss` takes `{keys: [...]}`, so
+the keys may be a subset of the detected group; the whole group's sorted
+member keys form its signature, stored in `data/duplicates_dismissed.json`
+(each entry keeps the keys and `dismissed_at`). `find_duplicate_groups` leaves
+dismissed signatures out, so the group stops appearing as pending.
+`POST /api/papers/duplicates/undismiss` removes the dismissal, and
+`GET /api/papers/duplicates?include_dismissed=true` returns the group again
+with `dismissed: true` plus a `dismissed_count`. The identity is key-based: a
+paper that later joins the group changes the signature, so the enlarged group
+is reviewed again, and renaming a paper loses its dismissal (an accepted cost
+of keeping the store a plain, readable file).
+
+**Verification.** `POST /api/papers/duplicates/verify` takes `{keys: [...]}`,
+resolves each member's PMID/DOI/PMCID through `lookup_id`, cross-walks the
+identifier with NCBI's ID converter to learn its canonical PMID/DOI/PMCID, and
+compares the resolved title with the member's own title (Jaccard ≥ 0.5). Each
+identifier gets `match`, `mismatch` or `unresolved`; when a mismatched
+identifier resolves to *another* member's title, the group is reported as
+`likely_not_duplicates` with a `belongs_to` list, which is exactly the wrong
+shared PMID case. Suggestions are the safe corrections: a mismatched
+identifier is cleared, while a resolved record that corroborates the title
+supplies canonical values to set. `POST /api/papers/duplicates/verify/apply`
+takes `{key, field, value}` and writes one identifier in place via
+`save_fields` (not `save_fields_auto_key`), so fixing a typo never renames the
+paper directory; an empty `value` clears the field.
+
+In the review UI the editor shows a verification panel with the per-member
+verdicts, the resolved titles, an Apply button per suggestion, and an “Apply
+all corrections” action. Applying one suggestion refreshes the comparison
+table in place but keeps the panel (and the other suggestions) so every
+correction can be applied; applying all then re-checks and re-scans once. When
+the group is `likely_not_duplicates` the panel also offers a “Mark as not a
+duplicate” action. The “Not a duplicate” button is always available, and
+“Show dismissed” switches the scan to the dismissed groups, where the same
+editor shows a Restore button instead of the merge action.
 
 ---
 
