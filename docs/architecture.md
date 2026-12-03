@@ -39,7 +39,6 @@ paper-vault/
 │   ├── clean.sh
 │   ├── explore-zotero.py     # Zotero sqlite explorer
 │   ├── generate-icon.py      # App icon generation (SVG → PNG)
-│   ├── import-zotero.py      # Zotero → Paper Vault migration
 │   ├── install-icon.sh       # .desktop launcher entry
 │   ├── merge-duplicate-labels.py
 │   ├── setup-pdfjs.sh        # Installs the pinned pdf.js into frontend/public/vendor

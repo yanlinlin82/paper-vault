@@ -26,7 +26,6 @@ up with 1212 labels of which 67% carried no classification at all:
 | Inbox **entry** labels (`PUT /inbox/entries/{id}/labels`) | Every label must already exist; unknown names are rejected |
 | **Add to library** | Applies only labels that exist. The rest come back in `skipped_labels`, are logged, and stay on the entry so the decision can be replayed. No label is created here |
 | `POST /api/labels/rename` | The target is validated; on success the rename is followed into `inbox.db` rules (including descendants) |
-| `scripts/import-zotero.py` | **Still writes `labels.json` directly.** It is a deliberate, user-run bulk tool; see "Not covered yet" |
 
 Reference-only rules are the important part. Auto-creating a rule's target is
 how one stale rule becomes a permanent root label, and it would silently undo
@@ -94,9 +93,8 @@ Rules of thumb that keep it stable:
 
 ## Not covered yet
 
-- `scripts/import-zotero.py` still writes `labels.json` itself. Re-running it
-  on a fresh Zotero export re-introduces the old collection tree; filter the
-  export, or port the script to `LabelManager`.
+- A bulk importer that writes `labels.json` itself would bypass this policy;
+  any future importer must go through `LabelManager`.
 - There is no `labels audit` yet. Intended checks: policy violations, labels
   with 0 papers, duplicate leaf names, stale `rules.label_name`, orphan
   `paper_labels` entries.
