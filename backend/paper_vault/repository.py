@@ -451,6 +451,56 @@ class PaperRepository:
                 exc,
             )
 
+    def _remap_inbox_rule_labels(self, old_name: str, new_name: str) -> None:
+        """Follow a label rename into the inbox rules that target it.
+
+        Rules store a label *name*, so renaming a label silently strands every
+        rule that points at it: the rule stops labelling and later re-creates
+        the old path by hand.  Mirror of ``_remap_inbox_library_key``: the same
+        "update the other SQLite store directly" pattern, failures logged and
+        never raised because ``labels.json`` is already written and is the
+        authoritative store.
+        """
+        inbox_db = self.root / "inbox.db"
+        if not inbox_db.exists():
+            return
+        old_prefix = old_name + "/"
+        try:
+            conn = sqlite3.connect(str(inbox_db))
+        except sqlite3.Error as exc:  # pragma: no cover - unreadable database
+            logging.warning("rename_label: cannot open inbox.db: %s", exc)
+            return
+        try:
+            conn.execute("PRAGMA busy_timeout=30000")
+            table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rules'"
+            ).fetchone()
+            if table is None:
+                return
+            # Match in Python, not with LIKE: label names contain ``_`` and
+            # ``%``, which LIKE would treat as wildcards and would rewrite
+            # unrelated rules.
+            updates = []
+            for rule_id, label_name in conn.execute("SELECT id, label_name FROM rules"):
+                if not label_name:
+                    continue
+                if label_name == old_name:
+                    updates.append((new_name, rule_id))
+                elif label_name.startswith(old_prefix):
+                    updates.append((new_name + label_name[len(old_name) :], rule_id))
+            if updates:
+                conn.executemany("UPDATE rules SET label_name = ? WHERE id = ?", updates)
+                conn.commit()
+        except sqlite3.Error as exc:
+            logging.warning(
+                "rename_label: failed to update inbox rules %s -> %s: %s",
+                old_name,
+                new_name,
+                exc,
+            )
+        finally:
+            conn.close()
+
     def load(self, key: str, labels: list[str] | None = None) -> PaperRecord | None:
         """Load one paper record.
 
@@ -615,8 +665,26 @@ class PaperRepository:
     def create_label(self, name: str) -> bool:
         return self.labels.create_label(name)
 
+    def check_label_name(self, name: str) -> list[str]:
+        """Return label-policy violations for *name* (see ``label_policy.py``)."""
+        return self.labels.check_label_name(name)
+
+    def existing_label_names(self) -> set[str]:
+        """Return every label name currently in the store."""
+        return self.labels.existing_label_names()
+
     def rename_label(self, old_name: str, new_name: str) -> bool:
-        return self.labels.rename_label(old_name, new_name)
+        """Rename a label (and its descendants), then follow it into inbox rules.
+
+        The rule update runs only after ``labels.json`` was written, so a
+        failure there leaves stale rule references instead of a half-renamed
+        store; stale references are reported by ``labels audit`` and no longer
+        mint junk labels at add-to-library time.
+        """
+        if not self.labels.rename_label(old_name, new_name):
+            return False
+        self._remap_inbox_rule_labels(old_name, new_name)
+        return True
 
     def delete_label(self, name: str) -> bool:
         return self.labels.delete_label(name)
