@@ -159,6 +159,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `pdf_util.py` | PDF text extraction via pypdf |
 | `db_index.py` | SQLite FTS5 index for fast search (cache over filesystem) |
 | `label_manager.py` | `LabelManager` — label CRUD and paper-label associations |
+| `label_policy.py` | Label path policy: which names may become labels, and which may be targeted by an inbox rule (see `docs/label-policy.md`) |
 | `file_manager.py` | `FileManager` — file upload, metadata, sorting, reordering |
 | `trash_manager.py` | `TrashManager` — trash/restore/permanent-delete lifecycle |
 | `search_service.py` | `SearchService` — filesystem-based search fallback + presets |
@@ -271,9 +272,9 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `POST` | `/api/inbox/entries/{entry_id}/restore` | Mark unread |
 | `POST` | `/api/inbox/entries/{entry_id}/archive` | Archive entry |
 | `POST` | `/api/inbox/entries/{entry_id}/unarchive` | Unarchive entry |
-| `POST` | `/api/inbox/entries/{entry_id}/add-to-library` | Add entry to library (builds bib + key, carries labels + rule labels, optional `note` written to `notes.md`) |
+| `POST` | `/api/inbox/entries/{entry_id}/add-to-library` | Add entry to library (builds bib + key, applies the labels that already exist and reports the rest in `skipped_labels`, optional `note` written to `notes.md`) |
 | `GET` | `/api/inbox/entries/{entry_id}/labels` | Get labels carried to library (explicit + rule-derived) |
-| `PUT` | `/api/inbox/entries/{entry_id}/labels` | Set entry labels |
+| `PUT` | `/api/inbox/entries/{entry_id}/labels` | Set entry labels (all must already exist; unknown names are rejected) |
 | `POST` | `/api/inbox/entries/{entry_id}/translate-title` | Translate entry title |
 | `POST` | `/api/inbox/entries/{entry_id}/translate-abstract` | Translate entry abstract |
 | `POST` | `/api/inbox/fetch` | Start scan (background thread) |
