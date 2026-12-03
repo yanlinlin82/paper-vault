@@ -155,6 +155,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `constants.py` | Shared HTTP user agent and default DeepSeek model name |
 | `lookup.py` | Unified metadata lookup: DOI, arXiv, PMID, PMCID |
 | `downloader.py` | Multi-source PDF downloader with auth detection |
+| `oa_sources.py` | Open-access copy discovery (Unpaywall, Europe PMC) for paywalled DOIs |
 | `ai.py` | DeepSeek API client (translate, summarize, chat) |
 | `pdf_util.py` | PDF text extraction via pypdf |
 | `db_index.py` | SQLite FTS5 index for fast search (cache over filesystem) |
@@ -359,8 +360,20 @@ Multi-source download with priority order:
 1. arXiv (from `eprint` field with `archiveprefix=arXiv`)
 2. PMC / PubMed Central (from `pmc` or `pmid` field)
 3. bioRxiv / medRxiv (if DOI starts with `10.1101/`)
-4. CrossRef content negotiation (`Accept: application/pdf`)
-5. URL from metadata field (if it ends with `.pdf`)
+4. Open-access copies resolved from the DOI (see below)
+5. CrossRef content negotiation (`Accept: application/pdf`)
+6. URL from metadata field (if it ends with `.pdf`)
+
+Step 4 covers the gap the static list cannot: a paywalled DOI often still
+has a legal OA copy (preprint, institutional repository, PMC) that only an OA
+index knows about. `oa_sources.find_oa_copies()` asks Unpaywall and Europe
+PMC and returns copies ordered published → accepted → submitted, so the
+version of record is preferred over a preprint. The lookup is lazy — it runs
+only when steps 1–3 failed — and degrades to an empty list on any network or
+parsing error, so it never turns a download attempt into a failure. Unpaywall
+requires a contact address (`PAPER_VAULT_UNPAYWALL_EMAIL` or
+`download.unpaywall_email` in `config.json`); without one only the Europe PMC
+lookup runs.
 
 PMC full text is retrieved through the **PMC Cloud Service** (AWS S3 bucket
 `pmc-oa-opendata`, anonymous HTTPS), which replaced the legacy PMC Article
@@ -841,6 +854,7 @@ Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Wi
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
 | `PAPER_VAULT_VERSION` | Version string override (set by Electron in packaged builds) | (git-derived via `_version.py`) |
+| `PAPER_VAULT_UNPAYWALL_EMAIL` | Contact address for Unpaywall OA lookups (see §3.5) | (empty; then `config.json`) |
 | `DEV_PORT` / `VITE_PORT` | Standalone frontend dev port (`frontend/vite.config.ts`) | `5173` |
 | `VITE_API_URL` | Backend API URL for the standalone Vite proxy | `http://localhost:8000` |
 | `VITE_API_TOKEN` | Optional token for a standalone frontend talking to a token-protected backend | (unset) |
@@ -862,11 +876,18 @@ Structure:
     "api_key_command": "pass show api/deepseek",
     "model": "deepseek-flash"
   },
-  "pubmed_data_dir": "/path/to/pubmed/data"
+  "pubmed_data_dir": "/path/to/pubmed/data",
+  "inbox": { "max_age_years": 3 },
+  "download": { "unpaywall_email": "you@example.com" }
 }
 ```
 
 `api_key_command` is restricted to a small allowlist of secret-manager CLIs (`pass`, `secret-tool`, `op`, `security`, `keyring`, `bw`). Any other program — including an absolute path — is refused, so a shared or restored config file cannot execute arbitrary local commands. Prefer `api_key` when possible.
+
+`download.unpaywall_email` is the contact address Unpaywall requires; the
+`PAPER_VAULT_UNPAYWALL_EMAIL` environment variable wins when both are set.
+Without it the Unpaywall lookup is skipped and only Europe PMC is queried, so
+paywalled DOIs lose one of the two open-access sources.
 
 ---
 
