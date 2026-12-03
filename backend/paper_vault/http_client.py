@@ -34,14 +34,18 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _RETRYABLE_STATUS = (429, 503)
 
 
-def fetch_json(url: str) -> dict[str, Any]:
-    """Fetch a JSON response from *url* with retry on 429/network errors."""
-    return _fetch_with_retry(url, parser="json")
+def fetch_json(url: str, *, retries: int | None = None) -> dict[str, Any]:
+    """Fetch a JSON response from *url* with retry on 429/network errors.
+
+    *retries* caps the number of attempts for callers where a slow
+    enhancement (an optional OA lookup) must not stall the main action.
+    """
+    return _fetch_with_retry(url, parser="json", retries=retries)
 
 
-def fetch_xml(url: str) -> str:
+def fetch_xml(url: str, *, retries: int | None = None) -> str:
     """Fetch an XML response from *url* with retry on 429/network errors."""
-    return _fetch_with_retry(url, parser="xml")
+    return _fetch_with_retry(url, parser="xml", retries=retries)
 
 
 def _retry_after_seconds(exc: urllib.error.HTTPError) -> int | None:
@@ -58,20 +62,26 @@ def _retry_after_seconds(exc: urllib.error.HTTPError) -> int | None:
 def _fetch_with_retry(
     url: str,
     parser: str = "json",
+    retries: int | None = None,
 ) -> dict[str, Any] | str:
     """Fetch *url* with automatic retry on 429 (rate limit) and 503 (S3 SlowDown).
 
-    Uses exponential backoff (1s, 2s, 4s, 8s).  If the response includes a
+    Uses exponential backoff (1s, 2s, 4s).  If the response includes a
     ``Retry-After`` header, that value is used instead (capped at 15s).
+
+    *retries* caps the number of attempts, so a caller for which the fetch is
+    an optional enhancement can spend a single round-trip (see
+    ``oa_sources``); ``None`` keeps the full budget.
 
     The wait is applied only when another attempt follows, so the delay can
     never become negative even when the server asks to retry sooner than the
     current backoff step.
     """
     last_exc: Exception | None = None
-    attempts = len(_RETRY_DELAYS)
+    delays = _RETRY_DELAYS[: max(1, retries)] if retries else _RETRY_DELAYS
+    attempts = len(delays)
 
-    for attempt, delay in enumerate(_RETRY_DELAYS):
+    for attempt, delay in enumerate(delays):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
