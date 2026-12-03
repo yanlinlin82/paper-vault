@@ -22,9 +22,12 @@ from pydantic import BaseModel
 
 from paper_vault.authors import first_author_family, format_authors, parse_name
 from paper_vault.config import find_config_file
+from paper_vault.label_policy import suggest, validate_label_path, validate_rule_label
 from paper_vault.repository import build_key
 
 inbox_router = APIRouter(prefix="/api", tags=["inbox"])
+
+logger = logging.getLogger(__name__)
 
 
 def _api():
@@ -35,6 +38,33 @@ def _api():
 
 def _get_store():
     return _api().get_inbox_store()
+
+
+def _label_problems(label_name: str, *, for_rule: bool = False) -> list[str]:
+    """Explain why *label_name* may not be used, or return an empty list.
+
+    A rule or an entry may only *reference* an existing label: labels are
+    created deliberately (or migrated in bulk), never as a side effect of a
+    keyword match.  Keeping creation out of these paths is what stops the
+    label tree from growing a new root per rule.
+    """
+    repo = _api().get_repo()
+    policy = repo.labels.policy()
+    errors = (
+        validate_rule_label(label_name, policy)
+        if for_rule
+        else validate_label_path(label_name, policy)
+    )
+    if errors:
+        return errors
+    existing = repo.existing_label_names()
+    if label_name in existing:
+        return []
+    message = f"label {label_name!r} does not exist; create it first"
+    close = suggest(label_name, sorted(existing))
+    if close:
+        message += " (did you mean: " + ", ".join(close) + "?)"
+    return [message]
 
 
 # ── In-memory scan task state ────────────────────────────────
@@ -88,10 +118,15 @@ def create_inbox_rule(data: CreateInboxRuleRequest):
         return JSONResponse({"error": "Invalid rule type"}, status_code=400)
     if not data.value.strip():
         return JSONResponse({"error": "Value is required"}, status_code=400)
+    label_name = data.label_name.strip()
+    if label_name:
+        problems = _label_problems(label_name, for_rule=True)
+        if problems:
+            return JSONResponse({"error": "; ".join(problems)}, status_code=400)
     rule_id = store.create_rule(
         rule_type=data.type,
         value=data.value.strip(),
-        label_name=data.label_name.strip(),
+        label_name=label_name,
         memo=data.memo.strip(),
     )
     return {"success": True, "id": rule_id}
@@ -105,11 +140,23 @@ def update_inbox_rule(rule_id: int, data: CreateInboxRuleRequest):
         return JSONResponse({"error": "Invalid rule type"}, status_code=400)
     if not data.value.strip():
         return JSONResponse({"error": "Value is required"}, status_code=400)
+    label_name = data.label_name.strip()
+    # Validate only a *changed* label: rules written before the policy existed
+    # may point at names that no longer resolve, and editing their keyword must
+    # not be blocked until the label tree is cleaned up.  Stale references are
+    # reported by the label audit instead.
+    current = store.get_rule(rule_id)
+    if current is None:
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
+    if label_name and label_name != (current.get("label_name") or ""):
+        problems = _label_problems(label_name, for_rule=True)
+        if problems:
+            return JSONResponse({"error": "; ".join(problems)}, status_code=400)
     ok = store.update_rule(
         rule_id,
         type=data.type,
         value=data.value.strip(),
-        label_name=data.label_name.strip(),
+        label_name=label_name,
         memo=data.memo.strip(),
     )
     if not ok:
@@ -293,14 +340,25 @@ def add_inbox_entry_to_library(entry_id: int, data: AddToLibraryRequest | None =
             )
 
     # Carry over labels stored on the inbox entry (explicit + rule-derived).
-    # Rule labels may not exist in the global label store yet, so create them
-    # first; add_paper_label refuses unknown labels.
+    # Labels are *referenced*, never created here.  Auto-creating them was how
+    # a rule pointing at a missing name minted a brand-new root label on every
+    # add; unknown names are reported back instead, and the entry keeps them so
+    # the decision can be replayed after the label is created.
     inbox_labels = store.get_entry_effective_labels(entry_id)
-    for label in inbox_labels:
-        repo.labels.create_label(label)
+    known_labels = repo.existing_label_names()
+    applied_labels = [label for label in inbox_labels if label in known_labels]
+    skipped_labels = [label for label in inbox_labels if label not in known_labels]
+    for label in applied_labels:
         repo.labels.add_paper_label(key, label)
-    if inbox_labels:
+    if applied_labels:
         repo.db_index.upsert(key, repo)
+    if skipped_labels:
+        logger.warning(
+            "add-to-library: %s skipped %d missing label(s): %s",
+            key,
+            len(skipped_labels),
+            ", ".join(skipped_labels),
+        )
 
     # Carry over translations to library AI data so they don't need re-translation
     translated_title = (entry.get("translated_title") or "").strip()
@@ -320,6 +378,8 @@ def add_inbox_entry_to_library(entry_id: int, data: AddToLibraryRequest | None =
     return {
         "success": True,
         "key": key,
+        "labels": applied_labels,
+        "skipped_labels": skipped_labels,
         "paper": _api().to_api_dict(rec, repo) if rec else None,
     }
 
@@ -342,12 +402,30 @@ def get_inbox_entry_labels(entry_id: int):
 @inbox_router.put("/inbox/entries/{entry_id}/labels")
 def set_inbox_entry_labels(entry_id: int, data: InboxEntryLabelsRequest):
     """Set the labels on an inbox entry. These will be carried over
-    to the paper when it is added to the library."""
+    to the paper when it is added to the library.
+
+    Every label must already exist: this is the point where the user decides
+    what the paper will be labelled with, so an unknown name is rejected here
+    rather than silently dropped at add-to-library time.
+    """
     store = _get_store()
     entry = store.get_entry(entry_id)
     if entry is None:
         return JSONResponse({"error": "Entry not found"}, status_code=404)
-    store.set_entry_labels(entry_id, data.labels)
+    wanted = [label.strip() for label in data.labels if label.strip()]
+    repo = _api().get_repo()
+    known_labels = repo.existing_label_names()
+    unknown = [label for label in wanted if label not in known_labels]
+    if unknown:
+        details = []
+        for label in unknown:
+            problems = _label_problems(label)
+            details.append("; ".join(problems) if problems else label)
+        return JSONResponse(
+            {"error": "unknown label(s): " + " | ".join(details)},
+            status_code=400,
+        )
+    store.set_entry_labels(entry_id, wanted)
     return {"status": "ok"}
 
 
