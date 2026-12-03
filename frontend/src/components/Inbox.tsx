@@ -479,7 +479,7 @@ export default function Inbox({
   const confirmAddToLibrary = async (id: number, note: string) => {
     setAddingToLibraryId(id);
     try {
-      await addInboxEntryToLibrary(id, note);
+      const result = await addInboxEntryToLibrary(id, note);
       // Update both entries list and detail entry in-place to avoid
       // a full list refresh that would lose scroll position.
       setEntries((prev) =>
@@ -489,6 +489,14 @@ export default function Inbox({
         prev && prev.id === id ? { ...prev, added_to_library: 1 } : prev,
       );
       setAddDialogEntry(null);
+      // Labels that no longer exist in the library are skipped rather than
+      // created on the fly, so the user has to be told about them.
+      if (result.skipped_labels?.length) {
+        alert(
+          "Added to the library, but these labels are missing and were skipped:\n" +
+            result.skipped_labels.join("\n"),
+        );
+      }
       onAddToLibrary?.();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to add to library");
@@ -503,9 +511,11 @@ export default function Inbox({
     const ids = entries
       .filter((e) => selectedIds.has(e.id) && !e.added_to_library)
       .map((e) => e.id);
+    const skipped = new Set<string>();
     for (const id of ids) {
       try {
-        await addInboxEntryToLibrary(id);
+        const result = await addInboxEntryToLibrary(id);
+        result.skipped_labels?.forEach((label) => skipped.add(label));
         setEntries((prev) =>
           prev.map((e) => (e.id === id ? { ...e, added_to_library: 1 } : e)),
         );
@@ -513,6 +523,12 @@ export default function Inbox({
         alert(err instanceof Error ? err.message : "Failed to add to library");
         break;
       }
+    }
+    if (skipped.size) {
+      alert(
+        "Added to the library, but these labels are missing and were skipped:\n" +
+          [...skipped].join("\n"),
+      );
     }
     onAddToLibrary?.();
     setBatchAdding(false);
