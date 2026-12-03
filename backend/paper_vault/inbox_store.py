@@ -360,6 +360,20 @@ class InboxStore:
         finally:
             conn.close()
 
+    def get_rule(self, rule_id: int) -> dict[str, Any] | None:
+        """Return one rule, or None when it does not exist."""
+        self._ensure_ready()
+        conn = self._conn()
+        try:
+            row = conn.execute(
+                "SELECT id, type, value, label_name, memo, created_at, updated_at "
+                "FROM rules WHERE id = ?",
+                (rule_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
     def create_rule(self, rule_type: str, value: str, label_name: str = "", memo: str = "") -> int:
         self._ensure_ready()
         conn = self._conn()

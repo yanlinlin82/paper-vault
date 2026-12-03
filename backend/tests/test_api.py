@@ -828,6 +828,8 @@ class TestInboxAddToLibraryCarryOver:
 
         repo = PaperRepository(tmp_path / "lib")
         repo.init_layout()
+        repo.create_label("explicit-label")
+        repo.create_label("rule-label")
         mock_get_repo.return_value = repo
 
         client = TestClient(app)
@@ -845,17 +847,58 @@ class TestInboxAddToLibraryCarryOver:
             "Key reference for background"
         )
 
-        # Labels carried over: explicit + rule-derived (auto-created)
-        labels = repo.get_paper_labels(key)
-        assert "explicit-label" in labels
-        assert "rule-label" in labels
-        label_names = [lab.name for lab in repo.labels.list_labels()]
-        assert "rule-label" in label_names
+        # Labels carried over: the ones that already exist in the store
+        assert data["labels"] == ["explicit-label", "rule-label"]
+        assert data["skipped_labels"] == []
+        assert repo.get_paper_labels(key) == ["explicit-label", "rule-label"]
 
         # Entry marked as added
         added_entry = store.get_entry(entry_id)
         assert added_entry is not None
         assert added_entry["added_to_library"] == 1
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_missing_labels_are_skipped_not_created(
+        self,
+        mock_get_store: MagicMock,
+        mock_get_repo: MagicMock,
+        tmp_path: Path,
+        caplog,
+    ) -> None:
+        """A rule label that no longer exists must not be minted on the fly.
+
+        Auto-creation is what turned one stale rule into a permanent root
+        label; the name stays on the entry and is reported back instead.
+        """
+        store = InboxStore(tmp_path / "data")
+        entry_id = store.upsert_entry(
+            {"pmid": "777", "title": "Paper", "pub_year": 2024}
+        )
+        store.set_entry_labels(entry_id, ["known-label", "ghost-label"])
+        mock_get_store.return_value = store
+
+        repo = PaperRepository(tmp_path / "lib")
+        repo.init_layout()
+        repo.create_label("known-label")
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(f"/api/inbox/entries/{entry_id}/add-to-library")
+        assert resp.status_code == 200
+        data = resp.json()
+
+        assert data["labels"] == ["known-label"]
+        assert data["skipped_labels"] == ["ghost-label"]
+        assert repo.get_paper_labels(data["key"]) == ["known-label"]
+        assert "ghost-label" not in repo.existing_label_names()
+        # The skip is visible in the server log, not only in the response.
+        assert "skipped 1 missing label(s)" in caplog.text
+        # The entry keeps the skipped name, so it can be replayed later.
+        assert store.get_entry_effective_labels(entry_id) == [
+            "known-label",
+            "ghost-label",
+        ]
 
     @patch("paper_vault.api.get_repo")
     @patch("paper_vault.api.get_inbox_store")
@@ -1820,3 +1863,259 @@ class TestPaperPosition:
             response = client.get("/api/papers/position", params={"key": "missing"})
 
         assert response.status_code == 404
+
+
+class TestInboxRuleLabelReference:
+    """Rules may reference labels, never create them.
+
+    A rule only sees metadata (keyword, author, journal, citation), so it can
+    point at ``type``/``source`` labels but cannot know a paper's project.  The
+    endpoints therefore reject an unknown target instead of letting the
+    add-to-library path mint a new root label later.
+    """
+
+    def _setup(self, tmp_path: Path):
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("2-topic/llm")
+        store = InboxStore(root)
+        return repo, store
+
+    def test_rule_create_accepts_an_existing_label(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).post(
+                "/api/inbox/rules",
+                json={"type": "keyword", "value": "llm", "label_name": "2-topic/llm"},
+            )
+
+        assert resp.status_code == 200
+        assert store.list_rules()[0]["label_name"] == "2-topic/llm"
+
+    def test_rule_create_rejects_an_unknown_label(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).post(
+                "/api/inbox/rules",
+                json={
+                    "type": "keyword",
+                    "value": "llm",
+                    "label_name": "keyword-LLM",
+                },
+            )
+
+        assert resp.status_code == 400
+        error = resp.json()["error"]
+        assert "does not exist" in error
+        # The suggestion points at the near miss in the tree.
+        assert "2-topic/llm" in error
+        assert store.list_rules() == []
+
+    def test_rule_create_rejects_a_date_label(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).post(
+                "/api/inbox/rules",
+                json={"type": "journal", "value": "Nature", "label_name": "9-Archived/2025"},
+            )
+
+        assert resp.status_code == 400
+        assert "forbidden pattern" in resp.json()["error"]
+        assert store.list_rules() == []
+
+    def test_rule_create_rejects_an_existing_date_label(
+        self, tmp_path: Path
+    ) -> None:
+        """Existence does not excuse a metadata-shaped label for a *rule*.
+
+        Path validation still applies when the target already exists, so a
+        legacy ``9-Archived/2021`` cannot be wired to a new rule; migrating the
+        label to a real axis is the way forward.
+        """
+        root = tmp_path / "data"
+        root.mkdir(parents=True)
+        (root / "labels.json").write_text(
+            json.dumps({"labels": ["9-Archived/2021"], "paper_labels": {}}),
+            encoding="utf-8",
+        )
+        repo = PaperRepository(root)
+        repo.init_layout()
+        store = InboxStore(root)
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).post(
+                "/api/inbox/rules",
+                json={
+                    "type": "journal",
+                    "value": "Nature",
+                    "label_name": "9-Archived/2021",
+                },
+            )
+
+        assert resp.status_code == 400
+        assert "forbidden pattern" in resp.json()["error"]
+        assert store.list_rules() == []
+
+    def test_rule_create_allows_an_empty_label(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).post(
+                "/api/inbox/rules", json={"type": "keyword", "value": "llm"}
+            )
+
+        assert resp.status_code == 200
+        assert store.list_rules()[0]["label_name"] == ""
+
+    def test_rule_update_missing_rule_is_404(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).put(
+                "/api/inbox/rules/424242",
+                json={"type": "keyword", "value": "x", "label_name": "2-topic/llm"},
+            )
+
+        assert resp.status_code == 404
+
+    def test_rule_roots_restrict_the_target_axis(self, tmp_path: Path) -> None:
+        """With ``rule_roots`` set, a metadata-derived rule cannot label a project."""
+        root = tmp_path / "data"
+        root.mkdir(parents=True)
+        (root / "label_policy.json").write_text(
+            json.dumps({"rule_roots": ["3-type", "4-source"]}), encoding="utf-8"
+        )
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("1-project/fusang")
+        store = InboxStore(root)
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).post(
+                "/api/inbox/rules",
+                json={"type": "keyword", "value": "x", "label_name": "1-project/fusang"},
+            )
+
+        assert resp.status_code == 400
+        assert "inbox rules may only target" in resp.json()["error"]
+        assert store.list_rules() == []
+
+    def test_rule_update_rejects_a_new_unknown_label(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+        rule_id = store.create_rule("keyword", "llm", label_name="2-topic/llm")
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).put(
+                f"/api/inbox/rules/{rule_id}",
+                json={"type": "keyword", "value": "llm", "label_name": "keyword-LLM"},
+            )
+
+        assert resp.status_code == 400
+        assert store.get_rule(rule_id)["label_name"] == "2-topic/llm"
+
+    def test_rule_update_keeps_a_stale_label(self, tmp_path: Path) -> None:
+        """Editing a legacy rule must not be blocked by its stale target.
+
+        Rules written before the policy existed can point at names that no
+        longer resolve; the keyword must still be editable, and the stale
+        reference is left untouched for the audit to report.
+        """
+        repo, store = self._setup(tmp_path)
+        rule_id = store.create_rule("keyword", "x", label_name="keyword-legacy")
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).put(
+                f"/api/inbox/rules/{rule_id}",
+                json={"type": "keyword", "value": "y", "label_name": "keyword-legacy"},
+            )
+
+        assert resp.status_code == 200
+        rule = store.get_rule(rule_id)
+        assert (rule["value"], rule["label_name"]) == ("y", "keyword-legacy")
+
+    def test_entry_labels_reject_an_unknown_name(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+        entry_id = store.upsert_entry({"pmid": "1", "title": "T"})
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).put(
+                f"/api/inbox/entries/{entry_id}/labels",
+                json={"labels": ["2-topic/llm", "ghost"]},
+            )
+
+        assert resp.status_code == 400
+        assert "ghost" in resp.json()["error"]
+        # A rejected request must not store a partial list.
+        assert store.get_entry(entry_id)["labels"] == "[]"
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            # A name that is both unknown and off-policy explains both reasons.
+            resp = TestClient(app).put(
+                f"/api/inbox/entries/{entry_id}/labels",
+                json={"labels": ["9-Archived/2021"]},
+            )
+
+        assert resp.status_code == 400
+        assert "forbidden pattern" in resp.json()["error"]
+
+    def test_entry_labels_are_stripped_and_can_be_cleared(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+        entry_id = store.upsert_entry({"pmid": "3", "title": "T"})
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            client = TestClient(app)
+            resp = client.put(
+                f"/api/inbox/entries/{entry_id}/labels",
+                json={"labels": ["  2-topic/llm  ", "", "   "]},
+            )
+            assert resp.status_code == 200
+            assert store.get_entry_effective_labels(entry_id) == ["2-topic/llm"]
+
+            cleared = client.put(
+                f"/api/inbox/entries/{entry_id}/labels", json={"labels": []}
+            )
+            assert cleared.status_code == 200
+            assert store.get_entry_effective_labels(entry_id) == []
+
+    def test_entry_labels_accept_existing_names(self, tmp_path: Path) -> None:
+        repo, store = self._setup(tmp_path)
+        entry_id = store.upsert_entry({"pmid": "2", "title": "T"})
+
+        with patch("paper_vault.api.get_repo", return_value=repo), patch(
+            "paper_vault.api.get_inbox_store", return_value=store
+        ):
+            resp = TestClient(app).put(
+                f"/api/inbox/entries/{entry_id}/labels",
+                json={"labels": ["2-topic/llm"]},
+            )
+
+        assert resp.status_code == 200
+        assert store.get_entry_effective_labels(entry_id) == ["2-topic/llm"]

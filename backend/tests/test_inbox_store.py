@@ -268,3 +268,20 @@ def test_text_search_matches_title_and_abstract(tmp_path: Path) -> None:
 
     assert total == 2
     assert store.get_read_counts(query="deep learning")["all_total"] == 2
+
+
+def test_get_rule_returns_one_rule_or_none(tmp_path: Path) -> None:
+    """The update endpoint needs the current rule to tell a stale label from a
+    changed one, so the store exposes a single-rule read."""
+    store = InboxStore(tmp_path / "data")
+    rule_id = store.create_rule("keyword", "crispr", label_name="topic/x", memo="m")
+
+    rule = store.get_rule(rule_id)
+    assert rule is not None
+    assert (rule["type"], rule["value"], rule["label_name"], rule["memo"]) == (
+        "keyword",
+        "crispr",
+        "topic/x",
+        "m",
+    )
+    assert store.get_rule(rule_id + 999) is None

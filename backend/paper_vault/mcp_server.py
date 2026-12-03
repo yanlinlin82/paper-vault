@@ -485,7 +485,11 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         return client.inbox_translate_title(entry_id, entry.get("title", ""))
 
     def inbox_add_to_library(entry_id: int, note: str = "") -> dict:
-        """Add an inbox entry to the library, carrying labels and an optional note."""
+        """Add an inbox entry to the library.
+
+        Applies the entry's labels that already exist in the label store and
+        returns the ones it had to skip in `skipped_labels` (labels are never
+        created as a side effect)."""
         return client.inbox_add_to_library(entry_id, note)
 
     def inbox_rules() -> dict:
@@ -495,7 +499,10 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
     def inbox_rule_create(
         rule_type: str, value: str, label_name: str = "", memo: str = ""
     ) -> dict:
-        """Create an inbox rule (keyword/author/affiliation/journal/cite)."""
+        """Create an inbox rule (keyword/author/affiliation/journal/cite).
+
+        `label_name` must be an existing label: rules reference labels, they
+        never create them."""
         return client.inbox_rule_create(rule_type, value, label_name, memo)
 
     def inbox_rule_update(
