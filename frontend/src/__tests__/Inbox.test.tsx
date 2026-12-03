@@ -563,4 +563,95 @@ describe("Inbox", () => {
       ).not.toBeInTheDocument();
     });
   });
+
+  it("reports skipped labels once for a batch add", async () => {
+    const entries = [
+      makeEntry({ id: 20, title: "Alpha Paper" }),
+      makeEntry({ id: 21, title: "Beta Paper" }),
+    ];
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: entries,
+      total: 2,
+      all_total: 2,
+      unread_total: 2,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+    vi.mocked(addInboxEntryToLibrary)
+      .mockResolvedValueOnce({
+        success: true,
+        key: "alpha_2024_paper",
+        skipped_labels: ["keyword-legacy"],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        key: "beta_2024_paper",
+        skipped_labels: ["keyword-legacy"],
+      });
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    renderInbox();
+    await waitFor(() => {
+      expect(screen.getByText("Alpha Paper")).toBeInTheDocument();
+    });
+
+    // Select both rows (the first checkbox is "select all").
+    const checkboxes = screen.getAllByRole("checkbox");
+    await user.click(checkboxes[0]);
+
+    const addButton = await screen.findByRole("button", { name: /library/i });
+    await user.click(addButton);
+
+    await waitFor(() => {
+      expect(addInboxEntryToLibrary).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(alertSpy.mock.calls[0][0]).toContain("keyword-legacy");
+    alertSpy.mockRestore();
+  });
+
+  it("warns about labels that were skipped because they no longer exist", async () => {
+    const entry = makeEntry({ id: 2, title: "Paper With Stale Rule" });
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [entry],
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+    vi.mocked(fetchInboxEntryLabels).mockResolvedValue(["keyword-legacy"]);
+    vi.mocked(addInboxEntryToLibrary).mockResolvedValue({
+      success: true,
+      key: "smith_2024_paper",
+      labels: [],
+      skipped_labels: ["keyword-legacy"],
+    });
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    renderInbox();
+    await waitFor(() => {
+      expect(screen.getByText("Paper With Stale Rule")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText("Paper With Stale Rule"));
+    await waitFor(() => {
+      expect(markInboxEntryRead).toHaveBeenCalledWith(2);
+    });
+    await user.keyboard("a");
+    await waitFor(() => {
+      expect(screen.getByText("Add to Library")).toBeInTheDocument();
+    });
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(alertSpy.mock.calls[0][0]).toContain("keyword-legacy");
+    alertSpy.mockRestore();
+  });
 });

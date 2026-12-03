@@ -984,7 +984,13 @@ export async function restoreInboxEntry(
 export async function addInboxEntryToLibrary(
   id: number,
   note?: string,
-): Promise<{ success: boolean; key: string; paper?: Paper }> {
+): Promise<{
+  success: boolean;
+  key: string;
+  labels?: string[];
+  skipped_labels?: string[];
+  paper?: Paper;
+}> {
   const res = await fetch(`${BASE}/inbox/entries/${id}/add-to-library`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
