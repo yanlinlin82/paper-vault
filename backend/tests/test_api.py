@@ -932,6 +932,7 @@ class TestLabelsApi:
     def test_create_label(self, mock_get_repo: MagicMock) -> None:
         """POST /api/labels creates a label."""
         repo = MagicMock()
+        repo.check_label_name.return_value = []
         repo.create_label.return_value = True
         mock_get_repo.return_value = repo
 
@@ -944,11 +945,62 @@ class TestLabelsApi:
     def test_create_label_duplicate(self, mock_get_repo: MagicMock) -> None:
         """Duplicate label returns 409."""
         repo = MagicMock()
+        repo.check_label_name.return_value = []
         repo.create_label.return_value = False
         mock_get_repo.return_value = repo
 
         client = TestClient(app)
         resp = client.post("/api/labels", json={"name": "existing"})
+        assert resp.status_code == 409
+
+    @patch("paper_vault.api.get_repo")
+    def test_create_label_policy_violation_is_reported(
+        self, mock_get_repo: MagicMock
+    ) -> None:
+        """A name rejected by the label policy returns 400 with the reason."""
+        repo = MagicMock()
+        repo.check_label_name.return_value = ["label path is 9 levels deep; the limit is 4"]
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post("/api/labels", json={"name": "a/b/c/d/e/f/g/h/i"})
+
+        assert resp.status_code == 400
+        assert "limit is 4" in resp.json()["error"]
+        repo.create_label.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
+    def test_rename_label_policy_violation_is_reported(
+        self, mock_get_repo: MagicMock
+    ) -> None:
+        """A target rejected by the policy returns 400, not a bare 409."""
+        repo = MagicMock()
+        repo.check_label_name.return_value = ["label leaf '2021' matches a forbidden pattern"]
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/labels/rename",
+            json={"name": "topic/x", "new_name": "9-Archived/2021"},
+        )
+
+        assert resp.status_code == 400
+        assert "forbidden pattern" in resp.json()["error"]
+        repo.rename_label.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
+    def test_rename_label_conflict_is_409(self, mock_get_repo: MagicMock) -> None:
+        repo = MagicMock()
+        repo.check_label_name.return_value = []
+        repo.rename_label.return_value = False
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/labels/rename",
+            json={"name": "a", "new_name": "b"},
+        )
+
         assert resp.status_code == 409
 
     @patch("paper_vault.api.get_repo")
