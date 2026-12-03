@@ -71,6 +71,9 @@ def create_label(data: dict):
     name = (data.get("name") or "").strip()
     if not name:
         return JSONResponse({"error": "name is required"}, status_code=400)
+    problems = repo.check_label_name(name)
+    if problems:
+        return JSONResponse({"error": "; ".join(problems)}, status_code=400)
     ok = repo.create_label(name)
     if not ok:
         return JSONResponse({"error": "Label already exists or invalid"}, status_code=409)
@@ -84,6 +87,9 @@ def rename_label(data: dict):
     new = (data.get("new_name") or "").strip()
     if not old or not new:
         return JSONResponse({"error": "name and new_name are required"}, status_code=400)
+    problems = repo.check_label_name(new)
+    if problems:
+        return JSONResponse({"error": "; ".join(problems)}, status_code=400)
     ok = repo.rename_label(old, new)
     if not ok:
         return JSONResponse(
