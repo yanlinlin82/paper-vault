@@ -878,3 +878,125 @@ class TestLabelPolicyEnforcement:
         assert mgr.add_paper_label("p1", "9-Archived/2021") is True
         # Re-labelling an existing paper under the legacy path still works.
         assert mgr.rename_label("9-Archived/2021", "9-Archived/2021-b") is True
+
+
+class TestRenameCascadeToInboxRules:
+    """A label rename must follow into the inbox rules that target it.
+
+    Rules store the label *name*, so a rename without this cascade silently
+    strands every rule that pointed at the old path.
+    """
+
+    def _repo_with_rules(self, tmp_path: Path):
+        from paper_vault.inbox_store import InboxStore
+
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        store = InboxStore(root)
+        for name in ("topic/crispr", "topic/crispr/base editing", "topic2/crispr"):
+            repo.create_label(name)
+        ids = {
+            "parent": store.create_rule("keyword", "crispr", label_name="topic/crispr"),
+            "child": store.create_rule(
+                "author", "Doudna", label_name="topic/crispr/base editing"
+            ),
+            "other": store.create_rule("journal", "Nature", label_name="topic2/crispr"),
+            "none": store.create_rule("keyword", "cas9"),
+        }
+        return repo, store, ids
+
+    def test_rules_follow_the_rename(self, tmp_path: Path) -> None:
+        repo, store, ids = self._repo_with_rules(tmp_path)
+
+        assert repo.rename_label("topic/crispr", "topic/gene-editing") is True
+
+        rules = {rule["id"]: rule["label_name"] for rule in store.list_rules()}
+        assert rules[ids["parent"]] == "topic/gene-editing"
+        assert rules[ids["child"]] == "topic/gene-editing/base editing"
+        # Only a path-prefix rename touches a rule; "topic2/crispr" is separate.
+        assert rules[ids["other"]] == "topic2/crispr"
+        # A rule without a label stays without one.
+        assert rules[ids["none"]] == ""
+
+    def test_failed_rename_leaves_rules_alone(self, tmp_path: Path) -> None:
+        repo, store, ids = self._repo_with_rules(tmp_path)
+        repo.create_label("taken")
+
+        assert repo.rename_label("topic/crispr", "taken") is False
+
+        rules = {rule["id"]: rule["label_name"] for rule in store.list_rules()}
+        assert rules[ids["parent"]] == "topic/crispr"
+        assert rules[ids["child"]] == "topic/crispr/base editing"
+
+    def test_like_wildcards_are_not_special(self, tmp_path: Path) -> None:
+        """``_`` and ``%`` in a label name must not match other rules.
+
+        Matching is done in Python rather than with ``LIKE`` precisely so that
+        renaming ``a_b`` cannot rewrite the rule for ``axb``.
+        """
+        from paper_vault.inbox_store import InboxStore
+
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        store = InboxStore(root)
+        for name in ("a_b", "a_b/sub", "axb", "a%b"):
+            repo.create_label(name)
+        underscore = store.create_rule("keyword", "k1", label_name="a_b")
+        underscore_sub = store.create_rule("keyword", "k2", label_name="a_b/sub")
+        lookalike = store.create_rule("keyword", "k3", label_name="axb")
+        percent = store.create_rule("keyword", "k4", label_name="a%b")
+
+        assert repo.rename_label("a_b", "c") is True
+
+        rules = {rule["id"]: rule["label_name"] for rule in store.list_rules()}
+        assert rules[underscore] == "c"
+        assert rules[underscore_sub] == "c/sub"
+        assert rules[lookalike] == "axb"
+        assert rules[percent] == "a%b"
+
+    def test_corrupt_inbox_db_is_logged_not_raised(
+        self, tmp_path: Path, caplog
+    ) -> None:
+        """A broken rule store must not roll back a label rename.
+
+        ``labels.json`` is authoritative; the rule sync is best-effort and its
+        failure lands in the log (stale rules are then reported by the audit).
+        """
+        import logging
+
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("topic/crispr")
+        (root / "inbox.db").write_bytes(b"this is not a sqlite database")
+
+        with caplog.at_level(logging.WARNING):
+            assert repo.rename_label("topic/crispr", "topic/gene-editing") is True
+
+        assert "failed to update inbox rules" in caplog.text
+        assert repo.existing_label_names() == {"topic/gene-editing"}
+
+    def test_missing_inbox_db_is_not_an_error(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        repo.create_label("topic/crispr")
+
+        assert repo.rename_label("topic/crispr", "topic/gene-editing") is True
+
+    def test_inbox_db_without_a_rules_table_is_not_an_error(
+        self, tmp_path: Path
+    ) -> None:
+        import sqlite3
+
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("topic/crispr")
+        conn = sqlite3.connect(str(root / "inbox.db"))
+        conn.execute("CREATE TABLE unrelated (id INTEGER)")
+        conn.commit()
+        conn.close()
+
+        assert repo.rename_label("topic/crispr", "topic/gene-editing") is True
