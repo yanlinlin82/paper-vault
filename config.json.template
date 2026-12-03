@@ -8,5 +8,8 @@
   "pubmed_data_dir": "/path/to/pubmed/data",
   "inbox": {
     "max_age_years": 3
+  },
+  "download": {
+    "unpaywall_email": ""
   }
 }

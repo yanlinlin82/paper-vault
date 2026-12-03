@@ -5,6 +5,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -12,6 +13,7 @@ from urllib.parse import urljoin, urlparse
 from paper_vault import http_client, pmc_cloud
 from paper_vault.bibtex import BibEntry
 from paper_vault.constants import USER_AGENT
+from paper_vault.oa_sources import find_oa_copies
 
 logger = logging.getLogger(__name__)
 
@@ -404,6 +406,51 @@ def try_download(
     return (False, "Error: too many redirects")
 
 
+def _iter_candidates(entry: BibEntry) -> Iterator[dict[str, str]]:
+    """Yield download candidates in the order they should be tried.
+
+    Open-access copies are resolved lazily, right before the publisher
+    landing page: the lookup costs a network round-trip, so it only runs
+    once the sources encoded in the entry have all failed.
+    """
+    pmc_id = _pmc_id(entry)
+    doi = (entry.fields.get("doi") or "").strip()
+    seen: set[str] = set()
+
+    def emit(candidate: dict[str, str]) -> dict[str, str] | None:
+        key = candidate.get("pmcid") or candidate["url"]
+        if not key or key in seen:
+            return None
+        seen.add(key)
+        return candidate
+
+    for src in detect_sources(entry):
+        if src["source"] == "pmc":
+            if pmc_id:
+                candidate = emit({**src, "pmcid": pmc_id})
+                if candidate:
+                    yield candidate
+            continue
+
+        if src["source"] == "crossref" and doi:
+            for copy in find_oa_copies(doi):
+                candidate = emit(
+                    {
+                        "url": copy.url,
+                        "label": copy.label,
+                        "source": copy.source,
+                        "version": copy.version,
+                        "pmcid": copy.pmcid,
+                    }
+                )
+                if candidate:
+                    yield candidate
+
+        candidate = emit(src)
+        if candidate:
+            yield candidate
+
+
 def download_paper_pdf(entry: BibEntry, target_dir: Path) -> dict[str, Any]:
     """Try all known download sources for *entry*.
 
@@ -413,26 +460,32 @@ def download_paper_pdf(entry: BibEntry, target_dir: Path) -> dict[str, Any]:
         {"status": "auth_required", "auth_url": {...}, "message": ...}
         {"status": "error", "errors": [...], "message": ...}
     """
-    sources = detect_sources(entry)
-    pmc_id = _pmc_id(entry)
+    sources = _iter_candidates(entry)
     preferred_auth_url: dict[str, str] | None = None
     errors: list[str] = []
 
     for src in sources:
-        if src["source"] == "pmc" and pmc_id:
-            ok, result = download_pmc_pdf(pmc_id, target_dir)
+        if src.get("pmcid"):
+            ok, result = download_pmc_pdf(src["pmcid"], target_dir)
         else:
             ok, result = try_download(src["url"], target_dir)
         if ok:
+            file_info = {
+                "name": Path(result).name,
+                "source": src["source"],
+                "label": src["label"],
+            }
+            if src.get("version"):
+                file_info["version"] = src["version"]
             return {
                 "status": "ok",
-                "files": [
-                    {"name": Path(result).name, "source": src["source"], "label": src["label"]}
-                ],
+                "files": [file_info],
                 "message": f"Downloaded from {src['label']}",
             }
         if result and result.startswith("auth_required:"):
-            if preferred_auth_url is None:
+            # A repository 403 is not a sign-in we can offer; prefer the
+            # publisher URL when one asks for authentication.
+            if preferred_auth_url is None or src["source"] == "crossref":
                 preferred_auth_url = {
                     "url": result.split(":", 1)[1],
                     "source": src["source"],

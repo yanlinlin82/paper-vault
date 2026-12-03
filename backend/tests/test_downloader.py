@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
+import pytest
+
 from paper_vault.bibtex import BibEntry
 from paper_vault.downloader import (
     MAX_PDF_BYTES,
@@ -17,6 +19,14 @@ from paper_vault.downloader import (
     set_download_cookies,
     try_download,
 )
+from paper_vault.oa_sources import OaCopy
+
+
+@pytest.fixture(autouse=True)
+def _no_oa_lookup():
+    """Keep unit tests offline: OA copy discovery is patched per test."""
+    with patch("paper_vault.downloader.find_oa_copies", return_value=[]):
+        yield
 
 
 def _entry(**fields) -> BibEntry:
@@ -410,6 +420,200 @@ class TestDownloadPaperPdf:
         mock_pmc.assert_called_once()
         # crossref DOI source should still be attempted
         assert mock_try.call_count == 1
+
+    def test_oa_copy_tried_before_publisher(self, tmp_path: Path) -> None:
+        """The OA copy is attempted before the paywalled publisher page."""
+        entry = _entry(doi="10.1016/j.tibtech.2026.04.024")
+        pdf = tmp_path / "a.pdf"
+        pdf.write_bytes(b"%PDF-1.4\ncontent")
+        copy = OaCopy(
+            url="https://repo.example/a.pdf",
+            label="Unpaywall submitted (repository)",
+            source="repository",
+            version="submitted",
+        )
+
+        def fake(url: str, target_dir: Path):
+            if url.startswith("https://doi.org/"):
+                return (False, "Not a PDF (Content-Type: text/html)")
+            return (True, str(pdf))
+
+        with patch(
+            "paper_vault.downloader.find_oa_copies", return_value=[copy]
+        ), patch("paper_vault.downloader.try_download", side_effect=fake) as mock_try:
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "ok"
+        assert mock_try.call_args_list[0].args[0] == "https://repo.example/a.pdf"
+        assert result["files"][0]["version"] == "submitted"
+        assert result["files"][0]["source"] == "repository"
+        assert "Unpaywall" in result["message"]
+
+    def test_oa_lookup_skipped_when_pmc_succeeds(self, tmp_path: Path) -> None:
+        """No OA network call when an encoded source already worked."""
+        entry = _entry(pmc="PMC1234567", doi="10.1000/test")
+        pdf = tmp_path / "PMC1234567.1.pdf"
+        pdf.write_bytes(b"%PDF-1.4\ncontent")
+        with patch(
+            "paper_vault.downloader.download_pmc_pdf", return_value=(True, str(pdf))
+        ), patch("paper_vault.downloader.find_oa_copies") as mock_oa:
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "ok"
+        mock_oa.assert_not_called()
+
+    def test_oa_pmc_copy_uses_cloud_resolver(self, tmp_path: Path) -> None:
+        """An Europe PMC hit is fetched through the PMC Cloud Service."""
+        entry = _entry(doi="10.1000/test")
+        pdf = tmp_path / "PMC7654321.1.pdf"
+        pdf.write_bytes(b"%PDF-1.4\ncontent")
+        copy = OaCopy(
+            label="Europe PMC (PMC7654321)",
+            source="pmc",
+            version="published",
+            pmcid="7654321",
+        )
+        with patch(
+            "paper_vault.downloader.find_oa_copies", return_value=[copy]
+        ), patch(
+            "paper_vault.downloader.download_pmc_pdf", return_value=(True, str(pdf))
+        ) as mock_pmc:
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "ok"
+        mock_pmc.assert_called_once_with("7654321", tmp_path)
+        assert result["files"][0]["version"] == "published"
+
+    def test_oa_duplicate_of_encoded_source_skipped(self, tmp_path: Path) -> None:
+        """An OA copy repeating the bioRxiv URL already encoded is not retried."""
+        doi = "10.1101/2025.01.01.123"
+        entry = _entry(doi=doi)
+        copy = OaCopy(
+            url=f"https://www.biorxiv.org/content/{doi}.pdf",
+            label="Unpaywall submitted (repository)",
+            source="repository",
+            version="submitted",
+        )
+        with patch(
+            "paper_vault.downloader.find_oa_copies", return_value=[copy]
+        ), patch("paper_vault.downloader.try_download") as mock_try:
+            mock_try.return_value = (False, "HTTP 404")
+            download_paper_pdf(entry, tmp_path)
+
+        urls = [c.args[0] for c in mock_try.call_args_list]
+        assert urls.count(f"https://www.biorxiv.org/content/{doi}.pdf") == 1
+
+    def test_oa_lookup_not_run_when_arxiv_succeeds(self, tmp_path: Path) -> None:
+        """The lookup costs a round-trip, so a working encoded source skips it."""
+        entry = _entry(
+            doi="10.1000/test", eprint="2105.12345", archiveprefix="arXiv"
+        )
+        pdf = tmp_path / "2105.12345.pdf"
+        pdf.write_bytes(b"%PDF-1.4\ncontent")
+        with patch(
+            "paper_vault.downloader.try_download", return_value=(True, str(pdf))
+        ), patch("paper_vault.downloader.find_oa_copies") as mock_oa:
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "ok"
+        assert result["files"][0]["source"] == "arxiv"
+        assert "version" not in result["files"][0]
+        mock_oa.assert_not_called()
+
+    def test_oa_lookup_runs_after_encoded_sources_fail(self, tmp_path: Path) -> None:
+        """A DOI-only entry reaches the lookup once the earlier sources are done."""
+        entry = _entry(doi="10.1000/test", eprint="2105.12345", archiveprefix="arXiv")
+        order: list[str] = []
+
+        def fake(url: str, target_dir: Path):
+            order.append(url)
+            return (False, "HTTP 404")
+
+        def lookup(doi: str):
+            order.append(f"oa:{doi}")
+            return []
+
+        with patch("paper_vault.downloader.try_download", side_effect=fake), patch(
+            "paper_vault.downloader.find_oa_copies", side_effect=lookup
+        ):
+            download_paper_pdf(entry, tmp_path)
+
+        assert "oa:10.1000/test" in order
+        assert order.index("oa:10.1000/test") > order.index(
+            "https://arxiv.org/pdf/2105.12345.pdf"
+        )
+
+    def test_oa_failure_is_reported_in_errors(self, tmp_path: Path) -> None:
+        """A failed OA attempt must show up in the diagnostic list."""
+        entry = _entry(doi="10.1000/test")
+        copy = OaCopy(
+            url="https://repo.example/a.pdf",
+            label="Unpaywall accepted (repository)",
+            source="repository",
+            version="accepted",
+        )
+        with patch(
+            "paper_vault.downloader.find_oa_copies", return_value=[copy]
+        ), patch("paper_vault.downloader.try_download") as mock_try:
+            mock_try.return_value = (False, "HTTP 410")
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "error"
+        assert any(
+            "Unpaywall accepted (repository)" in error and "410" in error
+            for error in result["errors"]
+        )
+
+    def test_oa_duplicate_of_metadata_url_skipped(self, tmp_path: Path) -> None:
+        """An OA copy repeating the entry's own PDF URL is tried once."""
+        url = "https://example.org/paper.pdf"
+        entry = _entry(doi="10.1000/test", url=url)
+        copy = OaCopy(
+            url=url,
+            label="Unpaywall published (publisher)",
+            source="publisher",
+            version="published",
+        )
+        with patch(
+            "paper_vault.downloader.find_oa_copies", return_value=[copy]
+        ), patch("paper_vault.downloader.try_download") as mock_try:
+            mock_try.return_value = (False, "HTTP 404")
+            download_paper_pdf(entry, tmp_path)
+
+        urls = [c.args[0] for c in mock_try.call_args_list]
+        assert urls.count(url) == 1
+
+    def test_no_doi_means_no_oa_lookup(self, tmp_path: Path) -> None:
+        """Without a DOI there is nothing to ask the OA indices about."""
+        entry = _entry(title="No identifiers")
+        with patch(
+            "paper_vault.downloader.try_download", return_value=(False, "HTTP 404")
+        ), patch("paper_vault.downloader.find_oa_copies") as mock_oa:
+            download_paper_pdf(entry, tmp_path)
+
+        mock_oa.assert_not_called()
+
+    def test_auth_prompt_prefers_publisher(self, tmp_path: Path) -> None:
+        """A repository 403 must not hijack the publisher sign-in URL."""
+        entry = _entry(doi="10.1016/j.tibtech.2026.04.024")
+        doi_url = "https://doi.org/10.1016/j.tibtech.2026.04.024"
+        copy = OaCopy(
+            url="https://repo.example/a.pdf",
+            label="Unpaywall submitted (repository)",
+            source="repository",
+            version="submitted",
+        )
+
+        def fake(url: str, target_dir: Path):
+            return (False, f"auth_required:{url}")
+
+        with patch(
+            "paper_vault.downloader.find_oa_copies", return_value=[copy]
+        ), patch("paper_vault.downloader.try_download", side_effect=fake):
+            result = download_paper_pdf(entry, tmp_path)
+
+        assert result["status"] == "auth_required"
+        assert result["auth_url"]["url"] == doi_url
 
 
 class TestAuthCookies:
