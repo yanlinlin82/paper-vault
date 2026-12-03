@@ -29,6 +29,7 @@ except ImportError:  # pragma: no cover - non-POSIX platforms
     fcntl = None  # type: ignore[assignment]
 
 from .file_io import write_json
+from .label_policy import LabelPolicy, load_policy, validate_label_path
 from .models import LabelInfo
 
 logger = logging.getLogger(__name__)
@@ -54,9 +55,13 @@ class LabelManager:
     can sync the DB index via ``repo.db_index.upsert()``.
     """
 
-    def __init__(self, repo) -> None:
+    def __init__(self, repo, policy: LabelPolicy | None = None) -> None:
         self._repo = repo
         self._write_lock = threading.Lock()
+        # ``None`` means "read <data>/label_policy.json on demand", so a policy
+        # edit takes effect without restarting the backend.  Tests pin an
+        # explicit policy instead of writing a file.
+        self._explicit_policy = policy
 
     @contextmanager
     def _file_lock(self) -> Iterator[None]:
@@ -155,6 +160,48 @@ class LabelManager:
 
     # ── CRUD ──────────────────────────────────────────────────────
 
+    def policy(self) -> LabelPolicy:
+        """Return the effective label policy (file-backed unless injected)."""
+        if self._explicit_policy is not None:
+            return self._explicit_policy
+        return load_policy(self._repo.root)
+
+    def check_label_name(self, name: str, *, skip_depth_check: bool = False) -> list[str]:
+        """Return policy violations for *name*; an empty list means allowed.
+
+        Callers that need to explain a rejection (the REST layer) use this
+        directly; :meth:`create_label` and :meth:`rename_label` re-run it so a
+        script bypassing the API cannot slip a rejected name into the store.
+        """
+        return validate_label_path(
+            name.strip(), self.policy(), skip_depth_check=skip_depth_check
+        )
+
+    def _has_existing_branch(self, path: str) -> bool:
+        """True when *path* is an existing label or an implicit group header.
+
+        The parent of a label is often not itself a label (``a/b/c`` can exist
+        without ``a/b``), so a plain set lookup is not enough.
+        """
+        if not path:
+            return False
+        prefix = path + "/"
+        return any(
+            name == path or name.startswith(prefix)
+            for name in self.existing_label_names()
+        )
+
+    def _depth_is_legacy(self, name: str) -> bool:
+        """True when *name* only inherits the depth of an existing branch."""
+        parent = name.rsplit("/", 1)[0] if "/" in name else ""
+        return self._has_existing_branch(parent)
+        return validate_label_path(name.strip(), self.policy())
+
+    def existing_label_names(self) -> set[str]:
+        """Return every label name in the store as a set."""
+        data = self.load_labels_data()
+        return {name for name in data.get("labels", []) if name != "starred"}
+
     def list_labels(self, repo=None) -> list[LabelInfo]:
         """List all labels with paper counts.
 
@@ -246,11 +293,17 @@ class LabelManager:
     def create_label(self, name: str) -> bool:
         """Create a new label.
 
-        Returns False if the name is invalid, already exists, or is
-        the reserved name ``starred``.
+        Returns False if the name is empty, already exists, is the reserved
+        name ``starred``, or violates the label policy (see
+        ``label_policy.py``).  The reason is logged; REST callers use
+        :meth:`check_label_name` to report it to the user.
         """
         name = name.strip()
         if not name or name == "starred":
+            return False
+        errors = self.check_label_name(name, skip_depth_check=self._depth_is_legacy(name))
+        if errors:
+            logger.warning("create_label rejected %r: %s", name, "; ".join(errors))
             return False
         with self._write_lock, self._file_lock():
             data = self.load_labels_data()
@@ -274,9 +327,24 @@ class LabelManager:
         implicit group header derived from its children), sub-labels
         that start with "old_name/" are still renamed to "new_name/".
 
-        Returns False if there are no labels to rename or any target
-        name conflicts with an existing label.
+        Returns False if there are no labels to rename, the new name violates
+        the label policy, or any target name conflicts with an existing label.
+
+        A rename that keeps the path at its current depth is accepted even when
+        the tree is deeper than the policy limit: legacy branches (imported
+        Zotero collections can be ten levels deep) must stay editable while
+        they are being reorganised.  Only *deepening* past the limit is refused.
         """
+        new_name = new_name.strip()
+        new_depth = len(new_name.split("/"))
+        old_depth = len(old_name.strip().split("/"))
+        errors = self.check_label_name(
+            new_name,
+            skip_depth_check=new_depth <= old_depth or self._depth_is_legacy(new_name),
+        )
+        if errors:
+            logger.warning("rename_label rejected target %r: %s", new_name, "; ".join(errors))
+            return False
         with self._write_lock, self._file_lock():
             data = self.load_labels_data()
             labels: list[str] = data.get("labels", [])

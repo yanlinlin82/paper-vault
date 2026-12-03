@@ -755,3 +755,126 @@ class TestTrashLabels:
 
         # The live paper's labels must survive the trash cleanup.
         assert repo.get_paper_labels("p1") == ["L"]
+
+
+class TestLabelPolicyEnforcement:
+    """New names are checked against the label policy; nothing is left behind."""
+
+    def test_create_rejects_date_leaf(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+
+        assert mgr.create_label("9-Archived/2021") is False
+        assert mgr.existing_label_names() == set()
+
+    def test_create_rejects_import_batch_leaf(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+
+        assert mgr.create_label("8-Others/imported-20260614") is False
+        assert mgr.existing_label_names() == set()
+
+    def test_create_rejects_deep_path_without_touching_the_file(
+        self, tmp_path: Path
+    ) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("a")
+        before = (mgr._repo.root / "labels.json").read_text(encoding="utf-8")
+
+        assert mgr.create_label("a/b/c/d/e") is False
+
+        assert (mgr._repo.root / "labels.json").read_text(encoding="utf-8") == before
+
+    def test_check_label_name_reports_the_reason(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+
+        errors = mgr.check_label_name("a/b/c/d/e")
+        assert errors and "levels deep" in errors[0]
+        assert mgr.check_label_name("2-topic/llm") == []
+
+    def test_policy_file_in_the_data_dir_is_honoured(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        (mgr._repo.root / "label_policy.json").write_text(
+            json.dumps({"roots": ["2-topic"]}), encoding="utf-8"
+        )
+
+        assert mgr.create_label("2-topic/llm") is True
+        assert mgr.create_label("8-Others/foo") is False
+        assert mgr.existing_label_names() == {"2-topic/llm"}
+
+    def test_injected_policy_wins_over_the_file(self, tmp_path: Path) -> None:
+        from paper_vault.label_policy import LabelPolicy
+
+        mgr = _make_repo(tmp_path)
+        (mgr._repo.root / "label_policy.json").write_text(
+            json.dumps({"roots": ["2-topic"]}), encoding="utf-8"
+        )
+        pinned = LabelManager(mgr._repo, policy=LabelPolicy(roots=("9-other",)))
+
+        assert pinned.create_label("2-topic/llm") is False
+        assert pinned.create_label("9-other/x") is True
+
+    def test_rename_rejects_a_policy_violating_target(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("topic/crispr")
+        mgr.add_paper_label("p1", "topic/crispr")
+
+        assert mgr.rename_label("topic/crispr", "9-Archived/2021") is False
+
+        # Nothing moved: the old path and its paper association are intact.
+        assert mgr.existing_label_names() == {"topic/crispr"}
+        assert mgr.get_paper_labels("p1") == ["topic/crispr"]
+
+    def test_rename_may_keep_a_legacy_depth_but_not_deepen_it(
+        self, tmp_path: Path
+    ) -> None:
+        """Migrating a ten-level Zotero branch must stay possible.
+
+        The target is only refused when it *adds* depth beyond the limit; an
+        in-place rename of an existing deep label keeps working.
+        """
+        mgr = _make_repo(tmp_path)
+        deep = "8-Others/a/b/c/d/e/leaf"
+        (mgr._repo.root / "labels.json").write_text(
+            json.dumps({"labels": [deep], "paper_labels": {}}), encoding="utf-8"
+        )
+
+        assert mgr.rename_label(deep, "8-Others/a/b/c/d/e/leaf2") is True
+        assert mgr.existing_label_names() == {"8-Others/a/b/c/d/e/leaf2"}
+
+        # A child of the existing deep branch may be created: it inherits the
+        # branch's depth rather than starting a new deep path.
+        assert mgr.create_label("8-Others/a/b/c/d/e/leaf2/child") is True
+
+        # A brand-new deep path is still refused.
+        assert mgr.create_label("9-Fresh/a/b/c/d") is False
+
+    def test_create_under_an_implicit_group_header(self, tmp_path: Path) -> None:
+        """A parent that exists only through its children is still a branch.
+
+        ``a/b/c`` can exist without ``a/b`` being a label itself, so the depth
+        exemption must look at prefixes, not just at exact names.
+        """
+        mgr = _make_repo(tmp_path)
+        (mgr._repo.root / "labels.json").write_text(
+            json.dumps({"labels": ["a/b/c/d/e"], "paper_labels": {}}), encoding="utf-8"
+        )
+
+        assert mgr.create_label("a/b/c/d/e/child") is True
+        assert mgr.create_label("a/b/c/other/e/child") is False
+
+    def test_existing_labels_outside_the_policy_stay_usable(
+        self, tmp_path: Path
+    ) -> None:
+        """Validation gates new names only — a legacy tree keeps working."""
+        mgr = _make_repo(tmp_path)
+        data = {
+            "labels": ["9-Archived/2021", "a/b/c/d/e"],
+            "paper_labels": {},
+        }
+        (mgr._repo.root / "labels.json").write_text(
+            json.dumps(data), encoding="utf-8"
+        )
+
+        assert mgr.existing_label_names() == {"9-Archived/2021", "a/b/c/d/e"}
+        assert mgr.add_paper_label("p1", "9-Archived/2021") is True
+        # Re-labelling an existing paper under the legacy path still works.
+        assert mgr.rename_label("9-Archived/2021", "9-Archived/2021-b") is True
