@@ -197,6 +197,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out the tag for the release notes
+        uses: actions/checkout@v7
+
       - name: Download packages
         uses: actions/download-artifact@v8
         with:
@@ -207,24 +210,26 @@ jobs:
       - name: List packages
         run: ls -lh dist
 
+      # The hand-written notes live next to the workflow and are named after the
+      # tag, so a release description is reviewed with the code it describes.
+      # The installation block is appended to every release; a tag without a
+      # notes file still publishes, with a one-line placeholder on top.
+      - name: Compose release body
+        run: |
+          body=release-body.md
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            cat "$notes"
+          else
+            echo "No per-release notes for ${GITHUB_REF_NAME}; see the generated notes below."
+          fi > "$body"
+          printf '\n' >> "$body"
+          cat .github/release-notes/install.md >> "$body"
+
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
           fail_on_unmatched_files: true
-          body: |
-            ### Installation
-
-            | Platform | File | Command |
-            |---|---|---|
-            | Debian / Ubuntu | `paper-vault_*.deb` | `sudo apt install ./paper-vault_*.deb` |
-            | macOS | `Paper.Vault-*.zip` | unzip and drag the app to Applications |
-
-            ### Requirements
-
-            The packages bundle Electron and the backend sources, but no Python environment. On first launch the app uses `uv` to sync the backend dependencies into its data directory:
-
-            - `uv` must be installed and on `PATH` on the target machine;
-            - the first launch needs network access, later launches work offline;
-            - the macOS build is unsigned, so allow it under System Settings -> Privacy & Security.
+          body_path: release-body.md
