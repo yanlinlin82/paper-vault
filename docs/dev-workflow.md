@@ -76,6 +76,10 @@ It rewrites the pin, downloads and checksum-verifies the release, then rebuilds 
 
 ### Verify setup
 
+The `agent` extra (`mcp`) is optional at runtime but needed to run the MCP tests, so the
+first setup installs it: `uv sync --extra agent`. CI does the same in the test job; without
+it `npm run verify` skips `test_annotation_hints` instead of failing.
+
 ```bash
 # Check Python backend
 uv run python -c "from paper_vault import api; print('OK')"

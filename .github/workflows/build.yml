@@ -48,8 +48,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
+      # The agent extra is optional for users but not for the gate: without it
+      # the MCP tool tests would skip instead of covering the agent surface.
       - name: Install Python dependencies
-        run: uv sync --locked
+        run: uv sync --locked --extra agent
 
       - name: Install Node dependencies
         run: npm ci
