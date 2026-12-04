@@ -151,7 +151,7 @@ publishes them as a GitHub Release on every `v*` tag push.
 | `test` | ubuntu-latest | every run | `npm run verify`: ruff, tsc, pytest, vitest |
 | `build-linux` | ubuntu-latest | pushes, manual | `.deb` |
 | `build-macos` | macos-latest | pushes, manual | `.zip` (arm64) |
-| `release` | ubuntu-latest | `v*` tags only | GitHub Release with all packages |
+| `release` | ubuntu-latest | `v*` tags only | GitHub Release with all packages and the notes from `.github/release-notes/<tag>.md` |
 
 `build-linux` and `build-macos` declare `needs: test`, and `release` needs both
 builds, so a failing lint, typecheck or test blocks packaging and publishing.
@@ -159,13 +159,21 @@ Pull requests run only the `test` job.
 
 ### Getting an installer
 
-- **Tagged release** — `git tag v0.2.0 && git push origin v0.2.0`. The tag's
+- **Tagged release** — `git tag v0.3.0 && git push github v0.3.0`. The tag's
   version (`v` prefix stripped) is injected via `npm pkg set version=...` before
-  building, so `package.json` stays untouched in the repository.
+  building, so the version in the repository manifests is only the local default
+  (`backend/paper_vault/_version.py` derives a dev version from the latest tag
+  in the meantime). Push the tag to `github`: the workflow lives there, and the
+  `origin` mirror does not run CI.
+- **Release description** — the hand-written notes come from
+  `.github/release-notes/<tag>.md` (English, written from the changes since the
+  previous tag), with `.github/release-notes/install.md` appended and GitHub's
+  generated notes added on top. A tag without a notes file still publishes: the
+  workflow inserts a one-line placeholder instead.
 - **Any other push** — open the Actions run and download the `package-linux` /
   `package-macos` artifact (retained 14 days). The version is
   `<package.json version>-dev.<run_number>`; the makers render it as
-  `0.1.0~dev.7` (deb) and `0.1.0.dev.7` (rpm).
+  `0.3.0~dev.7` (deb) and `0.3.0.dev.7` (rpm).
 
 ### Notes and caveats
 
