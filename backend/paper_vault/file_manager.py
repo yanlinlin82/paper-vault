@@ -18,6 +18,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -26,6 +27,8 @@ from pathlib import Path
 
 from .file_io import write_json
 from .paths import safe_join, validate_component
+
+logger = logging.getLogger(__name__)
 
 
 class UploadTooLarge(ValueError):
@@ -83,9 +86,25 @@ class FileManager:
         except (json.JSONDecodeError, OSError):
             return {}
 
-    def _save_files_meta(self, key: str, data: dict[str, dict]) -> None:
+    def _save_files_meta(self, key: str, data: dict[str, dict]) -> bool:
+        """Persist ``files.json``; returns ``True`` on success."""
         path = self._files_meta_file(key)
-        write_json(path, data)
+        return write_json(path, data)
+
+    def _persist_files_meta(self, key: str, data: dict[str, dict]) -> bool:
+        """Persist ``files.json``, logging when the write fails.
+
+        ``files.json`` is the only record of display names, sort order and the
+        MD5 dedupe entries, so a silent failure would leave an attachment on
+        disk with metadata the next load no longer sees.
+        """
+        if self._save_files_meta(key, data):
+            return True
+        logger.warning(
+            "Could not write files.json for %s; attachment metadata not persisted",
+            key,
+        )
+        return False
 
     @staticmethod
     def _md5_hash(data: bytes) -> str:
@@ -168,7 +187,7 @@ class FileManager:
             meta[filename]["display_name"] = display_name
         if description is not None:
             meta[filename]["description"] = description
-        self._save_files_meta(key, meta)
+        self._persist_files_meta(key, meta)
         self._repo.db_index.sync_file_info(key, self._repo)
 
         return {
@@ -255,7 +274,7 @@ class FileManager:
                 meta[filename]["display_name"] = display_name
             if description is not None:
                 meta[filename]["description"] = description
-            self._save_files_meta(key, meta)
+            self._persist_files_meta(key, meta)
             self._repo.db_index.sync_file_info(key, self._repo)
 
             return {
@@ -300,7 +319,7 @@ class FileManager:
             meta[filename]["display_name"] = display_name
         if description is not None:
             meta[filename]["description"] = description
-        self._save_files_meta(key, meta)
+        self._persist_files_meta(key, meta)
         return {
             "name": filename,
             "display_name": meta[filename]["display_name"],
@@ -319,7 +338,7 @@ class FileManager:
         target.unlink()
         meta = self.load_files_meta(key)
         meta.pop(filename, None)
-        self._save_files_meta(key, meta)
+        self._persist_files_meta(key, meta)
         self._repo.db_index.sync_file_info(key, self._repo)
         return True
 
@@ -392,7 +411,7 @@ class FileManager:
             if name not in meta:
                 meta[name] = {"display_name": name}
             meta[name]["sort_order"] = idx
-        self._save_files_meta(key, meta)
+        self._persist_files_meta(key, meta)
 
         return self.list_files(key)
 

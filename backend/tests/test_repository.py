@@ -1382,3 +1382,58 @@ def test_concurrent_ai_data_updates_preserve_all_entries(tmp_path: Path) -> None
 
     data = repo.load_ai_data(key)
     assert set(data["annotations"]) == set(names)
+
+
+def test_rekey_rolls_back_when_bib_write_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A failed ``meta.bib`` write undoes the rename instead of splitting the record.
+
+    The directory name is the paper's identity (``docs/key-conventions.md`` §5),
+    so the record must not end up renamed while ``meta.bib`` still carries the
+    old key.  The failure is reported instead of returning a key that does not
+    match what is on disk.
+    """
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    old = "smith_2024_old_title"
+    repo.save_fields(
+        old, "article", {"title": "Old Title", "author": "Smith", "year": "2024"}
+    )
+    repo.labels.create_label("review")
+    assert repo.add_paper_label(old, "review")
+
+    monkeypatch.setattr(repo, "save_fields", lambda *args, **kwargs: False)
+
+    with pytest.raises(OSError):
+        repo.save_fields_auto_key(
+            old,
+            "article",
+            {"title": "New Title", "author": "Smith", "year": "2024"},
+        )
+
+    assert [path.name for path in repo.papers_dir.iterdir()] == [old]
+    assert repo.get_paper_labels(old) == ["review"]
+    assert repo.load(old).key == old
+
+
+def test_save_fields_auto_key_raises_when_in_place_write_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """An unchanged key still reports a failed ``meta.bib`` write.
+
+    The in-place branch used to discard the result, so a full disk turned an
+    edit into a silent no-op that the API reported as success.
+    """
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    key = "smith_2024_title"
+    fields = {"title": "Title", "author": "Smith", "year": "2024"}
+    repo.save_fields(key, "article", fields)
+
+    monkeypatch.setattr(repo, "save_fields", lambda *args, **kwargs: False)
+
+    with pytest.raises(OSError):
+        repo.save_fields_auto_key(key, "article", dict(fields))
+
+    assert repo.exists(key)
