@@ -7,7 +7,7 @@ frontend/dist/
 frontend/tsconfig.tsbuildinfo
 frontend/public/pdf.worker.min.mjs
 
-# pdf.js web viewer (downloaded by scripts/setup-pdfjs.sh)
+# pdf.js web viewer (downloaded by scripts/prepare-pdfjs.sh)
 frontend/public/vendor/pdfjs/build/
 frontend/public/vendor/pdfjs/web/
 frontend/public/vendor/pdfjs/LICENSE

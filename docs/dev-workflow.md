@@ -56,7 +56,7 @@ npm install
 npm run setup
 
 # Install the pinned pdf.js viewer (vendor assets are not in git)
-bash scripts/setup-pdfjs.sh
+bash scripts/prepare-pdfjs.sh
 ```
 
 The injected `pdf-enhancer` bundle (`frontend/public/vendor/pdfjs/inject/`) is
@@ -66,13 +66,13 @@ for the packaged app; that copy is generated output and must not be edited by ha
 
 ### Upgrading pdf.js
 
-The pdf.js version is pinned in `scripts/setup-pdfjs.sh` (`PDFJS_VERSION` / `PDFJS_SHA256`); the vendor tree itself is untracked. To move to the latest stable release:
+The pdf.js version is pinned in `scripts/prepare-pdfjs.sh` (`PDFJS_VERSION` / `PDFJS_SHA256`); the vendor tree itself is untracked. To move to the latest stable release:
 
 ```bash
 bash scripts/upgrade-pdfjs.sh
 ```
 
-It rewrites the pin, downloads and checksum-verifies the release, then rebuilds the enhancer bundle and refreshes `backend/paper_vault/static/vendor/pdfjs/`. Commit the resulting `scripts/setup-pdfjs.sh` change — that diff is the recorded version bump. `--no-sync` skips the rebuild/sync, `--force` reinstalls the pinned version.
+It rewrites the pin, downloads and checksum-verifies the release, then rebuilds the enhancer bundle and refreshes `backend/paper_vault/static/vendor/pdfjs/`. Commit the resulting `scripts/prepare-pdfjs.sh` change — that diff is the recorded version bump. `--no-sync` skips the rebuild/sync, `--force` reinstalls the pinned version.
 
 ### Verify setup
 
@@ -80,9 +80,13 @@ It rewrites the pin, downloads and checksum-verifies the release, then rebuilds 
 # Check Python backend
 uv run python -c "from paper_vault import api; print('OK')"
 
-# Lint + typecheck + all unit tests
+# Lint + doc facts + typecheck + all unit tests
 npm run verify
 ```
+
+target `check:docs` (in `verify`) runs `scripts/check-doc-facts.py`, which fails when a
+path named in `README.md` / `AGENTS.md` / `docs/*.md` no longer exists — the cheap guard
+against a renamed script or module leaving stale instructions behind.
 
 (Electron main/preload have no tsconfig — they are compiled by the Vite plugin during `npm run start`/`make`.)
 

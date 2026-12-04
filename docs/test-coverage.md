@@ -7,12 +7,16 @@
 
 ## Current Status
 
-| Layer | Test framework | Test files | Test cases | Last updated |
+| Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
-| Python backend | pytest | 34 | 876 | 2026-11-23 |
-| Frontend unit (src) | vitest | 53 | 491 | 2026-11-23 |
-| Frontend enhancer | vitest | 4 | 10 | 2026-11-22 |
-| E2E (electron) | Playwright | 1 | 5 | 2026-11-22 |
+| Python backend | pytest | 49 | 1120 | 2026-12-05 |
+| Frontend unit (src) | vitest | 65 | 582 | 2026-12-05 |
+| Frontend enhancer | vitest | 9 | 44 | 2026-12-05 |
+| E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
+
+Refresh the counts after a test run with `npm run test:backend -- --collect-only -q | tail -1`
+and the `Test Files` / `Tests` lines vitest prints at the end; do not hand-maintain
+numbers between runs.
 
 ---
 
@@ -60,7 +64,7 @@ Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; the
 
 ## Remaining Work
 
-- **Component tests for `App.tsx` (~3300 lines), `PaperDetail.tsx` (~1700 lines), `Inbox.tsx` (~2450 lines) and `PdfViewer.tsx` (~1450 lines)** — low priority; they involve heavy PDF/global state and are better covered by E2E
+- **Component tests for `App.tsx` (the app shell, ~3.5k lines), `PaperDetail.tsx` (~1.7k), `Inbox.tsx` (~2.5k) and `PdfViewer.tsx` (~1.7k)** — low priority; they involve heavy PDF/global state and are better covered by E2E
 - **E2E scenario expansion** — current suite is smoke-level; the harness is `tests/e2e/scripts/test-electron.sh`
 
 ---
@@ -77,7 +81,7 @@ npm run test:frontend
 npm run test:enhancer
 cd frontend && npm run test:watch   # frontend watch mode
 
-# Lint + typecheck + all unit tests (the pre-commit gate)
+# Lint + doc facts + typecheck + all unit tests (the pre-commit gate)
 npm run verify
 
 # E2E tests (Electron mode — needs a packaged build: `npm run package`; see docs/architecture.md §9)
