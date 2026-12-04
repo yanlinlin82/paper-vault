@@ -1,6 +1,6 @@
 [project]
 name = "paper-vault"
-version = "0.1.0"
+version = "0.3.0"
 description = "A file-based research paper manager with Web UI and Desktop app."
 readme = "README.md"
 requires-python = ">=3.11"
