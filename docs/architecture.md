@@ -26,7 +26,7 @@ paper-vault/
 │       ├── paperListUtils.ts # Paper list sort/format helpers
 │       ├── App.tsx           # Main app component (all state)
 │       ├── App.css           # All styles (light/dark theme)
-│       ├── components/       # 36 components (see §4.2)
+│       ├── components/       # view components (see §4.2)
 ├── electron/                 # Electron desktop shell
 │   ├── main.ts               # Main process (spawns backend)
 │   ├── preload.js            # Context bridge
@@ -41,7 +41,7 @@ paper-vault/
 │   ├── generate-icon.py      # App icon generation (SVG → PNG)
 │   ├── install-icon.sh       # .desktop launcher entry
 │   ├── merge-duplicate-labels.py
-│   ├── setup-pdfjs.sh        # Installs the pinned pdf.js into frontend/public/vendor
+│   ├── prepare-pdfjs.sh      # Installs the pinned pdf.js into frontend/public/vendor
 │   └── upgrade-pdfjs.sh      # Bumps the pdf.js pin to the latest stable release
 ├── assets/                   # App icons (.svg, .png, .desktop)
 ├── data/
@@ -166,6 +166,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `inbox_store.py` | `InboxStore` — SQLite-backed inbox for PubMed scan results |
 | `inbox_scanner.py` | `InboxScanner` — PubMed XML file scanner with rule matching |
 | `http_client.py` | Shared HTTP fetch with exponential-backoff retry on 429/503 |
+| `sql_like.py` | LIKE pattern helpers (`ESCAPE` clause + `%`/`_`/`\` escaping) shared by the index and inbox stores |
 | `file_io.py` | Atomic file writes (temp file + `os.replace`) and corrupt-JSON-safe reads |
 | `pdf_import.py` | PDF import: first-page text → DOI extraction → verified DOI lookup (DeepSeek-assisted) → record + file attach |
 | `pmc_cloud.py` | PMC Cloud Service (AWS S3) full-text resolution via versioned metadata; throttled requests |
@@ -203,7 +204,7 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `GET` | `/api/papers/position` | Zero-based position of a paper in the current sort order (locates papers beyond the client cache) |
 | `GET` | `/api/papers/{key}` | Get one paper |
 | `POST` | `/api/papers` | Create paper from bib data (optional `download_pdf`) |
-| `PUT` | `/api/papers/{key}` | Update paper (merge `fields`). When author/year/title change, re-keys the paper (renames dir + syncs bib key, labels, inbox, index) and returns `previous_key` |
+| `PUT` | `/api/papers/{key}` | Update paper (merge `fields`). When author/year/title change, re-keys the paper (renames dir + syncs bib key, labels, inbox, index) and returns `previous_key`; a failed `meta.bib` write rolls the rename back and answers 500 |
 | `POST` | `/api/papers/{key}/touch` | Mark paper as recently read |
 | `POST` | `/api/papers/lookup` | Lookup metadata by DOI/arXiv/PMID/PMCID/URL; may return `candidates`, `requires_browser`, or `url_fallback` |
 | `POST` | `/api/papers/import-pdf` | Import a PDF file as a new paper record (extract first-page text → find/lookup DOI → verify title, optionally with DeepSeek → attach the PDF). Returns the paper dict plus `import_source`/`import_title_matched` |
@@ -335,8 +336,8 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 - **Labels**: Stored in `data/labels.json`, containing both the label registry and the live paper→labels mapping. A trashed paper's associations live in its trash `meta.json` until it is restored or permanently deleted.
 - **Metadata**: `meta.json` stores runtime-only data (timestamps, star). The canonical bib data is always `meta.bib`.
 - **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
-- **Permissions**: All written files get `chmod 0o666` for shared access. Errors are non-fatal.
-- **Key deduplication**: Letter suffixes (`a`, `b`, …, `z`, `aa`, …) for conflict resolution, with numeric suffixes (`-1`, `-2`, …) as a terminal fallback.
+- **Permissions**: metadata writes use `file_io.DEFAULT_FILE_MODE` (`0o644`, group-readable, not group-writable); a failed `chmod` is non-fatal.
+- **Key deduplication**: existing `papers/<key>/` first wins and the next free numeric suffix `_1`, `_2`, … is taken (per `docs/key-conventions.md` §4); legacy letter-suffixed keys already in a library are tolerated but never generated.
 - **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild.
 - **Durability**: every metadata write (`meta.json`, `files.json`, `ai-data.json`, `meta.bib`, `config.json`) goes through `file_io.atomic_write_text` / `write_json` (temp file + `os.replace`), so a crash cannot truncate a file. A corrupt `meta.json` / `ai-data.json` is renamed aside as `*.corrupt-<timestamp>` instead of being silently reset to `{}` and overwritten.
 - **Deduplication**: JSON writes always use the `file_io` helpers rather than inline `json.dumps(...).write_text(...)`, so formatting and file mode stay consistent.
@@ -661,7 +662,7 @@ editor shows a Restore button instead of the merge action.
 Domain state is grouped into hooks in `src/use*.ts`; `App.tsx` keeps the remaining UI state and passes it to mostly controlled/presentational components.
 
 ```
-App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hooks, no context)
+App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here, no context)
 ├── Tab bar                            # Home tab + paper tabs + gear menu
 │   ├── Home tab (logo + "Paper Vault") + right-click context menu (Close All)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
@@ -711,7 +712,7 @@ App (App.tsx — 3306 lines, 49 useState, 23 useEffect, domain state in use* hoo
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle
 ```
 
-Key component files in `frontend/src/components/` (40):
+Key component files in `frontend/src/components/`:
 
 ```
 AboutDialog.tsx          AddPaperDialog.tsx       AddToLibraryDialog.tsx
@@ -822,7 +823,7 @@ UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`
 
 In dev, CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data: blob:` (`blob:` is needed for pdf.js sidebar thumbnails); `worker-src 'self' blob:`. Packaged builds omit `'unsafe-inline'` from `script-src` and set `base-uri 'self'`. Markdown rendered in notes, AI output, and translated abstracts is sanitized with DOMPurify. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
 
-pdf.js 6 ships its own CSP `<meta>` in `web/viewer.html` (5.x had none) with `style-src 'self'`, which blocks the inline `<style>` elements the app injects into the viewer (toolbar-button hiding in `PdfViewer.tsx`, highlight overlays in `pdf-enhancer`). `scripts/setup-pdfjs.sh` relaxes only `style-src` to `'self' 'unsafe-inline'` right after extraction; the rest of the viewer policy stays strict. The PDF iframe applies the intersection of this meta policy and the session CSP above.
+pdf.js 6 ships its own CSP `<meta>` in `web/viewer.html` (5.x had none) with `style-src 'self'`, which blocks the inline `<style>` elements the app injects into the viewer (toolbar-button hiding in `PdfViewer.tsx`, highlight overlays in `pdf-enhancer`). `scripts/prepare-pdfjs.sh` relaxes only `style-src` to `'self' 'unsafe-inline'` right after extraction; the rest of the viewer policy stays strict. The PDF iframe applies the intersection of this meta policy and the session CSP above.
 
 ### 5.6 Packaging (Electron Forge)
 

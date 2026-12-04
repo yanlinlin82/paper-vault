@@ -28,9 +28,10 @@ These rules are derived from the 2026 Q2 code review and must be followed for al
 
 ### Module size limits
 
-- `api.py` is ~2000 lines and should be decomposed. New endpoints should be added to existing service modules (`lookup.py`, `inbox_store.py`, etc.) or new service modules, not to `api.py`.
-- `db_index.py` is 1047 lines. Consider extracting `RebuildProgress` into its own module if it grows further.
-- `electron/main.ts` is 618 lines. Extract Python process management and Vite process management into separate modules before adding more logic.
+- `api.py` assembles the app (lifespan, security middleware, exception handlers) and holds the shared response serializers; it is not where endpoints belong. New endpoints go into an existing service module (`lookup.py`, `inbox_store.py`, …) or a new one, never into `api.py`.
+- No module in `backend/paper_vault/` should grow past ~800 lines without a reason (`db_index.py` is the current largest; extract helpers rather than extending it).
+- `electron/main.ts` carries both Python-process and Vite-process management. Extract one of them into its own module before adding more logic there.
+- In `frontend/src/`, keep new UI state in a `use*` hook rather than in `App.tsx` (the app shell is already the largest file).
 
 ### Deduplication
 
