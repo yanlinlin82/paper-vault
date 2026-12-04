@@ -60,8 +60,13 @@
 - 更新 SQLite 索引(`papers.key` + FTS)
 - 更新 `labels.json` 的 `paper_labels` 键、`inbox.db` 的 `library_key`
 
-重新构造 key 是**破坏性操作**(可能影响引用、标签、前端状态),必须先备份(参考
+重新构造 key 是**破坏性操作**(可能影响引用、标签、前端状态)。批量/迁移场景必须先备份(参考
 `scripts/normalize-paper-keys.py` 的 manifest 回滚机制)并逐项验证。
+
+运行时例外:编辑论文触发的自动重设 key(`PaperRepository.save_fields_auto_key`)不走
+manifest 备份,而是靠同一父目录内的原子改名加写失败回滚——`meta.bib` 写不进去时目录名
+会改回原 key 并报错,不留下“目录名与 bib key 不一致”的中间态。需要可回滚记录时(全库
+改名、脚本批量操作)仍属上文的“必须先备份”。
 
 ### 原 key 备份字段
 

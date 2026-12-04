@@ -114,7 +114,7 @@ def _given_family_surname(name: str) -> str:
 
 
 def surname_of(author: str) -> str:
-    """First author's family name for``build_key``.
+    """First author's family name for ``build_key``.
 
     Handles ``Family, Given and ...`` (BibTeX standard), single-author
     ``Family, Given``, and legacy comma-separated lists without ``and``
@@ -393,23 +393,26 @@ class PaperRepository:
 
         The rename is a single atomic directory move within ``papers/``; the
         record content (bib, notes, files, ai-data, meta.json) moves intact.
-        Label/inbox/index remaps happen after the move, so a failure there
-        leaves the record at the new path but with a stale reference — the
-        caller's ``db_index.upsert``-on-read and the next edit reconcile it.
+        The directory name is the paper's identity, so a failed ``meta.bib``
+        write is rolled back (rename and label remap undone) and raised rather
+        than left half applied.  Label/inbox/index remaps after the write
+        cannot be rolled back; a failure there leaves the record at the new
+        path with a stale reference, which the caller's ``db_index.upsert``-on-
+        read and the next edit reconcile.
         """
         _validate_key(key)
         new_key = build_key(
             surname_of(fields.get("author", "")), year_of(fields), fields.get("title", "")
         )
         if not new_key or new_key == key:
-            self.save_fields(key, entry_type, fields, overwrite=True)
+            self._save_fields_or_raise(key, entry_type, fields)
             return key
 
         final_key = _resolve_unique_key(new_key, self.papers_dir)
         if final_key == key:
             # Collision resolution swallowed the change (e.g. old key already
             # had a ``_N`` suffix); just write in place.
-            self.save_fields(key, entry_type, fields, overwrite=True)
+            self._save_fields_or_raise(key, entry_type, fields)
             return key
 
         # Move the whole paper directory (atomic within the same parent dir).
@@ -423,11 +426,39 @@ class PaperRepository:
 
         # Rewrite meta.bib with the new key + merged fields; this also upserts
         # the new key into the index (with its labels).
-        self.save_fields(final_key, entry_type, fields, overwrite=True)
+        if not self.save_fields(final_key, entry_type, fields, overwrite=True):
+            self._rollback_rekey(key, final_key)
+            raise OSError(
+                f"Could not write meta.bib for {final_key}; paper stays at {key}"
+            )
 
         self._remap_inbox_library_key(key, final_key)
         self.db_index.delete(key)
         return final_key
+
+    def _save_fields_or_raise(
+        self, key: str, entry_type: str, fields: dict[str, str]
+    ) -> None:
+        """Write fields in place, raising instead of reporting a lost edit."""
+        if not self.save_fields(key, entry_type, fields, overwrite=True):
+            raise OSError(f"Could not write meta.bib for {key}")
+
+    def _rollback_rekey(self, old_key: str, new_key: str) -> None:
+        """Undo the rename and label remap of a failed re-key.
+
+        Best effort: if the move back fails too, the record keeps the new
+        directory name and the ``meta.bib`` write is retried by the next edit,
+        so the state is logged rather than raised over the original error.
+        """
+        try:
+            self.labels.remap_paper_key(new_key, old_key)
+            self.key_dir(new_key).rename(self.key_dir(old_key))
+        except (OSError, ValueError):
+            logging.exception(
+                "rekey: rollback of %s -> %s failed; record may be split",
+                new_key,
+                old_key,
+            )
 
     def _remap_inbox_library_key(self, old_key: str, new_key: str) -> None:
         """Update ``inbox.db`` rows that reference *old_key* to *new_key*."""

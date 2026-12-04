@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import threading
 import time
 from pathlib import Path
@@ -441,3 +442,25 @@ def test_concurrent_saves_keep_both_entries(
     names = {entry["name"] for entry in fm.list_files("p1")}
     assert {"a.pdf", "b.pdf"} <= names
     assert max_active == 1
+
+
+def test_save_file_warns_when_files_json_write_fails(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
+    """A failed ``files.json`` write is logged instead of silently dropped.
+
+    The metadata holds display names, sort order and the MD5 dedupe entries, so
+    losing it without a trace leaves the attachment on disk half registered
+    (data protection rule 3: never ignore a metadata write result).
+    """
+    fm = _make_fm(tmp_path)
+    monkeypatch.setattr(
+        "paper_vault.file_manager.write_json", lambda *args, **kwargs: False
+    )
+
+    with caplog.at_level(logging.WARNING, logger="paper_vault.file_manager"):
+        result = fm.save_file("p1", "a.pdf", b"%PDF-1.4 content")
+
+    assert result["name"] == "a.pdf"
+    assert "files.json" in caplog.text
+    assert "p1" in caplog.text
