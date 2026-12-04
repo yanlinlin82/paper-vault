@@ -250,6 +250,12 @@ def test_no_tool_is_registered_twice(registered):
 
 
 def test_annotation_hints(registered):
+    """Tool hints are attached through ``mcp.types.ToolAnnotations``.
+
+    That class ships with the optional ``agent`` extra, so without it the
+    registration simply omits the hints and there is nothing to assert.
+    """
+    pytest.importorskip("mcp.types")
     mcp, _client = registered
 
     assert mcp.annotations["search_papers"].read_only_hint is True
