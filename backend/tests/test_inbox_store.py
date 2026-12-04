@@ -285,3 +285,20 @@ def test_get_rule_returns_one_rule_or_none(tmp_path: Path) -> None:
         "m",
     )
     assert store.get_rule(rule_id + 999) is None
+
+
+def test_entry_search_treats_wildcards_literally(tmp_path: Path) -> None:
+    """``_`` in a search term is literal, not a LIKE wildcard.
+
+    The free-text columns are matched with an escaped LIKE; without escaping,
+    searching for ``a_b`` also returns an entry titled ``aXb``.
+    """
+    store = InboxStore(tmp_path / "data")
+    store.warmup()
+    store.upsert_entry({"pmid": "1", "title": "a_b study"})
+    store.upsert_entry({"pmid": "2", "title": "aXb study"})
+
+    rows, total = store.list_entries(query="a_b")
+
+    assert total == 1
+    assert [row["pmid"] for row in rows] == ["1"]

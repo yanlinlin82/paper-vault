@@ -22,6 +22,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .bibtex import arxiv_from_fields, parse_entries
+from .sql_like import (
+    ESCAPE_CLAUSE,
+    contains_pattern,
+    delimited_pattern,
+    delimited_prefix_pattern,
+    prefix_pattern,
+)
 from .task_progress import TaskProgress
 
 logger = logging.getLogger(__name__)
@@ -909,6 +916,17 @@ class PaperDbIndex:
         """Internal: execute search while _conn_lock is held."""
         conn = self._get_conn()
 
+        # ``query`` may consist only of FTS5 operators ("*", "(", "~", …), which
+        # leaves no searchable term.  ``MATCH ''`` is a syntax error and nothing
+        # could match anyway, so answer with an empty page instead of raising and
+        # pushing the caller onto the full filesystem scan.  Whitespace-only input
+        # carries no term either and is treated as "no query", matching the
+        # filesystem path.
+        query = (query or "").strip()
+        fts_query = self._sanitize_fts_query(query) if query else ""
+        if query and not fts_query:
+            return [], 0
+
         order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")
         order_dir = "ASC" if sort_dir == "asc" else "DESC"
         # A deterministic tiebreaker keeps pagination stable and lets
@@ -961,25 +979,26 @@ class PaperDbIndex:
                     continue
                 if label_include_sub:
                     conditions.append(
-                        "(',' || papers.labels || ',' LIKE ? "
-                        "OR ',' || papers.labels || ',' LIKE ?)"
+                        f"(',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE} "
+                        f"OR ',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE})"
                     )
-                    params.append(f"%,{lbl},%")
-                    params.append(f"%,{lbl}/%,%")
+                    params.append(delimited_pattern(lbl))
+                    params.append(delimited_prefix_pattern(lbl))
                 else:
-                    conditions.append("',' || papers.labels || ',' LIKE ?")
-                    params.append(f"%,{lbl},%")
+                    conditions.append(
+                        f"',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE}"
+                    )
+                    params.append(delimited_pattern(lbl))
         if query:
             pass  # Handled separately via FTS
         if author:
-            conditions.append("papers.author LIKE ?")
-            params.append(f"%{author}%")
+            conditions.append(f"papers.author LIKE ?{ESCAPE_CLAUSE}")
+            params.append(contains_pattern(author))
         if title:
-            conditions.append("papers.title LIKE ?")
-            params.append(f"%{title}%")
+            conditions.append(f"papers.title LIKE ?{ESCAPE_CLAUSE}")
+            params.append(contains_pattern(title))
 
         if query:
-            fts_query = self._sanitize_fts_query(query)
             join_sql = " FROM papers JOIN papers_fts ON papers.rowid = papers_fts.rowid"
             where_sql = " WHERE papers_fts MATCH ?"
             if conditions:
@@ -1019,7 +1038,6 @@ class PaperDbIndex:
         terms = sanitized.split()
         return " AND ".join(f'"{t}"*' for t in terms)
 
-
     @_locked
     def calendar_counts(self, year: str | None = None, label: str | None = None) -> dict[str, int]:
         """Return a map of YYYY-MM-DD -> count for papers added on each day.
@@ -1032,15 +1050,17 @@ class PaperDbIndex:
         params: list[str] = []
 
         if year:
-            where_clauses.append("p.added_at LIKE ?")
-            params.append(f"{year}%")
+            where_clauses.append(f"p.added_at LIKE ?{ESCAPE_CLAUSE}")
+            params.append(prefix_pattern(year))
 
         if label:
             # Labels are stored comma-joined, so match on a delimited boundary:
             # "AI" must not also match "RNAi".
             base_query += "JOIN papers_fts fts ON fts.rowid = p.rowid "
-            where_clauses.append("(',' || fts.labels || ',') LIKE ?")
-            params.append(f"%,{label},%")
+            where_clauses.append(
+                f"(',' || fts.labels || ',') LIKE ?{ESCAPE_CLAUSE}"
+            )
+            params.append(delimited_pattern(label))
 
         where_sql = " AND ".join(where_clauses)
         full_sql = f"{base_query} WHERE {where_sql} GROUP BY day ORDER BY day"

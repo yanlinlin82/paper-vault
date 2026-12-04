@@ -15,6 +15,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .sql_like import (
+    ESCAPE_CLAUSE,
+    contains_pattern,
+    delimited_pattern,
+    prefix_pattern,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -432,30 +439,30 @@ class InboxStore:
         if not query:
             return None, []
 
-        like_pattern = f"%{query.lower()}%"
+        like_pattern = contains_pattern(query.lower())
         field_clauses = [
-            "title LIKE ?",
-            "translated_title LIKE ?",
-            "authors LIKE ?",
-            "journal LIKE ?",
-            "keywords LIKE ?",
-            "abstract LIKE ?",
-            "translated_abstract LIKE ?",
-            "pmid LIKE ?",
-            "doi LIKE ?",
+            f"title LIKE ?{ESCAPE_CLAUSE}",
+            f"translated_title LIKE ?{ESCAPE_CLAUSE}",
+            f"authors LIKE ?{ESCAPE_CLAUSE}",
+            f"journal LIKE ?{ESCAPE_CLAUSE}",
+            f"keywords LIKE ?{ESCAPE_CLAUSE}",
+            f"abstract LIKE ?{ESCAPE_CLAUSE}",
+            f"translated_abstract LIKE ?{ESCAPE_CLAUSE}",
+            f"pmid LIKE ?{ESCAPE_CLAUSE}",
+            f"doi LIKE ?{ESCAPE_CLAUSE}",
         ]
         field_params: list[Any] = [like_pattern] * len(field_clauses)
 
         matching_rules = conn.execute(
-            "SELECT id FROM rules WHERE LOWER(label_name) LIKE ?",
+            f"SELECT id FROM rules WHERE LOWER(label_name) LIKE ?{ESCAPE_CLAUSE}",
             (like_pattern,),
         ).fetchall()
         for rule in matching_rules:
             field_clauses.append(
                 "(',' || REPLACE(REPLACE(SUBSTR(matched_rule_ids, 2, "
-                "LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?"
+                f"LENGTH(matched_rule_ids) - 2), ' ', ''), ',', ',') || ',') LIKE ?{ESCAPE_CLAUSE}"
             )
-            field_params.append(f"%,{rule['id']},%")
+            field_params.append(delimited_pattern(str(rule["id"])))
 
         return "(" + " OR ".join(field_clauses) + ")", field_params
 
@@ -887,9 +894,9 @@ class InboxStore:
                 rows = conn.execute(
                     f"SELECT substr({date_col}, 1, 10) AS day, COUNT(*) AS cnt "
                     f"FROM entries "
-                    f"WHERE {date_col} LIKE ? {where_extra} "
+                    f"WHERE {date_col} LIKE ?{ESCAPE_CLAUSE} {where_extra} "
                     f"GROUP BY day ORDER BY day",
-                    (f"{year}%",),
+                    (prefix_pattern(year),),
                 ).fetchall()
             else:
                 rows = conn.execute(

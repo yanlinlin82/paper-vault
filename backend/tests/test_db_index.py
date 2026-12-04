@@ -938,3 +938,109 @@ def test_position_of_matches_journal_sort_with_nulls(tmp_path: Path) -> None:
             repo.db_index.position_of(key, sort_by="journal", sort_dir="asc")
             == index
         )
+
+
+def _labelled_record(key: str, title: str, labels: list[str]) -> PaperRecord:
+    fields = {"title": title, "author": "Doe, Jane", "year": "2024"}
+    return PaperRecord(
+        key=key,
+        entry_type="article",
+        fields=fields,
+        raw_bib=build_entry_text("article", key, fields),
+        directory=Path("/tmp"),
+        labels=list(labels),
+    )
+
+
+def _add_labelled_paper(repo: PaperRepository, key: str, title: str, labels: list[str]) -> None:
+    """Add a paper whose labels exist in the registry, so they are applied."""
+    for label in labels:
+        repo.labels.create_label(label)
+    _add_paper(repo, _labelled_record(key, title, labels))
+
+
+def test_search_with_only_fts_operators_returns_empty(tmp_path: Path) -> None:
+    """A query made only of FTS5 operators matches nothing and must not raise.
+
+    ``_sanitize_fts_query`` strips ``* ( ) ~ + - ^ "``, leaving an empty string,
+    and ``MATCH ''`` is an fts5 syntax error.  The index answers an empty page so
+    the caller never falls back to the full filesystem scan.
+    """
+    repo = _make_repo(tmp_path)
+    _add_paper(repo, _make_entry("doe_2024_demo", "Demo paper", "Doe, Jane", "2024"))
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(query="demo")
+    assert total == 1
+    assert [row["key"] for row in rows] == ["doe_2024_demo"]
+
+    for query in ["*", "(", ")", "-", "+", "~", "^", '"', "* - ( "]:
+        assert repo.db_index.search(query=query) == ([], 0), query
+
+    # Whitespace carries no term at all: treat it as "no query" (the same thing
+    # the filesystem path does) instead of erroring or returning nothing.
+    rows, total = repo.db_index.search(query="   ")
+    assert total == 1
+
+
+def test_label_filter_treats_wildcards_literally(tmp_path: Path) -> None:
+    """``_`` and ``%`` inside a label are literal, not LIKE wildcards."""
+    repo = _make_repo(tmp_path)
+    _add_labelled_paper(repo, "k_underscore", "Underscore", ["cell_biology"])
+    _add_labelled_paper(repo, "k_letterx", "Letter X", ["cellXbiology"])
+    _add_labelled_paper(repo, "k_percent", "Percent", ["100%drug"])
+    repo.db_index.rebuild(repo)
+
+    def keys(**kwargs) -> set[str]:
+        rows, _total = repo.db_index.search(limit=10, **kwargs)
+        return {row["key"] for row in rows}
+
+    assert keys(label="cell_biology") == {"k_underscore"}
+    assert keys(label="cellXbiology") == {"k_letterx"}
+    assert keys(label="100%drug") == {"k_percent"}
+    assert keys(label="100Xdrug") == set()
+
+
+def test_label_filter_include_sub_matches_only_descendants(tmp_path: Path) -> None:
+    """``label_include_sub`` selects the label and its sub-paths, nothing else."""
+    repo = _make_repo(tmp_path)
+    _add_labelled_paper(repo, "k_parent", "Parent", ["ai"])
+    _add_labelled_paper(repo, "k_child", "Child", ["ai/nlp"])
+    _add_labelled_paper(repo, "k_lookalike", "Lookalike", ["aib"])
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(label="ai", label_include_sub=True, limit=10)
+    assert total == 2
+    assert {row["key"] for row in rows} == {"k_parent", "k_child"}
+
+
+def test_calendar_counts_label_filter_treats_wildcards_literally(
+    tmp_path: Path,
+) -> None:
+    """The calendar's label filter escapes LIKE metacharacters too."""
+    repo = _make_repo(tmp_path)
+    _add_labelled_paper(repo, "k_underscore", "Underscore", ["cell_biology"])
+    _add_labelled_paper(repo, "k_letterx", "Letter X", ["cellXbiology"])
+    repo.db_index.rebuild(repo)
+
+    assert sum(repo.db_index.calendar_counts(label="cell_biology").values()) == 1
+    assert sum(repo.db_index.calendar_counts(label="cellXbiology").values()) == 1
+
+
+def test_text_filters_treat_wildcards_literally(tmp_path: Path) -> None:
+    """Author/title substring filters escape ``_`` instead of matching any char."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields(
+        "k_underscore",
+        "article",
+        {"title": "a_b study", "author": "Doe, Jane", "year": "2024"},
+    )
+    repo.save_fields(
+        "k_letterx",
+        "article",
+        {"title": "aXb study", "author": "Doe, Jane", "year": "2024"},
+    )
+    repo.db_index.rebuild(repo)
+
+    rows, _total = repo.db_index.search(title="a_b", limit=10)
+    assert [row["key"] for row in rows] == ["k_underscore"]
