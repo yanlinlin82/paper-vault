@@ -244,7 +244,7 @@ def _authors_from_fields(fields: dict) -> list[dict]:
     """Return the structured author list for a paper's fields.
 
     Converts the BibTeX ``author`` string into a list of ``{family, given, ...}``
-    objects so the UI can render/编辑 authors without exposing BibTeX syntax.
+    objects so the UI can render and edit authors without exposing BibTeX syntax.
     """
     author_str = fields.get("author") or ""
     return [a.to_dict() for a in parse_authors(author_str)]
@@ -334,10 +334,6 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
         "added_at": source["added_at"],
         "last_read_at": source["last_read_at"],
     }
-
-
-
-# ── Paper listing (uses SQLite index) ──────────────────────────
 
 
 def _key_added_at(repo, key: str) -> str:
@@ -441,14 +437,6 @@ def _list_papers_from_filesystem(
     return {"items": items, "total": total}
 
 
-
-
-
-
-
-# ── Paper CRUD ─────────────────────────────────────────────────
-
-
 def _article_metadata_to_paper_dict(
     meta: ArticleMetadata,
     doi: str,
@@ -510,29 +498,10 @@ def _article_metadata_to_paper_dict(
     }
 
 
-
-
-
-
-
-
-
-
-
-
-
 # ── Helpers ────────────────────────────────────────────────────
 
 
 def _find_pdf_filename(repo, key: str) -> str | None:
     """Return the filename of the first PDF in the paper's files directory."""
-    files_dir = repo.files_dir(key)
-    if not files_dir.exists():
-        return None
-    for f in files_dir.iterdir():
-        if f.is_file() and f.suffix.lower() == ".pdf":
-            return f.name
-    return None
-
-
-
+    found = find_pdf_file(repo.files_dir(key))
+    return found.name if found is not None else None
