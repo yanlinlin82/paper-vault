@@ -19,6 +19,12 @@ import {
   resolvePythonCommand,
   shouldRetryBackendStart,
 } from "../shared/runtime";
+import {
+  EXTENSION_PORT_CANDIDATES,
+  PAIRING_FILE,
+  stageExtension,
+} from "../shared/extension";
+import type { StageResult } from "../shared/extension";
 import { instanceFilePath } from "../shared/instancePath";
 import {
   removeInstanceFile as removeInstanceFileAt,
@@ -205,6 +211,48 @@ let pythonProcess: ChildProcess | null = null;
 let apiPort = 0;
 const apiToken = randomBytes(32).toString("hex");
 
+/**
+ * Stable token for the bundled browser extension.
+ *
+ * The extension cannot know the per-launch `apiToken`, and asking the user to
+ * re-pair after every restart would make it useless, so the shell persists one
+ * token and the backend accepts it for `/api/extension/*` alone
+ * (see `backend/paper_vault/api.py`).
+ */
+const EXTENSION_TOKEN_FILE = path.join(
+  app.getPath("userData"),
+  "extension-token",
+);
+
+function loadOrCreateExtensionToken(): string {
+  try {
+    const existing = fs.readFileSync(EXTENSION_TOKEN_FILE, "utf-8").trim();
+    if (existing.length >= 32) return existing;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      console.error(
+        "[electron] Cannot read the extension token, minting a new one:",
+        (err as Error).message,
+      );
+    }
+  }
+  const token = randomBytes(32).toString("hex");
+  try {
+    fs.mkdirSync(path.dirname(EXTENSION_TOKEN_FILE), { recursive: true });
+    fs.writeFileSync(EXTENSION_TOKEN_FILE, token + "\n", { mode: 0o600 });
+  } catch (err) {
+    // An unwritable userData directory still yields a working (if per-launch)
+    // token: the extension simply has to be re-paired next start.
+    console.error(
+      "[electron] Failed to persist the extension token:",
+      (err as Error).message,
+    );
+  }
+  return token;
+}
+
+const extensionToken = loadOrCreateExtensionToken();
+
 // Hand the token to the preload script over IPC instead of the renderer
 // command line: `--api-token=...` is visible in `ps` / /proc to other local
 // users.  The preload reads it synchronously during window creation.
@@ -269,15 +317,39 @@ function saveWindowState(state: WindowState): void {
 /*  Find a free TCP port                                              */
 /* ------------------------------------------------------------------ */
 
-function findFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
+/** Whether *port* can be bound on the loopback interface right now. */
+function isPortFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
     const server = net.createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const port = (server.address() as net.AddressInfo).port;
-      server.close(() => resolve(port));
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => {
+      server.close(() => resolve(true));
     });
-    server.on("error", reject);
   });
+}
+
+/**
+ * Return a free loopback port, trying *preferred* first.
+ *
+ * The packaged app passes the extension's known ports
+ * (`shared/extension.ts`) so the browser extension can find the backend
+ * without probing the whole ephemeral range; an arbitrary port is the
+ * fallback when all of them are taken.
+ */
+function findFreePort(preferred: number[] = []): Promise<number> {
+  return (async () => {
+    for (const port of preferred) {
+      if (await isPortFree(port)) return port;
+    }
+    return new Promise<number>((resolve, reject) => {
+      const server = net.createServer();
+      server.listen(0, "127.0.0.1", () => {
+        const port = (server.address() as net.AddressInfo).port;
+        server.close(() => resolve(port));
+      });
+      server.on("error", reject);
+    });
+  })();
 }
 
 /* ------------------------------------------------------------------ */
@@ -357,8 +429,9 @@ function resolvePythonCmd(): PythonCmd {
 async function startPythonBackend(): Promise<void> {
   // In dev mode use the conventional port 8000 so the Vite proxy
   // target (default: http://localhost:8000) matches the backend.
-  // In production (packaged) find a random free port.
-  apiPort = isPackaged ? await findFreePort() : 8000;
+  // In production (packaged) prefer the extension's known port range and
+  // fall back to an arbitrary free port.
+  apiPort = isPackaged ? await findFreePort(EXTENSION_PORT_CANDIDATES) : 8000;
   console.log(`[electron] Using port ${apiPort} for Python backend`);
 
   return new Promise<void>((resolve, reject) => {
@@ -389,6 +462,8 @@ async function startPythonBackend(): Promise<void> {
       PAPER_VAULT_DATA_DIR: dataDir,
       PAPER_VAULT_LOCAL_DATA_DIR: dataDir,
       PAPER_VAULT_API_TOKEN: apiToken,
+      // Stable token for the browser extension (see extensionToken above).
+      PAPER_VAULT_EXTENSION_TOKEN: extensionToken,
       // In packaged builds, pass the correct version from Electron
       // so the Python backend doesn't need git to compute it.
       ...(isPackaged ? { PAPER_VAULT_VERSION: app.getVersion() } : {}),
@@ -842,6 +917,80 @@ ipcMain.handle("open-file-dialog", async (event, defaultPath?: string) => {
   }
 
   return files;
+});
+
+/* ------------------------------------------------------------------ */
+/*  Browser extension                                                 */
+/* ------------------------------------------------------------------ */
+
+/** Directory the unpacked extension is staged into (``chrome://extensions``). */
+function extensionInstallDir(): string {
+  return path.join(resolveDataDir(), "chrome-extension");
+}
+
+/** The copy of the extension that ships with this installation. */
+function extensionSourceDir(): string {
+  return path.join(PROJECT_ROOT, "chrome-extension");
+}
+
+function extensionInstalled(): boolean {
+  return fs.existsSync(path.join(extensionInstallDir(), "manifest.json"));
+}
+
+/**
+ * Stage the bundled extension for Chrome's "load unpacked" dialog.
+ *
+ * The copy/pair sequence lives in `shared/extension.ts` so it can be tested
+ * without Electron; `pairing.json` carries the port this launch picked plus the
+ * stable extension token, so a freshly loaded copy connects immediately.
+ */
+function installExtension(): Promise<StageResult> {
+  const source = extensionSourceDir();
+  const target = extensionInstallDir();
+  return stageExtension(
+    {
+      exists: (filePath) => fs.existsSync(filePath),
+      mkdir: async (dirPath, options) => {
+        await fs.promises.mkdir(dirPath, options);
+      },
+      cp: async (from, to, copyOptions) => {
+        await fs.promises.cp(from, to, copyOptions);
+      },
+      writeFile: async (filePath, data, writeOptions) => {
+        await fs.promises.writeFile(filePath, data, writeOptions);
+      },
+    },
+    {
+      source,
+      sourceManifest: path.join(source, "manifest.json"),
+      target,
+      pairingPath: path.join(target, PAIRING_FILE),
+      pairing: {
+        api_url: `http://127.0.0.1:${apiPort}`,
+        token: extensionToken,
+        ports: EXTENSION_PORT_CANDIDATES,
+      },
+    },
+  );
+}
+
+/** What the renderer's "browser extension" dialog needs to show. */
+ipcMain.handle("get-extension-info", async (event) => {
+  if (!isMainWindowSender(event)) return null;
+  return {
+    token: extensionToken,
+    apiUrl: `http://127.0.0.1:${apiPort}`,
+    installDir: extensionInstallDir(),
+    installed: extensionInstalled(),
+    ports: EXTENSION_PORT_CANDIDATES,
+  };
+});
+
+ipcMain.handle("install-extension", async (event) => {
+  if (!isMainWindowSender(event)) {
+    return { ok: false, path: "", error: "Not allowed" };
+  }
+  return installExtension();
 });
 
 /**

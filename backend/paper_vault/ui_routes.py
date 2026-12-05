@@ -38,6 +38,7 @@ _DIALOGS = {
     "batch-label",
     "batch-download",
     "about",
+    "browser-extension",
     "shortcuts",
     "locate",
     "citation-refresh",

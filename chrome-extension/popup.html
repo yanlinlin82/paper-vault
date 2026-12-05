@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>发送到 Paper Vault</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <img src="icons/icon48.png" alt="" width="20" height="20" />
+      <span class="bar-title">Paper Vault</span>
+      <span id="target" class="bar-target">连接中…</span>
+    </header>
+
+    <main>
+      <p id="page-title" class="page-title">读取页面信息…</p>
+      <p id="page-meta" class="page-meta"></p>
+
+      <div id="connection" class="connection" hidden>
+        <p id="connection-text" class="connection-text"></p>
+        <label class="field" id="pairing-field" hidden>
+          <span class="field-label">配对令牌</span>
+          <input id="pairing-token" type="password" autocomplete="off" spellcheck="false" />
+        </label>
+        <button id="pairing-save" class="btn btn-secondary" hidden>保存并连接</button>
+      </div>
+
+      <label class="field">
+        <span class="field-label">目录（留空 = 应用当前打开的目录）</span>
+        <input id="label" type="text" placeholder="例如 AI/Transformer" autocomplete="off" spellcheck="false" />
+      </label>
+
+      <label class="check">
+        <input id="download-pdf" type="checkbox" />
+        <span>同时尝试下载 PDF</span>
+      </label>
+
+      <button id="send" class="btn btn-primary" disabled>添加到 Paper Vault</button>
+      <p id="result" class="result" hidden></p>
+    </main>
+
+    <footer class="foot">
+      <a href="https://github.com/yanlinlin82/paper-vault" target="_blank" rel="noreferrer">Paper Vault</a>
+      <button id="forget" class="link-button" type="button">重置连接</button>
+    </footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

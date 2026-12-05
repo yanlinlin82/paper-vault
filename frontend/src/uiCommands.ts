@@ -52,6 +52,7 @@ const DIALOGS = new Set([
   "batch-label",
   "batch-download",
   "about",
+  "browser-extension",
   "shortcuts",
   "locate",
   "citation-refresh",

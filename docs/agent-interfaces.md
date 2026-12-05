@@ -625,7 +625,7 @@ sequenceDiagram
 | `capture` | 无 | 截图当前窗口 | `{mime, data_base64, width, height}` |
 | `focus_window` | 无 | 聚焦窗口（Electron） | `{}` |
 
-`show_dialog` 的 `name` 白名单：`add-paper`、`label-manager`、`label-create`、`batch-label`、`batch-download`、`about`、`shortcuts`、`locate`、`citation-refresh`、`reindex`、`duplicates`。
+`show_dialog` 的 `name` 白名单：`add-paper`、`label-manager`、`label-create`、`batch-label`、`batch-download`、`about`、`browser-extension`、`shortcuts`、`locate`、`citation-refresh`、`reindex`、`duplicates`。
 
 MCP 工具与命令的映射（工具名对模型稳定，内部只做命令封装）：
 

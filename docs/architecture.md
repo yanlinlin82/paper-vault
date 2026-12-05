@@ -31,6 +31,10 @@ paper-vault/
 │   ├── main.ts               # Main process (spawns backend)
 │   ├── preload.js            # Context bridge
 │   └── electron-wrapper.sh   # .desktop file launcher
+├── chrome-extension/         # Unpacked Chrome extension (see §5.8)
+│   ├── manifest.json         # MV3: activeTab + scripting + storage
+│   ├── popup.html/.css/.js   # "send this page to the open directory" popup
+│   └── icons/                # Action and extension icons
 ├── shared/                   # Cross-runtime helpers (Electron main + tests)
 ├── tests/
 │   └── e2e/                  # Playwright E2E tests (Electron mode)
@@ -179,6 +183,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `task_progress.py` | `TaskProgress` — thread-safe progress tracker shared by the index rebuild and the citation batch refresh |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
+| `extension_routes.py` | Browser-extension bridge (`/api/extension/*`): liveness probe, current-directory report, add-a-page-from-a-tab (see §5.8) |
 | `instance.py` | Discovery file read/write and the CLI/MCP client-side resolution order |
 | `client.py` | Standard-library REST client shared by the CLI and MCP server |
 | `cli.py` | `paper-vault` command-line interface (argparse, no third-party dependency) |
@@ -190,9 +195,9 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 ### 3.2 REST API
 
-FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a random free port in packaged builds. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
+FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a free port in packaged builds, preferring the range [47821, 47825] so the browser extension finds it without a full scan. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. The one exception is the browser-extension channel: `/api/extension/*` also accepts the shell's stable `PAPER_VAULT_EXTENSION_TOKEN` (see §5.8) and its `chrome-extension://<id>` origin, `/api/extension/ping` needs no token at all, and no other route accepts either. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
-**Endpoints (108 operations across 94 paths, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
+**Endpoints (111 operations across 97 paths, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
 Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow download or lookup does not block the event loop. Network-bound endpoints (download, PDF import, AI calls) stay request-scoped rather than becoming queued jobs — the frontend already drives batch download one key at a time and shows per-item progress, and the AI client caps each call at 120 s. They are bounded instead: uploads by `_MAX_UPLOAD_BYTES`, batch download by `_MAX_BATCH_DOWNLOAD_KEYS`, and the index rebuild (the one genuinely long task) runs on its own thread with a progress endpoint.
 
@@ -285,6 +290,10 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `GET` | `/api/inbox/scan-records` | Recent scan records |
 | **Page extraction** | |
 | `POST` | `/api/pages/extract` | Extract metadata from a web page |
+| **Browser extension** | |
+| `GET` | `/api/extension/ping` | Identify the backend (no token: the extension needs it to find the port) |
+| `GET` | `/api/extension/state` | Directory the app is browsing (the extension's default target) |
+| `POST` | `/api/extension/add` | Create (or locate) the paper for a browser tab, label it, optionally download the PDF |
 | **Citations** | |
 | `GET` | `/api/citations/locate` | Find a library paper by `pmid` or `doi` (404 when absent) |
 | `GET` | `/api/citations/stats` | Node/link counters for the stored citation graph |
@@ -708,7 +717,8 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   ├── LabelManagerDialog / LabelFormDialog /
 │   │   EditLabelDialog / LabelSearchDialog / BatchLabelDialog
 │   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
-│   │   KeyboardShortcutsDialog / LocateDialog / CitationRefreshDialog
+│   │   BrowserExtensionDialog / KeyboardShortcutsDialog / LocateDialog /
+│   │   CitationRefreshDialog
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle
 ```
 
@@ -717,6 +727,7 @@ Key component files in `frontend/src/components/`:
 ```
 AboutDialog.tsx          AddPaperDialog.tsx       AddToLibraryDialog.tsx
 AiPanel.tsx              AuthorEditor.tsx         BatchDownloadDialog.tsx
+BrowserExtensionDialog.tsx
 BatchLabelDialog.tsx     CalendarView.tsx         CitationPanel.tsx
 CitationRefreshDialog.tsx EditLabelDialog.tsx     FileList.tsx
 FetchDialog.tsx          FilterChip.tsx           HighlightedText.tsx
@@ -784,7 +795,7 @@ Multi-color stars (Gmail-style) with cycling order: yellow → orange → red �
 
 ## 5. Electron Desktop App
 
-Source files: `electron/main.ts` (main process, 1184 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
+Source files: `electron/main.ts` (main process, 1430 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
 
 The app enforces a **single instance** via `app.requestSingleInstanceLock()`; a second launch focuses the existing window and exits, preventing two processes from racing on `labels.json` / `files.json` / `index.db`.
 
@@ -794,7 +805,7 @@ The app enforces a **single instance** via `app.requestSingleInstanceLock()`; a 
 electron/main.ts
   1. Resolve project root (dev: walk up to package.json; packaged: process.resourcesPath)
   2. Resolve app icon and scale factor (GDK_SCALE / QT_SCALE_FACTOR / ELM_SCALE, then screen)
-  3. Resolve the Python command and backend port (dev: fixed 8000; packaged: findFreePort())
+  3. Resolve the Python command and backend port (dev: fixed 8000; packaged: the first free port of [47821, 47825], else any free port)
   4. Start Python backend: uvicorn on 127.0.0.1:<port> (dev adds --reload)
   5. Wait for backend: poll GET /api/config until → 200 (the "Uvicorn running on" log line is NOT used — in dev, uvicorn's --reload parent prints it before the serving child is up)
   6. Restore saved window state (position, size, maximized) + URL hash
@@ -818,6 +829,7 @@ Window bounds and maximized state are saved to `userData/window-state.json` on c
 File operations: `showItemInFolder`, `openFile`, `openFileDialog`, `openFolderDialog`. `showItemInFolder`/`openFile` only accept paths that resolve inside the data directory; `openAuthWindow` returns only cookies for the requested host and its parent domains.
 App lifecycle: `quitApp`.
 UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`, survives port changes across restarts).
+Browser extension: `getExtensionInfo` (token, API base, install directory, whether it is staged) and `installExtension` (see §5.8). Both are main-window-only like every other handler.
 
 ### 5.5 Content Security Policy
 
@@ -832,7 +844,7 @@ Packaging is configured in `forge.config.ts` using `@electron-forge/plugin-vite`
 - **Preload** (`electron/preload.js`) — library build via `vite.preload.config.ts`
 - **Renderer** (frontend) — full Vite build via `vite.renderer.config.ts` (`base: "./"` for `file://` loading)
 
-Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Windows is not a build target (no Windows maker is configured). The Python package ships as `extraResource` in its source layout (`backend/paper_vault`, preserving the `pyproject.toml` package path) together with `assets/`, `pyproject.toml`, `uv.lock`, and `README.md`. Note: there is no AppImage maker in the current Forge config — `npm run package` produces `out/*/paper-vault`, and `release/` AppImages are leftovers from the earlier electron-builder toolchain.
+Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Windows is not a build target (no Windows maker is configured). The Python package ships as `extraResource` in its source layout (`backend/paper_vault`, preserving the `pyproject.toml` package path) together with `assets/`, `chrome-extension/`, `pyproject.toml`, `uv.lock`, and `README.md`. Note: there is no AppImage maker in the current Forge config — `npm run package` produces `out/*/paper-vault`, and `release/` AppImages are leftovers from the earlier electron-builder toolchain.
 
 ### 5.7 Preload script
 
@@ -840,6 +852,49 @@ Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Wi
 - `apiUrl` (parsed from `--api-port`), `platform`, `isElectron`, `scaleFactor`
 - File/folder dialog invocations: `openFileDialog`, `openFolderDialog`, `openFile`, `showItemInFolder`
 - `quitApp`; `saveUiState` / `loadUiState` for persisting frontend settings
+- `getExtensionInfo` / `installExtension` for the browser-extension dialog (§5.8)
+
+### 5.8 Browser extension
+
+`chrome-extension/` is an unpacked MV3 extension that sends the page in the
+current tab to the directory the app is browsing. It is shipped in the
+packaged app as `extraResource`; in dev it is read from the repository root.
+
+**Installing.** Chrome refuses store-less installs from anywhere but
+`chrome://extensions` with developer mode on, so the app cannot do the last
+click. The in-app dialog (gear menu → *Browser extension…*,
+`frontend/src/components/BrowserExtensionDialog.tsx`) does everything else:
+`installExtension` copies `chrome-extension/` into
+`<data dir>/chrome-extension/` file by file (never deleting the directory —
+Chrome tracks a loaded extension by path and would disable it), writes
+`pairing.json` there with the current API URL plus token, and puts the path on
+the clipboard. The dialog then walks the user through *load unpacked* and
+allows copying the pairing token for a manual pairing.
+
+**Authentication.** The extension cannot know the renderer's per-launch
+`PAPER_VAULT_API_TOKEN`. The shell therefore persists one token in
+`userData/extension-token` (`0600`, minted on first launch) and exports it as
+`PAPER_VAULT_EXTENSION_TOKEN`; `api.py` accepts it — and a
+`chrome-extension://<id>` origin — for the `/api/extension/` prefix only. The
+`pairing.json` file lets a freshly loaded copy pair itself; a token pasted into
+the popup is stored in `chrome.storage.local`.
+
+**Port discovery.** The popup probes `/api/extension/ping` on the remembered
+base URL, then on port 8000 and the [47821, 47825] range (kept in sync with
+`EXTENSION_PORT_CANDIDATES` in `main.ts`), and answers only when the body says
+`app: paper-vault`, so an unrelated local service on the same port cannot
+impersonate the app.
+
+**Metadata and permissions.** The popup injects a reader for the page's own
+`citation_*` meta tags through `chrome.scripting` under the `activeTab`
+permission, granted by the toolbar click — no `<all_urls>` host permission.
+That also covers publisher sites that return 403 to the backend's own fetches.
+The request carries title/DOI/PMID/journal/year/authors/abstract to
+`POST /api/extension/add`, which resolves identifiers by DOI/PMID, then by an
+identifier inside the URL, and finally stores the page as a `misc` (or, with a
+DOI/PMID, `article`) entry. The paper is labelled with the app's current
+directory (read from the `ui_bus` state snapshot; the popup may override it),
+never creating a label, and the app gets a toast plus a library reload.
 
 ---
 
@@ -851,6 +906,7 @@ Makers handle platform-specific distributables: ZIP (macOS), DEB/RPM (Linux). Wi
 |---|---|---|
 | `PAPER_VAULT_DATA_DIR` | Data directory path | `~/.local/share/paper-vault` (XDG data home) |
 | `PAPER_VAULT_API_TOKEN` | Per-launch API token (set by Electron; required when present) | (unset) |
+| `PAPER_VAULT_EXTENSION_TOKEN` | Stable token accepted for `/api/extension/*` only (set by Electron from `userData/extension-token`) | (unset) |
 | `PAPER_VAULT_CONFIG_PATH` | Config file path override | (see `config.py`) |
 | `PAPER_VAULT_LOCAL_DATA_DIR` | Host-side data dir (for "show in folder") | (empty) |
 | `PAPER_VAULT_VERSION` | Version string override (set by Electron in packaged builds) | (git-derived via `_version.py`) |

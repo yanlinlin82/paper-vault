@@ -594,6 +594,22 @@ export async function fetchConfig(): Promise<AppConfig> {
   return data;
 }
 
+/* ===== Browser extension bridge ===== */
+
+/** What the app currently has open, as the browser extension sees it. */
+export interface ExtensionBridgeState {
+  renderer_connected: boolean;
+  view: string;
+  label: string;
+  version: string;
+}
+
+/** The directory a page sent from the browser would land in. */
+export async function fetchExtensionState(): Promise<ExtensionBridgeState> {
+  const res = await fetch(`${BASE}/extension/state`);
+  return (await ensureOk(res)).json();
+}
+
 /* ===== AI / DeepSeek API ===== */
 
 export interface AiConfig {

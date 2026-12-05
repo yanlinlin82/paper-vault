@@ -107,6 +107,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return ipcRenderer.invoke("load-ui-state", key);
   },
 
+  /** Pairing data for the bundled browser extension (see main.ts). */
+  getExtensionInfo() {
+    return ipcRenderer.invoke("get-extension-info");
+  },
+
+  /** Stage the bundled extension for Chrome's "load unpacked" dialog. */
+  installExtension() {
+    return ipcRenderer.invoke("install-extension");
+  },
+
   /**
    * Notify the renderer when the Python backend exits after startup.
    * Returns an unsubscribe function.

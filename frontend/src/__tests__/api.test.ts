@@ -20,6 +20,7 @@ import {
   saveInboxEntryLabels,
   fetchAnnotations,
   fetchPaperPosition,
+  fetchExtensionState,
 } from "../api";
 
 // Mock global fetch
@@ -389,6 +390,29 @@ describe("fetchPaperPosition", () => {
     });
 
     await expect(fetchPaperPosition("k")).resolves.toBeNull();
+  });
+});
+
+describe("fetchExtensionState", () => {
+  it("reads the directory the browser extension would target", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          renderer_connected: true,
+          view: "library",
+          label: "AI/Transformer",
+          version: "0.3.0",
+        }),
+    });
+
+    await expect(fetchExtensionState()).resolves.toEqual({
+      renderer_connected: true,
+      view: "library",
+      label: "AI/Transformer",
+      version: "0.3.0",
+    });
+    expect(mockFetch.mock.calls[0][0]).toBe("/api/extension/state");
   });
 });
 

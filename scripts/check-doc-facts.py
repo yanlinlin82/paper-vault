@@ -51,6 +51,7 @@ GENERATED_PREFIXES = (
 #: Directory prefixes whose contents are repository source.
 SOURCE_PREFIXES = (
     "scripts/",
+    "chrome-extension/",
     "backend/",
     "frontend/",
     "electron/",

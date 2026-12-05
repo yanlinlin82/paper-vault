@@ -57,6 +57,7 @@ Electron Forge bundles the following into the application resources:
 | `electron/preload.js` (compiled via Vite) | App asar (`.vite/preload/index.cjs`) |
 | Frontend (built via Vite) | App asar (`.vite/renderer/`) |
 | `backend/paper_vault/` | Extra resource |
+| `chrome-extension/` | Extra resource (staged into `<data dir>/chrome-extension` by the in-app dialog; see `docs/architecture.md` §5.8) |
 | `pyproject.toml`, `uv.lock` | Extra resources |
 
 At runtime, the Python backend is started by the Electron shell (see

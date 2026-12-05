@@ -34,6 +34,8 @@ from paper_vault.dedup_routes import dedup_router
 # download_paper_pdf is used by create_paper; set_download_cookies is
 # re-exported for the existing test seam (tests patch it on this module).
 from paper_vault.downloader import download_paper_pdf, set_download_cookies  # noqa: F401
+from paper_vault.extension_routes import PING_PATH as EXTENSION_PING_PATH
+from paper_vault.extension_routes import extension_router
 from paper_vault.file_routes import file_router
 from paper_vault.inbox_routes import inbox_router
 from paper_vault.inbox_store import InboxStore
@@ -64,6 +66,12 @@ app = FastAPI(title="Paper Vault API", lifespan=lifespan)
 
 
 _LOCAL_ORIGIN_RE = re.compile(r"^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?$")
+# Chrome extension origins are accepted for /api/extension/* only: the popup
+# runs on one, and the packaged app picks a random backend port that the
+# extension discovers.  An id is 32 characters from [a-p] (both packed and
+# unpacked extensions).
+_EXTENSION_ORIGIN_RE = re.compile(r"^chrome-extension://[a-p]{32}$")
+_EXTENSION_PATH_PREFIX = "/api/extension/"
 _API_TOKEN_HEADER = "X-Paper-Vault-Token"
 _ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
@@ -126,7 +134,12 @@ def verify_file_url_token(path: str, token: str) -> bool:
 
 @app.middleware("http")
 async def api_security(request, call_next):
-    """Reject untrusted Host/Origin headers and require the launch token."""
+    """Reject untrusted Host/Origin headers and require an accepted token.
+
+    Two tokens are accepted: the per-launch one for the whole API, and the
+    stable extension token for ``/api/extension/*`` alone (see
+    :mod:`paper_vault.extension_routes`).
+    """
     host = request.headers.get("host", "").split(":", 1)[0].lower()
     allowed_hosts = set(_ALLOWED_HOSTS)
     if os.getenv("PYTEST_CURRENT_TEST"):
@@ -134,38 +147,50 @@ async def api_security(request, call_next):
     if host not in allowed_hosts:
         return JSONResponse({"error": "Invalid Host header"}, status_code=403)
 
+    # Use the decoded ASGI path: URL.path re-parses the string with urlsplit,
+    # which truncates at a decoded "#" or "?" and would make a signed URL for
+    # such a filename unverifiable.
+    path = request.scope.get("path") or request.url.path
+    is_extension_route = path.startswith(_EXTENSION_PATH_PREFIX)
+
     origin = request.headers.get("origin")
     if origin and origin != "null" and not _LOCAL_ORIGIN_RE.match(origin):
-        return JSONResponse({"error": "Origin not allowed"}, status_code=403)
+        if not (is_extension_route and _EXTENSION_ORIGIN_RE.match(origin)):
+            return JSONResponse({"error": "Origin not allowed"}, status_code=403)
 
     token = os.getenv("PAPER_VAULT_API_TOKEN")
-    if token:
-        # Use the decoded ASGI path: URL.path re-parses the string with
-        # urlsplit, which truncates at a decoded "#" or "?" and would make a
-        # signed URL for such a filename unverifiable.
-        path = request.scope.get("path") or request.url.path
-        if path.startswith("/api") and request.method != "OPTIONS":
-            is_file_route = path.startswith("/api/files/")
-            header_token = request.headers.get(_API_TOKEN_HEADER, "")
-            query_token = request.query_params.get("token", "") if is_file_route else ""
+    extension_token = os.getenv("PAPER_VAULT_EXTENSION_TOKEN")
+    is_api_path = path.startswith("/api")
+    # The extension's liveness probe is how it finds the port of a launch whose
+    # token it does not know yet, so it is answered before the token check.
+    needs_auth = is_api_path and request.method != "OPTIONS" and path != EXTENSION_PING_PATH
 
-            authorized = _tokens_equal(header_token, token)
-            if not authorized and is_file_route:
-                # Direct <img>/<iframe>/download URLs cannot attach a header.
-                # They carry a short-lived, path-scoped signature, so a leaked
-                # URL cannot call the rest of the API and expires quickly.
-                authorized = verify_file_url_token(path, query_token)
-            if not authorized:
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
-    elif request.url.path.startswith("/api"):
-        # Standalone backend without the launch token: the Host header is
-        # client-controlled and cannot distinguish a remote caller, so only
-        # direct loopback clients are trusted.
-        client_host = request.client.host if request.client else None
-        is_test_client = client_host == "testclient" and os.getenv(
-            "PYTEST_CURRENT_TEST"
-        )
-        if not is_test_client and not _is_loopback_address(client_host):
+    if needs_auth:
+        is_file_route = path.startswith("/api/files/")
+        header_token = request.headers.get(_API_TOKEN_HEADER, "")
+        query_token = request.query_params.get("token", "") if is_file_route else ""
+
+        authorized = bool(token) and _tokens_equal(header_token, token)
+        if not authorized and is_extension_route and extension_token:
+            # The browser extension cannot know the per-launch token; it
+            # carries the shell's stable extension token, accepted for this
+            # prefix alone.
+            authorized = _tokens_equal(header_token, extension_token)
+        if not authorized and is_file_route and token:
+            # Direct <img>/<iframe>/download URLs cannot attach a header.
+            # They carry a short-lived, path-scoped signature, so a leaked
+            # URL cannot call the rest of the API and expires quickly.
+            authorized = verify_file_url_token(path, query_token)
+        if not authorized and not token:
+            # Standalone backend without the launch token: the Host header is
+            # client-controlled and cannot distinguish a remote caller, so
+            # only direct loopback clients are trusted.
+            client_host = request.client.host if request.client else None
+            is_test_client = client_host == "testclient" and os.getenv(
+                "PYTEST_CURRENT_TEST"
+            )
+            authorized = bool(is_test_client) or _is_loopback_address(client_host)
+        if not authorized:
             return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
     return await call_next(request)
@@ -185,7 +210,11 @@ async def file_not_found_handler(_request, exc: FileNotFoundError):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["null"],
-    allow_origin_regex=r"^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?$",
+    # Local dev origins plus the extension's own origin, so a packaged launch
+    # whose port the extension had to discover still gets a usable preflight.
+    allow_origin_regex=(
+        r"^(?:https?://(?:localhost|127\.0\.0\.1)(?::\d+)?|chrome-extension://[a-p]{32})$"
+    ),
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", _API_TOKEN_HEADER],
     allow_credentials=False,
@@ -202,6 +231,7 @@ app.include_router(inbox_router)
 # Include before paper_router so /papers/duplicates is not captured by
 # /papers/{key}.
 app.include_router(dedup_router)
+app.include_router(extension_router)
 app.include_router(paper_router)
 app.include_router(ui_router)
 

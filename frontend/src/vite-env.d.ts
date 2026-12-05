@@ -35,6 +35,18 @@ declare global {
       focusWindow?: () => Promise<boolean>;
       saveUiState: (key: string, data: unknown) => Promise<void>;
       loadUiState: (key: string) => Promise<unknown>;
+      getExtensionInfo?: () => Promise<{
+        token: string;
+        apiUrl: string;
+        installDir: string;
+        installed: boolean;
+        ports: number[];
+      } | null>;
+      installExtension?: () => Promise<{
+        ok: boolean;
+        path: string;
+        error?: string;
+      }>;
       onCloseActiveTab?: (callback: () => void) => () => void;
       onBackendExited?: (
         callback: (info: { code: number | null; signal: string | null }) => void,
