@@ -416,21 +416,11 @@ def _list_papers_from_filesystem(
     )
 
     if label:
-        targets = [item.strip() for item in label.split(",") if item.strip()]
-
-        def has_labels(rec) -> bool:
-            for target in targets:
-                if label_include_sub:
-                    if not any(
-                        current == target or current.startswith(f"{target}/")
-                        for current in rec.labels
-                    ):
-                        return False
-                elif target not in rec.labels:
-                    return False
-            return True
-
-        records = [rec for rec in records if has_labels(rec)]
+        # The association lives in labels.json, not in the per-record cache, and
+        # the resolver keeps ``include_sub`` and the comma-separated AND
+        # semantics in one place.
+        keys = repo.labels.matching_keys(label, include_sub=label_include_sub)
+        records = [rec for rec in records if rec.key in keys]
 
     if date_from or date_to:
         filtered = []

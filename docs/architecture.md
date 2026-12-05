@@ -347,7 +347,8 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 - **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
 - **Permissions**: metadata writes use `file_io.DEFAULT_FILE_MODE` (`0o644`, group-readable, not group-writable); a failed `chmod` is non-fatal.
 - **Key deduplication**: existing `papers/<key>/` first wins and the next free numeric suffix `_1`, `_2`, … is taken (per `docs/key-conventions.md` §4); legacy letter-suffixed keys already in a library are tolerated but never generated.
-- **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild.
+- **Search routing**: `list_papers` API uses `db_index.search()` when index is ready; falls back to `SearchService.search_filesystem()` during initial rebuild. A label filter is resolved to a paper-key set from `labels.json` first (`LabelManager.matching_keys`), and the index query is narrowed by those keys: the index's own `labels` column is a copy of `labels.json` and goes stale when that file is rewritten outside the app, which silently returned no papers for every label while the sidebar (reading `labels.json`) still showed a count.
+- **Index health**: `ensure_index()` compares row count *and* the cached `labels` column against `labels.json` at startup; a mismatch schedules a rebuild instead of serving a stale cache in which label filters and per-row labels disagree with the sidebar.
 - **Durability**: every metadata write (`meta.json`, `files.json`, `ai-data.json`, `meta.bib`, `config.json`) goes through `file_io.atomic_write_text` / `write_json` (temp file + `os.replace`), so a crash cannot truncate a file. A corrupt `meta.json` / `ai-data.json` is renamed aside as `*.corrupt-<timestamp>` instead of being silently reset to `{}` and overwritten.
 - **Deduplication**: JSON writes always use the `file_io` helpers rather than inline `json.dumps(...).write_text(...)`, so formatting and file mode stay consistent.
 
@@ -1009,7 +1010,8 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_inbox_scanner.py` | PubMed XML scan + five-layer dedup |
 | `test_inbox_store.py` | Inbox SQLite connections, busy timeout, concurrent writes |
 | `test_paths.py` | `validate_component` / `validate_key` / `safe_join` |
-| `test_label_manager.py` | Label CRUD, paper-label association, normalisation, rename/apply-batch index sync |
+| `test_label_filter.py` | `/api/papers?label=` follows `labels.json` when the index's label column is stale |
+| `test_label_manager.py` | Label CRUD, paper-label association, normalisation, rename/apply-batch index sync, label→key resolution (`matching_keys`) |
 | `test_lookup.py` | Metadata lookup for DOI, arXiv, PMID, PMCID |
 | `test_pdf_util.py` | PDF text extraction |
 | `test_pdf_import.py` | PDF import: DOI extraction, title comparison, fallback chain, DeepSeek-assisted verification |

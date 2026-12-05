@@ -1014,6 +1014,76 @@ def test_label_filter_include_sub_matches_only_descendants(tmp_path: Path) -> No
     assert {row["key"] for row in rows} == {"k_parent", "k_child"}
 
 
+def test_search_restricts_to_explicit_keys(tmp_path: Path) -> None:
+    """``keys`` narrows the result set to exactly the given paper keys."""
+    repo = _make_repo(tmp_path)
+    _add_labelled_paper(repo, "k_one", "One", ["a"])
+    _add_labelled_paper(repo, "k_two", "Two", ["b"])
+    repo.db_index.rebuild(repo)
+
+    rows, total = repo.db_index.search(keys={"k_two"}, limit=10)
+    assert total == 1
+    assert [row["key"] for row in rows] == ["k_two"]
+
+    rows, total = repo.db_index.search(keys={"k_missing"}, limit=10)
+    assert (rows, total) == ([], 0)
+
+    # An empty set is a real restriction (no paper matches), not "no filter".
+    rows, total = repo.db_index.search(keys=set(), limit=10)
+    assert (rows, total) == ([], 0)
+
+
+def test_ensure_index_rebuilds_when_labels_json_changed_outside_the_app(
+    tmp_path: Path,
+) -> None:
+    """A stale ``labels`` column in the index must be detected, not served."""
+    repo = _make_repo(tmp_path)
+    _add_labelled_paper(repo, "k_one", "One", ["a"])
+    repo.db_index.rebuild(repo)
+
+    # A fresh instance on a consistent index needs no rebuild.
+    assert PaperDbIndex(repo.root).ensure_index(repo) is False
+
+    # An external script drops the association without touching the index.
+    labels_file = repo.root / "labels.json"
+    labels_file.write_text(
+        json.dumps({"labels": ["a"], "paper_labels": {}}), encoding="utf-8"
+    )
+
+    assert PaperDbIndex(repo.root).ensure_index(repo) is True
+
+
+def test_ensure_index_rebuilds_when_a_label_was_renamed_outside_the_app(
+    tmp_path: Path,
+) -> None:
+    """Renaming a label externally keeps the paper count but changes the column."""
+    repo = _make_repo(tmp_path)
+    _add_labelled_paper(repo, "k_one", "One", ["a"])
+    repo.db_index.rebuild(repo)
+
+    labels_file = repo.root / "labels.json"
+    labels_file.write_text(
+        json.dumps({"labels": ["b"], "paper_labels": {"k_one": ["b"]}}),
+        encoding="utf-8",
+    )
+
+    assert PaperDbIndex(repo.root).ensure_index(repo) is True
+
+
+def test_ensure_index_survives_a_corrupt_labels_json(tmp_path: Path) -> None:
+    """A broken labels.json must not fail startup nor loop on rebuilds.
+
+    The label endpoints report the corruption; the index check just skips its
+    comparison and keeps serving what it has.
+    """
+    repo = _make_repo(tmp_path)
+    _add_labelled_paper(repo, "k_one", "One", ["a"])
+    repo.db_index.rebuild(repo)
+    (repo.root / "labels.json").write_text("{not json", encoding="utf-8")
+
+    assert PaperDbIndex(repo.root).ensure_index(repo) is False
+
+
 def test_calendar_counts_label_filter_treats_wildcards_literally(
     tmp_path: Path,
 ) -> None:

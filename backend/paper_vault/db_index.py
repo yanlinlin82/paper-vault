@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .bibtex import arxiv_from_fields, parse_entries
+from .label_manager import LabelsDataError
 from .sql_like import (
     ESCAPE_CLAUSE,
     contains_pattern,
@@ -89,6 +90,44 @@ CREATE TRIGGER IF NOT EXISTS papers_fts_au AFTER UPDATE ON papers BEGIN
     VALUES (new.rowid, new.key, new.title, new.author, new.year, new.raw_bib, new.labels);
 END;
 """
+
+
+_KEY_FILTER_CHUNK = 500
+
+
+def _keys_condition(
+    keys: set[str], column: str = "papers.key"
+) -> tuple[str, list[str]]:
+    """SQL condition restricting *column* to *keys*.
+
+    An empty set restricts to nothing (``1 = 0``) rather than meaning "no
+    filter".  The list is chunked because SQLite caps the number of bound
+    parameters per statement.
+    """
+    values = sorted(keys)
+    if not values:
+        return "1 = 0", []
+    clauses: list[str] = []
+    params: list[str] = []
+    for start in range(0, len(values), _KEY_FILTER_CHUNK):
+        chunk = values[start : start + _KEY_FILTER_CHUNK]
+        placeholders = ",".join("?" * len(chunk))
+        clauses.append(f"{column} IN ({placeholders})")
+        params.extend(chunk)
+    return (clauses[0] if len(clauses) == 1 else "(" + " OR ".join(clauses) + ")"), params
+
+
+def _labels_column(labels: list[str]) -> str:
+    """Render a paper's labels exactly as the index stores them.
+
+    Mirrors ``_load_for_index``/``upsert``: path segments trimmed, the legacy
+    reserved label ``starred`` dropped, entries joined with ``,``.
+    """
+    return ",".join(
+        "/".join(part.strip() for part in label.split("/") if part.strip())
+        for label in labels
+        if label != "starred"
+    )
 
 
 def _changed_since(repo, key: str, since_ns: int) -> bool:
@@ -245,6 +284,36 @@ class PaperDbIndex:
         except (sqlite3.OperationalError, sqlite3.DatabaseError):
             return True
 
+    def _labels_drift_from(self, repo, conn: sqlite3.Connection) -> bool:
+        """True when the index's cached labels disagree with labels.json.
+
+        ``labels.json`` is the source of truth for which paper carries which
+        label; the ``labels`` column is a copy of it.  Comparing the rendered
+        strings per paper catches renamed, added and removed associations,
+        including ones that keep the total number of labelled papers the same.
+        Orphan entries in labels.json (a key whose paper no longer exists) are
+        ignored: they are invisible in the library and a rebuild cannot
+        materialise them.
+        """
+        try:
+            paper_labels = repo.labels.load_labels_data().get("paper_labels", {}) or {}
+        except LabelsDataError:
+            # The label endpoints report a corrupt labels.json; here it must not
+            # fail startup nor queue a rebuild that would fail the same way.
+            logger.warning("labels.json unreadable; skipping the index label check")
+            return False
+        for row in conn.execute("SELECT key, labels FROM papers"):
+            expected = _labels_column(paper_labels.get(row["key"], []))
+            if expected != (row["labels"] or ""):
+                logger.debug(
+                    "index labels for %s are %r, labels.json says %r",
+                    row["key"],
+                    row["labels"],
+                    expected,
+                )
+                return True
+        return False
+
     def ensure_index(self, repo) -> bool:
         """Check whether a full rebuild is needed.
 
@@ -278,7 +347,17 @@ class PaperDbIndex:
                     return True
             except (sqlite3.OperationalError, sqlite3.DatabaseError):
                 return True
-            # Index exists, schema matches, count matches — ready
+            # Paper counts can match while the cached ``labels`` column no
+            # longer reflects labels.json (a bulk reorganisation script, a
+            # second instance, a restored backup).  That drift is invisible
+            # otherwise and makes every label click answer "no papers", so
+            # the labels are compared too.
+            if self._labels_drift_from(repo, conn):
+                logger.info(
+                    "index labels no longer match labels.json; scheduling a rebuild"
+                )
+                return True
+            # Index exists, schema matches, count and labels match — ready
             self._ready = True
             return False
         except sqlite3.OperationalError:
@@ -342,10 +421,7 @@ class PaperDbIndex:
         # Labels (normalise path segments to strip spaces around /).  The
         # reserved legacy "starred" label is translated to the star field on
         # read and must not re-enter the index.
-        paper_labels = [lbl for lbl in labels.get(key, []) if lbl != "starred"]
-        labels_str = ",".join(
-            "/".join(s.strip() for s in lbl.split("/") if s.strip()) for lbl in paper_labels
-        )
+        labels_str = _labels_column(labels.get(key, []))
 
         # Files
         has_pdf = 0
@@ -639,11 +715,10 @@ class PaperDbIndex:
                 return
 
             # Normalise label names (strip whitespace from each path segment)
-            # before storing in the index, so queries match correctly.
-            normalised_labels = [
-                "/".join(s.strip() for s in lbl.split("/") if s.strip()) for lbl in rec.labels
-            ]
-            labels_str = ",".join(normalised_labels)
+            # before storing in the index, so queries match correctly.  Same
+            # rendering as ``_load_for_index``, so the label-drift check in
+            # ``ensure_index`` compares like with like.
+            labels_str = _labels_column(rec.labels)
             file_count = 0
             has_pdf = 0
             has_notes = 0
@@ -840,6 +915,7 @@ class PaperDbIndex:
         title: str | None = None,
         label: str | None = None,
         label_include_sub: bool = False,
+        keys: set[str] | None = None,
         preset: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
@@ -865,6 +941,7 @@ class PaperDbIndex:
                     title=title,
                     label=label,
                     label_include_sub=label_include_sub,
+                    keys=keys,
                     preset=preset,
                     date_from=date_from,
                     date_to=date_to,
@@ -887,6 +964,7 @@ class PaperDbIndex:
                     title=title,
                     label=label,
                     label_include_sub=label_include_sub,
+                    keys=keys,
                     preset=preset,
                     date_from=date_from,
                     date_to=date_to,
@@ -905,6 +983,7 @@ class PaperDbIndex:
         title: str | None = None,
         label: str | None = None,
         label_include_sub: bool = False,
+        keys: set[str] | None = None,
         preset: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
@@ -971,7 +1050,15 @@ class PaperDbIndex:
         if entry_type:
             conditions.append("papers.entry_type = ?")
             params.append(entry_type)
-        if label:
+        if keys is not None:
+            # An explicit key set wins over the cached label column: the caller
+            # resolved the label filter against labels.json, the source of
+            # truth, so the index's own (possibly stale) copy must not narrow
+            # or widen the result.
+            condition, key_params = _keys_condition(keys)
+            conditions.append(condition)
+            params.extend(key_params)
+        elif label:
             # Support comma-separated multiple labels (AND logic)
             for lbl in label.split(","):
                 lbl = lbl.strip()
@@ -1039,10 +1126,18 @@ class PaperDbIndex:
         return " AND ".join(f'"{t}"*' for t in terms)
 
     @_locked
-    def calendar_counts(self, year: str | None = None, label: str | None = None) -> dict[str, int]:
+    def calendar_counts(
+        self,
+        year: str | None = None,
+        label: str | None = None,
+        keys: set[str] | None = None,
+    ) -> dict[str, int]:
         """Return a map of YYYY-MM-DD -> count for papers added on each day.
 
-        If label is provided, only count papers that have that label.
+        If label is provided, only count papers that have that label.  ``keys``
+        takes precedence over ``label`` for the same reason as in ``search``:
+        the caller resolved the filter against labels.json, whose answers must
+        not be second-guessed by the cached ``labels`` column.
         """
         conn = self._get_conn()
         base_query = "SELECT substr(p.added_at, 1, 10) AS day, COUNT(*) AS cnt FROM papers p "
@@ -1053,7 +1148,11 @@ class PaperDbIndex:
             where_clauses.append(f"p.added_at LIKE ?{ESCAPE_CLAUSE}")
             params.append(prefix_pattern(year))
 
-        if label:
+        if keys is not None:
+            condition, key_params = _keys_condition(keys, column="p.key")
+            where_clauses.append(condition)
+            params.extend(key_params)
+        elif label:
             # Labels are stored comma-joined, so match on a delimited boundary:
             # "AI" must not also match "RNAi".
             base_query += "JOIN papers_fts fts ON fts.rowid = p.rowid "

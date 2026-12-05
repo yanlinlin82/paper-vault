@@ -610,6 +610,50 @@ class LabelManager:
 
     def search_matching_keys(self, label: str) -> set[str]:
         """Return the set of paper keys that have a specific label."""
+        return self.matching_keys(label)
+
+    def matching_keys(self, spec: str, include_sub: bool = False) -> set[str]:
+        """Return the paper keys kept by a label filter spec.
+
+        ``spec`` may hold several comma-separated labels, combined with AND.
+        ``include_sub`` also matches sub-labels (``ai`` covers ``ai/nlp``).
+        Names are compared in their normalised form (path segments trimmed),
+        which is what the sidebar displays and what the search index stores.
+
+        This reads ``labels.json``, the source of truth for associations.  The
+        index's ``labels`` column is only a cache and can lag behind external
+        edits, so filtering must not be answered from it.
+        """
+        targets = [
+            _normalise_label_name(target)
+            for target in spec.split(",")
+            if target.strip()
+        ]
+        if not targets:
+            return set()
+
         data = self.load_labels_data()
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
-        return {k for k, v in paper_labels.items() if label in v}
+
+        matched: set[str] | None = None
+        for target in targets:
+            kept = {
+                key
+                for key, labels in paper_labels.items()
+                if any(_label_matches(label, target, include_sub) for label in labels)
+            }
+            matched = kept if matched is None else matched & kept
+        return matched or set()
+
+
+def _normalise_label_name(name: str) -> str:
+    """Trim every path segment of a label name (``"a / b"`` → ``"a/b"``)."""
+    return "/".join(part.strip() for part in name.split("/") if part.strip())
+
+
+def _label_matches(label: str, target: str, include_sub: bool) -> bool:
+    """Return True when *label* is *target* itself or one of its descendants."""
+    label = _normalise_label_name(label)
+    if label == target:
+        return True
+    return include_sub and label.startswith(target + "/")

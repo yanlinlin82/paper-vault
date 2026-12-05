@@ -18,6 +18,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
+from paper_vault.label_manager import LabelsDataError
 from paper_vault.lookup import lookup_id
 from paper_vault.repository import _validate_key, finalize_key
 from paper_vault.url_utils import (
@@ -85,6 +86,24 @@ def list_papers(
     repo = _get_repo()
     db = repo.db_index
 
+    # Resolve the label filter against labels.json (the source of truth) rather
+    # than the index's cached ``labels`` column: an external rewrite of
+    # labels.json leaves that column stale, and filtering on it silently
+    # returned no papers while the sidebar still showed a non-zero count.
+    label_keys: set[str] | None = None
+    if label:
+        try:
+            label_keys = repo.labels.matching_keys(
+                label, include_sub=label_include_sub
+            )
+        except LabelsDataError:
+            # Corrupt labels.json is reported by the label endpoints; the list
+            # degrades to the index answer instead of failing.
+            logging.exception("label filter: labels.json unreadable, using the index")
+        else:
+            if not label_keys:
+                return {"items": [], "total": 0}
+
     fallback_kwargs = {
         "query": query,
         "year": year,
@@ -112,6 +131,7 @@ def list_papers(
             title=title,
             label=label,
             label_include_sub=label_include_sub,
+            keys=label_keys,
             sort_by=sort_by,
             sort_dir=sort_dir,
             preset=preset,
@@ -168,7 +188,20 @@ def calendar_counts(
     repo = _get_repo()
     db = repo.db_index
     if db.is_ready():
-        return db.calendar_counts(str(year) if year else None, label=label)
+        keys = None
+        if label:
+            try:
+                keys = repo.labels.matching_keys(label)
+            except LabelsDataError:
+                logging.exception(
+                    "calendar label filter: labels.json unreadable, using the index"
+                )
+            else:
+                if not keys:
+                    return {}
+        return db.calendar_counts(
+            str(year) if year else None, label=label, keys=keys
+        )
     counts: dict[str, int] = {}
     for rec in repo.iter_records():
         if not rec.added_at:

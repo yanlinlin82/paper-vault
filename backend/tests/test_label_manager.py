@@ -391,6 +391,48 @@ class TestSearchMatchingKeys:
         assert mgr.search_matching_keys("tag") == set()
 
 
+class TestMatchingKeys:
+    """Resolve a label filter spec to the paper keys it keeps."""
+
+    def _manager(self, tmp_path: Path) -> LabelManager:
+        mgr = _make_repo(tmp_path)
+        for name in ("ai", "ai/nlp", "aib", "topic"):
+            mgr.create_label(name)
+        mgr.add_paper_label("p_parent", "ai")
+        mgr.add_paper_label("p_child", "ai/nlp")
+        mgr.add_paper_label("p_lookalike", "aib")
+        mgr.add_paper_label("p_both", "ai")
+        mgr.add_paper_label("p_both", "topic")
+        return mgr
+
+    def test_exact_label_matches_only_itself(self, tmp_path: Path) -> None:
+        mgr = self._manager(tmp_path)
+        assert mgr.matching_keys("ai") == {"p_parent", "p_both"}
+        assert mgr.matching_keys("aib") == {"p_lookalike"}
+
+    def test_include_sub_matches_descendants(self, tmp_path: Path) -> None:
+        mgr = self._manager(tmp_path)
+        assert mgr.matching_keys("ai", include_sub=True) == {
+            "p_parent",
+            "p_child",
+            "p_both",
+        }
+
+    def test_multiple_labels_are_combined_with_and(self, tmp_path: Path) -> None:
+        mgr = self._manager(tmp_path)
+        assert mgr.matching_keys("ai, topic") == {"p_both"}
+        assert mgr.matching_keys("ai,unknown") == set()
+
+    def test_empty_spec_matches_nothing(self, tmp_path: Path) -> None:
+        mgr = self._manager(tmp_path)
+        assert mgr.matching_keys("") == set()
+        assert mgr.matching_keys(" , ") == set()
+
+    def test_whitespace_around_a_label_is_ignored(self, tmp_path: Path) -> None:
+        mgr = self._manager(tmp_path)
+        assert mgr.matching_keys(" ai ") == {"p_parent", "p_both"}
+
+
 class TestUpdateLabelColor:
     """Label color persistence."""
 
