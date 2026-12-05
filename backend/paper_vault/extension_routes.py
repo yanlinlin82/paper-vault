@@ -23,6 +23,13 @@ renderer publishes it on ``ui_bus`` and this module reads it back.  A ``label``
 in the request wins, which is what the popup uses when the user overrides it.
 Labels are referenced, never created (see ``docs/label-policy.md``); an unknown
 name is reported back in ``skipped_label`` instead of being minted.
+
+When the paper is already in the library the request turns into an update: the
+fields the record is missing are filled from the page (and a stale identifier is
+replaced), the label and the PDF are still applied.  Because that overwrites
+stored metadata the popup sends ``merge: null`` first: the endpoint then answers
+``needs_merge`` with the pending changes and writes nothing, and the user
+answers with ``merge: true`` (absorb) or ``false`` (keep the record as it is).
 """
 
 from __future__ import annotations
@@ -38,6 +45,7 @@ from pydantic import BaseModel
 from paper_vault import __version__, ui_bus
 from paper_vault.authors import first_author_family
 from paper_vault.bibtex import BibEntry
+from paper_vault.citations import normalize_doi
 from paper_vault.lookup import lookup_id
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import build_key
@@ -79,6 +87,11 @@ class AddFromPageRequest(BaseModel):
     abstract: str = ""
     label: str | None = None
     download_pdf: bool = False
+    #: Whether an existing record absorbs the page's metadata (see
+    #: :func:`_update_existing_paper`).  Default ``True`` so a caller that does
+    #: not know about the choice still benefits; an interactive client sends
+    #: ``null`` to be asked first, then ``true``/``false`` to answer.
+    merge: bool | None = True
 
 
 @extension_router.get("/ping")
@@ -134,19 +147,17 @@ def add_paper_from_page(req: AddFromPageRequest):
     existing = repo.find_key_by_identifier(
         pmid=fields.get("pmid"), doi=fields.get("doi")
     ) or repo.find_key_by_url(url)
-    if existing:
-        label_result = _apply_label(repo, existing, target_label)
-        pdf_saved = _download_pdf(repo, existing) if req.download_pdf else False
-        _notify(f"已在库中：{title}", library_changed=False)
-        return {
-            "status": "exists",
-            "key": existing,
-            "title": title,
-            "source": source,
-            "target_label": target_label,
-            **label_result,
-            "pdf": pdf_saved,
-        }
+    rec = repo.load(existing) if existing else None
+    if existing and rec is not None:
+        return _update_existing_paper(
+            repo,
+            rec,
+            fields=fields,
+            url=url,
+            source=source,
+            target_label=target_label,
+            req=req,
+        )
 
     key = repo.resolve_unique_paper_key(
         build_key(
@@ -157,7 +168,7 @@ def add_paper_from_page(req: AddFromPageRequest):
     )
     repo.save_fields(key, entry_type, fields, overwrite=True)
     label_result = _apply_label(repo, key, target_label)
-    pdf_saved = _download_pdf(repo, key) if req.download_pdf else False
+    pdf_saved, _ = _download_pdf(repo, key) if req.download_pdf else (False, "")
     repo.db_index.upsert(key, repo)
 
     _notify(_created_message(title, label_result["label"]), library_changed=True)
@@ -173,6 +184,152 @@ def add_paper_from_page(req: AddFromPageRequest):
 
 
 # ── helpers ───────────────────────────────────────────────────────
+
+
+#: Display names for the fields a merge can touch; also sent to the popup so
+#: the confirmation prompt and the toast name a field the same way.
+_FIELD_LABELS = {
+    "title": "标题",
+    "author": "作者",
+    "year": "年份",
+    "journal": "期刊",
+    "booktitle": "会议",
+    "volume": "卷",
+    "number": "期",
+    "pages": "页码",
+    "publisher": "出版者",
+    "doi": "DOI",
+    "pmid": "PMID",
+    "pmcid": "PMCID",
+    "eprint": "预印本号",
+    "archiveprefix": "预印本库",
+    "abstract": "摘要",
+    "keywords": "关键词",
+    "url": "链接",
+}
+
+#: Identifier fields where the page's value replaces the stored one: the page
+#: carries the publisher's own metadata, while the library copy may hold a
+#: hand-typed or stale identifier.  Every other field is only ever filled in.
+_OVERWRITE_FIELDS = frozenset({"doi", "pmid", "pmcid", "eprint", "archiveprefix"})
+
+
+def _update_existing_paper(
+    repo,
+    rec,
+    *,
+    fields: dict[str, str],
+    url: str,
+    source: str,
+    target_label: str,
+    req: AddFromPageRequest,
+) -> dict:
+    """Answer for a page whose paper is already in the library.
+
+    The stored entry is never replaced wholesale: missing fields are filled
+    from the page and a stale identifier is refreshed, while everything the
+    library already holds stays (it may have been curated by hand).  With
+    ``req.merge is None`` nothing is written at all; the caller gets the list
+    of pending changes and answers with ``merge: true``/``false``.
+    """
+    title = (rec.fields.get("title") or fields.get("title") or url).strip()
+    updates = _metadata_changes(rec.fields, fields)
+
+    if req.merge is None and updates:
+        return {
+            "status": "exists",
+            "needs_merge": True,
+            "key": rec.key,
+            "title": title,
+            "source": source,
+            "target_label": target_label,
+            "changes": [
+                _describe_change(name, rec.fields) for name in sorted(updates)
+            ],
+        }
+
+    merged = _merge_fields(repo, rec, updates) if req.merge else {}
+    label_result = _apply_label(repo, rec.key, target_label)
+    if req.download_pdf:
+        pdf_saved, pdf_skipped = _download_pdf(repo, rec.key)
+    else:
+        pdf_saved, pdf_skipped = False, "not-requested"
+
+    _notify(
+        _exists_message(title, merged, pdf_saved),
+        library_changed=bool(merged) or pdf_saved,
+    )
+    result = {
+        "status": "exists",
+        "key": rec.key,
+        "title": title,
+        "source": source,
+        "target_label": target_label,
+        **label_result,
+        "merged": [_field_entry(name) for name in sorted(merged)],
+        "pdf": pdf_saved,
+    }
+    if pdf_skipped and pdf_skipped != "not-requested":
+        result["pdf_skipped"] = pdf_skipped
+    return result
+
+
+def _field_entry(name: str) -> dict[str, str]:
+    """Pair a field name with the label the popup shows for it."""
+    return {"field": name, "label": _FIELD_LABELS.get(name, name)}
+
+
+def _describe_change(name: str, stored: dict[str, str]) -> dict[str, str]:
+    """Return one pending merge change the way the popup shows it."""
+    return {**_field_entry(name), "stored": (stored.get(name) or "").strip()}
+
+
+def _metadata_changes(
+    stored: dict[str, str], incoming: dict[str, str]
+) -> dict[str, str]:
+    """Return the values *incoming* would add to *stored*.
+
+    A field is filled when the record carries no value for it; an identifier
+    (see :data:`_OVERWRITE_FIELDS`) is replaced when the page states a
+    different one.  Stored values are never blanked, and a display field the
+    library already has (title, journal, abstract, ...) is left alone.
+    """
+    updates: dict[str, str] = {}
+    for name, value in incoming.items():
+        new = (value or "").strip()
+        if not new:
+            continue
+        old = (stored.get(name) or "").strip()
+        if not old:
+            updates[name] = new
+        elif name in _OVERWRITE_FIELDS and not _same_identifier(name, old, new):
+            updates[name] = new
+    return updates
+
+
+def _same_identifier(name: str, old: str, new: str) -> bool:
+    """True when two spellings denote the same identifier."""
+    if name == "doi":
+        return normalize_doi(old) == normalize_doi(new)
+    return old.lower() == new.lower()
+
+
+def _merge_fields(repo, rec, updates: dict[str, str]) -> dict[str, str]:
+    """Write *updates* into *rec*'s entry, returning the fields written.
+
+    The write goes through :meth:`PaperRepository.save_fields`, which rewrites
+    ``meta.bib`` and re-syncs the SQLite index.  A failed write costs the
+    metadata only; the caller still reports the label and PDF outcome.
+    """
+    if not updates:
+        return {}
+    merged = {**rec.fields, **updates}
+    try:
+        repo.save_fields(rec.key, rec.entry_type, merged, overwrite=True)
+    except OSError:
+        logging.exception("extension: metadata merge failed for %s", rec.key)
+        return {}
+    return updates
 
 
 def _current_target_label(state: dict | None = None) -> str:
@@ -320,17 +477,25 @@ def _apply_label(repo, key: str, label: str) -> dict:
     return {"label": label, "skipped_label": None}
 
 
-def _download_pdf(repo, key: str) -> bool:
-    """Download the paper's PDF when it has none yet; ``False`` on any failure."""
+def _download_pdf(repo, key: str) -> tuple[bool, str]:
+    """Download the paper's PDF when it has none yet.
+
+    Returns ``(saved, skipped)``.  *skipped* is ``""`` when the download
+    either worked or failed without a reason worth reporting, and one of
+    ``"has-pdf"``, ``"no-doi"`` or ``"failed"`` otherwise; the popup shows it
+    so that a paper left without a PDF is not a silent outcome.
+    """
     rec = repo.load(key)
     if rec is None:
-        return False
-    if not (rec.fields.get("doi") or "").strip():
-        return False
+        return False, ""
     if find_pdf_file(repo.files_dir(key)) is not None:
         # Re-sending a page whose PDF is already attached must not download a
         # second copy.
-        return False
+        return False, "has-pdf"
+    if not (rec.fields.get("doi") or "").strip():
+        # Every download source is resolved from the DOI; without one there is
+        # nothing to try.
+        return False, "no-doi"
     entry = BibEntry(
         entry_type=rec.entry_type,
         key=rec.key,
@@ -341,11 +506,22 @@ def _download_pdf(repo, key: str) -> bool:
         result = _api().download_paper_pdf(entry, repo.files_dir(key))
     except (OSError, PermissionError, json.JSONDecodeError):
         logging.exception("extension: PDF download failed for %s", key)
-        return False
+        return False, "failed"
     if result.get("status") != "ok":
-        return False
+        return False, "failed"
     repo.db_index.sync_file_info(key, repo)
-    return True
+    return True, ""
+
+
+def _exists_message(title: str, merged: dict[str, str], pdf_saved: bool) -> str:
+    """Toast for a page whose paper is already in the library."""
+    parts = [f"已在库中：{title}"]
+    if merged:
+        names = "、".join(_FIELD_LABELS.get(name, name) for name in sorted(merged))
+        parts.append(f"已补充{names}")
+    if pdf_saved:
+        parts.append("PDF 已下载")
+    return "，".join(parts)
 
 
 def _created_message(title: str, label: str | None) -> str:

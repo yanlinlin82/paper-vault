@@ -330,7 +330,13 @@ def test_add_downloads_the_pdf_only_on_request(ctx) -> None:
 
 def test_add_does_not_download_over_an_attached_pdf(ctx) -> None:
     saved = ctx.repo.save_fields(
-        "doe_2024_graph", "article", {"title": "Graph Networks", "doi": "10.1000/xyz"}
+        "doe_2024_graph",
+        "article",
+        {
+            "title": "Graph Networks",
+            "doi": "10.1000/xyz",
+            "url": "https://example.org/a",
+        },
     )
     assert saved is True
     files_dir = ctx.repo.files_dir("doe_2024_graph")
@@ -350,8 +356,196 @@ def test_add_does_not_download_over_an_attached_pdf(ctx) -> None:
             ctx, url="https://example.org/a", doi="10.1000/xyz", download_pdf=True
         )
 
-    assert response.json()["pdf"] is False
+    body = response.json()
+    assert body["pdf"] is False
+    # The popup says why nothing arrived, instead of staying silent.
+    assert body["pdf_skipped"] == "has-pdf"
     assert download.call_count == 0
+
+
+def test_add_asks_before_merging_a_thin_record(ctx) -> None:
+    """An incomplete record wins nothing until the user answers."""
+    ctx.repo.save_fields(
+        "doe_2024_graph", "article", {"title": "Graph Networks", "doi": "10.1000/xyz"}
+    )
+    entry = _entry(
+        "doe_2024_graph",
+        title="Graph Networks",
+        doi="10.1000/xyz",
+        journal="Journal of Graphs",
+        abstract="We study graphs.",
+    )
+
+    with (
+        patch("paper_vault.extension_routes.lookup_id", return_value=entry),
+        patch("paper_vault.api.download_paper_pdf") as download,
+    ):
+        response = _add(
+            ctx, url="https://example.org/a", doi="10.1000/xyz", merge=None
+        )
+
+    body = response.json()
+    assert body["status"] == "exists"
+    assert body["needs_merge"] is True
+    assert body["key"] == "doe_2024_graph"
+    assert [change["field"] for change in body["changes"]] == [
+        "abstract",
+        "journal",
+        "url",
+    ]
+    assert body["changes"][0]["label"] == "摘要"
+    assert body["changes"][0]["stored"] == ""
+    # Nothing was written and no PDF was fetched before the answer.
+    assert "journal" not in ctx.repo.load("doe_2024_graph").fields
+    assert download.call_count == 0
+
+
+def test_add_merges_metadata_when_the_user_agrees(ctx) -> None:
+    """A stale identifier is refreshed; the rest of the record is topped up.
+
+    The record is reached through its PMID, since its DOI is the thing the
+    page corrects.
+    """
+    ctx.repo.save_fields(
+        "doe_2024_graph",
+        "article",
+        {
+            "title": "Graph Networks",
+            "pmid": "12345678",
+            "doi": "10.1000/old",
+            "note": "keep me",
+        },
+    )
+    entry = _entry(
+        "doe_2024_graph",
+        title="Graph Networks",
+        pmid="12345678",
+        doi="10.1000/new",
+        journal="Journal of Graphs",
+        abstract="We study graphs.",
+        year="2024",
+    )
+
+    with patch("paper_vault.extension_routes.lookup_id", return_value=entry):
+        response = _add(
+            ctx,
+            url="https://example.org/a",
+            pmid="12345678",
+            merge=True,
+        )
+
+    body = response.json()
+    assert body["status"] == "exists"
+    assert "needs_merge" not in body
+    assert [entry["field"] for entry in body["merged"]] == [
+        "abstract",
+        "doi",
+        "journal",
+        "url",
+        "year",
+    ]
+    assert body["merged"][1]["label"] == "DOI"
+
+    fields = ctx.repo.load("doe_2024_graph").fields
+    assert fields["doi"] == "10.1000/new"
+    assert fields["journal"] == "Journal of Graphs"
+    assert fields["abstract"] == "We study graphs."
+    assert fields["year"] == "2024"
+    # The stored display title and unrelated fields survive the merge.
+    assert fields["title"] == "Graph Networks"
+    assert fields["note"] == "keep me"
+    # The fresh DOI is findable, so the next add from that page hits this paper.
+    assert ctx.repo.find_key_by_identifier(doi="10.1000/new") == "doe_2024_graph"
+
+
+def test_add_keeps_the_record_as_it_is_when_the_user_declines(ctx) -> None:
+    ctx.repo.save_fields(
+        "doe_2024_graph",
+        "article",
+        {"title": "Graph Networks", "doi": "10.1000/xyz"},
+    )
+    entry = _entry(
+        "doe_2024_graph",
+        title="Graph Networks",
+        doi="10.1000/xyz",
+        journal="Journal of Graphs",
+    )
+
+    with patch("paper_vault.extension_routes.lookup_id", return_value=entry):
+        response = _add(ctx, url="https://example.org/a", doi="10.1000/xyz", merge=False)
+
+    body = response.json()
+    assert body["status"] == "exists"
+    assert body["merged"] == []
+    assert "journal" not in ctx.repo.load("doe_2024_graph").fields
+
+
+def test_merge_does_not_rewrite_an_equivalent_doi(ctx) -> None:
+    """A DOI the page spells differently is no reason to answer needs_merge."""
+    ctx.repo.save_fields(
+        "doe_2024_graph",
+        "article",
+        {
+            "title": "Graph Networks",
+            "doi": "10.1000/xyz",
+            "url": "https://example.org/a",
+        },
+    )
+    entry = _entry(
+        "doe_2024_graph",
+        title="Graph Networks",
+        doi="https://doi.org/10.1000/XYZ",
+    )
+
+    with patch("paper_vault.extension_routes.lookup_id", return_value=entry):
+        response = _add(ctx, url="https://example.org/a", doi="10.1000/xyz")
+
+    body = response.json()
+    assert "needs_merge" not in body
+    assert body["merged"] == []
+    assert ctx.repo.load("doe_2024_graph").fields["doi"] == "10.1000/xyz"
+
+
+def test_add_reports_a_missing_doi_instead_of_a_silent_pdf_skip(ctx) -> None:
+    """The extension's PDF request cannot work without a DOI to resolve."""
+    ctx.repo.save_fields(
+        "example_2024_a_blog_post",
+        "misc",
+        {"title": "A blog post", "url": "https://example.org/blog/post"},
+    )
+
+    with patch("paper_vault.api.download_paper_pdf") as download:
+        response = _add(
+            ctx,
+            url="https://example.org/blog/post",
+            title="A blog post",
+            download_pdf=True,
+        )
+
+    body = response.json()
+    assert body["status"] == "exists"
+    assert body["pdf"] is False
+    assert body["pdf_skipped"] == "no-doi"
+    assert download.call_count == 0
+
+
+def test_a_merge_reloads_the_library(ctx) -> None:
+    ctx.repo.save_fields(
+        "doe_2024_graph", "article", {"title": "Graph Networks", "doi": "10.1000/xyz"}
+    )
+    entry = _entry(
+        "doe_2024_graph",
+        title="Graph Networks",
+        doi="10.1000/xyz",
+        journal="Journal of Graphs",
+    )
+
+    with patch("paper_vault.extension_routes.lookup_id", return_value=entry):
+        _add(ctx, url="https://example.org/a", doi="10.1000/xyz", merge=True)
+
+    snapshot = ui_bus.get_bus().snapshot()
+    types = [command["type"] for command in snapshot["commands"]]
+    assert "reload" in types
 
 
 def test_add_notifies_the_desktop_window(ctx) -> None:

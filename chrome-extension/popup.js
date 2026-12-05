@@ -33,6 +33,11 @@ const el = {
   label: document.getElementById("label"),
   downloadPdf: document.getElementById("download-pdf"),
   send: document.getElementById("send"),
+  merge: document.getElementById("merge"),
+  mergeText: document.getElementById("merge-text"),
+  mergeYes: document.getElementById("merge-yes"),
+  mergeNo: document.getElementById("merge-no"),
+  mergeCancel: document.getElementById("merge-cancel"),
   result: document.getElementById("result"),
   forget: document.getElementById("forget"),
 };
@@ -243,6 +248,47 @@ function setBusy(busy) {
   el.send.textContent = busy ? "发送中…" : "添加到 Paper Vault";
 }
 
+/**
+ * Show (or clear) the "already in the library — merge?" prompt.
+ *
+ * `body` is the `needs_merge` answer from `/api/extension/add`: the entry is
+ * already stored, and the page holds fields the record lacks.  Nothing has
+ * been written yet — the answer is the user's.
+ */
+function showMerge(body) {
+  if (!body) {
+    el.merge.hidden = true;
+    el.mergeText.textContent = "";
+    return;
+  }
+  const names = (body.changes || [])
+    .map((change) => change.label || change.field)
+    .join("、");
+  el.mergeText.textContent =
+    `「${body.title}」已在库中，本页可补充：${names}。` +
+    "合并只填空缺字段并更新过期的标识符，已填内容保持不动。";
+  el.merge.hidden = false;
+}
+
+/** Render the outcome of one `/api/extension/add` answer. */
+function describeOutcome(body) {
+  const where = body.label ? `「${body.label}」` : "库";
+  const prefix = body.status === "exists" ? "已在" : "已添加到";
+  const notes = [];
+  const merged = body.merged || [];
+  if (merged.length) {
+    notes.push(`已补充${merged.map((entry) => entry.label).join("、")}`);
+  }
+  if (body.pdf) notes.push("PDF 已下载");
+  else if (body.pdf_skipped === "no-doi") notes.push("未下载 PDF：该条目没有 DOI");
+  else if (body.pdf_skipped === "failed") notes.push("PDF 下载未成功");
+  const tail = notes.length ? `，${notes.join("，")}` : "";
+  const skipped = body.skipped_label
+    ? ` 目录「${body.skipped_label}」不存在，已留作未分类。`
+    : "";
+  return `${prefix}${where}：${body.title}${tail}。${skipped}`;
+}
+
 // ── flows ────────────────────────────────────────────────────────
 
 async function connect() {
@@ -288,7 +334,7 @@ async function connect() {
   setBusy(false);
 }
 
-async function send() {
+async function send(merge = null) {
   if (state.busy || !state.base) return;
 
   const page = state.page || {};
@@ -303,9 +349,12 @@ async function send() {
 
   setBusy(true);
   el.result.hidden = true;
+  showMerge(null);
   const payload = {
     ...page,
     download_pdf: el.downloadPdf.checked,
+    // `null` asks the backend whether merging is needed; true/false answers it.
+    merge,
   };
   const override = el.label.value.trim();
   if (override) payload.label = override;
@@ -323,13 +372,13 @@ async function send() {
       );
       return;
     }
-    const where = body.label ? `「${body.label}」` : "库";
-    const prefix = body.status === "exists" ? "已在" : "已添加到";
-    const pdf = body.pdf ? "，PDF 已下载" : "";
-    const skipped = body.skipped_label
-      ? ` 目录「${body.skipped_label}」不存在，已留作未分类。`
-      : "";
-    showResult(`${prefix}${where}：${body.title}${pdf}。${skipped}`, "ok");
+    if (body && body.needs_merge) {
+      // The paper is already stored and holds less than the page does: the
+      // write waits for the user's answer below.
+      showMerge(body);
+      return;
+    }
+    showResult(describeOutcome(body), "ok");
   } catch (error) {
     showResult(`请求失败：${error.message || error}`, "error");
   } finally {
@@ -349,7 +398,14 @@ async function refresh() {
   await connect();
 }
 
-el.send.addEventListener("click", send);
+// The click handler must not pass its event as the merge answer.
+el.send.addEventListener("click", () => void send());
+el.mergeYes.addEventListener("click", () => void send(true));
+el.mergeNo.addEventListener("click", () => void send(false));
+el.mergeCancel.addEventListener("click", () => {
+  showMerge(null);
+  showResult("已在库中，未做任何改动。");
+});
 async function savePairingToken() {
   const token = el.pairingToken.value.trim();
   if (!token) return;

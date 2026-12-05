@@ -183,7 +183,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `task_progress.py` | `TaskProgress` — thread-safe progress tracker shared by the index rebuild and the citation batch refresh |
 | `url_utils.py` | URL-based paper ID extraction and HTML metadata scraping |
 | `url_patterns.json` | URL regex patterns for arXiv, DOI, PubMed, PMC |
-| `extension_routes.py` | Browser-extension bridge (`/api/extension/*`): liveness probe, current-directory report, add-a-page-from-a-tab (see §5.8) |
+| `extension_routes.py` | Browser-extension bridge (`/api/extension/*`): liveness probe, current-directory report, add-a-page-from-a-tab and the merge of a stored record with the page (see §5.8) |
 | `instance.py` | Discovery file read/write and the CLI/MCP client-side resolution order |
 | `client.py` | Standard-library REST client shared by the CLI and MCP server |
 | `cli.py` | `paper-vault` command-line interface (argparse, no third-party dependency) |
@@ -293,7 +293,7 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | **Browser extension** | |
 | `GET` | `/api/extension/ping` | Identify the backend (no token: the extension needs it to find the port) |
 | `GET` | `/api/extension/state` | Directory the app is browsing (the extension's default target) |
-| `POST` | `/api/extension/add` | Create (or locate) the paper for a browser tab, label it, optionally download the PDF |
+| `POST` | `/api/extension/add` | Create the paper for a browser tab, or merge the page into the one already stored; label it, optionally download the PDF |
 | **Citations** | |
 | `GET` | `/api/citations/locate` | Find a library paper by `pmid` or `doi` (404 when absent) |
 | `GET` | `/api/citations/stats` | Node/link counters for the stored citation graph |
@@ -895,6 +895,25 @@ identifier inside the URL, and finally stores the page as a `misc` (or, with a
 DOI/PMID, `article`) entry. The paper is labelled with the app's current
 directory (read from the `ui_bus` state snapshot; the popup may override it),
 never creating a label, and the app gets a toast plus a library reload.
+
+**Already in the library.** The tab is matched against the library by PMID
+(exact), DOI (normalised: prefix and trailing dot stripped, lower-cased) and,
+as a fallback for pages without either, by an exactly equal `url`
+(`repository.find_key_by_identifier` / `find_key_by_url`; title and year take no
+part in it — that is the duplicate finder's wider `dedup.py` rule, §3.10).
+A match does not replace the stored entry: the fields the record is *missing*
+are filled from the page, an identifier the page states replaces a stale one
+(`doi`, `pmid`, `pmcid`, `eprint`, `archiveprefix`), and everything already
+there — a hand-curated title or journal included — is left alone. The label and
+the PDF download still apply, and the list reloads when something changed.
+Because that writes to an existing record, the popup sends `merge: null` first:
+the endpoint then answers `needs_merge` with the pending changes (`changes[]`:
+field, its Chinese label, the stored value) and writes nothing, and the user's
+answer comes back as `merge: true` (absorb) or `false` (keep the record as it
+is). A client that does not send `merge` gets `true`, so the write happens
+without a prompt. Responses report `merged[]` (field + label) and, when no PDF
+arrived, `pdf_skipped` — `has-pdf`, `no-doi` or `failed` — so the popup never
+leaves a missing full text unexplained.
 
 ---
 
