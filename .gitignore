@@ -24,6 +24,9 @@ config.json
 backup/
 logs/
 
+# Browser extension: pairing file written by the app's install dialog
+chrome-extension/pairing.json
+
 # E2E test artifacts
 tests/e2e/test-results/
 tests/e2e/playwright-report/

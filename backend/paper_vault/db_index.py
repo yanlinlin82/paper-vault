@@ -1069,13 +1069,14 @@ class PaperDbIndex:
 
     @_locked
     def identifier_rows(self) -> list[dict]:
-        """Return ``[{key, pmid, doi, arxiv}]`` for every paper in the index.
+        """Return ``[{key, pmid, doi, arxiv, url}]`` for every paper in the index.
 
         One pass over the papers table (``fields_json``), so callers avoid
         reading every ``meta.bib``.  DOIs are normalized (lowercase, trailing
         dot stripped) to match how inbox entries and the citation graph are
-        keyed.  On a database error an empty list is returned (the caller
-        decides how to degrade).
+        keyed.  ``url`` is kept verbatim; only the browser-extension bridge
+        looks at it, to recognise a page it has already stored.  On a database
+        error an empty list is returned (the caller decides how to degrade).
         """
         out: list[dict] = []
         try:
@@ -1093,6 +1094,7 @@ class PaperDbIndex:
                     "pmid": (fields.get("pmid") or "").strip(),
                     "doi": (fields.get("doi") or "").strip().lower().rstrip("."),
                     "arxiv": arxiv_from_fields(fields),
+                    "url": (fields.get("url") or "").strip(),
                 }
             )
         return out

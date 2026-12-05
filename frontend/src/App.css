@@ -5548,3 +5548,113 @@ body,
 .ui-toast-error {
     border-left: 4px solid var(--danger);
 }
+
+/* ===== Browser extension dialog ===== */
+.extension-dialog {
+    width: 560px;
+    max-width: 92vw;
+}
+
+.extension-dialog .dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.extension-intro {
+    margin: 0;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+
+.extension-target {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+}
+
+.extension-target-label {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.extension-target-value {
+    font-weight: 600;
+}
+
+.extension-steps {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.extension-steps li {
+    line-height: 1.6;
+}
+
+.extension-step-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.extension-step-head > span {
+    flex: 1;
+}
+
+.extension-step-head .btn {
+    flex-shrink: 0;
+}
+
+.extension-step-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.extension-path {
+    margin-top: 6px;
+    padding: 6px 8px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.extension-manual {
+    border-top: 1px solid var(--border-color);
+    padding-top: 10px;
+}
+
+.extension-manual summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+}
+
+.extension-hint {
+    margin: 6px 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.extension-notice {
+    margin: 0;
+    color: var(--accent);
+    font-size: 12px;
+}
+
+.extension-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 12px;
+}

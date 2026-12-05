@@ -50,6 +50,9 @@ const config: ForgeConfig = {
     extraResource: [
       STAGED_BACKEND_DIR,
       "assets",
+      // The unpacked Chrome extension, staged by the in-app "browser
+      // extension" dialog (electron/main.ts installExtension()).
+      "chrome-extension",
       "pyproject.toml",
       "uv.lock",
       "README.md",

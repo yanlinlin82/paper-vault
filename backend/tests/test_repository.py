@@ -1437,3 +1437,25 @@ def test_save_fields_auto_key_raises_when_in_place_write_fails(
         repo.save_fields_auto_key(key, "article", dict(fields))
 
     assert repo.exists(key)
+
+
+def test_find_key_by_url(tmp_path: Path) -> None:
+    """The bridge deduplicates identifier-less pages by their URL."""
+    repo = PaperRepository(tmp_path)
+    repo.init_layout()
+    repo.save_fields(
+        "doe_2024_post",
+        "misc",
+        {"title": "A post", "url": "https://example.org/blog/post"},
+    )
+    repo.save_fields("doe_2024_other", "misc", {"title": "Other"})
+
+    assert repo.find_key_by_url("https://example.org/blog/post") == "doe_2024_post"
+    assert repo.find_key_by_url(" https://example.org/blog/post ") == "doe_2024_post"
+    assert repo.find_key_by_url("https://example.org/missing") is None
+    assert repo.find_key_by_url("") is None
+
+    repo.db_index.rebuild(repo)
+    assert repo.db_index.is_ready()
+    assert repo.find_key_by_url("https://example.org/blog/post") == "doe_2024_post"
+    assert repo.find_key_by_url("https://example.org/missing") is None

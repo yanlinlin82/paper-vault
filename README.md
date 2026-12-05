@@ -42,6 +42,16 @@ npm run start
 
 The Electron app auto-starts the Python backend and opens a native window. Data directory defaults to `~/.local/share/paper-vault` (XDG data home); override with `PAPER_VAULT_DATA_DIR`.
 
+### Browser extension
+
+The app ships an unpacked Chrome extension that sends the paper in the current
+tab to the directory the app is browsing. Open the gear menu → **Browser
+extension…** and follow the three steps (write the files, then *load unpacked*
+at `chrome://extensions` with developer mode on, then use the toolbar icon on a
+paper page). The dialog stages the files under
+`<data dir>/chrome-extension/` and pairs them automatically; see
+[`docs/architecture.md`](docs/architecture.md) §5.8.
+
 To create a distributable package:
 
 ```bash
@@ -92,6 +102,7 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - **Trash** — paper lifecycle with restore and permanent delete
 - **Backup** — `scripts/backup-split.sh` writes core/attachment/aux `.tar.zst` archives that preserve POSIX metadata, or rsync hardlink snapshots on POSIX filesystems; see `--help`
 - **Import/Export** — BibTeX import/export
+- **Browser extension** — send the paper you are reading into the open directory from Chrome
 
 ## Agent Interfaces (CLI + MCP)
 

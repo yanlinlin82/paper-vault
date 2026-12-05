@@ -9,8 +9,8 @@
 
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
-| Python backend | pytest | 49 | 1120 | 2026-12-05 |
-| Frontend unit (src) | vitest | 65 | 582 | 2026-12-05 |
+| Python backend | pytest | 51 | 1144 | 2026-12-05 |
+| Frontend unit (src) | vitest | 67 | 600 | 2026-12-05 |
 | Frontend enhancer | vitest | 9 | 44 | 2026-12-05 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -34,6 +34,8 @@ numbers between runs.
 | `starColors.ts` — `STAR_COLORS`, `getStarDef`, `nextStarColor`, `starChar` | 17 | `src/__tests__/starColors.test.ts` |
 | `paperDetailUtils.ts` — `md`, `getBodyFile`, `getFileType`, `formatDate`, `formatSize`, `buildMetaFields` | 10 | `src/__tests__/paperDetailUtils.test.ts` |
 | `inboxUtils.ts` — `splitHighlight`, `formatInboxDate` | 7 | `src/__tests__/inboxUtils.test.ts` |
+| `extension.ts` — `stageExtension`, `EXTENSION_PORT_CANDIDATES` | 5 | `src/__tests__/extension.test.ts` |
+| `chrome-extension/` — manifest, packaged files, popup DOM contract | 4 | `src/__tests__/extension.test.ts` |
 
 ### Fully covered (component tests)
 
@@ -57,6 +59,7 @@ numbers between runs.
 | `PaperList` | 5 | Scroll restore on remount/refresh, per-list positions, double-click open, tab-open indicator | `src/__tests__/PaperList.test.tsx` |
 | `ResizableHandle` | 2 | Horizontal delta callback, iframe pointer events during drag | `src/__tests__/ResizableHandle.test.tsx` |
 | `TabContextMenu` | 9 | Action set per tab type, disabled Close to Right, all close/locate callbacks | `src/__tests__/TabContextMenu.test.tsx` |
+| `BrowserExtensionDialog` | 8 | Target directory display, install + path copy, install failure, pairing token copy, stale-preload and browser-mode hints, unreachable backend | `src/__tests__/BrowserExtensionDialog.test.tsx` |
 
 Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; they are not repeated in the table above.
 
@@ -66,6 +69,7 @@ Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; the
 
 - **Component tests for `App.tsx` (the app shell, ~3.5k lines), `PaperDetail.tsx` (~1.7k), `Inbox.tsx` (~2.5k) and `PdfViewer.tsx` (~1.7k)** — low priority; they involve heavy PDF/global state and are better covered by E2E
 - **E2E scenario expansion** — current suite is smoke-level; the harness is `tests/e2e/scripts/test-electron.sh`
+- **Browser extension** — no browser-level test (Chrome's extension UI cannot be driven from this harness). The popup's HTTP contract is covered backend-side by `backend/tests/test_extension_routes.py`; the staging/pairing logic by `frontend/src/__tests__/extension.test.ts`
 
 ---
 

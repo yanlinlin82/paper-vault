@@ -616,6 +616,30 @@ class PaperRepository:
                 return key
         return None
 
+    def find_key_by_url(self, url: str) -> str | None:
+        """Return the key of the library paper stored for *url*, if any.
+
+        Used by the browser-extension bridge: a page without a DOI or PMID has
+        no identifier to deduplicate on, so re-sending the same tab must not
+        create a second entry.  The SQLite index is used when it is ready, with
+        a filesystem scan as a fallback.
+        """
+        url_clean = (url or "").strip()
+        if not url_clean:
+            return None
+
+        if self.db_index.is_ready():
+            for row in self.db_index.identifier_rows():
+                if row["url"] == url_clean:
+                    return row["key"]
+            return None
+
+        for key in self.list_keys():
+            fields = self._read_fields(key)
+            if fields is not None and (fields.get("url") or "").strip() == url_clean:
+                return key
+        return None
+
     def _read_fields(self, key: str) -> dict | None:
         """Read only the BibTeX fields of a paper (cheap, no label/meta I/O)."""
         bib_path = self.bib_file_path(key)

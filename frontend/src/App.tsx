@@ -52,6 +52,7 @@ import SplitDetailLayout from "./components/SplitDetailLayout";
 import TabContextMenu from "./components/TabContextMenu";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
 import AboutDialog from "./components/AboutDialog";
+import BrowserExtensionDialog from "./components/BrowserExtensionDialog";
 import CitationRefreshDialog from "./components/CitationRefreshDialog";
 import KeyboardShortcutsDialog from "./components/KeyboardShortcutsDialog";
 import LocateDialog from "./components/LocateDialog";
@@ -205,6 +206,7 @@ export default function App() {
   const [showDuplicateView, setShowDuplicateView] = useState(false);
   const [showCitationDialog, setShowCitationDialog] = useState(false);
   const [showAboutDialog, setShowAboutDialog] = useState(false);
+  const [showExtensionDialog, setShowExtensionDialog] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showLocateDialog, setShowLocateDialog] = useState(false);
   const [showRulesDialog, setShowRulesDialog] = useState(false);
@@ -1285,6 +1287,7 @@ export default function App() {
         showBatchLabel ? "batch-label" : null,
         showBatchDownload ? "batch-download" : null,
         showAboutDialog ? "about" : null,
+        showExtensionDialog ? "browser-extension" : null,
         showShortcutsHelp ? "shortcuts" : null,
         showLocateDialog ? "locate" : null,
         showCitationDialog ? "citation-refresh" : null,
@@ -1323,6 +1326,7 @@ export default function App() {
       showBatchLabel,
       showBatchDownload,
       showAboutDialog,
+      showExtensionDialog,
       showShortcutsHelp,
       showLocateDialog,
       showCitationDialog,
@@ -1410,6 +1414,9 @@ export default function App() {
           break;
         case "about":
           setShowAboutDialog(true);
+          break;
+        case "browser-extension":
+          setShowExtensionDialog(true);
           break;
         case "shortcuts":
           setShowShortcutsHelp(true);
@@ -2093,6 +2100,15 @@ export default function App() {
                   }}
                 >
                   Find duplicates
+                </button>
+                <button
+                  className="gear-menu-item"
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setShowExtensionDialog(true);
+                  }}
+                >
+                  Browser extension…
                 </button>
                 <button
                   className="gear-menu-item"
@@ -3429,6 +3445,12 @@ export default function App() {
             setCitationProgress(null);
             stopCitationPolling();
           }}
+        />
+      )}
+
+      {showExtensionDialog && (
+        <BrowserExtensionDialog
+          onClose={() => setShowExtensionDialog(false)}
         />
       )}
 
