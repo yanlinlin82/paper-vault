@@ -495,7 +495,9 @@ MCP 客户端配置示例：
 
 ### 6.5 自动刷新
 
-写操作的 MCP 工具默认带 `refresh_ui: true`：成功后向 UI 队列投递一条 `reload`（尽力而为，不阻塞结果）。`refresh_ui=false` 时完全不动界面。`reload` 会被合并，最多每秒执行一次。
+改变文库可见内容的 MCP 写工具（新增/更新论文、标签、星标、回收站操作等，清单见 `mcp_server.UI_RELOAD_SCOPE`）在成功后向 UI 队列投递一条 `reload`：`scope` 为 `library` 或 `all`（论文在文库与回收站之间移动时用后者）。投递是尽力而为的，队列满或界面未连接只丢掉这次通知，不影响写入结果；`reload` 会被合并。只读工具不投递。
+
+`reload` 的 `library` 与 `trash` 两个 `scope` 同时刷新侧栏计数（`library` → `loadPapers` + `loadStats`，见 `frontend/src/uiCommands.ts` 的 `reloadTargets`），否则“All Papers”与标签树会停在写入前的数字。
 
 ## 7. UI 控制协议
 
@@ -697,7 +699,7 @@ export function useUiCommandChannel(options: {
 | `set_theme` | `setTheme` |
 | `show_dialog` | 现有 `setShow*Dialog` |
 | `toast` | 新增轻量 toast 状态 |
-| `reload` | `loadPapers`、`loadTrash`、`loadStats`、`refreshInboxStats` |
+| `reload` | `loadPapers`、`loadTrash`、`loadStats`、`refreshInboxStats`（按 `scope` 取子集，`library`/`trash` 连带 `loadStats`） |
 | `capture` | `window.electronAPI.captureWindow()` |
 | `focus_window` | `window.electronAPI.focusWindow()` |
 
@@ -705,7 +707,7 @@ export function useUiCommandChannel(options: {
 
 ### 7.8 刷新与一致性
 
-- 写操作完成后，CLI/MCP 默认投递 `reload`，让可见列表尽快反映变化。
+- 写操作完成后，CLI/MCP 投递 `reload`，让可见列表与侧栏计数尽快反映变化（CLI 需显式 `ui reload`）。
 - `reload` 不等待索引重建；重建期间列表由现有 filesystem fallback 提供。
 - `reindex`、`citations_refresh_all`、`inbox_fetch` 不自动 reload，避免长时间轮询；调用方完成后显式 `ui reload`。
 - 界面刷新不改变当前选择与打开的标签页；仅当被删除的论文仍在标签页中时，渲染进程按现有 `handlePaperKeyChange` / 关闭逻辑处理。

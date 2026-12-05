@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { dispatchUiCommand, readFilters } from "../uiCommands";
+import { dispatchUiCommand, readFilters, reloadTargets } from "../uiCommands";
 import type { UiCommandActions } from "../uiCommands";
 import type { UiCommand } from "../types";
 
@@ -27,6 +27,63 @@ function command(
 ): UiCommand {
   return { id: "cmd", type, args };
 }
+
+describe("reloadTargets", () => {
+  it("refreshes the sidebar counts whenever the library list is reloaded", () => {
+    // A paper added through MCP (or the CLI, or the browser extension) changes
+    // both the list and the "All Papers" count; refreshing only the list left
+    // the sidebar showing the old total.
+    expect(reloadTargets("library")).toEqual({
+      library: true,
+      trash: false,
+      stats: true,
+      inbox: false,
+    });
+  });
+
+  it("refreshes the trash count together with the trash list", () => {
+    expect(reloadTargets("trash")).toEqual({
+      library: false,
+      trash: true,
+      stats: true,
+      inbox: false,
+    });
+  });
+
+  it("covers every dataset for all, and nothing else for stats/inbox", () => {
+    expect(reloadTargets("all")).toEqual({
+      library: true,
+      trash: true,
+      stats: true,
+      inbox: true,
+    });
+    expect(reloadTargets("stats")).toEqual({
+      library: false,
+      trash: false,
+      stats: true,
+      inbox: false,
+    });
+    expect(reloadTargets("inbox")).toEqual({
+      library: false,
+      trash: false,
+      stats: false,
+      inbox: true,
+    });
+  });
+
+  it("falls back to refreshing everything for an unknown scope", () => {
+    expect(reloadTargets("whatever")).toEqual({
+      library: true,
+      trash: true,
+      stats: true,
+      inbox: true,
+    });
+  });
+});
+
+// ---------------------------------------------------------------------
+// reload scope validation happens in dispatchUiCommand; reloadTargets is used
+// by the renderer to turn that scope into actual data fetches.
 
 describe("dispatchUiCommand", () => {
   it("navigates with typed filters and a selected key", async () => {

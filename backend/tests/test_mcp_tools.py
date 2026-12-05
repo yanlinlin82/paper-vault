@@ -5,6 +5,7 @@ import base64
 import pytest
 
 from paper_vault import mcp_server
+from paper_vault.client import ApiError
 
 
 class FakeMCP:
@@ -238,10 +239,61 @@ def test_every_tool_is_registered_and_exercised(registered):
         client.calls.clear()
         mcp.tools[name](**kwargs)
         assert client.calls, f"{name} made no client call"
-        assert client.calls[-1][0] == EXPECTED_METHOD[name], (
-            name,
-            client.calls,
-        )
+        methods = [call[0] for call in client.calls]
+        assert EXPECTED_METHOD[name] in methods, (name, client.calls)
+        # Only the best-effort UI reload nudge may follow the business call.
+        tail = methods[methods.index(EXPECTED_METHOD[name]) + 1 :]
+        assert set(tail) <= {"ui_command"}, (name, client.calls)
+
+
+def test_library_writes_ask_the_ui_to_reload(registered):
+    """A write through MCP leaves the sidebar counts and list behind.
+
+    The renderer never learns about a paper added by an agent unless the tool
+    nudges the UI channel (docs/agent-interfaces.md §6.5), so every write that
+    changes what the library shows must enqueue a ``reload``.
+    """
+    mcp, client = registered
+    assert mcp_server.UI_RELOAD_SCOPE, "the reload map must not be empty"
+    for name, scope in sorted(mcp_server.UI_RELOAD_SCOPE.items()):
+        assert name in TOOL_ARGS, f"{name} is not exercised by this test"
+        client.calls.clear()
+        mcp.tools[name](**TOOL_ARGS[name])
+        reloads = [
+            call
+            for call in client.calls
+            if call[0] == "ui_command" and call[1][0] == "reload"
+        ]
+        assert len(reloads) == 1, (name, client.calls)
+        assert reloads[0][1][1] == {"scope": scope}, name
+        assert client.calls[-1][0] == "ui_command", name
+
+
+def test_read_only_tools_never_ask_the_ui_to_reload(registered):
+    mcp, client = registered
+    for name in mcp.tools:
+        # ``ui_*`` tools address the UI directly; ``ui_reload`` is the explicit
+        # reload command, everything else in that group is not a reload.
+        if name in mcp_server.UI_RELOAD_SCOPE or name.startswith("ui_"):
+            continue
+        client.calls.clear()
+        mcp.tools[name](**TOOL_ARGS[name])
+        assert not [
+            call
+            for call in client.calls
+            if call[0] == "ui_command" and call[1][0] == "reload"
+        ], name
+
+
+def test_a_failed_reload_does_not_fail_the_write(registered):
+    """The reload is best effort: the write result must still come back."""
+    mcp, client = registered
+
+    def unavailable(*_args, **_kwargs):
+        raise ApiError("unavailable", "queue busy")
+
+    client.ui_command = unavailable
+    assert mcp.tools["add_paper"](fields={"title": "T"}) == {"status": "ok"}
 
 
 def test_no_tool_is_registered_twice(registered):
@@ -309,14 +361,16 @@ def test_add_paper_from_identifier_looks_up_then_creates(registered):
     mcp, client = registered
     client.calls.clear()
     mcp.tools["add_paper"](identifier="10.1000/x")
-    assert [call[0] for call in client.calls] == ["lookup", "create_paper"]
+    methods = [call[0] for call in client.calls]
+    # create_paper is the write; the trailing ui_command is the reload nudge.
+    assert methods[:2] == ["lookup", "create_paper"]
 
 
 def test_set_star_without_color_removes_the_star(registered):
     mcp, client = registered
     client.calls.clear()
     mcp.tools["set_star"](key="k", color=None)
-    assert client.calls[-1][0] == "remove_star"
+    assert "remove_star" in [call[0] for call in client.calls]
 
 
 def test_ui_screenshot_returns_image_content(registered):

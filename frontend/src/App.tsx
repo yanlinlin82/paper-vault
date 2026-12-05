@@ -79,7 +79,11 @@ import { useCitationPolling } from "./useCitationPolling";
 import { useUrlHashSync } from "./useUrlHashSync";
 import { usePaperFilters } from "./usePaperFilters";
 import { useUiCommandChannel } from "./useUiCommandChannel";
-import { dispatchUiCommand, type UiCommandActions } from "./uiCommands";
+import {
+  dispatchUiCommand,
+  reloadTargets,
+  type UiCommandActions,
+} from "./uiCommands";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -1439,10 +1443,11 @@ export default function App() {
     toast: (message, level) => setUiToast({ message, level }),
 
     reload: (scope) => {
-      if (scope === "library" || scope === "all") void loadPapers();
-      if (scope === "trash" || scope === "all") void loadTrash();
-      if (scope === "stats" || scope === "all") void loadStats();
-      if (scope === "inbox" || scope === "all") void refreshInboxStats();
+      const targets = reloadTargets(scope);
+      if (targets.library) void loadPapers();
+      if (targets.trash) void loadTrash();
+      if (targets.stats) void loadStats();
+      if (targets.inbox) void refreshInboxStats();
     },
 
     capture: async () => {

@@ -8,12 +8,42 @@ maps each tool to one REST call.  It never writes data directly.
 from __future__ import annotations
 
 import base64
+import functools
+import logging
 import re
 from pathlib import Path
 from typing import Any
 
-from paper_vault.client import PaperVaultClient
+from paper_vault.client import ApiError, PaperVaultClient
 from paper_vault.instance import discover
+
+#: Write tools whose success changes what the library shows, mapped to the
+#: ``reload`` scope the renderer needs.  A paper added through MCP is invisible
+#: to the running app until it refetches, and the renderer has no other way to
+#: learn about the write (``docs/agent-interfaces.md`` §6.5).  Read-only tools
+#: must stay out of this map: they have nothing to refetch.
+UI_RELOAD_SCOPE: dict[str, str] = {
+    "add_paper": "library",
+    "update_paper": "library",
+    "import_pdf": "library",
+    "label_papers": "library",
+    "create_label": "library",
+    "rename_label": "library",
+    "set_label_color": "library",
+    "delete_label": "library",
+    "set_star": "library",
+    "upload_file": "library",
+    "delete_file": "library",
+    "inbox_add_to_library": "library",
+    "duplicates_apply_correction": "library",
+    # Paper membership moves between the library and the trash.
+    "trash_papers": "all",
+    "restore_papers": "all",
+    "delete_papers": "all",
+    "empty_trash": "all",
+    "duplicates_merge": "all",
+    "duplicates_merge_batch": "all",
+}
 
 _IDENTIFIER_FIELDS = (
     "title",
@@ -918,14 +948,28 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         extract_page_metadata,
     }
 
+    def with_reload(function: Any) -> Any:
+        """Wrap a library write so it asks the renderer to refetch afterwards."""
+        scope = UI_RELOAD_SCOPE.get(getattr(function, "__name__", ""))
+        if scope is None:
+            return function
+
+        @functools.wraps(function)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            result = function(*args, **kwargs)
+            _notify_ui_reload(client, scope)
+            return result
+
+        return wrapper
+
     for function in read_only:
-        _register(mcp, function, read_only=True)
+        _register(mcp, with_reload(function), read_only=True)
     for function in destructive:
-        _register(mcp, function, destructive=True)
+        _register(mcp, with_reload(function), destructive=True)
     for function in idempotent:
-        _register(mcp, function, idempotent=True)
+        _register(mcp, with_reload(function), idempotent=True)
     for function in open_world:
-        _register(mcp, function, open_world=True)
+        _register(mcp, with_reload(function), open_world=True)
 
     for function in (
         trash_papers,
@@ -947,7 +991,20 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         inbox_fetch_cancel,
         citations_cancel,
     ):
-        _register(mcp, function)
+        _register(mcp, with_reload(function))
+
+
+def _notify_ui_reload(client: PaperVaultClient, scope: str) -> None:
+    """Ask the running renderer to refetch *scope*, best effort.
+
+    The nudge runs after the data write already succeeded, so a missing
+    renderer, a full command queue or a dropped connection costs the refresh,
+    never the write.
+    """
+    try:
+        client.ui_command("reload", {"scope": scope}, wait_ms=0)
+    except ApiError as exc:
+        logging.info("mcp: UI reload nudge failed (%s); the write still succeeded", exc)
 
 
 def _register(

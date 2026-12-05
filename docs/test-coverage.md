@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
 | Python backend | pytest | 52 | 1168 | 2026-12-06 |
-| Frontend unit (src) | vitest | 67 | 600 | 2026-12-05 |
+| Frontend unit (src) | vitest | 67 | 604 | 2026-12-06 |
 | Frontend enhancer | vitest | 9 | 44 | 2026-12-05 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -35,6 +35,7 @@ numbers between runs.
 | `paperDetailUtils.ts` — `md`, `getBodyFile`, `getFileType`, `formatDate`, `formatSize`, `buildMetaFields` | 10 | `src/__tests__/paperDetailUtils.test.ts` |
 | `inboxUtils.ts` — `splitHighlight`, `formatInboxDate` | 7 | `src/__tests__/inboxUtils.test.ts` |
 | `extension.ts` — `stageExtension`, `EXTENSION_PORT_CANDIDATES` | 5 | `src/__tests__/extension.test.ts` |
+| `uiCommands.ts` — `readFilters`, `dispatchUiCommand`, `reloadTargets` | 21 | `src/__tests__/uiCommands.test.ts` |
 | `chrome-extension/` — manifest, packaged files, popup DOM contract | 4 | `src/__tests__/extension.test.ts` |
 
 ### Fully covered (component tests)
