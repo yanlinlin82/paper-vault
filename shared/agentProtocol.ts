@@ -219,6 +219,16 @@ export interface AgentSessionSummary {
 /** Longest title taken from a first message. */
 const SESSION_TITLE_MAX_CHARS = 80;
 
+/**
+ * Drop the panel's own context prefix from a stored prompt.
+ *
+ * Every prompt starts with `(context: view=…, label=…)`, so without this every
+ * history row would look the same and the user could not tell sessions apart.
+ */
+function stripPromptContext(text: string): string {
+  return text.replace(/^\(context: [^)\n]*\)\s*\n?/, "").trim();
+}
+
 /** Text of a message whose `content` is a string or text blocks. */
 function messageTextOf(message: unknown): string {
   if (!message || typeof message !== "object") return "";
@@ -278,7 +288,9 @@ export function summarizeSessionFile(
     if (message?.role !== "user" && message?.role !== "assistant") continue;
     messageCount += 1;
     if (!title && message?.role === "user") {
-      const single = messageTextOf(message).replace(/\s+/g, " ").trim();
+      const single = stripPromptContext(messageTextOf(message))
+        .replace(/\s+/g, " ")
+        .trim();
       if (single) {
         title =
           single.length > SESSION_TITLE_MAX_CHARS

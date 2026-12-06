@@ -298,6 +298,19 @@ describe("summarizeSessionFile", () => {
     });
   });
 
+  it("ignores the panel's context prefix when titling", () => {
+    // Every stored prompt starts with the panel's own context line; using it
+    // verbatim makes every history row look identical.
+    const summary = summarizeSessionFile(
+      "/a.jsonl",
+      toText(
+        header,
+        user("(context: view=library, label=topic/rna)\n把这批论文整理成表格"),
+      ),
+    );
+    expect(summary?.title).toBe("把这批论文整理成表格");
+  });
+
   it("prefers the session name set with /name", () => {
     const summary = summarizeSessionFile(
       "/a.jsonl",

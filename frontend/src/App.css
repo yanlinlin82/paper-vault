@@ -5736,6 +5736,12 @@ body,
     border: none;
 }
 
+/* Header plus its drop-down; positioning anchor for .agent-history. */
+.agent-dock-top {
+    position: relative;
+    flex: 0 0 auto;
+}
+
 .agent-dock-header {
     flex: 0 0 auto;
     display: flex;

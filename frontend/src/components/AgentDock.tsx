@@ -151,14 +151,15 @@ export default function AgentDock({
         style={expanded ? undefined : side ? { width } : { height }}
         aria-label="Agent panel"
       >
-        <header className="agent-dock-header">
+        <div className="agent-dock-top" ref={historyRef}>
+          <header className="agent-dock-header">
           <span className={`agent-dot agent-dot--${status.state}`} />
           <span className="agent-dock-title">Agent</span>
           <span className="agent-dock-status">
             {STATE_LABEL[status.state] ?? status.state}
             {status.model ? ` · ${status.model}` : ""}
           </span>
-          <div className="agent-dock-actions" ref={historyRef}>
+          <div className="agent-dock-actions">
             <button
               type="button"
               onClick={() => setHistoryOpen((open) => !open)}
@@ -228,6 +229,7 @@ export default function AgentDock({
             )}
           </div>
         )}
+        </div>
 
         {contextLabel && (
           <div className="agent-dock-context" title={contextLabel}>
