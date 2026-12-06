@@ -46,6 +46,8 @@ invalid values fall back to the default for that key.
 }
 ```
 
+The names above are an example; use whatever top-level labels you own.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `roots` | `[]` (any root) | Allowed first segment for a **new** label |
