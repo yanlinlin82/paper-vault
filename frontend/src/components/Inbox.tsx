@@ -56,6 +56,9 @@ interface InboxProps {
   /** Called after an entry's read/unread state changes, so the parent can
    *  refresh the sidebar inbox counts without reloading the whole list. */
   onStatsChanged?: () => void;
+  /** Bumped by the parent when inbox rules may have changed (a label rename or
+   *  delete rewrites their label target), so the rules list is refetched. */
+  rulesRefreshKey?: number;
   /** Whether the detail panel is visible (controlled by parent for shared preview state). */
   detailVisible: boolean;
   /** Called when the detail panel should toggle. */
@@ -84,6 +87,7 @@ export default function Inbox({
   onToggleDetail,
   showCalendar,
   onCalendarToggle,
+  rulesRefreshKey = 0,
 }: InboxProps) {
   // Sub-page: inbox list or rules editor
   const [page, setPage] = useState<InboxPage>("inbox");
@@ -904,7 +908,7 @@ export default function Inbox({
   // Load rules on mount
   useEffect(() => {
     loadRules();
-  }, [loadRules]);
+  }, [loadRules, rulesRefreshKey]);
 
   const handleToggleDetail = useCallback(() => {
     if (detailVisible) {

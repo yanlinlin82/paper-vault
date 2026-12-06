@@ -30,6 +30,8 @@ from dataclasses import dataclass, replace
 from difflib import SequenceMatcher, get_close_matches
 from pathlib import Path
 
+from .file_io import write_json
+
 logger = logging.getLogger(__name__)
 
 POLICY_FILENAME = "label_policy.json"
@@ -139,6 +141,62 @@ def load_policy(root: Path | None) -> LabelPolicy:
         logger.error("label policy: %s must contain a JSON object; using defaults", path)
         return policy
     return policy.with_overrides(raw)
+
+
+def remap_policy_labels(root: Path | None, old_name: str, new_name: str) -> int:
+    """Follow a label rename into the policy's ``roots`` and ``rule_roots``.
+
+    The policy names label paths, so a rename otherwise leaves it pointing at
+    a path that no longer exists: a renamed root then blocks every new label
+    under it, and a renamed rule root silently rejects rule targets.
+
+    Entries are matched by exact path and by ``old_name/`` prefix, the same
+    rule the label store uses.  Returns how many entries were rewritten.  A
+    missing file is a no-op; an unreadable one is logged and left untouched,
+    because replacing it with defaults would lose the user's restrictions.
+    """
+    if root is None or not old_name or not new_name or old_name == new_name:
+        return 0
+    path = Path(root) / POLICY_FILENAME
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return 0
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning(
+            "label policy: cannot read %s (%s); the rename leaves it untouched", path, exc
+        )
+        return 0
+    if not isinstance(raw, dict):
+        logger.warning(
+            "label policy: %s must contain a JSON object; the rename leaves it untouched",
+            path,
+        )
+        return 0
+
+    prefix = old_name + "/"
+    changed = 0
+    for key in ("roots", "rule_roots"):
+        entries = raw.get(key)
+        if not isinstance(entries, list):
+            continue
+        remapped: list = []
+        for entry in entries:
+            if isinstance(entry, str):
+                if entry == old_name:
+                    entry = new_name
+                    changed += 1
+                elif entry.startswith(prefix):
+                    entry = new_name + entry[len(old_name) :]
+                    changed += 1
+            if entry not in remapped:
+                remapped.append(entry)
+        raw[key] = remapped
+
+    if changed and not write_json(path, raw):
+        logger.warning("label policy: could not write %s after renaming %r", path, old_name)
+        return 0
+    return changed
 
 
 def validate_label_path(

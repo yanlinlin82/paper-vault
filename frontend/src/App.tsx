@@ -151,6 +151,8 @@ export default function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [trashCount, setTrashCount] = useState(0);
   const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
+  /** Bumped whenever inbox rules may have changed (label rename / delete). */
+  const [inboxRulesTick, setInboxRulesTick] = useState(0);
   const [inboxArchivedCount, setInboxArchivedCount] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
@@ -1008,6 +1010,10 @@ export default function App() {
     }
     await loadAllPapers();
     await loadStats();
+    // Label edits land here, and a rename or delete also rewrites the label
+    // target of the inbox rules.  The rules editor loads them once on mount,
+    // so it needs this nudge to show the new label names.
+    setInboxRulesTick((t) => t + 1);
     // Re-fetch the full data for open tabs so their Files lists stay
     // accurate after uploads/deletes/renames (the list API only returns
     // a placeholder file list).
@@ -1493,7 +1499,11 @@ export default function App() {
       if (targets.library) void loadPapers();
       if (targets.trash) void loadTrash();
       if (targets.stats) void loadStats();
-      if (targets.inbox) void refreshInboxStats();
+      if (targets.inbox) {
+        void refreshInboxStats();
+        // A label rename or delete rewrites the rules' label targets.
+        setInboxRulesTick((t) => t + 1);
+      }
     },
 
     capture: async () => {
@@ -2455,6 +2465,7 @@ export default function App() {
                   onLabelsClick={(key) => setInboxLabelKey(key)}
                   onAddToLibrary={loadStats}
                   onStatsChanged={refreshInboxStats}
+                  rulesRefreshKey={inboxRulesTick}
                   showCalendar={inboxShowCalendar}
                   onCalendarToggle={() => setInboxShowCalendar((v) => !v)}
                 />

@@ -21,6 +21,7 @@ from .dedup_dismiss import DismissedGroups
 from .file_io import atomic_write_text, write_json
 from .file_manager import FileManager
 from .label_manager import LabelManager
+from .label_policy import remap_policy_labels
 from .models import ImportResult, LabelInfo, PaperRecord
 from .paths import validate_key
 from .search_service import SearchService
@@ -532,6 +533,50 @@ class PaperRepository:
         finally:
             conn.close()
 
+    def _clear_inbox_rule_labels(self, names: set[str]) -> None:
+        """Drop a deleted label (and its descendants) from the inbox rules.
+
+        The delete counterpart of :meth:`_remap_inbox_rule_labels`: a rule that
+        keeps a deleted name would either mint the label again at add-to-library
+        time or fail rule validation on its next edit.  The rule itself is kept
+        and only loses its target label, so the saved query is not destroyed.
+        """
+        if not names:
+            return
+        inbox_db = self.root / "inbox.db"
+        if not inbox_db.exists():
+            return
+        try:
+            conn = sqlite3.connect(str(inbox_db))
+        except sqlite3.Error as exc:  # pragma: no cover - unreadable database
+            logging.warning("delete_label: cannot open inbox.db: %s", exc)
+            return
+        try:
+            conn.execute("PRAGMA busy_timeout=30000")
+            table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rules'"
+            ).fetchone()
+            if table is None:
+                return
+            # Exact comparison, never ``LIKE``: label names may contain ``_``
+            # and ``%``, which would match unrelated rules as wildcards.
+            cleared = [
+                (rule_id,)
+                for rule_id, label_name in conn.execute("SELECT id, label_name FROM rules")
+                if label_name in names
+            ]
+            if cleared:
+                conn.executemany("UPDATE rules SET label_name = '' WHERE id = ?", cleared)
+                conn.commit()
+                logging.info(
+                    "delete_label: cleared the label target of %d inbox rule(s)",
+                    len(cleared),
+                )
+        except sqlite3.Error as exc:
+            logging.warning("delete_label: failed to update inbox rules: %s", exc)
+        finally:
+            conn.close()
+
     def load(self, key: str, labels: list[str] | None = None) -> PaperRecord | None:
         """Load one paper record.
 
@@ -729,20 +774,36 @@ class PaperRepository:
         return self.labels.existing_label_names()
 
     def rename_label(self, old_name: str, new_name: str) -> bool:
-        """Rename a label (and its descendants), then follow it into inbox rules.
+        """Rename a label (and its descendants), then follow it everywhere.
 
-        The rule update runs only after ``labels.json`` was written, so a
-        failure there leaves stale rule references instead of a half-renamed
-        store; stale references are reported by ``labels audit`` and no longer
-        mint junk labels at add-to-library time.
+        The follow-up writes run only after ``labels.json`` was written, so a
+        failure there leaves stale references instead of a half-renamed store:
+        inbox rules that target the label (``inbox.db``), and the label policy
+        (``label_policy.json``) that whitelists roots and rule roots.  Both are
+        best effort and logged; ``labels.json`` stays authoritative.
         """
         if not self.labels.rename_label(old_name, new_name):
             return False
         self._remap_inbox_rule_labels(old_name, new_name)
+        remap_policy_labels(self.root, old_name, new_name)
         return True
 
     def delete_label(self, name: str) -> bool:
-        return self.labels.delete_label(name)
+        """Delete a label and its descendants, clearing inbox rules that use them.
+
+        Rules keep their query and only lose the label target: keeping a
+        deleted name would re-create it at add-to-library time.
+        """
+        prefix = name + "/"
+        removed = {
+            existing
+            for existing in self.labels.existing_label_names()
+            if existing == name or existing.startswith(prefix)
+        }
+        if not self.labels.delete_label(name):
+            return False
+        self._clear_inbox_rule_labels(removed)
+        return True
 
     def get_paper_labels(self, key: str) -> list[str]:
         return self.labels.get_paper_labels(key)

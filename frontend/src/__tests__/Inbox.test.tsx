@@ -319,6 +319,36 @@ describe("Inbox", () => {
   });
 
   // -----------------------------------------------------------------------
+  // 7b. rulesRefreshKey refetches the rules list
+  // -----------------------------------------------------------------------
+  it("refetches the rules when rulesRefreshKey changes", async () => {
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [makeEntry({ id: 1 })],
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+
+    const { rerender } = renderInbox({ rulesRefreshKey: 0 });
+
+    await waitFor(() => {
+      expect(fetchInboxRules).toHaveBeenCalledTimes(1);
+    });
+
+    // A label rename or delete bumps the key; the new names must show up.
+    rerender(
+      <Inbox pageSize={10} onPageSizeChange={vi.fn()} rulesRefreshKey={1} />,
+    );
+
+    await waitFor(() => {
+      expect(fetchInboxRules).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  // -----------------------------------------------------------------------
   // 8. More button (with selected entries) opens a dropdown
   // -----------------------------------------------------------------------
   it("More button shows dropdown with Mark as Read / Mark as Unread when entries are selected", async () => {

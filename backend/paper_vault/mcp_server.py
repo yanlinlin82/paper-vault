@@ -28,9 +28,11 @@ UI_RELOAD_SCOPE: dict[str, str] = {
     "import_pdf": "library",
     "label_papers": "library",
     "create_label": "library",
-    "rename_label": "library",
+    # Renaming or deleting a label rewrites the inbox rules that target it, so
+    # the rules editor needs a fetch too, not just the library list.
+    "rename_label": "all",
     "set_label_color": "library",
-    "delete_label": "library",
+    "delete_label": "all",
     "set_star": "library",
     "upload_file": "library",
     "delete_file": "library",

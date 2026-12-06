@@ -1042,3 +1042,116 @@ class TestRenameCascadeToInboxRules:
         conn.close()
 
         assert repo.rename_label("topic/crispr", "topic/gene-editing") is True
+
+
+class TestDeleteClearsRuleLabels:
+    """Deleting a label must not leave rules aiming at a dead path.
+
+    Renaming follows the rules; deleting has to as well, or the rule either
+    re-creates the label at add-to-library time or blocks its own next edit.
+    """
+
+    def _repo_with_rules(self, tmp_path: Path):
+        from paper_vault.inbox_store import InboxStore
+
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        store = InboxStore(root)
+        for name in ("topic/crispr", "topic/crispr/base editing", "topic2/crispr"):
+            repo.create_label(name)
+        ids = {
+            "parent": store.create_rule("keyword", "crispr", label_name="topic/crispr"),
+            "child": store.create_rule(
+                "author", "Doudna", label_name="topic/crispr/base editing"
+            ),
+            "other": store.create_rule("journal", "Nature", label_name="topic2/crispr"),
+            "none": store.create_rule("keyword", "cas9"),
+        }
+        return repo, store, ids
+
+    def test_rules_lose_the_deleted_label(self, tmp_path: Path) -> None:
+        repo, store, ids = self._repo_with_rules(tmp_path)
+
+        assert repo.delete_label("topic/crispr") is True
+
+        rules = {rule["id"]: rule["label_name"] for rule in store.list_rules()}
+        assert rules[ids["parent"]] == ""
+        assert rules[ids["child"]] == ""
+        assert rules[ids["other"]] == "topic2/crispr"
+        assert rules[ids["none"]] == ""
+
+    def test_the_rule_itself_survives(self, tmp_path: Path) -> None:
+        """Only the label target goes: the saved query is still usable."""
+        repo, store, ids = self._repo_with_rules(tmp_path)
+
+        assert repo.delete_label("topic/crispr") is True
+
+        rule = store.get_rule(ids["parent"])
+        assert rule is not None
+        assert rule["type"] == "keyword"
+        assert rule["value"] == "crispr"
+
+    def test_failed_delete_leaves_rules_alone(self, tmp_path: Path) -> None:
+        repo, store, ids = self._repo_with_rules(tmp_path)
+
+        assert repo.delete_label("never/existed") is False
+
+        rules = {rule["id"]: rule["label_name"] for rule in store.list_rules()}
+        assert rules[ids["parent"]] == "topic/crispr"
+
+    def test_missing_inbox_db_is_not_an_error(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        repo.create_label("topic/crispr")
+
+        assert repo.delete_label("topic/crispr") is True
+
+
+class TestRenameFollowsTheLabelPolicy:
+    """The policy names label paths, so it has to follow a rename as well."""
+
+    def test_rule_roots_follow_the_rename(self, tmp_path: Path) -> None:
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("4-Source")
+        (root / "label_policy.json").write_text(
+            json.dumps({"rule_roots": ["4-Source"]}),
+            encoding="utf-8",
+        )
+
+        assert repo.rename_label("4-Source", "5-Origin") is True
+
+        data = json.loads((root / "label_policy.json").read_text(encoding="utf-8"))
+        assert data["rule_roots"] == ["5-Origin"]
+
+    def test_roots_dedupe_when_both_names_are_allowed(self, tmp_path: Path) -> None:
+        """A root rewrite leaves no duplicate when the new root is whitelisted."""
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("4-Source")
+        (root / "label_policy.json").write_text(
+            json.dumps({"roots": ["4-Source", "5-Origin"]}),
+            encoding="utf-8",
+        )
+
+        assert repo.rename_label("4-Source", "5-Origin") is True
+
+        data = json.loads((root / "label_policy.json").read_text(encoding="utf-8"))
+        assert data["roots"] == ["5-Origin"]
+
+    def test_a_broken_policy_file_does_not_block_the_rename(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("old")
+        (root / "label_policy.json").write_text("{broken", encoding="utf-8")
+
+        assert repo.rename_label("old", "new") is True
+
+        assert repo.existing_label_names() == {"new"}
+        assert (root / "label_policy.json").read_text(encoding="utf-8") == "{broken"

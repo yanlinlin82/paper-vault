@@ -17,6 +17,7 @@ from paper_vault.label_policy import (
     LabelPolicy,
     default_policy,
     load_policy,
+    remap_policy_labels,
     suggest,
     validate_label_path,
     validate_rule_label,
@@ -245,3 +246,62 @@ class TestSuggest:
 
     def test_no_candidates(self) -> None:
         assert suggest("x", []) == []
+
+
+class TestRemapPolicyLabels:
+    """A rename must reach into ``roots`` / ``rule_roots``.
+
+    The policy names label paths, so a stale entry either blocks every new
+    label under the renamed root or rejects rule targets that do exist.
+    """
+
+    def _write(self, tmp_path: Path, data: dict) -> Path:
+        path = tmp_path / "label_policy.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def test_roots_and_rule_roots_follow_the_rename(self, tmp_path: Path) -> None:
+        path = self._write(
+            tmp_path,
+            {
+                "roots": ["2-topic", "3-method", "4-Source"],
+                "rule_roots": ["4-Source", "4-Source/keyword"],
+                "max_depth": 5,
+            },
+        )
+
+        assert remap_policy_labels(tmp_path, "4-Source", "5-Origin") == 3
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data["roots"] == ["2-topic", "3-method", "5-Origin"]
+        assert data["rule_roots"] == ["5-Origin", "5-Origin/keyword"]
+        # Unrelated keys survive untouched.
+        assert data["max_depth"] == 5
+
+    def test_unrelated_entries_are_untouched(self, tmp_path: Path) -> None:
+        path = self._write(tmp_path, {"roots": ["a", "ab", "a%b"]})
+
+        assert remap_policy_labels(tmp_path, "a_b", "c") == 0
+
+        assert json.loads(path.read_text(encoding="utf-8"))["roots"] == [
+            "a",
+            "ab",
+            "a%b",
+        ]
+
+    def test_missing_file_is_a_no_op(self, tmp_path: Path) -> None:
+        assert remap_policy_labels(tmp_path, "old", "new") == 0
+        assert not (tmp_path / "label_policy.json").exists()
+
+    def test_malformed_file_is_left_alone(self, tmp_path: Path) -> None:
+        path = tmp_path / "label_policy.json"
+        path.write_text("{not json", encoding="utf-8")
+
+        assert remap_policy_labels(tmp_path, "old", "new") == 0
+        assert path.read_text(encoding="utf-8") == "{not json"
+
+    def test_identical_names_change_nothing(self, tmp_path: Path) -> None:
+        path = self._write(tmp_path, {"roots": ["a"]})
+
+        assert remap_policy_labels(tmp_path, "a", "a") == 0
+        assert json.loads(path.read_text(encoding="utf-8"))["roots"] == ["a"]
