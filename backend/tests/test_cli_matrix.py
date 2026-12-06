@@ -110,6 +110,7 @@ def test_cli_subcommand_matrix(fake, tmp_path):
         (["notes", "inbox-set", "k", "--file", str(notes)], "set_inbox_note"),
         (["files", "list", "k"], "list_files"),
         (["files", "resources", "k"], "resources"),
+        (["files", "pdf-text", "k", "--pages", "1-2"], "pdf_text"),
         (["files", "upload", "k", str(upload)], "upload_file"),
         (["files", "update", "k", "f.pdf", "--display-name", "F"], "update_file"),
         (["files", "reorder", "k", "a", "b"], "reorder_files"),

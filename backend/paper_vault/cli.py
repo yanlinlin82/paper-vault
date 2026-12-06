@@ -286,6 +286,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = _add(files_sub, "resources")
     p.add_argument("key")
     p.set_defaults(handler=lambda a, c: c.resources(a.key))
+    p = _add(files_sub, "pdf-text")
+    p.add_argument("key")
+    p.add_argument("--max-chars", type=int, default=8000)
+    p.add_argument("--pages", default="", help="1-based ranges, e.g. 1-3,7")
+    p.set_defaults(
+        handler=lambda a, c: c.pdf_text(
+            a.key, max_chars=a.max_chars, pages=a.pages or None
+        )
+    )
     p = _add(files_sub, "upload")
     p.add_argument("key")
     p.add_argument("path")

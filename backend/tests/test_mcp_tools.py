@@ -117,6 +117,7 @@ TOOL_ARGS: dict[str, dict] = {
     "list_resources": {"key": "k"},
     "list_trash": {},
     "paper_position": {"key": "k"},
+    "pdf_text": {"key": "k"},
     "pdf_note_create": {
         "key": "k",
         "page": 1,

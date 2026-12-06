@@ -20,6 +20,11 @@ from paper_vault.bibtex import BibEntry
 from paper_vault.file_manager import FileConflictError, UploadTooLarge
 from paper_vault.paths import safe_join
 from paper_vault.pdf_import import import_pdf as import_pdf_service
+from paper_vault.pdf_util import (
+    MAX_PAGE_TEXT_CHARS,
+    extract_text_pages,
+    parse_page_spec,
+)
 
 file_router = APIRouter(prefix="/api", tags=["files"])
 
@@ -111,6 +116,34 @@ def download_file(key: str):
     if result.get("status") == "ok":
         # Sync the index so has_pdf / file_count are up to date
         repo.db_index.sync_file_info(key, repo)
+    return result
+
+
+@file_router.get("/papers/{key}/pdf-text")
+def get_pdf_text(key: str, max_chars: int = 8000, pages: str = ""):
+    """Return plain text from the paper's PDF.
+
+    ``pages`` accepts 1-based ranges such as ``1-3,7``; without it the whole
+    document is read until ``max_chars`` is exhausted. Page markers
+    (``[p.3]``) stay in the text so a reader can cite where a passage came
+    from.
+    """
+    api = _api()
+    repo = api.get_repo()
+    if not repo.exists(key):
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
+    pdf_path = api.find_pdf_file(repo.files_dir(key))
+    if pdf_path is None:
+        return JSONResponse(
+            {"error": "This paper has no PDF file"}, status_code=404
+        )
+    try:
+        ranges = parse_page_spec(pages)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    budget = min(max(max_chars, 500), MAX_PAGE_TEXT_CHARS)
+    result = extract_text_pages(pdf_path, pages=ranges, max_chars=budget)
+    result.update({"key": key, "file": pdf_path.name, "max_chars": budget})
     return result
 
 

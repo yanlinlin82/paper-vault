@@ -309,6 +309,19 @@ class PaperVaultClient:
     def resources(self, key: str) -> dict:
         return self.get(f"/api/papers/{_key(key)}/resources")
 
+    def pdf_text(
+        self,
+        key: str,
+        *,
+        max_chars: int = 8000,
+        pages: str | None = None,
+    ) -> dict:
+        """Return extracted PDF text; ``pages`` is a 1-based range spec."""
+        params: dict[str, Any] = {"max_chars": max_chars}
+        if pages:
+            params["pages"] = pages
+        return self.get(f"/api/papers/{_key(key)}/pdf-text", params=params)
+
     def upload_file(
         self,
         key: str,

@@ -351,6 +351,17 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         """Return attachments plus `has_annotations` flags."""
         return client.resources(key)
 
+    def pdf_text(key: str, max_chars: int = 8000, pages: str = "") -> dict:
+        """Return plain text extracted from the paper's PDF.
+
+        `pages` accepts 1-based ranges such as `1-3,7`; omit it to read from
+        the start until `max_chars` is reached. Text carries `[p.N]` markers
+        so a passage can be cited by page.  Returns `{text, pages_read,
+        total_pages, truncated}`.
+        """
+        budget = min(max(max_chars, 500), 40_000)
+        return client.pdf_text(key, max_chars=budget, pages=pages or None)
+
     def upload_file(
         key: str,
         path: str,
@@ -870,6 +881,7 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         get_inbox_note,
         list_files,
         list_resources,
+        pdf_text,
         get_annotations,
         ai_config,
         get_ai_data,

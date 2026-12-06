@@ -177,6 +177,7 @@ Electron 在主进程启动后写入：
 | 写收件箱笔记 | `PUT /api/papers/{key}/inbox-note` | `notes inbox-set` | `set_inbox_note` |
 | 文件列表 | `GET /api/papers/{key}/files` | `files list` | `list_files` |
 | 资源与注释标记 | `GET /api/papers/{key}/resources` | `files resources` | `list_resources` |
+| 读 PDF 全文 | `GET /api/papers/{key}/pdf-text` | `files pdf-text` | `pdf_text` |
 | 上传文件 | `POST /api/papers/{key}/files` | `files upload` | `upload_file` |
 | 文件元数据 | `PUT /api/papers/{key}/files/{filename}` | `files update` | `update_file` |
 | 文件排序 | `PUT /api/papers/{key}/files/reorder` | `files reorder` | `reorder_files` |

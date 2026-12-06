@@ -197,7 +197,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a free port in packaged builds, preferring the range [47821, 47825] so the browser extension finds it without a full scan. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. The one exception is the browser-extension channel: `/api/extension/*` also accepts the shell's stable `PAPER_VAULT_EXTENSION_TOKEN` (see §5.8) and its `chrome-extension://<id>` origin, `/api/extension/ping` needs no token at all, and no other route accepts either. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
-**Endpoints (111 operations across 97 paths, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
+**Endpoints (112 operations across 98 paths, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
 Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow download or lookup does not block the event loop. Network-bound endpoints (download, PDF import, AI calls) stay request-scoped rather than becoming queued jobs — the frontend already drives batch download one key at a time and shows per-item progress, and the AI client caps each call at 120 s. They are bounded instead: uploads by `_MAX_UPLOAD_BYTES`, batch download by `_MAX_BATCH_DOWNLOAD_KEYS`, and the index rebuild (the one genuinely long task) runs on its own thread with a progress endpoint.
 
@@ -222,6 +222,7 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | **Files** | | |
 | `GET` | `/api/papers/{key}/resources` | Paper + file list with `has_annotations` flags |
 | `GET` | `/api/papers/{key}/files` | List files |
+| `GET` | `/api/papers/{key}/pdf-text` | Extracted PDF text for agents (`max_chars`, `pages` like `1-3,7`); page-marked, truncated |
 | `POST` | `/api/papers/{key}/files` | Upload file (multipart; 409 `duplicate` on MD5 match) |
 | `PUT` | `/api/papers/{key}/files/{filename}` | Update file metadata |
 | `DELETE` | `/api/papers/{key}/files/{filename}` | Delete file |
