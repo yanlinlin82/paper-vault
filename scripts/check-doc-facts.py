@@ -52,6 +52,7 @@ GENERATED_PREFIXES = (
 SOURCE_PREFIXES = (
     "scripts/",
     "chrome-extension/",
+    "agent/",
     "backend/",
     "frontend/",
     "electron/",

@@ -38,6 +38,9 @@ import {
   captureWindowPayload,
   focusWindow,
 } from "../shared/windowBridge";
+import { AgentService } from "./agentService";
+import type { AgentConfig } from "./agentService";
+import type { AgentStatus } from "../shared/agentProtocol";
 
 /* ------------------------------------------------------------------ */
 /*  Adaptive display scaling                                          */
@@ -210,6 +213,70 @@ let mainWindow: BrowserWindow | null = null;
 let pythonProcess: ChildProcess | null = null;
 let apiPort = 0;
 const apiToken = randomBytes(32).toString("hex");
+
+/* ------------------------------------------------------------------ */
+/*  In-app agent (Pi RPC child process)                               */
+/* ------------------------------------------------------------------ */
+
+let agentService: AgentService | null = null;
+
+/**
+ * Read the `agent` section of `config.json`.
+ *
+ * The panel is configured the same way as the rest of the app: one JSON file
+ * the user already edits. Missing or unreadable means "use Pi's defaults".
+ */
+function readAgentConfig(): AgentConfig {
+  const candidates = [
+    process.env.PAPER_VAULT_CONFIG_PATH,
+    path.join(PROJECT_ROOT, "config.json"),
+    path.join(os.homedir(), ".config", "paper-vault", "config.json"),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+
+  for (const candidate of candidates) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(candidate, "utf-8")) as {
+        agent?: Record<string, unknown>;
+      };
+      const agent = raw.agent ?? {};
+      return {
+        piCli: typeof agent.pi_cli === "string" ? agent.pi_cli : null,
+        model: typeof agent.model === "string" ? agent.model : null,
+        thinkingLevel:
+          typeof agent.thinking_level === "string" ? agent.thinking_level : null,
+      };
+    } catch {
+      // Try the next location; a missing config file is the normal case.
+    }
+  }
+  return {};
+}
+
+/** Lazy singleton: no child process is spawned until the panel is opened. */
+function getAgentService(): AgentService {
+  if (!agentService) {
+    agentService = new AgentService({
+      dataDir: resolveDataDir(),
+      projectRoot: PROJECT_ROOT,
+      platform: process.platform,
+      config: readAgentConfig(),
+      onRecord: (record) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("agent:record", record);
+        }
+      },
+      onStatus: (status: AgentStatus) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("agent:status", status);
+        }
+      },
+      // Without a window nobody can answer a confirmation: refuse it at once
+      // instead of letting Pi wait for the timeout.
+      hasRenderer: () => Boolean(mainWindow && !mainWindow.isDestroyed()),
+    });
+  }
+  return agentService;
+}
 
 /**
  * Stable token for the bundled browser extension.
@@ -1256,6 +1323,76 @@ ipcMain.handle("quit-app", async () => {
   app.quit();
 });
 
+/* ------------------------------------------------------------------ */
+/*  Agent panel IPC                                                   */
+/* ------------------------------------------------------------------ */
+
+ipcMain.handle("agent:start", async (event) => {
+  if (!isMainWindowSender(event)) return null;
+  return getAgentService().start();
+});
+
+ipcMain.handle("agent:status", async (event) => {
+  if (!isMainWindowSender(event)) return null;
+  return agentService?.getStatus() ?? { state: "stopped" };
+});
+
+ipcMain.handle("agent:prompt", async (event, text: unknown) => {
+  if (!isMainWindowSender(event)) return false;
+  if (typeof text !== "string" || text.trim().length === 0) return false;
+  const service = getAgentService();
+  await service.start();
+  service.prompt(text);
+  return true;
+});
+
+ipcMain.handle(
+  "agent:extension-response",
+  async (event, id: unknown, confirmed: unknown) => {
+    if (!isMainWindowSender(event)) return false;
+    if (typeof id !== "string" || id.length === 0) return false;
+    agentService?.answerDialog(id, confirmed === true);
+    return true;
+  },
+);
+
+ipcMain.handle("agent:abort", async (event) => {
+  if (!isMainWindowSender(event)) return false;
+  agentService?.abort();
+  return true;
+});
+
+ipcMain.handle("agent:sessions", async (event) => {
+  if (!isMainWindowSender(event)) return [];
+  return getAgentService().listSessions();
+});
+
+ipcMain.handle("agent:open-session", async (event, sessionPath: unknown) => {
+  if (!isMainWindowSender(event)) return null;
+  if (typeof sessionPath !== "string" || sessionPath.length === 0) return null;
+  try {
+    const service = getAgentService();
+    await service.start();
+    return await service.openSession(sessionPath);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+ipcMain.handle("agent:new-session", async (event) => {
+  if (!isMainWindowSender(event)) return null;
+  const service = getAgentService();
+  await service.start();
+  service.newSession();
+  return service.getStatus();
+});
+
+ipcMain.handle("agent:stop", async (event) => {
+  if (!isMainWindowSender(event)) return false;
+  agentService?.stop();
+  return true;
+});
+
 const UI_STATE_FILE = path.join(app.getPath("userData"), "ui-state.json");
 
 ipcMain.handle(
@@ -1339,6 +1476,10 @@ function buildAppMenu(): Menu {
 /* ------------------------------------------------------------------ */
 
 function cleanup(): void {
+  if (agentService) {
+    agentService.stop();
+    agentService = null;
+  }
   if (pythonProcess) {
     pythonProcess.kill();
     pythonProcess = null;

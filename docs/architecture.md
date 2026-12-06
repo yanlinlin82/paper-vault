@@ -721,6 +721,10 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   ├── BatchDownloadDialog / RebuildIndexDialog / AboutDialog /
 │   │   BrowserExtensionDialog / KeyboardShortcutsDialog / LocateDialog /
 │   │   CitationRefreshDialog
+├── Agent dock (global, Ctrl+J) → AgentDock   # Pi RPC chat surface, see docs/embedded-agent.md
+│   ├── Timeline: user / assistant / thinking / tool cards / artifact cards / notices
+│   ├── Approval card: destructive call waiting for Deny / Allow
+│   └── Composer: prompt, context prefix, Stop
 ├── ResizableHandle / SplitDetailLayout / PreviewToggle
 ```
 
@@ -728,8 +732,8 @@ Key component files in `frontend/src/components/`:
 
 ```
 AboutDialog.tsx          AddPaperDialog.tsx       AddToLibraryDialog.tsx
-AiPanel.tsx              AuthorEditor.tsx         BatchDownloadDialog.tsx
-BrowserExtensionDialog.tsx
+AgentDock.tsx            AiPanel.tsx              AuthorEditor.tsx
+BatchDownloadDialog.tsx  BrowserExtensionDialog.tsx
 BatchLabelDialog.tsx     CalendarView.tsx         CitationPanel.tsx
 CitationRefreshDialog.tsx EditLabelDialog.tsx     FileList.tsx
 FetchDialog.tsx          FilterChip.tsx           HighlightedText.tsx
@@ -832,6 +836,7 @@ File operations: `showItemInFolder`, `openFile`, `openFileDialog`, `openFolderDi
 App lifecycle: `quitApp`.
 UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`, survives port changes across restarts).
 Browser extension: `getExtensionInfo` (token, API base, install directory, whether it is staged) and `installExtension` (see §5.8). Both are main-window-only like every other handler.
+Agent panel: `agent:start`, `agent:status`, `agent:prompt`, `agent:abort`, `agent:extension-response` (answers a destructive-call confirmation), `agent:new-session`, `agent:sessions` / `agent:open-session` (history list and switching), `agent:stop` (all main-window-only); records and status snapshots flow back as `agent:record` / `agent:status` events (§5.9).
 
 ### 5.5 Content Security Policy
 
@@ -919,6 +924,23 @@ leaves a missing full text unexplained.
 
 ---
 
+### 5.9 In-app agent child process
+
+`electron/agentService.ts` owns one Pi child process started on demand when the
+agent panel is first opened: `pi --mode rpc`, cwd `<data>/agent/workspace`, JSONL
+on stdin/stdout, records forwarded to the renderer over IPC. The panel reuses the
+user's own Pi installation and credentials, reaches the library only through the
+`paper-vault` MCP server, and never touches data files directly. Command-line
+construction, the generated `.pi/mcp.json`, and the JSONL splitter live in
+`shared/agentProtocol.ts` so they are unit-tested without Electron.
+
+The app also ships its own Pi extension, `agent/pv-agent.ts` (packaged as an
+`extraResource`, so the path is the same in dev and in the bundle). It gates
+destructive MCP calls behind `ctx.ui.confirm` — surfaced as an approval card in
+the panel and answered through `agent:extension-response` — and registers the
+`show_artifact` tool whose arguments the renderer turns into clickable result
+cards. Writes the agent performs are appended to `<data>/agent/audit.jsonl`.
+
 ## 7. Configuration
 
 ### 7.1 Environment variables
@@ -955,9 +977,14 @@ Structure:
   },
   "pubmed_data_dir": "/path/to/pubmed/data",
   "inbox": { "max_age_years": 3 },
-  "download": { "unpaywall_email": "you@example.com" }
+  "download": { "unpaywall_email": "you@example.com" },
+  "agent": { "pi_cli": "", "model": "", "thinking_level": "" }
 }
 ```
+
+`agent` configures the in-app agent panel (`docs/embedded-agent.md`): an explicit
+`pi` executable, the model pattern passed to `--model`, and the thinking level.
+Empty values mean "use the user's Pi defaults".
 
 `api_key_command` is restricted to a small allowlist of secret-manager CLIs (`pass`, `secret-tool`, `op`, `security`, `keyring`, `bw`). Any other program — including an absolute path — is refused, so a shared or restored config file cannot execute arbitrary local commands. Prefer `api_key` when possible.
 

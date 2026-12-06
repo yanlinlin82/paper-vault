@@ -53,6 +53,9 @@ const config: ForgeConfig = {
       // The unpacked Chrome extension, staged by the in-app "browser
       // extension" dialog (electron/main.ts installExtension()).
       "chrome-extension",
+      // The agent extension loaded into the panel's `pi` process
+      // (agent/pv-agent.ts, see docs/embedded-agent.md).
+      "agent",
       "pyproject.toml",
       "uv.lock",
       "README.md",

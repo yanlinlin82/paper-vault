@@ -128,4 +128,54 @@ contextBridge.exposeInMainWorld("electronAPI", {
       ipcRenderer.removeListener("backend-exited", listener);
     };
   },
+
+  /** In-app agent panel (Pi RPC child process, see electron/agentService.ts). */
+  agent: {
+    start() {
+      return ipcRenderer.invoke("agent:start");
+    },
+    status() {
+      return ipcRenderer.invoke("agent:status");
+    },
+    prompt(text) {
+      return ipcRenderer.invoke("agent:prompt", text);
+    },
+    abort() {
+      return ipcRenderer.invoke("agent:abort");
+    },
+    /** Answer a destructive-call confirmation (extension_ui_request/confirm). */
+    respondApproval(id, confirmed) {
+      return ipcRenderer.invoke("agent:extension-response", id, confirmed);
+    },
+    newSession() {
+      return ipcRenderer.invoke("agent:new-session");
+    },
+    /** Past sessions, newest first. */
+    sessions() {
+      return ipcRenderer.invoke("agent:sessions");
+    },
+    /** Switch to an existing session; resolves with its messages. */
+    openSession(sessionPath) {
+      return ipcRenderer.invoke("agent:open-session", sessionPath);
+    },
+    stop() {
+      return ipcRenderer.invoke("agent:stop");
+    },
+    /** Raw Pi RPC records. Returns an unsubscribe function. */
+    onRecord(callback) {
+      const listener = (_event, record) => callback(record);
+      ipcRenderer.on("agent:record", listener);
+      return () => {
+        ipcRenderer.removeListener("agent:record", listener);
+      };
+    },
+    /** Status snapshots. Returns an unsubscribe function. */
+    onStatus(callback) {
+      const listener = (_event, status) => callback(status);
+      ipcRenderer.on("agent:status", listener);
+      return () => {
+        ipcRenderer.removeListener("agent:status", listener);
+      };
+    },
+  },
 });

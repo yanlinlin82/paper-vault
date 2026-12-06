@@ -4311,6 +4311,29 @@ body,
     margin: 8px 0;
 }
 
+.ai-md table {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    margin: 8px 0;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.ai-md th,
+.ai-md td {
+    padding: 4px 8px;
+    border: 1px solid var(--border-color);
+    text-align: left;
+    vertical-align: top;
+}
+
+.ai-md th {
+    background: var(--bg-tertiary);
+    font-weight: 600;
+}
+
 .ai-md pre code {
     background: none;
     padding: 0;
@@ -5657,4 +5680,508 @@ body,
     margin: 0;
     color: var(--danger);
     font-size: 12px;
+}
+
+/* ===== Agent Panel (Pi RPC child process; docs/embedded-agent.md) ===== */
+.agent-dock {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 320px;
+    min-height: 0;
+    max-width: 1100px;
+    overflow: hidden;
+    position: relative;
+    background: var(--bg-primary);
+    border-left: 1px solid var(--border-color);
+}
+
+/* Expanded: the panel replaces the content area instead of sitting beside it. */
+.agent-dock--wide {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+    border-left: none;
+}
+
+.agent-dock-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 12px;
+}
+
+.agent-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-muted);
+}
+
+.agent-dot--idle {
+    background: var(--success);
+}
+
+.agent-dot--starting,
+.agent-dot--running {
+    background: var(--accent);
+    animation: agent-pulse 1.4s ease-in-out infinite;
+}
+
+.agent-dot--error {
+    background: var(--danger);
+}
+
+@keyframes agent-pulse {
+    50% {
+        opacity: 0.3;
+    }
+}
+
+.agent-dock-title {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.agent-dock-status {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+}
+
+.agent-dock-actions {
+    display: flex;
+    gap: 4px;
+}
+
+.agent-dock-actions button {
+    padding: 2px 7px;
+    font-size: 11px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.agent-dock-actions button:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+.agent-dock-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.agent-dock-context {
+    flex: 0 0 auto;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-timeline {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    overflow-y: auto;
+}
+
+.agent-empty {
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.agent-empty p {
+    margin: 0;
+}
+
+.agent-examples {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.agent-examples button {
+    padding: 6px 8px;
+    text-align: left;
+    font-size: 12px;
+    border: 1px dashed var(--border-color);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.agent-examples button:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+.agent-msg {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.agent-msg--user {
+    align-items: flex-end;
+}
+
+.agent-bubble {
+    max-width: 94%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.agent-msg--user .agent-bubble {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+}
+
+.agent-msg--assistant .agent-bubble {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+
+.agent-msg-context {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+}
+
+.agent-thinking {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.agent-thinking > summary {
+    cursor: pointer;
+    color: var(--text-muted);
+}
+
+.agent-thinking-body {
+    margin: 4px 0 0 6px;
+    padding-left: 8px;
+    border-left: 2px solid var(--border-color);
+    max-height: 220px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    color: var(--text-muted);
+}
+
+.agent-notice {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.agent-notice--warning {
+    color: #b06a00;
+}
+
+.agent-notice--error {
+    color: var(--danger);
+}
+
+.agent-tool {
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    font-size: 12px;
+}
+
+.agent-tool--running {
+    border-color: var(--accent);
+}
+
+.agent-tool--error {
+    border-color: var(--danger);
+}
+
+.agent-tool > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.agent-tool > summary::-webkit-details-marker {
+    display: none;
+}
+
+.agent-tool-name {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.agent-tool-args {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+}
+
+.agent-tool-state {
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.agent-tool-result {
+    margin: 0;
+    padding: 8px;
+    border-top: 1px solid var(--border-color);
+    max-height: 240px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    color: var(--text-secondary);
+}
+
+.agent-composer {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-primary);
+}
+
+.agent-composer textarea {
+    min-height: 56px;
+    max-height: 220px;
+    padding: 6px 8px;
+    resize: vertical;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-primary);
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+}
+
+.agent-composer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.agent-hint {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.agent-artifact {
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    overflow: hidden;
+}
+
+.agent-artifact-title {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.agent-artifact-papers {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.agent-artifact-papers li + li {
+    border-top: 1px solid var(--border-color);
+}
+
+.agent-artifact-paper {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 8px;
+    text-align: left;
+    font-size: 12px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.agent-artifact-paper:hover {
+    background: var(--bg-hover);
+}
+
+.agent-artifact-paper-title {
+    font-weight: 500;
+}
+
+.agent-artifact-paper-note {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.agent-artifact-table-wrap {
+    max-height: 320px;
+    overflow: auto;
+}
+
+.agent-artifact-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+}
+
+.agent-artifact-table th,
+.agent-artifact-table td {
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: left;
+    vertical-align: top;
+}
+
+.agent-artifact-table th {
+    position: sticky;
+    top: 0;
+    background: var(--bg-tertiary);
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.agent-artifact-markdown {
+    padding: 8px;
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.agent-approval {
+    flex: 0 0 auto;
+    margin: 0 8px 8px;
+    padding: 8px;
+    border: 1px solid var(--danger);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+}
+
+.agent-approval-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--danger);
+}
+
+.agent-approval-message {
+    margin: 6px 0 0;
+    max-height: 160px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text-secondary);
+}
+
+.agent-approval-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.agent-approval-actions .agent-hint {
+    flex: 1;
+}
+
+.agent-history {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    max-height: 300px;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-primary);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+}
+
+.agent-history-empty {
+    margin: 0;
+    padding: 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.agent-history-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 10px;
+    text-align: left;
+    border: none;
+    border-bottom: 1px solid var(--border-color);
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.agent-history-row:hover {
+    background: var(--bg-hover);
+}
+
+.agent-history-row--current {
+    background: var(--bg-secondary);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.agent-history-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.agent-history-meta {
+    font-size: 11px;
+    color: var(--text-muted);
 }

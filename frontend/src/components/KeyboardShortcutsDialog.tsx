@@ -111,6 +111,12 @@ export default function KeyboardShortcutsDialog({ onClose }: Props) {
                 </tr>
                 <tr>
                   <td>
+                    <kbd>Ctrl</kbd>+<kbd>J</kbd>
+                  </td>
+                  <td>Show / hide the agent panel</td>
+                </tr>
+                <tr>
+                  <td>
                     <kbd>Ctrl</kbd>+<kbd>Q</kbd>
                   </td>
                   <td>Quit app</td>

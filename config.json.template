@@ -11,5 +11,10 @@
   },
   "download": {
     "unpaywall_email": ""
+  },
+  "agent": {
+    "pi_cli": "",
+    "model": "",
+    "thinking_level": ""
   }
 }

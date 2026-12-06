@@ -1,5 +1,30 @@
 /// <reference types="vite/client" />
 
+import type { AgentSessionSummary, AgentStatus } from "./useAgentSession";
+
+/** Bridge to the in-app agent child process (electron/preload.js). */
+export interface AgentBridge {
+  start: () => Promise<AgentStatus | null>;
+  status: () => Promise<AgentStatus | null>;
+  prompt: (text: string) => Promise<boolean>;
+  abort: () => Promise<boolean>;
+  respondApproval: (id: string, confirmed: boolean) => Promise<boolean>;
+  newSession: () => Promise<AgentStatus | null>;
+  sessions: () => Promise<AgentSessionSummary[]>;
+  openSession: (
+    sessionPath: string,
+  ) => Promise<
+    | { messages: unknown[]; sessionId?: string }
+    | { error: string }
+    | null
+  >;
+  stop: () => Promise<boolean>;
+  onRecord: (
+    callback: (record: Record<string, unknown>) => void,
+  ) => () => void;
+  onStatus: (callback: (status: AgentStatus) => void) => () => void;
+}
+
 declare global {
   interface Window {
     electronAPI?: {
@@ -8,6 +33,7 @@ declare global {
       apiUrl: string;
       apiToken?: string;
       scaleFactor: number;
+      agent?: AgentBridge;
       showItemInFolder: (filePath: string) => void;
       openFile: (filePath: string) => void;
       openFileDialog: (

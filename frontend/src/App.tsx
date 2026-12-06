@@ -57,10 +57,14 @@ import CitationRefreshDialog from "./components/CitationRefreshDialog";
 import KeyboardShortcutsDialog from "./components/KeyboardShortcutsDialog";
 import LocateDialog from "./components/LocateDialog";
 import Inbox from "./components/Inbox";
+import AgentDock from "./components/AgentDock";
+import { useAgentSession } from "./useAgentSession";
+import { buildPromptContext } from "./agentTranscript";
 import LabelSearchDialog from "./components/LabelSearchDialog";
 import {
   THEME_LABELS,
   THEME_OPTIONS,
+  loadNumber,
 } from "./appUtils";
 import type { Theme } from "./appUtils";
 import FilterChip from "./components/FilterChip";
@@ -89,6 +93,13 @@ import "./App.css";
 const MIN_SIDEBAR = 140;
 const MAX_SIDEBAR = 400;
 
+/* Agent panel width bounds (docs/embedded-agent.md). */
+const MIN_AGENT_WIDTH = 340;
+const MAX_AGENT_WIDTH = 860;
+const AGENT_OPEN_KEY = "paper-vault:agentOpen";
+const AGENT_WIDTH_KEY = "paper-vault:agentWidth";
+const AGENT_EXPANDED_KEY = "paper-vault:agentExpanded";
+
 
 const LS_KEY_ZOOM = "paper-vault:zoom";
 
@@ -99,6 +110,25 @@ const initialURL = parseHash();
 
 export default function App() {
   const [view, setView] = useState<View>(initialURL.view);
+  const [agentOpen, setAgentOpen] = useState(
+    () => localStorage.getItem(AGENT_OPEN_KEY) === "true",
+  );
+  const [agentWidth, setAgentWidth] = useState(() =>
+    loadNumber(AGENT_WIDTH_KEY, 440),
+  );
+  const [agentExpanded, setAgentExpanded] = useState(
+    () => localStorage.getItem(AGENT_EXPANDED_KEY) === "true",
+  );
+  useEffect(() => {
+    localStorage.setItem(AGENT_EXPANDED_KEY, String(agentExpanded));
+  }, [agentExpanded]);
+  useEffect(() => {
+    localStorage.setItem(AGENT_OPEN_KEY, String(agentOpen));
+  }, [agentOpen]);
+  useEffect(() => {
+    localStorage.setItem(AGENT_WIDTH_KEY, String(agentWidth));
+  }, [agentWidth]);
+  const agent = useAgentSession({ open: agentOpen });
   const { allPapers, setAllPapers, allPapersRef, loadAllPapers } =
     useAllPapers();
   const [trashPapers, setTrashPapers] = useState<Paper[]>([]);
@@ -1504,6 +1534,13 @@ export default function App() {
           return;
         }
 
+        // Ctrl+J → show/hide the agent panel
+        if (e.key === "j") {
+          e.preventDefault();
+          setAgentOpen((open) => !open);
+          return;
+        }
+
         // Ctrl+1 → Paper Vault home (first tab)
         if (e.key === "1") {
           e.preventDefault();
@@ -1794,6 +1831,17 @@ export default function App() {
       isTrash,
     };
   });
+
+  /* ── Agent panel context ────────────────────────────────────── */
+  // What the next prompt is told about the interface. The agent can read
+  // everything else through tools; this covers "what the user is looking at".
+  const agentContext = {
+    view: activeTabId === "library" ? view : "paper",
+    paperKey: activeTabId !== "library" ? activeTabId : selectedKey,
+    label: filterLabel.length > 0 ? filterLabel.join(", ") : null,
+    selectedCount: checkedKeys.size,
+  };
+  const agentContextLabel = buildPromptContext(agentContext);
 
   /* ── Drag-and-drop reorder state ────────────────────────────── */
   const dragIndexRef = useRef<number | null>(null);
@@ -2186,6 +2234,16 @@ export default function App() {
                   />
                   <span>Show sub-label papers recursively</span>
                 </label>
+                <div className="gear-menu-divider" />
+                <button
+                  className={`gear-menu-item ${agentOpen ? "gear-menu-item--active" : ""}`}
+                  onClick={() => {
+                    setShowGearMenu(false);
+                    setAgentOpen((open) => !open);
+                  }}
+                >
+                  Agent panel (Ctrl+J)
+                </button>
                 <div className="gear-menu-divider" />
                 <div className="gear-menu-section-title">Preview panel</div>
                 {(["right", "bottom"] as const).map((pos) => (
@@ -3387,6 +3445,36 @@ export default function App() {
           </>
         )}
       </div>
+
+      {/* ── Agent panel (docked right of the content area) ────── */}
+      {agentOpen && (
+        <AgentDock
+          items={agent.items}
+          status={agent.status}
+          available={agent.available}
+          width={agentWidth}
+          expanded={agentExpanded}
+          contextLabel={agentContextLabel}
+          approval={agent.approval}
+          sessions={agent.sessions}
+          onSend={(text) => agent.send(text, agentContext)}
+          onOpenPaper={(key) => handleOpenPaperByKey(key)}
+          onOpenSession={agent.openSession}
+          onRespondApproval={agent.respondApproval}
+          onToggleExpand={() => setAgentExpanded((wide) => !wide)}
+          onAbort={agent.abort}
+          onNewSession={agent.newSession}
+          onClose={() => setAgentOpen(false)}
+          onResize={(delta) =>
+            setAgentWidth((width) =>
+              Math.max(
+                MIN_AGENT_WIDTH,
+                Math.min(MAX_AGENT_WIDTH, width - delta),
+              ),
+            )
+          }
+        />
+      )}
 
       {/* ── Dialogs (rendered at top level) ───────────────────── */}
       {showAddDialog && (
