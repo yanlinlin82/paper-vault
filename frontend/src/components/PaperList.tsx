@@ -350,28 +350,7 @@ export default function PaperList({
     onBatchDeleteForever?.();
   };
 
-  const handleContextOpenDoi = () => {
-    setContextMenu(null);
-    const keys = contextMenu?.paperKeys;
-    if (!keys || keys.length === 0) return;
-    // Find papers with DOIs
-    const dois = sortedPapers
-      .filter((p) => keys.includes(p.key) && p.doi)
-      .map((p) => p.doi!);
-    if (dois.length === 0) return;
-    if (dois.length >= 5) {
-      const msg =
-        dois.length === 1
-          ? `Open 1 page in the browser?`
-          : `Open ${dois.length} pages in the browser?`;
-      if (!window.confirm(msg)) return;
-    }
-    for (const doi of dois) {
-      window.open(`https://doi.org/${doi}`, "_blank");
-    }
-  };
-
-  const handleContextOpenSciHub = (url: string) => {
+  const handleContextOpenUrl = (url: string) => {
     setContextMenu(null);
     // Electron routes window.open of external URLs to the system browser
     // (setWindowOpenHandler → shell.openExternal); browser dev opens a tab.
@@ -1327,14 +1306,14 @@ export default function PaperList({
           onDeleteForever={
             onBatchDeleteForever ? handleContextDeleteForever : undefined
           }
-          onOpenDoi={handleContextOpenDoi}
+          onOpenUrl={handleContextOpenUrl}
           onOpenPdf={handleContextOpenPdf}
           onShowInFolder={handleContextShowInFolder}
           onOpen={handleContextOpen}
           onPreview={handleContextPreview}
           onAttachFiles={handleContextAttachFiles}
           onCopyId={handleContextCopyId}
-          onOpenSciHub={handleContextOpenSciHub}
+          onOpenSciHub={handleContextOpenUrl}
         />
       )}
     </>

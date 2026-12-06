@@ -8,6 +8,7 @@ import {
 import { labelColorClass } from "../labelColors";
 import { getStarDef, nextStarColor, starChar } from "../starColors";
 import { formatInboxDate } from "../inboxUtils";
+import { doiUrl, pubmedUrl } from "../paperLinks";
 import { useInboxTranslation } from "../useInboxTranslation";
 import type { EntryTranslationPatch } from "../useInboxTranslation";
 import { STAR_CYCLE_WINDOW } from "../paperListUtils";
@@ -1319,7 +1320,7 @@ export default function Inbox({
           {e.doi && (
             <a
               className="pubmed-doi"
-              href={`https://doi.org/${e.doi}`}
+              href={doiUrl(e.doi)}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -1329,7 +1330,7 @@ export default function Inbox({
           {e.pmid && (
             <a
               className="pubmed-pmid"
-              href={`https://pubmed.ncbi.nlm.nih.gov/${e.pmid}/`}
+              href={pubmedUrl(e.pmid)}
               target="_blank"
               rel="noopener noreferrer"
             >

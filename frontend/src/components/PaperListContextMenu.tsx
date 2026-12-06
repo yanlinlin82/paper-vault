@@ -1,6 +1,11 @@
 import { useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Paper } from "../types";
+import {
+  normalizeArxivId,
+  normalizePmcid,
+  paperLinks,
+} from "../paperLinks";
 
 interface Props {
   x: number;
@@ -12,7 +17,7 @@ interface Props {
   onTranslate?: () => void;
   onMoveToTrash?: () => void;
   onDeleteForever?: () => void;
-  onOpenDoi: () => void;
+  onOpenUrl: (url: string) => void;
   onOpenPdf: () => void;
   onShowInFolder: () => void;
   onAttachFiles: () => void;
@@ -84,7 +89,7 @@ export default function PaperListContextMenu({
   onTranslate,
   onMoveToTrash,
   onDeleteForever,
-  onOpenDoi,
+  onOpenUrl,
   onOpenPdf,
   onShowInFolder,
   onAttachFiles,
@@ -98,7 +103,6 @@ export default function PaperListContextMenu({
   const hasPdf = targetPapers.some((p) =>
     p.files.some((f) => f.name.toLowerCase().endsWith(".pdf")),
   );
-  const hasDoi = targetPapers.some((p) => p.doi);
   const allStarred = targetPapers.every((p) => p.star);
 
   // Paper identifiers for the "Copy paper ID" submenu (single paper only).
@@ -107,18 +111,15 @@ export default function PaperListContextMenu({
     : undefined;
   const doi = singlePaper?.doi?.trim() || undefined;
   const pmid = singlePaper?.pmid?.trim() || undefined;
-  const pmcRaw = singlePaper?.pmc?.trim();
-  const pmcid = pmcRaw
-    ? pmcRaw.toUpperCase().startsWith("PMC")
-      ? pmcRaw
-      : `PMC${pmcRaw}`
-    : undefined;
-  const arxivId =
-    singlePaper?.eprint?.trim() &&
-    singlePaper.archiveprefix?.trim().toLowerCase() === "arxiv"
-      ? singlePaper.eprint.trim()
-      : undefined;
+  const pmcid = normalizePmcid(singlePaper?.pmc);
+  const arxivId = normalizeArxivId(
+    singlePaper?.eprint,
+    singlePaper?.archiveprefix,
+  );
   const hasAnyId = !!(doi || pmid || pmcid || arxivId);
+  // Only the pages this paper can actually reach; a missing identifier hides
+  // its item instead of greying it out (Copy paper ID already reports gaps).
+  const onlineLinks = isSingle && singlePaper ? paperLinks(singlePaper) : [];
 
   // Adjust position to avoid going off-screen
   const menuX = Math.min(x, window.innerWidth - 220);
@@ -218,14 +219,17 @@ export default function PaperListContextMenu({
 
       {isSingle && (
         <>
-          {/* Open DOI webpage */}
-          <div
-            className={`context-menu-item ${!hasDoi ? "context-menu-item-disabled" : ""}`}
-            onClick={hasDoi ? onOpenDoi : undefined}
-          >
-            <span className="context-menu-icon">{"\u2199"}</span>
-            Open DOI webpage
-          </div>
+          {/* Outbound pages: DOI, PubMed, PMC, arXiv — rendered when present */}
+          {onlineLinks.map((link) => (
+            <div
+              key={link.label}
+              className="context-menu-item"
+              onClick={() => onOpenUrl(link.url)}
+            >
+              <span className="context-menu-icon">{"\u2199"}</span>
+              {link.label}
+            </div>
+          ))}
 
           {/* Open Sci-Hub submenu — mirrors receive the paper DOI in the URL */}
           <ContextSubmenu

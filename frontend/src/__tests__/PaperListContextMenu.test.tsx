@@ -20,7 +20,7 @@ const defaultProps = {
   papers: [basePaper()],
   onStar: vi.fn(),
   onDownload: vi.fn(),
-  onOpenDoi: vi.fn(),
+  onOpenUrl: vi.fn(),
   onOpenPdf: vi.fn(),
   onShowInFolder: vi.fn(),
   onAttachFiles: vi.fn(),
@@ -69,20 +69,94 @@ describe("PaperListContextMenu", () => {
     expect(hints).toHaveLength(2);
   });
 
-  it("shows 'Open DOI webpage' disabled when no DOI", () => {
+  it("omits every outbound-page item when the paper has no identifier", () => {
     render(<PaperListContextMenu {...defaultProps} />);
-    const item = screen.getByText("Open DOI webpage").closest("div");
-    expect(item?.className).toContain("context-menu-item-disabled");
+    expect(screen.queryByText("Open DOI webpage")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open PubMed page")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open PMC full text")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open arXiv abstract")).not.toBeInTheDocument();
   });
 
-  it("shows 'Open DOI webpage' enabled when paper has DOI", () => {
+  it("shows only 'Open PubMed page' for a PMID-only paper", () => {
     const props = {
       ...defaultProps,
-      papers: [basePaper({ doi: "10.1234/example" })],
+      papers: [basePaper({ pmid: "42167272" })],
     };
     render(<PaperListContextMenu {...props} />);
-    const item = screen.getByText("Open DOI webpage").closest("div");
+    const item = screen.getByText("Open PubMed page").closest("div");
     expect(item?.className).not.toContain("context-menu-item-disabled");
+    expect(screen.queryByText("Open DOI webpage")).not.toBeInTheDocument();
+  });
+
+  it("lists DOI, PubMed, PMC and arXiv items in preference order", () => {
+    const props = {
+      ...defaultProps,
+      papers: [
+        basePaper({
+          doi: "10.1234/example",
+          pmid: "12345678",
+          pmc: "1234567",
+          eprint: "2301.12345",
+          archiveprefix: "arXiv",
+        }),
+      ],
+    };
+    render(<PaperListContextMenu {...props} />);
+    // Drop the leading icon and the submenu arrow so only the label remains.
+    const labels = Array.from(document.querySelectorAll(".context-menu-item"))
+      .map((el) => {
+        const icon = el.querySelector(".context-menu-icon")?.textContent ?? "";
+        return (el.textContent ?? "")
+          .slice(icon.length)
+          .replace(/\u25B8$/, "")
+          .trim();
+      })
+      .filter((t) => t.startsWith("Open "));
+    expect(labels).toEqual([
+      "Open DOI webpage",
+      "Open PubMed page",
+      "Open PMC full text",
+      "Open arXiv abstract",
+      "Open Sci-Hub",
+      "Open with default app",
+    ]);
+  });
+
+  it("opens the identifier's page through onOpenUrl", async () => {
+    const onOpenUrl = vi.fn();
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      papers: [
+        basePaper({
+          doi: "10.1234/example",
+          pmid: "12345678",
+          pmc: "1234567",
+          eprint: "2301.12345",
+          archiveprefix: "arXiv",
+        }),
+      ],
+      onOpenUrl,
+    };
+    render(<PaperListContextMenu {...props} />);
+    const click = (label: string) => {
+      fireEvent.click(screen.getByText(label).closest(".context-menu-item")!);
+    };
+    click("Open DOI webpage");
+    expect(onOpenUrl).toHaveBeenLastCalledWith("https://doi.org/10.1234/example");
+    click("Open PubMed page");
+    expect(onOpenUrl).toHaveBeenLastCalledWith(
+      "https://pubmed.ncbi.nlm.nih.gov/12345678/",
+    );
+    click("Open PMC full text");
+    expect(onOpenUrl).toHaveBeenLastCalledWith(
+      "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1234567/",
+    );
+    click("Open arXiv abstract");
+    expect(onOpenUrl).toHaveBeenLastCalledWith(
+      "https://arxiv.org/abs/2301.12345",
+    );
+    expect(onOpenUrl).toHaveBeenCalledTimes(4);
   });
 
   it("shows 'Open with default app' disabled when no PDF", () => {

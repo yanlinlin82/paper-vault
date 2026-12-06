@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { renderMarkdown } from "../markdown";
 import type { Paper } from "../types";
 import { translatePaper, fetchAiData } from "../api";
+import { doiUrl, normalizePmcid, pmcUrl, pubmedUrl } from "../paperLinks";
 import TranslatableTitle from "./TranslatableTitle";
 
 function md(text: string | null | undefined): { __html: string } {
@@ -79,8 +80,8 @@ export default function PaperAbstract({ paper }: Props) {
 
   /* ---- Citation line ---- */
   const paperAny = paper as any;
-  const pmId = paperAny.pmid as string | undefined;
-  const pmcId = paperAny.pmcid as string | undefined;
+  const pmId = (paperAny.pmid as string | undefined)?.trim() || undefined;
+  const pmcId = normalizePmcid(paperAny.pmcid as string | undefined);
 
   const citationParts: React.ReactNode[] = [];
   const j = paper.journal || paperAny.journaltitle;
@@ -91,7 +92,7 @@ export default function PaperAbstract({ paper }: Props) {
       <span key="doi">
         DOI:{" "}
         <a
-          href={`https://doi.org/${paper.doi}`}
+          href={doiUrl(paper.doi)}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -105,7 +106,7 @@ export default function PaperAbstract({ paper }: Props) {
       <span key="pmid">
         PMID:{" "}
         <a
-          href={`https://pubmed.ncbi.nlm.nih.gov/${pmId}`}
+          href={pubmedUrl(pmId)}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -119,7 +120,7 @@ export default function PaperAbstract({ paper }: Props) {
       <span key="pmcid">
         PMCID:{" "}
         <a
-          href={`https://www.ncbi.nlm.nih.gov/pmc/articles/${pmcId}`}
+          href={pmcUrl(pmcId)}
           target="_blank"
           rel="noopener noreferrer"
         >
