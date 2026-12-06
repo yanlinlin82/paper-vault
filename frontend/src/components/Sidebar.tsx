@@ -160,6 +160,24 @@ function buildTree(labels: LabelInfo[]): TreeNode[] {
   return rootChildren;
 }
 
+/** Full paths of every node that has children (only those can be collapsed). */
+function collectBranchNames(nodes: TreeNode[]): string[] {
+  return nodes.flatMap((n) => [
+    ...(n.children.length > 0 ? [n.name] : []),
+    ...collectBranchNames(n.children),
+  ]);
+}
+
+/** Find a node by its full path. */
+function findNode(nodes: TreeNode[], name: string): TreeNode | null {
+  for (const node of nodes) {
+    if (node.name === name) return node;
+    const hit = findNode(node.children, name);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export default function Sidebar({
   stats,
   view,
@@ -369,6 +387,35 @@ export default function Sidebar({
     });
     onExpandLabelPath?.();
   }, [expandLabelPath, onExpandLabelPath]);
+
+  // Collapse every branch in the tree
+  const handleCollapseAll = useCallback(() => {
+    setCollapsed(new Set(collectBranchNames(tree)));
+  }, [tree]);
+
+  // Expand every branch (keeps leaf names out of the set anyway)
+  const handleExpandAll = useCallback(() => {
+    setCollapsed(new Set());
+    setLabelsCollapsed(false);
+  }, []);
+
+  // Collapse or expand one node together with its whole subtree
+  const handleSubtreeToggle = useCallback(
+    (name: string, collapse: boolean) => {
+      const node = findNode(tree, name);
+      if (!node) return;
+      const names = [node.name, ...collectBranchNames(node.children)];
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        for (const n of names) {
+          if (collapse) next.add(n);
+          else next.delete(n);
+        }
+        return next;
+      });
+    },
+    [tree],
+  );
 
   const toggleCollapse = (name: string) => {
     setCollapsed((prev) => {
@@ -617,20 +664,25 @@ export default function Sidebar({
           <div style={{ display: "flex", gap: "0.15rem" }}>
             <button
               className="btn-icon"
-              title="Collapse all"
+              title="Expand all"
               onClick={(e) => {
                 e.stopPropagation();
-                const collectExpandable = (nodes: TreeNode[]): string[] =>
-                  nodes.flatMap((n) =>
-                    n.children.length > 0
-                      ? [n.name, ...collectExpandable(n.children)]
-                      : collectExpandable(n.children),
-                  );
-                setCollapsed(new Set(collectExpandable(tree)));
+                handleExpandAll();
               }}
               style={{ fontSize: "0.65rem" }}
             >
-              &#x25B2;&#x25BC;
+              &#x229E;
+            </button>
+            <button
+              className="btn-icon"
+              title="Collapse all"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCollapseAll();
+              }}
+              style={{ fontSize: "0.65rem" }}
+            >
+              &#x229F;
             </button>
             {onManageLabels && (
               <button
@@ -702,6 +754,8 @@ export default function Sidebar({
           onDelete={handleContextDelete}
           onCreateSubLabel={handleContextCreateSubLabel}
           onLabelIncludeSubChange={onLabelIncludeSubChange}
+          onCollapseSubtree={(name) => handleSubtreeToggle(name, true)}
+          onExpandSubtree={(name) => handleSubtreeToggle(name, false)}
         />
       )}
 

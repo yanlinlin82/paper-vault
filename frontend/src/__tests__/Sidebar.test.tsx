@@ -54,6 +54,7 @@ const defaultProps = {
 describe("Sidebar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
   });
 
   it("renders label tree structure (parent AI with child Deep Learning, and Biology)", async () => {
@@ -213,6 +214,77 @@ describe("Sidebar", () => {
     await user.click(buttons[0]);
 
     expect(onCreateLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it("collapse all hides sub-labels and expand all brings them back", async () => {
+    render(<Sidebar {...defaultProps} />);
+
+    expect(await screen.findByText("Deep Learning")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Collapse all"));
+    expect(screen.queryByText("Deep Learning")).not.toBeInTheDocument();
+    // Top-level labels stay visible
+    expect(screen.getByText("AI")).toBeInTheDocument();
+    expect(screen.getByText("Biology")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Expand all"));
+    expect(screen.getByText("Deep Learning")).toBeInTheDocument();
+  });
+
+  it("expand all also re-opens the collapsed Labels section", async () => {
+    render(<Sidebar {...defaultProps} />);
+    await screen.findByText("Deep Learning");
+
+    fireEvent.click(screen.getByTitle("Collapse Labels"));
+    expect(screen.queryByText("Deep Learning")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Expand all"));
+    expect(screen.getByText("Deep Learning")).toBeInTheDocument();
+  });
+
+  it("context menu collapses and expands a whole subtree", async () => {
+    vi.mocked(fetchLabels).mockResolvedValueOnce([
+      { name: "AI", count: 5, color: "blue", count_with_sub: 8 },
+      { name: "AI/Deep Learning", count: 3, color: null, count_with_sub: 3 },
+      {
+        name: "AI/Deep Learning/CNN",
+        count: 1,
+        color: null,
+        count_with_sub: 1,
+      },
+    ]);
+    render(<Sidebar {...defaultProps} />);
+
+    const aiRow = (await screen.findByText("AI")).closest(
+      ".sidebar-tree-item",
+    ) as HTMLElement;
+    expect(screen.getByText("CNN")).toBeInTheDocument();
+
+    // Collapse the whole AI subtree (deepest level disappears too)
+    fireEvent.contextMenu(aiRow);
+    fireEvent.click(screen.getByText("Collapse all below"));
+    expect(screen.queryByText("Deep Learning")).not.toBeInTheDocument();
+    expect(screen.queryByText("CNN")).not.toBeInTheDocument();
+
+    // Expand it again: both levels come back in one click
+    fireEvent.contextMenu(
+      screen.getByText("AI").closest(".sidebar-tree-item") as HTMLElement,
+    );
+    fireEvent.click(screen.getByText("Expand all below"));
+    expect(screen.getByText("Deep Learning")).toBeInTheDocument();
+    expect(screen.getByText("CNN")).toBeInTheDocument();
+  });
+
+  it("does not offer subtree collapse for a leaf label", async () => {
+    render(<Sidebar {...defaultProps} />);
+
+    const biology = (await screen.findByText("Biology")).closest(
+      ".sidebar-tree-item",
+    ) as HTMLElement;
+    fireEvent.contextMenu(biology);
+
+    expect(screen.queryByText("Collapse all below")).not.toBeInTheDocument();
+    expect(screen.queryByText("Expand all below")).not.toBeInTheDocument();
   });
 
   it("shows active state for the current view label", async () => {
