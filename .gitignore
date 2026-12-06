@@ -32,3 +32,6 @@ tests/e2e/test-results/
 tests/e2e/playwright-report/
 tests/e2e/.auth/
 test-results/
+
+# Label-pass working output (plans, trees, paper-title dumps)
+scratch/
