@@ -4325,12 +4325,17 @@ body,
     margin: 8px 0;
 }
 
-.ai-md table {
-    display: block;
-    width: max-content;
-    max-width: 100%;
+/* Wide tables scroll inside this wrapper; the table keeps table layout so the
+   header stays aligned with the body. */
+.md-table-wrap {
     margin: 8px 0;
     overflow-x: auto;
+}
+
+.ai-md table {
+    display: table;
+    width: max-content;
+    min-width: 100%;
     border-collapse: collapse;
     font-size: 12px;
 }

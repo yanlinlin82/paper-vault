@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { renderMarkdown } from "../markdown";
+import { TABLE_WRAPPER_CLASS, renderMarkdown } from "../markdown";
 
 describe("renderMarkdown", () => {
   it("renders safe Markdown", () => {
@@ -25,5 +25,32 @@ describe("renderMarkdown", () => {
 
   it("returns an empty string for null input", () => {
     expect(renderMarkdown(null)).toBe("");
+  });
+});
+
+describe("table wrapper", () => {
+  const table = "| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+
+  it("wraps a table in a scroll container", () => {
+    const html = renderMarkdown(table);
+    expect(html).toContain(`<div class="${TABLE_WRAPPER_CLASS}"><table>`);
+    expect(html.trim().endsWith("</table></div>")).toBe(true);
+  });
+
+  it("wraps every table and leaves the rest of the output alone", () => {
+    const html = renderMarkdown(`before\n\n${table}\nmid\n\n${table}\nafter`);
+    expect(html.match(new RegExp(TABLE_WRAPPER_CLASS, "g"))).toHaveLength(2);
+    expect(html).toContain("<p>before</p>");
+    expect(html).toContain("<p>after</p>");
+  });
+
+  it("leaves output without tables untouched", () => {
+    expect(renderMarkdown("**bold**")).toBe("<p><strong>bold</strong></p>\n");
+  });
+
+  it("still strips script content", () => {
+    const html = renderMarkdown("<script>alert(1)</script>\n\n" + table);
+    expect(html).not.toContain("<script");
+    expect(html).toContain(TABLE_WRAPPER_CLASS);
   });
 });
