@@ -711,28 +711,28 @@ export default function Sidebar({
         </div>
         {!labelsCollapsed && (
           <div onContextMenu={handleLabelsAreaContextMenu}>
-            <button
-              className={`sidebar-tree-item ${filterPreset === "unlabeled" ? "active" : ""}`}
-              onClick={() => {
-                onViewChange("library");
-                onFilterYear(null);
-                onFilterType(null);
-                onFilterLabel(null);
-                onFilterPreset(
-                  filterPreset === "unlabeled" ? null : "unlabeled",
-                );
-              }}
-              style={{ paddingLeft: 8 }}
-            >
-              <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
-              <span className="sidebar-tree-label">
-                <span className="sidebar-label-dot sidebar-label-dot--unlabeled" />
-                <span className="sidebar-label-name">Unlabeled</span>
-                {stats && stats.unlabeled != null && stats.unlabeled > 0 && (
+            {stats && stats.unlabeled != null && stats.unlabeled > 0 && (
+              <button
+                className={`sidebar-tree-item ${filterPreset === "unlabeled" ? "active" : ""}`}
+                onClick={() => {
+                  onViewChange("library");
+                  onFilterYear(null);
+                  onFilterType(null);
+                  onFilterLabel(null);
+                  onFilterPreset(
+                    filterPreset === "unlabeled" ? null : "unlabeled",
+                  );
+                }}
+                style={{ paddingLeft: 8 }}
+              >
+                <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
+                <span className="sidebar-tree-label">
+                  <span className="sidebar-label-dot sidebar-label-dot--unlabeled" />
+                  <span className="sidebar-label-name">Unlabeled</span>
                   <span className="count">{stats.unlabeled}</span>
-                )}
-              </span>
-            </button>
+                </span>
+              </button>
+            )}
             {labels.length === 0 && (
               <div className="sidebar-empty-hint">No labels yet</div>
             )}

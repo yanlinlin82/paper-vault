@@ -275,6 +275,22 @@ describe("Sidebar", () => {
     expect(screen.getByText("CNN")).toBeInTheDocument();
   });
 
+  it("hides the Unlabeled node when no paper lacks a label", async () => {
+    render(
+      <Sidebar {...defaultProps} stats={{ ...mockStats, unlabeled: 0 }} />,
+    );
+
+    expect(await screen.findByText("AI")).toBeInTheDocument();
+    expect(screen.queryByText("Unlabeled")).not.toBeInTheDocument();
+  });
+
+  it("hides the Unlabeled node when stats are unavailable", async () => {
+    render(<Sidebar {...defaultProps} stats={null} />);
+
+    expect(await screen.findByText("AI")).toBeInTheDocument();
+    expect(screen.queryByText("Unlabeled")).not.toBeInTheDocument();
+  });
+
   it("does not offer subtree collapse for a leaf label", async () => {
     render(<Sidebar {...defaultProps} />);
 
