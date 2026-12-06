@@ -79,6 +79,25 @@ export function useAgentSession(options: { open: boolean }): AgentSession {
   const [sessions, setSessions] = useState<AgentSessionSummary[]>([]);
   const started = useRef(false);
 
+  // A restart resumes Pi's session but not the panel's view of it: rebuild the
+  // transcript from the stored messages instead of showing an empty panel.
+  const restoreTranscript = useCallback(() => {
+    if (!bridge) return;
+    void bridge.messages().then((messages) => {
+      if (!Array.isArray(messages) || messages.length === 0) return;
+      setTranscript((current) =>
+        current.items.length > 0 ? current : transcriptFromMessages(messages),
+      );
+    });
+  }, [bridge]);
+
+  const refreshSessions = useCallback(() => {
+    if (!bridge) return;
+    void bridge.sessions().then((list) => {
+      if (Array.isArray(list)) setSessions(list);
+    });
+  }, [bridge]);
+
   useEffect(() => {
     if (!bridge) return;
     const offRecord = bridge.onRecord((record) => {
@@ -118,6 +137,7 @@ export function useAgentSession(options: { open: boolean }): AgentSession {
       .start()
       .then((next) => {
         if (next) setStatus(next);
+        if (next?.state !== "error") restoreTranscript();
         if (next?.state === "error" && next.error) {
           setTranscript((current) =>
             appendNotice(
@@ -140,14 +160,7 @@ export function useAgentSession(options: { open: boolean }): AgentSession {
           ),
         );
       });
-  }, [bridge, options.open]);
-
-  const refreshSessions = useCallback(() => {
-    if (!bridge) return;
-    void bridge.sessions().then((list) => {
-      if (Array.isArray(list)) setSessions(list);
-    });
-  }, [bridge]);
+  }, [bridge, options.open, restoreTranscript]);
 
   // The session list grows as turns are written; refresh it whenever the agent
   // goes idle so the history panel never implies a stale file.

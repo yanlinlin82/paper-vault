@@ -1362,6 +1362,15 @@ ipcMain.handle("agent:abort", async (event) => {
   return true;
 });
 
+ipcMain.handle("agent:messages", async (event) => {
+  if (!isMainWindowSender(event)) return [];
+  try {
+    return await getAgentService().getMessages();
+  } catch {
+    return [];
+  }
+});
+
 ipcMain.handle("agent:sessions", async (event) => {
   if (!isMainWindowSender(event)) return [];
   return getAgentService().listSessions();

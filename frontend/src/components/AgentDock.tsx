@@ -19,8 +19,12 @@ interface Props {
   items: AgentItem[];
   status: AgentStatus;
   available: boolean;
-  /** Panel width in pixels; ignored while expanded. */
+  /** Which edge the panel is docked to. */
+  dock: "right" | "bottom";
+  /** Panel width in pixels (right dock); ignored while expanded. */
   width: number;
+  /** Panel height in pixels (bottom dock); ignored while expanded. */
+  height: number;
   /** Expanded panels take the whole content area; the divider disappears. */
   expanded: boolean;
   /** What the next prompt will be told about the UI, as one display line. */
@@ -65,7 +69,9 @@ export default function AgentDock({
   items,
   status,
   available,
+  dock,
   width,
+  height,
   expanded,
   contextLabel,
   approval,
@@ -87,12 +93,20 @@ export default function AgentDock({
   useClickOutside(historyRef, historyOpen, () => setHistoryOpen(false));
   const stickToBottom = useRef(true);
   const busy = status.state === "running" || status.state === "starting";
+  const side = dock === "right";
 
   useEffect(() => {
     const element = timelineRef.current;
     if (!element || !stickToBottom.current) return;
     element.scrollTop = element.scrollHeight;
   }, [items]);
+
+  /** Expanding a card grows the content; keep the view pinned when it was. */
+  function handleDetailsToggle() {
+    const element = timelineRef.current;
+    if (!element || !stickToBottom.current) return;
+    element.scrollTop = element.scrollHeight;
+  }
 
   function handleScroll() {
     const element = timelineRef.current;
@@ -126,11 +140,15 @@ export default function AgentDock({
   return (
     <>
       {!expanded && (
-        <ResizableHandle onResize={onResize} onDblClick={onToggleExpand} />
+        <ResizableHandle
+          orientation={side ? "vertical" : "horizontal"}
+          onResize={onResize}
+          onDblClick={onToggleExpand}
+        />
       )}
       <aside
-        className={`agent-dock${expanded ? " agent-dock--wide" : ""}`}
-        style={expanded ? undefined : { width }}
+        className={`agent-dock agent-dock--${dock}${expanded ? " agent-dock--full" : ""}`}
+        style={expanded ? undefined : side ? { width } : { height }}
         aria-label="Agent panel"
       >
         <header className="agent-dock-header">
@@ -152,9 +170,13 @@ export default function AgentDock({
             <button
               type="button"
               onClick={onToggleExpand}
-              title={expanded ? "Back to the side panel (double-click the divider also works)" : "Expand to the full content width"}
+              title={
+                expanded
+                  ? "Back to the docked panel (double-click the divider also works)"
+                  : "Fill the whole window below the tab bar"
+              }
             >
-              {expanded ? "Narrow" : "Wide"}
+              {expanded ? "Restore" : "Full screen"}
             </button>
             {busy && (
               <button type="button" onClick={onAbort} title="Stop the current turn">
@@ -246,7 +268,12 @@ export default function AgentDock({
           )}
 
           {items.map((item) => (
-            <AgentItemView key={item.id} item={item} onOpenPaper={onOpenPaper} />
+            <AgentItemView
+              key={item.id}
+              item={item}
+              onOpenPaper={onOpenPaper}
+              onToggle={handleDetailsToggle}
+            />
           ))}
         </div>
 
@@ -307,9 +334,11 @@ export default function AgentDock({
 function AgentItemView({
   item,
   onOpenPaper,
+  onToggle,
 }: {
   item: AgentItem;
   onOpenPaper: (key: string) => void;
+  onToggle: () => void;
 }) {
   if (item.kind === "user") {
     return (
@@ -333,7 +362,7 @@ function AgentItemView({
 
   if (item.kind === "thinking") {
     return (
-      <details className="agent-thinking">
+      <details className="agent-thinking" onToggle={onToggle}>
         <summary>Thinking</summary>
         <div className="agent-thinking-body">{item.text}</div>
       </details>
@@ -356,7 +385,7 @@ function AgentItemView({
   const stateLabel =
     item.status === "running" ? "running" : item.status === "ok" ? "done" : "failed";
   return (
-    <details className={`agent-tool agent-tool--${item.status}`}>
+    <details className={`agent-tool agent-tool--${item.status}`} onToggle={onToggle}>
       <summary>
         <span className="agent-tool-name">{item.name}</span>
         {summary && <span className="agent-tool-args">{summary}</span>}

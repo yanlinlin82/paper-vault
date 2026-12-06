@@ -9,8 +9,8 @@
 
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
-| Python backend | pytest | 53 | 1181 | 2026-12-06 |
-| Frontend unit (src) | vitest | 69 | 677 | 2026-12-06 |
+| Python backend | pytest | 53 | 1182 | 2026-12-06 |
+| Frontend unit (src) | vitest | 69 | 678 | 2026-12-06 |
 | Frontend enhancer | vitest | 9 | 44 | 2026-12-05 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -37,7 +37,7 @@ numbers between runs.
 | `extension.ts` — `stageExtension`, `EXTENSION_PORT_CANDIDATES` | 5 | `src/__tests__/extension.test.ts` |
 | `uiCommands.ts` — `readFilters`, `dispatchUiCommand`, `reloadTargets` | 21 | `src/__tests__/uiCommands.test.ts` |
 | `agentTranscript.ts` — `applyAgentRecord`, `appendUserItem`, `appendNotice`, `messageText`, `toolResultText`, `displayToolName`, `describeToolArgs`, `parseArtifact`, `transcriptFromMessages`, `splitPromptContext`, `formatWhen`, `buildPromptContext` | 41 | `src/__tests__/agentTranscript.test.ts` |
-| `shared/agentProtocol.ts` — `buildPiArgs`, `buildMcpConfig`, `buildWorkspaceInstructions`, `buildAuditEntry`, `summarizeSessionFile`, `agentExtensionPath`, `resolveMcpServerCommand`, `resolvePiCommand`, `userPiAgentDir`, `mcpServerNames`, `shortToolName`, `appendAndSplitLines`, `agentPaths` | 32 | `src/__tests__/agentProtocol.test.ts` |
+| `shared/agentProtocol.ts` — `buildPiArgs`, `buildMcpConfig`, `buildWorkspaceInstructions`, `buildAuditEntry`, `summarizeSessionFile`, `agentExtensionPath`, `resolveMcpServerCommand`, `resolvePiCommand`, `userPiAgentDir`, `mcpServerNames`, `shortToolName`, `appendAndSplitLines`, `agentPaths` | 33 | `src/__tests__/agentProtocol.test.ts` |
 | `agent/pv-agent.ts` — 运行时由 Pi 加载，故测源文件的约定：liveness 命令、`destructiveHint` 判定、`ctx.ui.confirm` 拦截、artifact 工具与 5 分钟超时 | 3 | `src/__tests__/agentProtocol.test.ts` |
 | `chrome-extension/` — manifest, packaged files, popup DOM contract | 4 | `src/__tests__/extension.test.ts` |
 

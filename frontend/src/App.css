@@ -276,6 +276,20 @@ body,
     overflow: hidden;
 }
 
+/* Sidebar + views; the agent panel is its sibling inside .app-body. */
+.app-body-main {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* Bottom dock: the panel takes a strip under the whole content area. */
+.app-body--bottom {
+    flex-direction: column;
+}
+
 /* ===== Sidebar ===== */
 .sidebar {
     min-width: 140px;
@@ -5684,24 +5698,37 @@ body,
 
 /* ===== Agent Panel (Pi RPC child process; docs/embedded-agent.md) ===== */
 .agent-dock {
-    flex-shrink: 0;
+    flex: 0 0 auto;
     display: flex;
     flex-direction: column;
-    min-width: 320px;
     min-height: 0;
-    max-width: 1100px;
+    min-width: 0;
     overflow: hidden;
     position: relative;
     background: var(--bg-primary);
+}
+
+/* Docked right: a column beside the content, resized by width. */
+.agent-dock--right {
+    min-width: 320px;
+    max-width: 1100px;
     border-left: 1px solid var(--border-color);
 }
 
-/* Expanded: the panel replaces the content area instead of sitting beside it. */
-.agent-dock--wide {
+/* Docked bottom: a strip below the content, resized by height. */
+.agent-dock--bottom {
+    width: 100%;
+    min-height: 160px;
+    border-top: 1px solid var(--border-color);
+}
+
+/* Full screen: the panel fills the window below the tab bar. */
+.agent-dock--full {
     flex: 1 1 auto;
     width: auto;
+    height: auto;
     max-width: none;
-    border-left: none;
+    border: none;
 }
 
 .agent-dock-header {

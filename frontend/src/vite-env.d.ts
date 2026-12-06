@@ -10,6 +10,7 @@ export interface AgentBridge {
   abort: () => Promise<boolean>;
   respondApproval: (id: string, confirmed: boolean) => Promise<boolean>;
   newSession: () => Promise<AgentStatus | null>;
+  messages: () => Promise<unknown[]>;
   sessions: () => Promise<AgentSessionSummary[]>;
   openSession: (
     sessionPath: string,

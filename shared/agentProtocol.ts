@@ -22,6 +22,15 @@ export const AGENT_TOOL_PATTERN = `mcp__${AGENT_MCP_SERVER}__*`;
 export const AGENT_ARTIFACT_TOOL = "show_artifact";
 
 /**
+ * MCP tools the in-app agent may not call.
+ *
+ * `ui_show_dialog` opens a modal: it blocks the very window the agent is
+ * driving and the agent cannot operate the dialog afterwards. An agent that
+ * wants to show something uses navigation, filters, or `show_artifact`.
+ */
+export const AGENT_EXCLUDED_TOOLS: readonly string[] = ["ui_show_dialog"];
+
+/**
  * Slash command the app's extension registers.
  *
  * It is also the liveness probe for the approval gate: if Pi does not list this
@@ -129,6 +138,12 @@ export function buildPiArgs(options: PiLaunchOptions): string[] {
 
   for (const extension of options.extensionPaths ?? []) {
     args.push("--extension", extension);
+  }
+  if (AGENT_EXCLUDED_TOOLS.length > 0) {
+    args.push(
+      "--exclude-tools",
+      AGENT_EXCLUDED_TOOLS.map((name) => `mcp__${AGENT_MCP_SERVER}__${name}`).join(","),
+    );
   }
   if (options.model) {
     args.push("--model", options.model);
@@ -447,6 +462,8 @@ MCP tools.
   stop and say so instead of looking for another way.
 - Prefer the reversible version when it does the job: \`trash_papers\` instead of
   \`delete_papers\`, \`duplicates_merge_plan\` before \`duplicates_merge\`.
+- Do not open dialogs (label manager, add paper, and so on): they are modal and
+  block the window you are driving, and you cannot operate them.
 - Prefer showing over telling: use \`ui_open_paper\`, \`ui_navigate\`,
   \`ui_set_filter\`, and \`ui_set_selection\` to bring the library to the state you
   just described.

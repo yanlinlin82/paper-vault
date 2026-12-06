@@ -150,6 +150,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     newSession() {
       return ipcRenderer.invoke("agent:new-session");
     },
+    /** Messages of the current session (used to restore the transcript). */
+    messages() {
+      return ipcRenderer.invoke("agent:messages");
+    },
     /** Past sessions, newest first. */
     sessions() {
       return ipcRenderer.invoke("agent:sessions");

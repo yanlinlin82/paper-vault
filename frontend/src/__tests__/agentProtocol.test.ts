@@ -46,12 +46,23 @@ describe("buildPiArgs", () => {
     );
   });
 
-  it("loads the app's own extension and does not hide tools", () => {
+  it("loads the app's own extension", () => {
     const args = buildPiArgs({ ...base, extensionPaths: ["/app/agent/pv-agent.ts"] });
     expect(args.filter((arg) => arg === "--extension")).toHaveLength(2);
     expect(args[args.lastIndexOf("--extension") + 1]).toBe("/app/agent/pv-agent.ts");
-    // Destructive calls are gated by the extension, not removed from the toolset.
-    expect(args).not.toContain("--exclude-tools");
+  });
+
+  it("keeps modal dialogs away from the agent", () => {
+    // A dialog blocks the window the agent is driving and it cannot operate it,
+    // so the whole command is withheld rather than gated.
+    const args = buildPiArgs(base);
+    const excluded = args[args.indexOf("--exclude-tools") + 1].split(",");
+    expect(excluded).toEqual([`mcp__${AGENT_MCP_SERVER}__ui_show_dialog`]);
+    // Destructive calls stay declared; the extension gates them.
+    for (const tool of ["delete_papers", "empty_trash"]) {
+      expect(args[args.indexOf("--tools") + 1]).toContain(`mcp__${AGENT_MCP_SERVER}__*`);
+      expect(excluded).not.toContain(`mcp__${AGENT_MCP_SERVER}__${tool}`);
+    }
   });
 
   it("passes model, thinking level, and a session id to resume", () => {

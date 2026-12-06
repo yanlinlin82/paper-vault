@@ -98,7 +98,11 @@ const MIN_AGENT_WIDTH = 340;
 const MAX_AGENT_WIDTH = 860;
 const AGENT_OPEN_KEY = "paper-vault:agentOpen";
 const AGENT_WIDTH_KEY = "paper-vault:agentWidth";
+const AGENT_HEIGHT_KEY = "paper-vault:agentHeight";
 const AGENT_EXPANDED_KEY = "paper-vault:agentExpanded";
+const AGENT_DOCK_KEY = "paper-vault:agentDock";
+const MIN_AGENT_HEIGHT = 160;
+const MAX_AGENT_HEIGHT = 900;
 
 
 const LS_KEY_ZOOM = "paper-vault:zoom";
@@ -119,9 +123,21 @@ export default function App() {
   const [agentExpanded, setAgentExpanded] = useState(
     () => localStorage.getItem(AGENT_EXPANDED_KEY) === "true",
   );
+  const [agentDock, setAgentDock] = useState<"right" | "bottom">(() =>
+    localStorage.getItem(AGENT_DOCK_KEY) === "bottom" ? "bottom" : "right",
+  );
+  const [agentHeight, setAgentHeight] = useState(() =>
+    loadNumber(AGENT_HEIGHT_KEY, 340),
+  );
   useEffect(() => {
     localStorage.setItem(AGENT_EXPANDED_KEY, String(agentExpanded));
   }, [agentExpanded]);
+  useEffect(() => {
+    localStorage.setItem(AGENT_DOCK_KEY, agentDock);
+  }, [agentDock]);
+  useEffect(() => {
+    localStorage.setItem(AGENT_HEIGHT_KEY, String(agentHeight));
+  }, [agentHeight]);
   useEffect(() => {
     localStorage.setItem(AGENT_OPEN_KEY, String(agentOpen));
   }, [agentOpen]);
@@ -2244,6 +2260,20 @@ export default function App() {
                 >
                   Agent panel (Ctrl+J)
                 </button>
+                {(["right", "bottom"] as const).map((side) => (
+                  <button
+                    key={side}
+                    className={`gear-menu-item ${agentDock === side ? "gear-menu-item--active" : ""}`}
+                    onClick={() => {
+                      setShowGearMenu(false);
+                      setAgentDock(side);
+                      setAgentExpanded(false);
+                      setAgentOpen(true);
+                    }}
+                  >
+                    Agent panel at the {side}
+                  </button>
+                ))}
                 <div className="gear-menu-divider" />
                 <div className="gear-menu-section-title">Preview panel</div>
                 {(["right", "bottom"] as const).map((pos) => (
@@ -2308,7 +2338,13 @@ export default function App() {
       )}
 
       {/* ── Content area ──────────────────────────────────────── */}
-      <div className="app-body">
+      <div
+        className={`app-body${agentDock === "bottom" && agentOpen ? " app-body--bottom" : ""}`}
+      >
+        <div
+          className="app-body-main"
+          style={agentOpen && agentExpanded ? { display: "none" } : undefined}
+        >
         {activeTabId === "library" && view === "calendar" ? (
           /* ⭐⭐⭐⭐⭐ Calendar view ⭐⭐⭐⭐⭐ */
           <>
@@ -3444,37 +3480,47 @@ export default function App() {
             )}
           </>
         )}
-      </div>
+        </div>
 
-      {/* ── Agent panel (docked right of the content area) ────── */}
-      {agentOpen && (
-        <AgentDock
-          items={agent.items}
-          status={agent.status}
-          available={agent.available}
-          width={agentWidth}
-          expanded={agentExpanded}
-          contextLabel={agentContextLabel}
-          approval={agent.approval}
-          sessions={agent.sessions}
-          onSend={(text) => agent.send(text, agentContext)}
-          onOpenPaper={(key) => handleOpenPaperByKey(key)}
-          onOpenSession={agent.openSession}
-          onRespondApproval={agent.respondApproval}
-          onToggleExpand={() => setAgentExpanded((wide) => !wide)}
-          onAbort={agent.abort}
-          onNewSession={agent.newSession}
-          onClose={() => setAgentOpen(false)}
-          onResize={(delta) =>
-            setAgentWidth((width) =>
-              Math.max(
-                MIN_AGENT_WIDTH,
-                Math.min(MAX_AGENT_WIDTH, width - delta),
-              ),
-            )
-          }
-        />
-      )}
+        {/* ── Agent panel: docked beside or below the content ──── */}
+        {agentOpen && (
+          <AgentDock
+            dock={agentDock}
+            items={agent.items}
+            status={agent.status}
+            available={agent.available}
+            width={agentWidth}
+            height={agentHeight}
+            expanded={agentExpanded}
+            contextLabel={agentContextLabel}
+            approval={agent.approval}
+            sessions={agent.sessions}
+            onSend={(text) => agent.send(text, agentContext)}
+            onOpenPaper={(key) => handleOpenPaperByKey(key)}
+            onOpenSession={agent.openSession}
+            onRespondApproval={agent.respondApproval}
+            onToggleExpand={() => setAgentExpanded((wide) => !wide)}
+            onAbort={agent.abort}
+            onNewSession={agent.newSession}
+            onClose={() => setAgentOpen(false)}
+            onResize={(delta) =>
+              agentDock === "bottom"
+                ? setAgentHeight((height) =>
+                    Math.max(
+                      MIN_AGENT_HEIGHT,
+                      Math.min(MAX_AGENT_HEIGHT, height - delta),
+                    ),
+                  )
+                : setAgentWidth((width) =>
+                    Math.max(
+                      MIN_AGENT_WIDTH,
+                      Math.min(MAX_AGENT_WIDTH, width - delta),
+                    ),
+                  )
+            }
+          />
+        )}
+      </div>
 
       {/* ── Dialogs (rendered at top level) ───────────────────── */}
       {showAddDialog && (

@@ -244,6 +244,14 @@ export class AgentService {
     return sessions.slice(0, limit);
   }
 
+  /** Messages of the current session, used to restore the transcript. */
+  async getMessages(): Promise<unknown[]> {
+    if (!this.child) return [];
+    const response = await this.request({ type: "get_messages" });
+    const data = response.data as { messages?: unknown } | undefined;
+    return Array.isArray(data?.messages) ? data.messages : [];
+  }
+
   /** Switch Pi to another session file and return its messages. */
   async openSession(sessionPath: string): Promise<{
     messages: unknown[];

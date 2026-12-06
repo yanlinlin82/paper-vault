@@ -150,6 +150,12 @@ backend/paper_vault/mcp_server.py 里 destructive=True 的 9 个工具
 - 拒绝后工具结果是错误（`isError: true`），模型看到的是"用户没允许"，`AGENTS.md` 要求它停手而不是绕路。
 - P0 曾用"不声明这些工具"实现同一意图；P1 起改为声明 + 审批，因为用户需要能在面板里完成删除，而删除本身需要一次显式确认。
 
+### 5.1 弹窗类命令不对 Agent 开放
+
+`ui_show_dialog` 被 `--exclude-tools` 整个撤下（`AGENT_EXCLUDED_TOOLS`），而不是走审批：弹窗是模态的，会挡住 Agent 正在驱动的那个窗口，而 Agent 又无法操作弹出的对话框——问过一次也没有可执行的下一步。Agent 想"展示"什么时用 `ui_navigate`、`ui_set_filter`、`ui_set_selection`、`ui_open_paper` 或 artifact 卡；`workspace/AGENTS.md` 也明确写了不要开对话框。
+
+实测教训（2026-12-06 会话）：一次 `ui_navigate {"view":"labels"}` 被后端拒绝（`view` 没有 `labels` 这一项）后，模型改去开 `label-manager` 弹窗，而弹窗既不在它的控制范围内，也让随后的一次截图与命令通道都变得没用。
+
 ## 6. 审计日志
 
 `<data>/agent/audit.jsonl`，一次写工具调用一行，由主进程在 `tool_execution_end` 时追加（参数取自在 `tool_execution_start` 缓存的那次调用，因为结束记录不带参数）：
@@ -169,6 +175,7 @@ backend/paper_vault/mcp_server.py 里 destructive=True 的 9 个工具
 - **切换**：`agent:open-session` 先发 `switch_session`，再 `get_state`（顺带更新状态并把新的 `sessionId` 写进 `state.json`，重启后继续用这个会话），然后 `get_messages` 取回完整消息数组。
 - **重建**：`transcriptFromMessages` 把消息数组还原成面板条目——用户提问（含 context 前缀拆成小字说明）、assistant 的 text/thinking、`toolCall` 与 `toolResult` 按 `toolCallId` 配对成工具卡、`show_artifact` 调用还原成 artifact 卡；system 消息与未知角色跳过。
 - **安全**：路径必须落在 sessions 目录内，否则拒绝（渲染进程只能从列表里拿路径）。
+- **续接**：面板首次打开时（Pi 用 `--session-id` 续接上一会话）调用 `get_messages` 把对话重建出来，所以重启应用后面板不是空的。
 - **刷新**：面板打开时、以及每次运行结束回到 idle 时重读列表。
 
 限制：不能同时打开两个会话（单面板），也没有删除/重命名会话的入口；这些属于 P3。
@@ -187,11 +194,12 @@ flowchart TB
   H --> C --> T --> A --> I
 ```
 
-- 位置：内容区右侧，宽度可拖（340–1100px）；`Wide` 按钮（或双击分隔条）把面板铺满内容区，再点 `Narrow` 回到侧栏。宽度、开关、是否铺满都写 `localStorage`。
+- 停靠：右侧（宽度 340–1100px）或底部（高度 160–900px），齿轮菜单 "Agent panel at the right / bottom" 切换；拖动分隔条调整，双击分隔条或点 `Full screen` 把面板铺满整个窗口（侧栏与内容一起让位，`Restore` 回来）。停靠边、尺寸、开关、是否全屏都写 `localStorage`。
+- 只有面板内容滚动：拖宽/拖高时时间线跟着变，标题与输入区不动。
 - 布局：只有时间线滚动（`flex:1; min-height:0`），标题、上下文行、审批卡、输入区都是固定高度（`flex:0 0 auto`）——输入框不会跟着对话滚走。
 - 状态点：`Not running` / `Starting…` / `Ready` / `Working…` / `Failed`；模型名显示在状态后。
 - 上下文行：`(context: view=library, label=topic/rna, paper=li_2023_x, selected=2)`。同一串会作为前缀进入实际提问，并在用户气泡下方以等宽小字回显——用户随时可以看到"我透露了什么"。
-- 工具卡默认折叠，展开显示结果前 1200 字符。
+- 工具卡默认折叠，展开显示结果前 1200 字符；展开"思考"或工具卡时，若视图原本贴在底部就继续贴住（`onToggle` 里重新滚到底）。
 - 回答里的 Markdown 表格渲染成真表格（`.ai-md table`：横向可滚、表头浅底、单元格描边），与本文件的 artifact 表格风格一致。
 - artifact 卡：论文列表每行可点击（打开该论文标签页），表格可横向滚动且表头吸顶，Markdown 块直接渲染。
 - 审批卡出现在输入区上方（红色描边，`role="alertdialog"`），标题即工具名，正文是参数快照；用户点 Allow/Deny 后卡片消失，时间线留一条"Allowed/Refused: …"提示。
@@ -239,6 +247,10 @@ Agent 需要读 PDF 全文。MCP 原本只有 `ai_interpret`/`ai_chat` 这类"�
     - `show_artifact` 被调用，参数为 `{"kind":"table","title":"测试表格","columns":["A","B"],"rows":[["A1","B1"],["A2","B2"]]}`，面板载荷可解析；
     - `create_label` 这类写入正常执行并落审计行（含参数与 sessionId）；
     - 让它删除一篇论文时弹出 `Allow delete_papers? / This cannot be undone. {"keys":["just_test_key"],"confirm":true}`，脚本拒绝后工具结果为 `The user did not allow this destructive call`，模型停止并如实说明；
+  - MCP 报错修复后（`ToolError`）：
+    - `ui_navigate {"view":"labels"}` 现在把 `invalid_argument: view must be one of ['calendar', 'inbox', 'inbox-archived', 'library', 'trash']` 交给模型，模型据此改用 `ui_set_filter`；此前只得到 `Error executing tool ui_navigate`；
+    - 用户会话里确认了弹窗来自另一次 `ui_show_dialog {"name":"label-manager"}` 调用，现在该工具不在 Agent 的工具表里。
+  - 布局（浏览器 + 打桩 bridge，1440×900）：右侧停靠 460×864 贴右、底部停靠 1440×320 贴底、全屏 1440×864 且内容区 `display:none`；时间线可滚而输入区位置不动；artifact 卡（论文列表可点）与 Markdown 表格、审批卡均渲染。
   - 会话历史：两轮提问（中间 `newSession`）后 `listSessions()` 返回两条，标题取自首个提问、消息数正确；`openSession(较早那条)` 后消息数组重建出 `user,assistant` 两条条目，状态里的 `sessionFile`/`sessionId` 切到该会话；`openSession("/etc/passwd")` 被拒（路径必须落在 sessions 目录）。
 
 未覆盖：Electron 端到端测试（无 packaged build 与显示器，与既有约定一致）；面板 UI 无自动化测试，只有 reducer 单测。
