@@ -39,14 +39,15 @@ def test_register_tools_exposes_core_and_ui_surface():
 
 
 def test_destructive_tools_require_confirmation():
+    tool_error = mcp_server._load_tool_error_class()
     mcp = FakeMCP()
     mcp_server.register_tools(mcp, FakeClient())
 
-    with pytest.raises(ValueError):
+    with pytest.raises(tool_error):
         mcp.tools["delete_papers"](["k"])
-    with pytest.raises(ValueError):
+    with pytest.raises(tool_error):
         mcp.tools["empty_trash"]()
-    with pytest.raises(ValueError):
+    with pytest.raises(tool_error):
         mcp.tools["delete_file"]("k", "a.pdf")
 
 

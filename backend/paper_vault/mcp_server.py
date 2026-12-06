@@ -91,6 +91,23 @@ def _load_server_class():
         return MCPServer
 
 
+def _load_tool_error_class():
+    """Return the SDK's ``ToolError`` for either mcp major version.
+
+    A tool that raises anything else is a *crash* to the SDK: the model only
+    sees ``Error executing tool <name>`` and the reason is withheld. Raising
+    ``ToolError`` instead returns ``is_error=true`` with our message.
+    """
+    try:
+        from mcp.server.fastmcp.exceptions import ToolError
+
+        return ToolError
+    except ImportError:
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        return ToolError
+
+
 def _load_image_class():
     """Return the SDK's image content helper for either mcp major version."""
     try:
@@ -960,6 +977,27 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         extract_page_metadata,
     }
 
+    tool_error = _load_tool_error_class()
+
+    def anticipated(function: Any) -> Any:
+        """Report expected failures as a tool error the model can read.
+
+        Without this, an invalid argument (say ``view="labels"``) reaches the
+        client as ``Error executing tool ui_navigate`` with the reason dropped,
+        and an agent has no way to correct itself.
+        """
+
+        @functools.wraps(function)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return function(*args, **kwargs)
+            except ApiError as exc:
+                raise tool_error(f"{exc.code}: {exc}") from exc
+            except (ValueError, KeyError) as exc:
+                raise tool_error(str(exc)) from exc
+
+        return wrapper
+
     def with_reload(function: Any) -> Any:
         """Wrap a library write so it asks the renderer to refetch afterwards."""
         scope = UI_RELOAD_SCOPE.get(getattr(function, "__name__", ""))
@@ -975,13 +1013,13 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         return wrapper
 
     for function in read_only:
-        _register(mcp, with_reload(function), read_only=True)
+        _register(mcp, with_reload(anticipated(function)), read_only=True)
     for function in destructive:
-        _register(mcp, with_reload(function), destructive=True)
+        _register(mcp, with_reload(anticipated(function)), destructive=True)
     for function in idempotent:
-        _register(mcp, with_reload(function), idempotent=True)
+        _register(mcp, with_reload(anticipated(function)), idempotent=True)
     for function in open_world:
-        _register(mcp, with_reload(function), open_world=True)
+        _register(mcp, with_reload(anticipated(function)), open_world=True)
 
     for function in (
         trash_papers,
@@ -1003,7 +1041,7 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         inbox_fetch_cancel,
         citations_cancel,
     ):
-        _register(mcp, with_reload(function))
+        _register(mcp, with_reload(anticipated(function)))
 
 
 def _notify_ui_reload(client: PaperVaultClient, scope: str) -> None:

@@ -247,6 +247,38 @@ def test_every_tool_is_registered_and_exercised(registered):
         assert set(tail) <= {"ui_command"}, (name, client.calls)
 
 
+def test_expected_failures_reach_the_model(registered):
+    """A crashed tool shows only "Error executing tool <name>".
+
+    The MCP SDK withholds the reason for any exception that is not its own
+    ``ToolError``, which left the agent guessing when ``ui_navigate`` was given
+    ``view="labels"``. Every anticipated failure must arrive as a readable tool
+    error instead.
+    """
+    tool_error = mcp_server._load_tool_error_class()
+    mcp, _client = registered
+
+    with pytest.raises(tool_error) as excinfo:
+        mcp.tools["delete_papers"](keys=["k"])
+    assert "confirm=true" in str(excinfo.value)
+
+    class FailingClient(FakeClient):
+        def __getattr__(self, name):
+            if name == "list_papers":
+                raise ApiError(
+                    "invalid_argument",
+                    "view must be one of ['calendar', 'inbox', 'library']",
+                )
+            return super().__getattr__(name)
+
+    failing = FakeMCP()
+    mcp_server.register_tools(failing, FailingClient())
+    with pytest.raises(tool_error) as excinfo:
+        failing.tools["search_papers"](query="x")
+    assert "invalid_argument" in str(excinfo.value)
+    assert "view must be one of" in str(excinfo.value)
+
+
 def test_library_writes_ask_the_ui_to_reload(registered):
     """A write through MCP leaves the sidebar counts and list behind.
 
@@ -330,11 +362,13 @@ def test_annotation_hints(registered):
 
 
 def test_destructive_tools_require_confirmation(registered):
+    tool_error = mcp_server._load_tool_error_class()
     mcp, _client = registered
     for name in DESTRUCTIVE:
         args = {k: v for k, v in TOOL_ARGS[name].items() if k != "confirm"}
-        with pytest.raises(ValueError):
+        with pytest.raises(tool_error) as excinfo:
             mcp.tools[name](**args)
+        assert "confirm=true" in str(excinfo.value)
 
 
 def test_ui_tools_map_to_the_right_command(registered):

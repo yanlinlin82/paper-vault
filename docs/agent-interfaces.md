@@ -469,6 +469,7 @@ MCP 客户端配置示例：
 - 成功：`TextContent`，正文是 JSON：`{"data": ..., "meta": {"total": N, "next_offset": N|null, "truncated": bool}}`。
 - 失败：`isError: true`，正文是 `{"error": {"code", "message", "details"}}`。
 - 错误码：`invalid_argument`、`not_found`、`conflict`、`unavailable`、`unauthorized`、`internal`。
+- 可预期的失败必须转成 SDK 的 `ToolError`：MCP SDK 把其他任何异常当作崩溃，客户端只看到 `Error executing tool <name>`，原因被丢弃。`mcp_server.register_tools` 因此把 `ApiError`（带上 code）与 `ValueError` 包成 `ToolError`，模型才能读到"`view must be one of [...]`"这类可纠正的信息。
 - 长任务：返回 `{"data": {"task_id": "...", "status": "started"}, "meta": {...}}`；对应 `*_progress` 工具轮询。工具本身不等待超过 25 秒。
 - 截图：`ui_screenshot` 返回 MCP `ImageContent`（`image/png`），旁边附一个小 JSON 说明尺寸与时间；不返回 base64 文本，避免模型上下文暴涨。
 - 大结果：默认 `limit=20`，最大 200；`get_paper` 默认只返回元数据，`include` 参数选择 `abstract`、`notes`、`files`、`ai`、`bibtex`。
