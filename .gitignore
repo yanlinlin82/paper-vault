@@ -35,3 +35,5 @@ test-results/
 
 # Label-pass working output (plans, trees, paper-title dumps)
 scratch/
+work/runs/
+.factory-paused

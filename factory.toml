@@ -1,0 +1,42 @@
+# Project contract. Commands are the real commands; the factory only reads exit codes.
+[project]
+name = "paper-vault"
+kind = "code"        # code | docs | mixed
+
+[paths]
+requirements = "docs/requirements"
+design = "docs/design"
+work = "work"
+inbox = "work/inbox"
+
+[commands]
+check = "npm run test:backend && npm run test:frontend"
+verify = "npm run verify"
+# deploy = "./deploy/deploy.sh"
+# notify = "notify-send factory"  # gets `factory inbox` on stdin; runs when waiting work changes
+
+[risk]
+default = "T2"          # fallback when no path rule matches
+auto_merge = []        # e.g. ["T0", "T1"]; off by default
+
+[risk.paths]
+"work/**" = "T0"
+"docs/**" = "T0"
+"docs/requirements/**" = "T1"
+"tests/**" = "T1"
+
+[pi]
+enabled = true
+timeout_minutes = 45
+tools = ["read", "write", "edit", "bash", "grep", "find", "ls"]
+
+[pi.models]                 # environment variable names only, no model ids
+analyst = "FACTORY_MODEL_ANALYST"
+implementer = "FACTORY_MODEL_IMPL"
+reviewer = "FACTORY_MODEL_REVIEW"
+
+[queue]
+retry_limit = 2
+max_task_lines = 400
+max_parallel = 2
+poll_seconds = 30
