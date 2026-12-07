@@ -307,9 +307,9 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         """Rename a label and its descendants."""
         return client.rename_label(name, new_name)
 
-    def set_label_color(name: str, color: str | None) -> dict:
-        """Set a label colour; `null` restores the default."""
-        return client.set_label_color(name, color)
+    def set_label_color(name: str, color: str | None, target: str = "badge") -> dict:
+        """Set a label colour. `target`: "badge" (dot) or "text" (row text)."""
+        return client.set_label_color(name, color, target)
 
     def delete_label(name: str, confirm: bool = False) -> dict:
         """Delete a label and its descendants.

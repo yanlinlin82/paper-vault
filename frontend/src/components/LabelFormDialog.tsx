@@ -3,9 +3,11 @@ import {
   createLabel,
   renameLabel,
   updateLabelColor,
+  updateLabelTextColor,
   fetchLabels,
 } from "../api";
 import { LABEL_COLOR_NAMES } from "../labelColors";
+import RowTextColorPicker from "./RowTextColorPicker";
 import type { LabelInfo } from "../types";
 
 interface Props {
@@ -44,6 +46,9 @@ export default function LabelFormDialog({
   const [color, setColor] = useState(
     mode === "create" ? "blue" : label?.color || "",
   );
+  // Row-text colour: paints the paper list rows of the papers carrying this
+  // label.  Empty means "badge only" (the default).
+  const [textColor, setTextColor] = useState(label?.text_color || "");
   const [fetchedLabels, setFetchedLabels] = useState<LabelInfo[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -136,6 +141,9 @@ export default function LabelFormDialog({
         if (color) {
           await updateLabelColor(fullName, color);
         }
+        if (textColor) {
+          await updateLabelTextColor(fullName, textColor);
+        }
       } else {
         const targetName =
           label && fullName !== label.name
@@ -147,6 +155,10 @@ export default function LabelFormDialog({
         const newColor = color || null;
         if (newColor !== ((label?.color || null) as string | null)) {
           await updateLabelColor(targetName, newColor);
+        }
+        const newTextColor = textColor || null;
+        if (newTextColor !== ((label?.text_color || null) as string | null)) {
+          await updateLabelTextColor(targetName, newTextColor);
         }
       }
       onSaved();
@@ -293,6 +305,21 @@ export default function LabelFormDialog({
                 A
               </span>
             </div>
+          </div>
+
+          {/* Row text color */}
+          <div style={{ marginBottom: "0.75rem" }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.8rem",
+                marginBottom: "0.25rem",
+                color: "var(--text-secondary)",
+              }}
+            >
+              Row text color
+            </label>
+            <RowTextColorPicker value={textColor} onChange={setTextColor} />
           </div>
 
           <div className="dialog-actions">

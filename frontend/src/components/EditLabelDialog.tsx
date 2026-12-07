@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
-import { renameLabel, updateLabelColor } from "../api";
+import { renameLabel, updateLabelColor, updateLabelTextColor } from "../api";
 import { LABEL_COLOR_NAMES } from "../labelColors";
+import RowTextColorPicker from "./RowTextColorPicker";
 import type { LabelInfo } from "../types";
 
 interface Props {
@@ -23,6 +24,9 @@ export default function EditLabelDialog({
   const [leaf, setLeaf] = useState(initialLeaf);
   const [parent, setParent] = useState(initialParent);
   const [color, setColor] = useState(label.color || "");
+  // Separate from the badge colour: paints the paper-list row text of the
+  // papers carrying this label (see labelColors.ts / .row-accent-* in App.css).
+  const [textColor, setTextColor] = useState(label.text_color || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -99,6 +103,10 @@ export default function EditLabelDialog({
       const newColor = color || null;
       if (newColor !== (label.color || null)) {
         await updateLabelColor(newName, newColor);
+      }
+      const newTextColor = textColor || null;
+      if (newTextColor !== (label.text_color || null)) {
+        await updateLabelTextColor(newName, newTextColor);
       }
       onSave();
       onClose();
@@ -234,6 +242,20 @@ export default function EditLabelDialog({
                 A
               </span>
             </div>
+          </div>
+
+          <div style={{ marginBottom: "0.75rem" }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: "0.8rem",
+                marginBottom: "0.25rem",
+                color: "var(--text-secondary)",
+              }}
+            >
+              Row text color
+            </label>
+            <RowTextColorPicker value={textColor} onChange={setTextColor} />
           </div>
 
           <div className="dialog-actions">

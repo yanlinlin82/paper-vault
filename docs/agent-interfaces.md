@@ -166,7 +166,7 @@ Electron 在主进程启动后写入：
 | 标签列表 | `GET /api/labels` | `labels list` | `list_labels` |
 | 新建标签 | `POST /api/labels` | `labels create` | `create_label` |
 | 重命名标签 | `POST /api/labels/rename` | `labels rename` | `rename_label` |
-| 标签颜色 | `POST /api/labels/color` | `labels color` | `set_label_color` |
+| 标签颜色 | `POST /api/labels/color` | `labels color [--text]` | `set_label_color` |
 | 删除标签 | `POST /api/labels/delete` | `labels delete --yes` | `delete_label` |
 | 给论文加标签 | `POST /api/papers/{key}/labels` | `labels add` | `label_papers` |
 | 移除论文标签 | `POST /api/papers/{key}/labels/remove` | `labels remove` | `label_papers` |

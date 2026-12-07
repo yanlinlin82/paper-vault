@@ -1032,6 +1032,51 @@ class TestLabelsApi:
         repo.rename_label.assert_not_called()
 
     @patch("paper_vault.api.get_repo")
+    def test_set_label_text_color(self, mock_get_repo: MagicMock) -> None:
+        """POST /api/labels/color target=text sets the row-text colour."""
+        repo = MagicMock()
+        repo.update_label_text_color.return_value = True
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/labels/color", json={"name": "paid", "color": "red", "target": "text"}
+        )
+
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ok", "color": "red", "target": "text"}
+        repo.update_label_text_color.assert_called_once_with("paid", "red")
+        repo.update_label_color.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
+    def test_set_label_color_defaults_to_badge(self, mock_get_repo: MagicMock) -> None:
+        """Omitting target keeps painting the badge, as before."""
+        repo = MagicMock()
+        repo.update_label_color.return_value = True
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post("/api/labels/color", json={"name": "paid", "color": "red"})
+
+        assert resp.status_code == 200
+        repo.update_label_color.assert_called_once_with("paid", "red")
+        repo.update_label_text_color.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
+    def test_set_label_color_rejects_unknown_target(self, mock_get_repo: MagicMock) -> None:
+        repo = MagicMock()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/labels/color", json={"name": "paid", "color": "red", "target": "bg"}
+        )
+
+        assert resp.status_code == 400
+        repo.update_label_color.assert_not_called()
+        repo.update_label_text_color.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
     def test_rename_label_conflict_is_409(self, mock_get_repo: MagicMock) -> None:
         repo = MagicMock()
         repo.check_label_name.return_value = []

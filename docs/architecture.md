@@ -96,7 +96,7 @@ data/papers/<citekey>/
 | `meta.json` | Runtime metadata: `added_at`, `last_read_at`, `star` (color). Not the canonical source. | JSON |
 | `files.json` | Per-file display names, descriptions, sort_order. | JSON |
 | `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`; PDF annotations under `annotations`; PDF translation notes under `pdfNotes`. | JSON |
-| `labels.json` | Global label store: label registry + live paper-key-to-labels mapping (a trashed paper's labels move into its trash `meta.json`). | JSON |
+| `labels.json` | Global label store: label registry, live paper-key-to-labels mapping (a trashed paper's labels move into its trash `meta.json`), badge colours (`label_colors`) and row-text colours (`label_text_colors`). | JSON |
 | `citations.json` | Citation graph over the whole library: one node per work (keyed by PMID, else DOI) holding its ``references`` and ``citations`` lists. Rebuildable cache — deleting it only forces the next refresh to re-query OpenAlex. | JSON |
 
 ### 2.3 Records layer (`models.py`)
@@ -237,10 +237,10 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 | `POST` | `/api/trash/empty` | Empty trash |
 | `GET` | `/api/trash/stats` | Trash count |
 | **Labels** | | |
-| `GET` | `/api/labels` | List labels (name, count, color, count_with_sub) |
+| `GET` | `/api/labels` | List labels (name, count, color, count_with_sub, text_color) |
 | `POST` | `/api/labels` | Create label |
 | `POST` | `/api/labels/rename` | Rename label (incl. descendants) |
-| `POST` | `/api/labels/color` | Update label color |
+| `POST` | `/api/labels/color` | Update label colour; `target` = `badge` (default) or `text` (paper-list row text) |
 | `POST` | `/api/labels/delete` | Delete label (incl. descendants) |
 | `POST` | `/api/papers/{key}/labels` | Add label to paper |
 | `POST` | `/api/papers/{key}/labels/remove` | Remove label from paper |
@@ -791,7 +791,10 @@ Error handling is centralised in `ensureOk(res)`: it throws the server's `error`
 
 ### 4.6 Label colors
 
-Labels use a persisted colour when one is set (`label_colors`), otherwise the default blue. The label editor offers the 10 defined colour names.
+A label carries up to two colours, both persisted by name in `labels.json`:
+
+- `label_colors` paints the badge/dot, in the sidebar tree and in the paper-list label badges; unset falls back to the default blue. The label editor offers the 10 defined colour names.
+- `label_text_colors` paints the paper-list row text of every paper carrying that label (`.row-accent-*` in `App.css`, with separate light/dark shades). It is meant for cross-cutting marks rather than classification — e.g. a root label `付费` in red for papers bought in full text. The first label of a paper that has a text colour wins, so the order of `paper_labels` decides precedence. `POST /api/labels/color` with `target: "text"` sets it; the frontend caches both colour maps in `useLabelStyles` and refreshes them on `handleRefreshAll`. Row classes are `row-accent row-accent-<colour>`: the generic class is what the CSS rule matches, the colour class supplies `--row-accent`.
 
 ### 4.7 Star colors
 
@@ -1039,7 +1042,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 | `test_inbox_store.py` | Inbox SQLite connections, busy timeout, concurrent writes |
 | `test_paths.py` | `validate_component` / `validate_key` / `safe_join` |
 | `test_label_filter.py` | `/api/papers?label=` follows `labels.json` when the index's label column is stale |
-| `test_label_manager.py` | Label CRUD, paper-label association, normalisation, rename/apply-batch index sync, label→key resolution (`matching_keys`) |
+| `test_label_manager.py` | Label CRUD, paper-label association, normalisation, badge/row-text colours, rename/apply-batch index sync, label→key resolution (`matching_keys`) |
 | `test_lookup.py` | Metadata lookup for DOI, arXiv, PMID, PMCID |
 | `test_pdf_util.py` | PDF text extraction |
 | `test_pdf_import.py` | PDF import: DOI extraction, title comparison, fallback chain, DeepSeek-assisted verification |

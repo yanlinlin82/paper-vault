@@ -502,6 +502,25 @@ export async function updateLabelColor(
   await ensureOk(res);
 }
 
+/**
+ * Set (or clear) the row-text colour of a label.
+ *
+ * Separate from {@link updateLabelColor}, which paints the badge: a text
+ * colour makes the paper-list rows of the papers carrying the label take
+ * that colour.
+ */
+export async function updateLabelTextColor(
+  name: string,
+  color: string | null,
+): Promise<void> {
+  const res = await fetch(`${BASE}/labels/color`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, color, target: "text" }),
+  });
+  await ensureOk(res);
+}
+
 export async function deleteLabel(name: string): Promise<void> {
   const res = await fetch(`${BASE}/labels/delete`, {
     method: "POST",

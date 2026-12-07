@@ -8,9 +8,10 @@ import type { LabelInfo } from "../types";
 vi.mock("../api", () => ({
   renameLabel: vi.fn(),
   updateLabelColor: vi.fn(),
+  updateLabelTextColor: vi.fn(),
 }));
 
-import { renameLabel, updateLabelColor } from "../api";
+import { renameLabel, updateLabelColor, updateLabelTextColor } from "../api";
 
 const mockLabel: LabelInfo = {
   name: "AI/Deep Learning",
@@ -121,6 +122,60 @@ describe("EditLabelDialog", () => {
     await user.click(screen.getByText("Save"));
     expect(renameLabel).not.toHaveBeenCalled();
     expect(updateLabelColor).not.toHaveBeenCalled();
+  });
+
+  it("saves the row text color without touching the badge color", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <EditLabelDialog
+        label={mockLabel}
+        allLabels={allLabels}
+        onSave={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    await user.click(screen.getByTitle("red row text"));
+    await user.click(screen.getByText("Save"));
+
+    expect(updateLabelTextColor).toHaveBeenCalledWith("AI/Deep Learning", "red");
+    expect(updateLabelColor).not.toHaveBeenCalled();
+  });
+
+  it("clears the row text color", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <EditLabelDialog
+        label={{ ...mockLabel, text_color: "red" }}
+        allLabels={allLabels}
+        onSave={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    await user.click(screen.getByTitle("No row text color"));
+    await user.click(screen.getByText("Save"));
+
+    expect(updateLabelTextColor).toHaveBeenCalledWith("AI/Deep Learning", null);
+  });
+
+  it("leaves the row text color alone when it did not change", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <EditLabelDialog
+        label={{ ...mockLabel, text_color: "red" }}
+        allLabels={allLabels}
+        onSave={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    await user.click(screen.getByText("Save"));
+
+    expect(updateLabelTextColor).not.toHaveBeenCalled();
   });
 
   it("disables Save button when name is empty", () => {

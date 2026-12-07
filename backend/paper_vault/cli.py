@@ -227,7 +227,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = _add(labels_sub, "color")
     p.add_argument("name")
     p.add_argument("color")
-    p.set_defaults(handler=lambda a, c: c.set_label_color(a.name, a.color))
+    p.add_argument(
+        "--text",
+        action="store_true",
+        help="Colour the paper-list row text instead of the badge",
+    )
+    p.set_defaults(handler=_cmd_labels_color)
 
     p = _add(labels_sub, "delete")
     p.add_argument("name")
@@ -775,6 +780,11 @@ def _cmd_trash_empty(args: argparse.Namespace, client: PaperVaultClient) -> dict
 def _cmd_labels_delete(args: argparse.Namespace, client: PaperVaultClient) -> dict:
     _require_yes(args, f"Delete label {args.name!r} and its descendants")
     return client.delete_label(args.name)
+
+
+def _cmd_labels_color(args: argparse.Namespace, client: PaperVaultClient) -> dict:
+    target = "text" if getattr(args, "text", False) else "badge"
+    return client.set_label_color(args.name, args.color, target)
 
 
 def _cmd_labels_add(args: argparse.Namespace, client: PaperVaultClient) -> dict:

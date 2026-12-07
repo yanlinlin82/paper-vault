@@ -3,7 +3,7 @@ import type { CSSProperties, MutableRefObject } from "react";
 import type { Paper } from "../types";
 import { paperAuthors, formatAuthorsDisplay as formatAuthorDisplay } from "../authorNames";
 import PaperListContextMenu from "./PaperListContextMenu";
-import { labelColorClass } from "../labelColors";
+import { labelColorClass, paperRowAccentClass } from "../labelColors";
 import { copyText } from "../appUtils";
 import {
   setStar,
@@ -75,6 +75,13 @@ interface Props {
   onLabelClick?: (label: string, e?: React.MouseEvent) => void;
   /** Current active label filter — hide these labels from badges */
   activeLabelFilter?: string[];
+  /**
+   * Label name → row-text colour palette name. A paper carrying such a label
+   * renders its row text in that colour (see `.row-accent-*` in App.css).
+   */
+  labelTextColors?: Record<string, string>;
+  /** Label name → badge colour palette name (persisted badge colours). */
+  labelColors?: Record<string, string>;
 }
 
 export default function PaperList({
@@ -112,6 +119,8 @@ export default function PaperList({
   batchPendingKeys,
   onLabelClick,
   activeLabelFilter,
+  labelTextColors,
+  labelColors,
 }: Props) {
   const lastStarClickRef = useRef<Record<string, number>>({});
   // useRef<HTMLDivElement>(null) is a readonly RefObject in React 18 typings,
@@ -757,12 +766,13 @@ export default function PaperList({
               const starDef = paper.star ? getStarDef(paper.star) : null;
               const hasPdf = hasPdfFile(paper);
               const paperHasNotes = hasNotes(paper);
+              const rowAccent = paperRowAccentClass(paper.labels, labelTextColors);
 
               return (
                 <tr
                   key={paper.key}
                   data-key={paper.key}
-                  className={`library-table-row ${selectedKey === paper.key ? "selected" : ""} ${checkedKeys?.has(paper.key) ? "checked" : ""}`}
+                  className={`library-table-row ${selectedKey === paper.key ? "selected" : ""} ${checkedKeys?.has(paper.key) ? "checked" : ""} ${rowAccent}`}
                   draggable
                   onDragStart={(e) => {
                     const keysToDrag =
@@ -1015,7 +1025,7 @@ export default function PaperList({
                             .map((lbl) => (
                               <span
                                 key={lbl}
-                                className={`item-label-badge ${labelColorClass(lbl)}`}
+                                className={`item-label-badge ${labelColorClass(lbl, labelColors?.[lbl])}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onLabelClick?.(lbl, e);

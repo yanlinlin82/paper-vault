@@ -80,6 +80,7 @@ import { useAllPapers } from "./useAllPapers";
 import { usePaperList } from "./usePaperList";
 import { useReindexPolling } from "./useReindexPolling";
 import { useCitationPolling } from "./useCitationPolling";
+import { useLabelStyles } from "./useLabelStyles";
 import { useUrlHashSync } from "./useUrlHashSync";
 import { usePaperFilters } from "./usePaperFilters";
 import { useUiCommandChannel } from "./useUiCommandChannel";
@@ -251,6 +252,9 @@ export default function App() {
     start: startCitationPolling,
     stop: stopCitationPolling,
   } = useCitationPolling();
+  // Label colours: badge/dot palette and paper-list row-text palette.
+  const { labelColors, labelTextColors, refreshLabelStyles } =
+    useLabelStyles();
   const [showGearMenu, setShowGearMenu] = useState(false);
   const [showSettingsSubmenu, setShowSettingsSubmenu] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
@@ -1020,7 +1024,17 @@ export default function App() {
     for (const t of openTabsRef.current) {
       refreshTabPaper(t.key);
     }
-  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats, refreshTabPaper]);
+    // Label edits can change a label's badge or row-text colour.
+    refreshLabelStyles();
+  }, [
+    view,
+    loadPapers,
+    loadTrash,
+    loadAllPapers,
+    loadStats,
+    refreshTabPaper,
+    refreshLabelStyles,
+  ]);
 
   const handleTrash = useCallback(
     async (key: string) => {
@@ -3117,6 +3131,8 @@ export default function App() {
                               : undefined
                           }
                           activeLabelFilter={filterLabel}
+                          labelColors={labelColors}
+                          labelTextColors={labelTextColors}
                           batchActiveKeys={batchActiveKeys}
                           batchPendingKeys={batchPendingKeys}
                         />

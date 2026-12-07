@@ -456,6 +456,62 @@ class TestUpdateLabelColor:
         assert not mgr.update_label_color("nonexistent", "#ff0000")
 
 
+class TestUpdateLabelTextColor:
+    """Row-text colour persistence, kept separate from the badge colour."""
+
+    def test_set_and_list(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("paid")
+        assert mgr.update_label_text_color("paid", "red")
+        label = mgr.list_labels()[0]
+        assert label.text_color == "red"
+        assert label.color is None, "badge colour must not be touched"
+
+    def test_badge_and_text_colours_are_independent(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("paid")
+        mgr.update_label_color("paid", "blue")
+        mgr.update_label_text_color("paid", "red")
+        label = mgr.list_labels()[0]
+        assert (label.color, label.text_color) == ("blue", "red")
+
+    def test_clear(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("paid")
+        mgr.update_label_text_color("paid", "red")
+        mgr.update_label_text_color("paid", None)
+        assert mgr.list_labels()[0].text_color is None
+        data = json.loads(mgr._labels_file().read_text(encoding="utf-8"))
+        assert "label_text_colors" not in data, "empty map must not linger"
+
+    def test_nonexistent_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        assert not mgr.update_label_text_color("nonexistent", "red")
+
+    def test_rename_follows_the_label(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("paid")
+        mgr.update_label_text_color("paid", "red")
+        assert mgr.rename_label("paid", "purchased")
+        by_name = {lb.name: lb for lb in mgr.list_labels()}
+        assert by_name["purchased"].text_color == "red"
+        assert "paid" not in by_name
+
+    def test_rename_does_not_invent_a_colour(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("paid")
+        assert mgr.rename_label("paid", "purchased")
+        assert mgr.list_labels()[0].text_color is None
+
+    def test_delete_drops_the_colour(self, tmp_path: Path) -> None:
+        mgr = _make_repo(tmp_path)
+        mgr.create_label("paid")
+        mgr.update_label_text_color("paid", "red")
+        assert mgr.delete_label("paid")
+        mgr.create_label("paid")
+        assert mgr.list_labels()[0].text_color is None
+
+
 class TestConcurrentSafety:
     """Concurrent write safety for labels.json."""
 

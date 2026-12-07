@@ -47,6 +47,7 @@ interface TreeNode {
   directCount: number; // papers with this exact label
   count: number; // accumulated count including all sub-labels
   color?: string | null; // persisted colour
+  textColor?: string | null; // row-text colour (paper list), null = none
   children: TreeNode[];
 }
 
@@ -90,6 +91,7 @@ function buildTree(labels: LabelInfo[]): TreeNode[] {
           directCount: 0,
           count: 0,
           color: exactLi?.color,
+          textColor: exactLi?.text_color,
           children: [],
         };
         nodeMap.set(fullName, node);
@@ -766,11 +768,13 @@ export default function Sidebar({
             name: editContextLabel.name,
             count: editContextLabel.count,
             color: editContextLabel.color,
+            text_color: editContextLabel.textColor,
           }}
           allLabels={labels.map((l) => ({
             name: l.name,
             count: l.count,
             color: l.color,
+            text_color: l.text_color,
           }))}
           onSaved={() => {
             refreshLabels();

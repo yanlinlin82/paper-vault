@@ -60,6 +60,7 @@ def list_labels():
             "count": lb.count,
             "color": lb.color,
             "count_with_sub": lb.count_with_sub,
+            "text_color": lb.text_color,
         }
         for lb in repo.list_labels()
     ]
@@ -100,15 +101,29 @@ def rename_label(data: dict):
 
 @label_router.post("/labels/color")
 def update_label_color(data: dict):
+    """Set a label colour.
+
+    ``target`` selects what the colour paints: ``"badge"`` (default) is the
+    dot/badge colour, ``"text"`` is the paper-list row text colour of the
+    papers carrying the label (see ``LabelManager.update_label_text_color``).
+    """
     repo = _get_repo()
     name = (data.get("name") or "").strip()
     color = (data.get("color") or "").strip() or None
+    target = (data.get("target") or "badge").strip()
     if not name:
         return JSONResponse({"error": "name is required"}, status_code=400)
-    ok = repo.update_label_color(name, color)
+    if target not in ("badge", "text"):
+        return JSONResponse(
+            {"error": "target must be 'badge' or 'text'"}, status_code=400
+        )
+    if target == "text":
+        ok = repo.update_label_text_color(name, color)
+    else:
+        ok = repo.update_label_color(name, color)
     if not ok:
         return JSONResponse({"error": "Label not found"}, status_code=404)
-    return {"status": "ok", "color": color}
+    return {"status": "ok", "color": color, "target": target}
 
 
 @label_router.post("/labels/delete")

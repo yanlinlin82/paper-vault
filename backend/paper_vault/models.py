@@ -31,3 +31,6 @@ class LabelInfo:
     count: int
     color: str | None = None  # persisted color, None = auto-assign by frontend
     count_with_sub: int = 0  # unique papers for label + all sub-labels
+    #: Palette name used to colour the paper-list row text of papers carrying
+    #: this label.  ``None`` means "badge only" (the default).
+    text_color: str | None = None

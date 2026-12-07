@@ -135,6 +135,8 @@ export interface LabelInfo {
   count: number;
   color?: string | null;
   count_with_sub?: number;
+  /** Palette name that colours the row text of papers carrying this label. */
+  text_color?: string | null;
 }
 
 /* ===== Inbox types ===== */

@@ -762,6 +762,10 @@ class PaperRepository:
     def update_label_color(self, name: str, color: str | None) -> bool:
         return self.labels.update_label_color(name, color)
 
+    def update_label_text_color(self, name: str, color: str | None) -> bool:
+        """Set (or clear) a label's paper-list row-text colour."""
+        return self.labels.update_label_text_color(name, color)
+
     def create_label(self, name: str) -> bool:
         return self.labels.create_label(name)
 

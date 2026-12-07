@@ -148,3 +148,61 @@ describe("PaperList tab-open indicator", () => {
     expect(within(rowP2).queryByLabelText("Tab open")).toBeNull();
   });
 });
+
+describe("PaperList row text accent", () => {
+  function accentedPapers(): Paper[] {
+    return [
+      { ...makePaper("paid"), title: "Paid paper", labels: ["paid"] },
+      { ...makePaper("plain"), title: "Plain paper", labels: ["topic/x"] },
+    ];
+  }
+
+  it("adds the row-accent class only to papers whose label has a text colour", () => {
+    render(
+      <PaperList
+        {...baseProps}
+        papers={accentedPapers()}
+        labelTextColors={{ paid: "red" }}
+      />,
+    );
+
+    const paidRow = screen.getByText("Paid paper").closest("tr") as HTMLElement;
+    const plainRow = screen.getByText("Plain paper").closest("tr") as HTMLElement;
+    // The generic class is what the CSS rule matches; the colour class
+    // supplies the --row-accent value.
+    expect(paidRow.className).toContain("row-accent");
+    expect(paidRow.className).toContain("row-accent-red");
+    expect(plainRow.className).not.toContain("row-accent");
+  });
+
+  it("leaves every row plain when no label text colours are configured", () => {
+    render(<PaperList {...baseProps} papers={accentedPapers()} />);
+
+    const paidRow = screen.getByText("Paid paper").closest("tr") as HTMLElement;
+    expect(paidRow.className).not.toContain("row-accent");
+  });
+});
+
+describe("PaperList label badge colours", () => {
+  it("paints a badge with the label's persisted colour", () => {
+    const papers: Paper[] = [
+      { ...makePaper("p1"), title: "Paid paper", labels: ["paid"] },
+    ];
+    render(
+      <PaperList {...baseProps} papers={papers} labelColors={{ paid: "red" }} />,
+    );
+
+    const badge = screen.getByText("paid");
+    expect(badge.className).toContain("label-color-red");
+    expect(badge.className).not.toContain("label-color-blue");
+  });
+
+  it("falls back to blue when no badge colour is configured", () => {
+    const papers: Paper[] = [
+      { ...makePaper("p1"), title: "Paid paper", labels: ["paid"] },
+    ];
+    render(<PaperList {...baseProps} papers={papers} />);
+
+    expect(screen.getByText("paid").className).toContain("label-color-blue");
+  });
+});

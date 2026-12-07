@@ -93,7 +93,9 @@ class LabelManager:
 
         Returns a dict with keys ``labels`` (list of label names),
         ``paper_labels`` (dict of key → list[str]), and optionally
-        ``label_colors`` (dict of name → color string).
+        ``label_colors`` (dict of name → color string) and
+        ``label_text_colors`` (dict of name → palette name, see
+        :meth:`update_label_text_color`).
         """
         path = self._labels_file()
         if not path.exists():
@@ -156,6 +158,12 @@ class LabelManager:
             data["label_colors"] = stripped_colors
             modified = True
 
+        text_colors: dict = data.get("label_text_colors", {})
+        stripped_text_colors = {k.strip(): v for k, v in text_colors.items()}
+        if set(stripped_text_colors.keys()) != set(text_colors.keys()):
+            data["label_text_colors"] = stripped_text_colors
+            modified = True
+
         return modified
 
     # ── CRUD ──────────────────────────────────────────────────────
@@ -216,6 +224,7 @@ class LabelManager:
         label_names: list[str] = data.get("labels", [])
         paper_labels: dict[str, list[str]] = data.get("paper_labels", {})
         label_colors: dict[str, str] = data.get("label_colors", {})
+        label_text_colors: dict[str, str] = data.get("label_text_colors", {})
 
         # A trashed paper keeps its associations (so restore can bring them
         # back) but must not contribute to the sidebar counts.
@@ -267,6 +276,7 @@ class LabelManager:
                 count=counts.get(name, 0),
                 color=label_colors.get(name),
                 count_with_sub=count_with_sub.get(name, 0),
+                text_color=label_text_colors.get(name),
             )
             for name in sorted(deduped)
         ]
@@ -287,6 +297,33 @@ class LabelManager:
             else:
                 label_colors.pop(name, None)
             data["label_colors"] = label_colors
+            self._save_labels_data(data)
+        return True
+
+    def update_label_text_color(self, name: str, color: str | None) -> bool:
+        """Set or clear the row-text colour of a label.
+
+        A label with a row-text colour makes the paper-list rows of the papers
+        carrying it take that colour.  ``color`` is a palette name
+        (``labelColors.ts``) or ``None`` to go back to plain rows.  Separate
+        from :meth:`update_label_color`, which colours the badge/dot.
+
+        Returns False if the label doesn't exist.
+        """
+        with self._write_lock, self._file_lock():
+            data = self.load_labels_data()
+            labels: list[str] = data.get("labels", [])
+            if name not in labels:
+                return False
+            text_colors: dict[str, str] = data.get("label_text_colors", {})
+            if color:
+                text_colors[name] = color
+            else:
+                text_colors.pop(name, None)
+            if text_colors:
+                data["label_text_colors"] = text_colors
+            else:
+                data.pop("label_text_colors", None)
             self._save_labels_data(data)
         return True
 
@@ -389,6 +426,11 @@ class LabelManager:
                 if old_lbl in label_colors:
                     label_colors[new_lbl] = label_colors.pop(old_lbl)
 
+            label_text_colors: dict[str, str] = data.get("label_text_colors", {})
+            for old_lbl, new_lbl in to_rename:
+                if old_lbl in label_text_colors:
+                    label_text_colors[new_lbl] = label_text_colors.pop(old_lbl)
+
             self._save_labels_data(data)
 
         # Sync DB index for all affected papers (outside lock to avoid deadlock)
@@ -438,6 +480,12 @@ class LabelManager:
             label_colors: dict[str, str] = data.get("label_colors", {})
             for lbl in to_delete:
                 label_colors.pop(lbl, None)
+
+            label_text_colors: dict[str, str] = data.get("label_text_colors", {})
+            for lbl in to_delete:
+                label_text_colors.pop(lbl, None)
+            if not label_text_colors:
+                data.pop("label_text_colors", None)
 
             self._save_labels_data(data)
 

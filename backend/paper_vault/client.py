@@ -264,8 +264,13 @@ class PaperVaultClient:
     def rename_label(self, name: str, new_name: str) -> dict:
         return self.post("/api/labels/rename", {"name": name, "new_name": new_name})
 
-    def set_label_color(self, name: str, color: str | None) -> dict:
-        return self.post("/api/labels/color", {"name": name, "color": color})
+    def set_label_color(
+        self, name: str, color: str | None, target: str = "badge"
+    ) -> dict:
+        """Set a label colour; ``target`` is ``"badge"`` or ``"text"``."""
+        return self.post(
+            "/api/labels/color", {"name": name, "color": color, "target": target}
+        )
 
     def delete_label(self, name: str) -> dict:
         return self.post("/api/labels/delete", {"name": name})

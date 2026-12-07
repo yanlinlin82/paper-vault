@@ -19,6 +19,7 @@ vi.mock("../api", () => ({
   createLabel: vi.fn(),
   renameLabel: vi.fn(),
   updateLabelColor: vi.fn(),
+  updateLabelTextColor: vi.fn(),
   deleteLabel: vi.fn(),
   addPaperLabel: vi.fn(),
 }));

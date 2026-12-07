@@ -3963,6 +3963,84 @@ body,
     color: #fff;
 }
 
+/* ---- Label row-text accent ----
+ * A label may carry a row-text colour (labels.json: label_text_colors).
+ * Papers holding that label render their row text in this colour, so a
+ * cross-cutting mark (e.g. "paid") is visible without reading the badges.
+ * Values are separate from the badge palette: they must stay readable as
+ * text on the row background, hence the darker light-theme shades.
+ */
+.row-accent-blue {
+    --row-accent: #1d4ed8;
+}
+.row-accent-red {
+    --row-accent: #c0392b;
+}
+.row-accent-green {
+    --row-accent: #15803d;
+}
+.row-accent-amber {
+    --row-accent: #b45309;
+}
+.row-accent-purple {
+    --row-accent: #7e22ce;
+}
+.row-accent-pink {
+    --row-accent: #be185d;
+}
+.row-accent-teal {
+    --row-accent: #0f766e;
+}
+.row-accent-orange {
+    --row-accent: #c2410c;
+}
+.row-accent-indigo {
+    --row-accent: #4338ca;
+}
+.row-accent-cyan {
+    --row-accent: #4d7c0f;
+}
+
+[data-theme="dark"] .row-accent-blue {
+    --row-accent: #7aa7ff;
+}
+[data-theme="dark"] .row-accent-red {
+    --row-accent: #f87171;
+}
+[data-theme="dark"] .row-accent-green {
+    --row-accent: #4ade80;
+}
+[data-theme="dark"] .row-accent-amber {
+    --row-accent: #fbbf24;
+}
+[data-theme="dark"] .row-accent-purple {
+    --row-accent: #c084fc;
+}
+[data-theme="dark"] .row-accent-pink {
+    --row-accent: #f472b6;
+}
+[data-theme="dark"] .row-accent-teal {
+    --row-accent: #2dd4bf;
+}
+[data-theme="dark"] .row-accent-orange {
+    --row-accent: #fb923c;
+}
+[data-theme="dark"] .row-accent-indigo {
+    --row-accent: #a5b4fc;
+}
+[data-theme="dark"] .row-accent-cyan {
+    --row-accent: #a3e635;
+}
+
+/* Paint the text cells of an accented row; icon/badge cells keep their own
+ * colours so stars, PDF icons and label badges stay distinguishable. */
+.library-table-row.row-accent .library-table-td,
+.library-table-row.row-accent .library-table-td-numeric,
+.library-table-row.row-accent .library-table-td-title,
+.library-table-row.row-accent .library-table-title-text {
+    color: var(--row-accent);
+}
+
 /* Label badges in paper list */
 
 .item-label-badge {
