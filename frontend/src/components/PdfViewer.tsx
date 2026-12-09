@@ -81,6 +81,9 @@ const ANNOTATION_COLORS = [
   "#EC407A",
 ];
 
+/** How long to wait for the viewer's PDF_VIEWER_READY message. */
+const VIEWER_READY_TIMEOUT_MS = 20_000;
+
 let idCounter = 0;
 function uid(): string {
   idCounter += 1;
@@ -600,58 +603,19 @@ export default function PdfViewer({
     ],
   );
 
-  /* ---- Iframe load: inject enhancer script ---- */
-  const handleIframeLoad = useCallback(() => {
-    const iframe = iframeRef.current;
-    if (!iframe?.contentDocument) {
-      // The viewer must load from the backend origin; when that fails the
-      // document is unreachable and the enhancer can never report READY.
+  /* ---- Watchdog for a viewer that never reports ready ---- */
+  // The viewer page loads pdf-enhancer itself (see scripts/prepare-pdfjs.sh):
+  // the packaged renderer is a file:// document, so it cannot reach into the
+  // cross-origin iframe served by the backend. A viewer whose enhancer failed
+  // to load never sends PDF_VIEWER_READY, and the iframe would stay hidden
+  // behind an endless "Loading PDF..." — surface that instead.
+  useEffect(() => {
+    if (!loading || loadError) return;
+    const timer = window.setTimeout(() => {
       setLoadError("Failed to initialize the PDF viewer.");
-      return;
-    }
-
-    // Hide pdf.js built-in annotation editing tools and unnecessary buttons.
-    // We provide our own annotation UI.
-    const style = iframe.contentDocument.createElement("style");
-    style.textContent = `
-      #editorHighlight,
-      #editorHighlightButton,
-      #editorFreeText,
-      #editorFreeTextButton,
-      #editorInk,
-      #editorInkButton,
-      #editorStamp,
-      #editorStampButton,
-      #editorModeButtons,
-      #editorModeSeparator,
-      #secondaryOpenFile,
-      #viewBookmark {
-        display: none !important;
-      }
-    `;
-    iframe.contentDocument.head.appendChild(style);
-
-    // Inject pdf-enhancer
-    const script = iframe.contentDocument.createElement("script");
-    script.type = "text/javascript";
-    if (import.meta.env.DEV) {
-      script.src = "/vendor/pdfjs/inject/pdf-enhancer.iife.js";
-    } else {
-      const apiUrl = (window as any).electronAPI?.apiUrl || "";
-      const base = apiUrl.replace(/\/api\/?$/, "");
-      script.src = `${base}/static/vendor/pdfjs/inject/pdf-enhancer.iife.js`;
-    }
-    // Without the enhancer the viewer never sends PDF_VIEWER_READY, so the
-    // iframe stays hidden behind an endless "Loading PDF...". Surface the
-    // failure instead of leaving it unexplained.
-    script.onerror = () => {
-      console.error(
-        "[PdfViewer] failed to load pdf-enhancer; run 'npm run build:pdf-enhancer'",
-      );
-      setLoadError("Failed to initialize the PDF viewer.");
-    };
-    iframe.contentDocument.head.appendChild(script);
-  }, []);
+    }, VIEWER_READY_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading, loadError, url]);
 
   /* ---- Load annotations ---- */
   useEffect(() => {
@@ -1251,7 +1215,6 @@ export default function PdfViewer({
           ref={iframeRef}
           src={viewerUrl}
           className="pdf-iframe"
-          onLoad={handleIframeLoad}
           style={{ opacity: loading ? 0 : 1 }}
           title="PDF Viewer"
         />

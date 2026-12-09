@@ -59,8 +59,9 @@ npm run setup
 bash scripts/prepare-pdfjs.sh
 ```
 
-The injected `pdf-enhancer` bundle (`frontend/public/vendor/pdfjs/inject/`) is
-rebuilt automatically by `npm start` via the `prestart` hook. `npm run make` /
+The `pdf-enhancer` bundle (`frontend/public/vendor/pdfjs/inject/`) is
+rebuilt automatically by `npm start` via the `prestart` hook, which also patches
+`web/viewer.html` to load it. `npm run make` /
 `npm run package` additionally regenerate `backend/paper_vault/static/vendor/pdfjs/`
 for the packaged app; that copy is generated output and must not be edited by hand.
 

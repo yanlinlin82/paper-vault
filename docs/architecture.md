@@ -664,7 +664,7 @@ editor shows a Restore button instead of the merge action.
 
 - **React 19** with TypeScript
 - **Vite** for dev/build
-- **pdf.js web viewer** (iframe + injected `pdf-enhancer`) for PDF rendering, annotations, right-click actions, and region capture
+- **pdf.js web viewer** (iframe; the viewer page loads `pdf-enhancer` itself, see §5.5) for PDF rendering, annotations, right-click actions, and region capture
 - **marked** for Markdown rendering in notes and AI output
 - No React Router — URL state via hash-based routing (`urlState.ts`)
 
@@ -755,7 +755,7 @@ preview dialog.
 
 (Plus styles: `Inbox.css`, `FetchDialog.css`, `RulesEditor.css`.)
 
-The injected viewer bundle lives in `frontend/pdf-enhancer/src/`: `core.ts`
+The viewer bundle lives in `frontend/pdf-enhancer/src/`: `core.ts`
 readiness and parent messaging, `highlighter.ts` annotations, `context-menu.ts`
 right-click classification, and `capture.ts` region cropping.
 `selection-utils.ts` and `capture-geometry.ts` hold the shared geometry.
@@ -845,7 +845,9 @@ Agent panel: `agent:start`, `agent:status`, `agent:prompt`, `agent:abort`, `agen
 
 In dev, CSP headers are injected via `session.webRequest.onHeadersReceived` (`makeCSP(devUrl)`): `default-src 'self'`, inline scripts/styles, `connect-src` adds `ws://127.0.0.1:<vitePort>` (HMR) and `http://127.0.0.1:<apiPort>`; `frame-src`/`child-src` allow the backend API port (pdf.js viewer); `img-src 'self' data: blob:` (`blob:` is needed for pdf.js sidebar thumbnails); `worker-src 'self' blob:`. Packaged builds omit `'unsafe-inline'` from `script-src` and set `base-uri 'self'`. Markdown rendered in notes, AI output, and translated abstracts is sanitized with DOMPurify. Navigation is restricted to internal URLs; external links open in the system browser via `shell.openExternal`.
 
-pdf.js 6 ships its own CSP `<meta>` in `web/viewer.html` (5.x had none) with `style-src 'self'`, which blocks the inline `<style>` elements the app injects into the viewer (toolbar-button hiding in `PdfViewer.tsx`, highlight overlays in `pdf-enhancer`). `scripts/prepare-pdfjs.sh` relaxes only `style-src` to `'self' 'unsafe-inline'` right after extraction; the rest of the viewer policy stays strict. The PDF iframe applies the intersection of this meta policy and the session CSP above.
+pdf.js 6 ships its own CSP `<meta>` in `web/viewer.html` (5.x had none) with `style-src 'self'`, which blocks inline `<style>` elements in the viewer (the toolbar-button hiding added by `scripts/prepare-pdfjs.sh` and the highlight overlays added by `pdf-enhancer`). `scripts/setup-pdfjs.sh` relaxes only `style-src` to `'self' 'unsafe-inline'` right after extraction; the rest of the viewer policy stays strict. The PDF iframe applies the intersection of this meta policy and the session CSP above.
+
+The viewer page loads the enhancer itself: `scripts/prepare-pdfjs.sh` adds a `<script src="../inject/pdf-enhancer.iife.js">` and the annotation-tool hiding `<style>` to `web/viewer.html` (idempotently, on every `npm start` and package run). The parent cannot inject either one. In packaged builds the renderer is a `file://` document and the viewer is served over HTTP by the backend, so `iframe.contentDocument` is `null`; the parent only uses `postMessage`, targeted at the backend origin. A viewer that never sends `PDF_VIEWER_READY` therefore has no other report path, which is why `PdfViewer.tsx` sets a 20-second watchdog that surfaces "Failed to initialize the PDF viewer."
 
 ### 5.6 Packaging (Electron Forge)
 
