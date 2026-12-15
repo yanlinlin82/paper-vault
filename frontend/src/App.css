@@ -1471,16 +1471,6 @@ body,
     cursor: pointer;
 }
 
-.paper-tab-sidebar-header {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-shrink: 0;
-    padding: 4px 6px;
-    border-bottom: 1px solid var(--border-color);
-    background: var(--bg-primary);
-}
-
 .paper-sidebar-toggle,
 .paper-sidebar-reopen {
     display: inline-flex;
@@ -2035,6 +2025,15 @@ body,
     align-items: stretch;
     flex-shrink: 0;
     min-width: 0;
+}
+
+.tabs-nav-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0 8px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
 }
 
 .tabs-nav-viewport {

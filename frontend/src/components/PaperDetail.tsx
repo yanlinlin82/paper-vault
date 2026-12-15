@@ -1704,12 +1704,15 @@ export default function PaperDetail({
           onClose={onSidebarClose}
           onToggle={onSidebarToggle}
         >
-          <Tabs
-            tabs={sidebarTabs}
-            activeTab={sidebarTab}
-            onTabChange={setSidebarTab}
-            keepMounted
-          />
+          {(navAction) => (
+            <Tabs
+              tabs={sidebarTabs}
+              activeTab={sidebarTab}
+              onTabChange={setSidebarTab}
+              keepMounted
+              navActions={navAction}
+            />
+          )}
         </PaperSidebar>
       </div>
     </div>

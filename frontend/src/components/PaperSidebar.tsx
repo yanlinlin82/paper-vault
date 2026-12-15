@@ -11,7 +11,7 @@ interface Props {
   onOpen?: () => void;
   onClose?: () => void;
   onToggle?: () => void;
-  children?: ReactNode;
+  children?: ReactNode | ((navAction: ReactNode) => ReactNode);
 }
 
 function PanelIcon({ collapsed }: { collapsed: boolean }) {
@@ -75,6 +75,19 @@ export default function PaperSidebar({
   const isNarrow = useNarrowPaperLayout();
   const handleClose = onClose ?? onToggle;
   const handleOpen = onOpen ?? onToggle;
+  const toggleButton = (
+    <button
+      type="button"
+      className="paper-sidebar-toggle"
+      aria-label="Hide sidebar"
+      title="Hide sidebar"
+      onClick={handleClose}
+    >
+      <PanelIcon collapsed={false} />
+    </button>
+  );
+  const content =
+    typeof children === "function" ? children(toggleButton) : children;
 
   // Only listen for Escape while the narrow drawer is actually open so other
   // keyboard shortcuts keep working in wide/closed layouts.
@@ -130,18 +143,7 @@ export default function PaperSidebar({
           data-layout="drawer"
           style={{ width, maxWidth: "100%" }}
         >
-          <div className="paper-tab-sidebar-header">
-            <button
-              type="button"
-              className="paper-sidebar-toggle"
-              aria-label="Hide sidebar"
-              title="Hide sidebar"
-              onClick={handleClose}
-            >
-              <PanelIcon collapsed={false} />
-            </button>
-          </div>
-          {children}
+          {content}
         </div>
       </>
     );
@@ -154,18 +156,7 @@ export default function PaperSidebar({
         onDblClick={onToggle ?? handleClose}
       />
       <div className="paper-tab-sidebar" style={{ width }}>
-        <div className="paper-tab-sidebar-header">
-          <button
-            type="button"
-            className="paper-sidebar-toggle"
-            aria-label="Hide sidebar"
-            title="Hide sidebar"
-            onClick={handleClose}
-          >
-            <PanelIcon collapsed={false} />
-          </button>
-        </div>
-        {children}
+        {content}
       </div>
     </>
   );
