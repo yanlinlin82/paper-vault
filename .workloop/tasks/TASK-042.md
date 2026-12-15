@@ -3,17 +3,17 @@ id: TASK-042
 title: Narrow-window library sidebar drawer
 commit_title: Add narrow-window library sidebar drawer
 item: REQ-015
-status: blocked
+status: queued
 priority: P2
 paths: frontend/src/useAutoHideLibrarySidebar.ts, frontend/src/components/LibrarySidebar.tsx, frontend/src/components/PanelIcon.tsx, frontend/src/components/PaperSidebar.tsx, frontend/src/App.css, frontend/src/__tests__/LibrarySidebar.test.tsx
 deps: TASK-041
 verify: npm --prefix frontend run test -- src/__tests__/LibrarySidebar.test.tsx src/__tests__/PaperSidebar.test.tsx
-attempts: 1
+attempts: 0
 branch: workloop/TASK-042
 base: e2ff4eae109cea31f9090b7dc2eea2316f16d58b
 created: 2026-12-16
 blocked_at: out-of-scope
-dec: DEC-010
+dec: -
 ---
 ## 目标
 
