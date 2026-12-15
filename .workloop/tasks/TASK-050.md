@@ -3,7 +3,7 @@ id: TASK-050
 title: Restore frontend lockfile version
 commit_title: Restore frontend lockfile root version to 0.3.0
 item: BUG-006
-status: blocked
+status: reviewing
 priority: P2
 paths: frontend/package-lock.json
 deps: -
@@ -18,6 +18,7 @@ verdict_sha: a5b5ab17006e
 risk: T1
 blocked_at: merge
 dec: DEC-012
+approval: DEC-012
 ---
 ## 目标
 将 `frontend/package-lock.json` 顶层 `"version"`（第 3 行）和 `packages[""]` 下的 `"version"`（第 9 行）从 `0.1.0` 改为 `0.3.0`，与 `frontend/package.json` 一致。只编辑这两行；不要运行完整 `npm install`，不要改动依赖条目、`resolved`、`integrity` 或 `lockfileVersion`。

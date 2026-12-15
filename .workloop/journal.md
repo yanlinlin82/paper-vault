@@ -451,3 +451,4 @@
 - 2026-12-16T05:55:29+08:00 · TASK-051 merged into main at aedfa185 (risk T1)
 - 2026-12-16T05:55:50+08:00 · BUG-007 blocked, DEC-014 opened: acceptance failed: verify failed: All checks passed!
 - 2026-12-16T05:55:50+08:00 · supervisor exit: tasks: blocked=2, merged=52; done items: BUG-001, BUG-002, BUG-003, BUG-004, BUG-005, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016; blocked: TASK-049(DEC-013), TASK-050(DEC-012)
+- 2026-12-16T05:57:38+08:00 · DEC-012 answered; TASK-050 back to reviewing
