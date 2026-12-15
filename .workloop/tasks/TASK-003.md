@@ -14,6 +14,9 @@ last_failure: 67bb53932dca
 verified_sha: 248fefe577dc
 blocked_at: review
 dec: -
+verdict: pass
+verdict_sha: 248fefe577dc
+risk: T1
 ---
 ## 目标
 在用户与开发文档中说明手动刷新功能并补充文档回归测试，保证 `npm run check:docs` 通过。
