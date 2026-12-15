@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { inboxArchivedViewFor, viewForInboxArchivedView } from "../inboxNav";
+import {
+  inboxArchivedViewFor,
+  isInboxView,
+  viewForInboxArchivedView,
+} from "../inboxNav";
 import type { View } from "../urlState";
 
 describe("inboxNav", () => {
@@ -24,6 +28,21 @@ describe("inboxNav", () => {
       expect(
         viewForInboxArchivedView(inboxArchivedViewFor(view)),
       ).toBe(view === "inbox-archived" ? "inbox-archived" : "inbox");
+    }
+  });
+
+  it("treats only inbox and inbox-archived as inbox views", () => {
+    const views: View[] = [
+      "library",
+      "trash",
+      "calendar",
+      "inbox",
+      "inbox-archived",
+    ];
+    for (const view of views) {
+      expect(isInboxView(view)).toBe(
+        view === "inbox" || view === "inbox-archived",
+      );
     }
   });
 });

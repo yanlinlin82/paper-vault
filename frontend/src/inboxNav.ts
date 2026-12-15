@@ -9,3 +9,7 @@ export function inboxArchivedViewFor(view: View): InboxArchivedView {
 export function viewForInboxArchivedView(v: InboxArchivedView): View {
   return v === "archived" ? "inbox-archived" : "inbox";
 }
+
+export function isInboxView(view: View): boolean {
+  return view === "inbox" || view === "inbox-archived";
+}

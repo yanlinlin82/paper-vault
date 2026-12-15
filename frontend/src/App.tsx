@@ -34,7 +34,11 @@ import {
 
 import { parseHash } from "./urlState";
 import type { View } from "./urlState";
-import { inboxArchivedViewFor, viewForInboxArchivedView } from "./inboxNav";
+import {
+  inboxArchivedViewFor,
+  isInboxView,
+  viewForInboxArchivedView,
+} from "./inboxNav";
 
 import { createLeaderKey } from "./leaderKey";
 import Sidebar from "./components/Sidebar";
@@ -404,6 +408,14 @@ export default function App() {
   /* ── Tab management ───────────────────────────────────────────── */
   const { openTabs, setOpenTabs, activeTabId, setActiveTabId, openTabsRef } =
     useTabs(initialURL.selectedKey);
+
+  const inboxActive = isInboxView(view);
+  useEffect(() => {
+    if (inboxActive && activeTabId !== "library") {
+      setActiveTabId("library");
+    }
+  }, [inboxActive, activeTabId, setActiveTabId]);
+  const activePaperTabId = inboxActive ? null : activeTabId;
 
   /**
    * Re-fetch the full paper data for an open tab (GET /papers/{key}), which
@@ -2019,7 +2031,7 @@ export default function App() {
       <nav className="app-tab-bar">
         <div className="app-tab-bar-scroll">
           <div
-            className={`app-tab-wrap app-tab-home ${activeTabId === "library" ? "active" : ""}`}
+            className={`app-tab-wrap app-tab-home ${activeTabId === "library" && !inboxActive ? "active" : ""}`}
             title="Library"
             onDragOver={(e) => {
               // Reject drops — home tab stays first
@@ -2209,10 +2221,7 @@ export default function App() {
             </button>
           </div>
           <InboxNavButton
-            active={
-              activeTabId === "library" &&
-              (view === "inbox" || view === "inbox-archived")
-            }
+            active={inboxActive}
             unreadCount={inboxUnreadCount}
             onClick={() => {
               setActiveTabId("library");
@@ -2222,7 +2231,7 @@ export default function App() {
           {openTabs.map((tab, index) => (
             <div
               key={tab.key}
-              className={`app-tab-wrap ${activeTabId === tab.key ? "active" : ""}`}
+              className={`app-tab-wrap ${activePaperTabId === tab.key ? "active" : ""}`}
               draggable
               onDragStart={(e) => {
                 dragIndexRef.current = index;
@@ -2513,7 +2522,55 @@ export default function App() {
           className="app-body-main"
           style={agentOpen && agentExpanded ? { display: "none" } : undefined}
         >
-        {activeTabId === "library" && view === "calendar" ? (
+        {inboxActive ? (
+          /* 📥📥📥📥📥 Inbox view 📥📥📥📥📥 */
+          inboxShowCalendar ? (
+            <CalendarView
+              source={inboxArchivedViewFor(view)}
+              onDateSelect={handleDateSelect}
+              onYearSelect={handleCalendarYearSelect}
+              onViewPapers={() => {
+                setInboxShowCalendar(false);
+                setSelectedKey(null);
+              }}
+              initialYear={calendarYear}
+              onYearChange={setCalendarYear}
+            />
+          ) : (
+            <div className="library-main-area">
+              <Inbox
+                detailVisible={previewVisible}
+                onToggleDetail={() => setPreviewVisible((v) => !v)}
+                archivedView={inboxArchivedViewFor(view)}
+                onArchivedViewChange={(v) =>
+                  handleViewChange(viewForInboxArchivedView(v))
+                }
+                unreadCount={inboxUnreadCount}
+                archivedCount={inboxArchivedCount}
+                onLocateInLibrary={(key) => {
+                  setView("library");
+                  setSelectedKey(key);
+                  setActiveTabId("library");
+                }}
+                previewPanelPos={previewPanelPos}
+                previewPanelSize={previewPanelSize}
+                onPreviewPanelSizeChange={setPreviewPanelSize}
+                onPreviewPanelPosChange={setPreviewPanelPos}
+                pageSize={pageSize}
+                onPageSizeChange={setPageSize}
+                showRulesDialog={showRulesDialog}
+                onCloseRulesDialog={() => setShowRulesDialog(false)}
+                onLabelsClick={(key) => setInboxLabelKey(key)}
+                onAddToLibrary={loadStats}
+                onStatsChanged={refreshInboxStats}
+                rulesRefreshKey={inboxRulesTick}
+                entriesRefreshKey={inboxEntriesTick}
+                showCalendar={inboxShowCalendar}
+                onCalendarToggle={() => setInboxShowCalendar((v) => !v)}
+              />
+            </div>
+          )
+        ) : activeTabId === "library" && view === "calendar" ? (
           /* ⭐⭐⭐⭐⭐ Calendar view ⭐⭐⭐⭐⭐ */
           <>
             <Sidebar
@@ -2552,88 +2609,6 @@ export default function App() {
               onYearChange={setCalendarYear}
               filters={calendarFilters}
             />
-          </>
-        ) : view === "inbox" || view === "inbox-archived" ? (
-          /* 📥📥📥📥📥 Inbox view 📥📥📥📥📥 */
-          <>
-            <Sidebar
-              stats={stats}
-              view={view}
-              trashCount={trashCount}
-              filterYear={filterYear}
-              filterType={filterType}
-              filterLabel={filterLabel}
-              filterPreset={filterPreset}
-              onFilterYear={setFilterYear}
-              onFilterType={setFilterType}
-              onFilterLabel={toggleLabel}
-              onFilterPreset={togglePreset}
-              onViewChange={handleViewChange}
-              onShowLibraryKeepingFilters={showLibraryKeepingFilters}
-              onManageLabels={() => setShowLabelManager(true)}
-              onCreateLabel={() => setShowCreateLabel(true)}
-              labelIncludeSub={labelIncludeSub}
-              onLabelIncludeSubChange={setLabelIncludeSub}
-              onRefreshPapers={handleRefreshAll}
-              onRefreshAll={handleRefreshAll}
-              labelsRefreshKey={labelsRefreshTick}
-              style={{ width: sidebarWidth }}
-              expandLabelPath={expandLabelPath}
-              onExpandLabelPath={() => setExpandLabelPath(null)}
-            />
-            <ResizableHandle
-              onResize={(delta) =>
-                setSidebarWidth((w) =>
-                  Math.max(MIN_SIDEBAR, Math.min(MAX_SIDEBAR, w + delta)),
-                )
-              }
-            />
-            {inboxShowCalendar ? (
-              <CalendarView
-                source={inboxArchivedViewFor(view)}
-                onDateSelect={handleDateSelect}
-                onYearSelect={handleCalendarYearSelect}
-                onViewPapers={() => {
-                  setInboxShowCalendar(false);
-                  setSelectedKey(null);
-                }}
-                initialYear={calendarYear}
-                onYearChange={setCalendarYear}
-              />
-            ) : (
-              <div className="library-main-area">
-                <Inbox
-                  detailVisible={previewVisible}
-                  onToggleDetail={() => setPreviewVisible((v) => !v)}
-                  archivedView={inboxArchivedViewFor(view)}
-                  onArchivedViewChange={(v) =>
-                    handleViewChange(viewForInboxArchivedView(v))
-                  }
-                  unreadCount={inboxUnreadCount}
-                  archivedCount={inboxArchivedCount}
-                  onLocateInLibrary={(key) => {
-                    setView("library");
-                    setSelectedKey(key);
-                    setActiveTabId("library");
-                  }}
-                  previewPanelPos={previewPanelPos}
-                  previewPanelSize={previewPanelSize}
-                  onPreviewPanelSizeChange={setPreviewPanelSize}
-                  onPreviewPanelPosChange={setPreviewPanelPos}
-                  pageSize={pageSize}
-                  onPageSizeChange={setPageSize}
-                  showRulesDialog={showRulesDialog}
-                  onCloseRulesDialog={() => setShowRulesDialog(false)}
-                  onLabelsClick={(key) => setInboxLabelKey(key)}
-                  onAddToLibrary={loadStats}
-                  onStatsChanged={refreshInboxStats}
-                  rulesRefreshKey={inboxRulesTick}
-                  entriesRefreshKey={inboxEntriesTick}
-                  showCalendar={inboxShowCalendar}
-                  onCalendarToggle={() => setInboxShowCalendar((v) => !v)}
-                />
-              </div>
-            )}
           </>
         ) : activeTabId === "library" ? (
           /* ⭐⭐⭐⭐⭐ Library layout: sidebar + content ⭐⭐⭐⭐⭐ */
@@ -3586,7 +3561,7 @@ export default function App() {
               <div
                 key={tab.key}
                 className={
-                  activeTabId === tab.key
+                  activePaperTabId === tab.key
                     ? "paper-tab-pane paper-tab-pane--active"
                     : "paper-tab-pane paper-tab-pane--hidden"
                 }
@@ -3594,7 +3569,7 @@ export default function App() {
                 <PaperDetail
                   paper={tab.paper}
                   view={tab.view}
-                  active={activeTabId === tab.key}
+                  active={activePaperTabId === tab.key}
                   onTrash={
                     !tab.isTrash && tab.paper
                       ? () => handleTrash(tab.key)
@@ -3616,7 +3591,7 @@ export default function App() {
                   onOpenPaper={handleOpenPaperByKey}
                   onClose={() => handleCloseTab(tab.key)}
                   initialSidebarTab={paperTabHint.sidebarTab}
-                  {...(activeTabId === tab.key
+                  {...(activePaperTabId === tab.key
                     ? {
                         sidebarOpen: paperSidebarOpen,
                         sidebarWidth: paperSidebarWidth,
