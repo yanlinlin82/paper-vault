@@ -2,7 +2,7 @@
 id: TASK-024
 title: Add top-bar Inbox workspace entry with unread badge
 item: REQ-009
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/components/InboxNavButton.tsx, frontend/src/App.css, frontend/src/App.tsx, frontend/src/__tests__/InboxNavButton.test.tsx
 deps: TASK-022
@@ -17,6 +17,7 @@ verified_sha: 99136859971d
 verdict: pass
 verdict_sha: 99136859971d
 risk: T1
+merged_sha: b6fd21f56da4
 ---
 ## 目标
 
