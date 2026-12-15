@@ -7,12 +7,15 @@
  *   deleted (trash only), pdf, notes, actions (trash only).
  *
  * Fixed columns keep a constant width so icons and row numbers are never
- * clipped. Flexible columns have a minimum width and a weight; any width left
- * over once every column is at its minimum is shared out proportionally to
- * those weights. Widths are integers and always sum to the available width
- * when it is at least the minimum total. Below the minimum total every column
- * stays at its minimum (the wrapper may scroll at very small widths rather
- * than hiding columns).
+ * clipped. Flexible columns have three numbers: a minimum width, a preferred
+ * (readable) width and a weight. When the available width cannot give every
+ * column its preferred width, content columns are dropped in a fixed priority
+ * order (journal, added, author, year, deleted) so the columns that remain
+ * still read clearly. Any width left over once every visible column is at its
+ * minimum is shared out proportionally to the weights. Widths are integers and
+ * sum to the available width when it is at least the minimum total of the
+ * visible columns; below that every visible column keeps its minimum (the
+ * wrapper scrolls at very small widths).
  */
 
 export type PaperListFixedColumnKey =
@@ -51,6 +54,8 @@ export interface PaperListColumnOptions {
 
 export interface PaperListFlexibleColumnSpec {
   minWidth: number;
+  /** Width at which typical content reads without clipping or hard wrapping. */
+  preferredWidth: number;
   weight: number;
 }
 
@@ -73,13 +78,41 @@ export const FLEXIBLE_COLUMN_SPECS: Record<
   PaperListFlexibleColumnKey,
   PaperListFlexibleColumnSpec
 > = {
-  title: { minWidth: 96, weight: 5 },
-  author: { minWidth: 48, weight: 2 },
-  year: { minWidth: 36, weight: 1 },
-  journal: { minWidth: 40, weight: 2 },
-  added: { minWidth: 56, weight: 1 },
-  deleted: { minWidth: 56, weight: 1 },
+  title: { minWidth: 96, preferredWidth: 260, weight: 5 },
+  author: { minWidth: 48, preferredWidth: 110, weight: 2 },
+  year: { minWidth: 36, preferredWidth: 44, weight: 1 },
+  journal: { minWidth: 40, preferredWidth: 140, weight: 2 },
+  added: { minWidth: 56, preferredWidth: 110, weight: 1 },
+  deleted: { minWidth: 56, preferredWidth: 110, weight: 1 },
 };
+
+/**
+ * Order in which content columns are dropped once the available width falls
+ * below the total of the preferred widths. Title and the fixed icon columns
+ * are never dropped.
+ */
+export const COLUMN_HIDE_ORDER: PaperListFlexibleColumnKey[] = [
+  "journal",
+  "added",
+  "author",
+  "year",
+  "deleted",
+];
+
+/** Width of the resize handle between the library sidebar and the content. */
+export const LIBRARY_SIDEBAR_HANDLE_WIDTH = 6;
+
+function columnMinimumWidth(key: PaperListColumnKey): number {
+  return isFlexibleColumn(key)
+    ? FLEXIBLE_COLUMN_SPECS[key].minWidth
+    : FIXED_COLUMN_WIDTHS[key];
+}
+
+function columnPreferredWidth(key: PaperListColumnKey): number {
+  return isFlexibleColumn(key)
+    ? FLEXIBLE_COLUMN_SPECS[key].preferredWidth
+    : FIXED_COLUMN_WIDTHS[key];
+}
 
 function isFlexibleColumn(
   key: PaperListColumnKey,
@@ -104,14 +137,53 @@ function visibleColumnKeys(
 export function minimumPaperListWidth(
   options: PaperListColumnOptions = {},
 ): number {
-  return visibleColumnKeys(options).reduce((total, key) => {
-    return (
-      total +
-      (isFlexibleColumn(key)
-        ? FLEXIBLE_COLUMN_SPECS[key].minWidth
-        : FIXED_COLUMN_WIDTHS[key])
-    );
-  }, 0);
+  return visibleColumnKeys(options).reduce(
+    (total, key) => total + columnMinimumWidth(key),
+    0,
+  );
+}
+
+/** Sum of the widths at which every column reads clearly. */
+export function readablePaperListWidth(
+  options: PaperListColumnOptions = {},
+): number {
+  return visibleColumnKeys(options).reduce(
+    (total, key) => total + columnPreferredWidth(key),
+    0,
+  );
+}
+
+/**
+ * Whether the window is too narrow to keep the library sidebar docked beside a
+ * table whose columns all read clearly; the sidebar becomes a drawer instead.
+ */
+export function shouldAutoHideLibrarySidebar(
+  viewportWidth: number,
+  sidebarWidth: number,
+): boolean {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) return false;
+  const readableTable = readablePaperListWidth({ showCheckbox: true });
+  return viewportWidth < sidebarWidth + LIBRARY_SIDEBAR_HANDLE_WIDTH + readableTable;
+}
+
+/**
+ * Drop content columns in priority order until the remaining columns fit their
+ * preferred widths, or nothing is left to drop.
+ */
+function selectVisibleColumns(
+  keys: PaperListColumnKey[],
+  target: number,
+): PaperListColumnKey[] {
+  if (target <= 0) return keys;
+  const visible = [...keys];
+  const preferredTotal = (cols: PaperListColumnKey[]) =>
+    cols.reduce((total, key) => total + columnPreferredWidth(key), 0);
+  for (const key of COLUMN_HIDE_ORDER) {
+    if (preferredTotal(visible) <= target) break;
+    const index = visible.indexOf(key);
+    if (index !== -1) visible.splice(index, 1);
+  }
+  return visible;
 }
 
 /**
@@ -121,36 +193,35 @@ export function computePaperListColumnWidths(
   availableWidth: number,
   options: PaperListColumnOptions = {},
 ): PaperListColumnWidth[] {
-  const keys = visibleColumnKeys(options);
-  const minimumTotal = keys.reduce((total, key) => {
-    return (
-      total +
-      (isFlexibleColumn(key)
-        ? FLEXIBLE_COLUMN_SPECS[key].minWidth
-        : FIXED_COLUMN_WIDTHS[key])
-    );
-  }, 0);
-
   const target = Number.isFinite(availableWidth)
     ? Math.max(0, Math.floor(availableWidth))
     : 0;
+  const keys = selectVisibleColumns(visibleColumnKeys(options), target);
+  const minimumTotal = keys.reduce(
+    (total, key) => total + columnMinimumWidth(key),
+    0,
+  );
 
-  // Below the floor (or exactly at it) every column keeps its minimum.
+  // Below the floor (or exactly at it) every visible column keeps its minimum.
   if (target <= minimumTotal) {
-    return keys.map((key) => ({
-      key,
-      width: isFlexibleColumn(key)
-        ? FLEXIBLE_COLUMN_SPECS[key].minWidth
-        : FIXED_COLUMN_WIDTHS[key],
-    }));
+    return keys.map((key) => ({ key, width: columnMinimumWidth(key) }));
   }
 
-  const extra = target - minimumTotal;
+  const preferredTotal = keys.reduce(
+    (total, key) => total + columnPreferredWidth(key),
+    0,
+  );
   const flexibleKeys = keys.filter(isFlexibleColumn);
   const totalWeight = flexibleKeys.reduce(
     (sum, key) => sum + FLEXIBLE_COLUMN_SPECS[key].weight,
     0,
   );
+  // Between the minimum and the preferred totals every flexible column grows
+  // from its minimum towards its preferred width by the same fraction; above
+  // the preferred total the surplus is shared out by weight.
+  const headroom = preferredTotal - minimumTotal;
+  const growFraction = headroom > 0 ? (target - minimumTotal) / headroom : 1;
+  const surplus = target - preferredTotal;
 
   // Allocate fractional widths, then hand out the remaining pixels by largest
   // remainder so integer widths sum exactly to the target.
@@ -168,7 +239,11 @@ export function computePaperListColumnWidths(
     }
     const spec = FLEXIBLE_COLUMN_SPECS[key];
     const exact =
-      spec.minWidth + (totalWeight > 0 ? (extra * spec.weight) / totalWeight : 0);
+      surplus > 0
+        ? spec.preferredWidth +
+          (totalWeight > 0 ? (surplus * spec.weight) / totalWeight : 0)
+        : spec.minWidth +
+          Math.min(1, growFraction) * (spec.preferredWidth - spec.minWidth);
     const whole = Math.floor(exact);
     allocated.set(key, whole);
     used += whole;
