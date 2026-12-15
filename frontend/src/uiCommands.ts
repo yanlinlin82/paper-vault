@@ -69,6 +69,7 @@ export interface ReloadTargets {
   /** Sidebar label list plus label badges and row text styles. */
   labels: boolean;
   openTabs: boolean;
+  allPapers: boolean;
 }
 
 /**
@@ -95,6 +96,7 @@ export function reloadTargets(scope: string): ReloadTargets {
         inbox: false,
         labels: true,
         openTabs: true,
+        allPapers: true,
       };
     case "trash":
       return {
@@ -104,6 +106,7 @@ export function reloadTargets(scope: string): ReloadTargets {
         inbox: false,
         labels: true,
         openTabs: true,
+        allPapers: true,
       };
     case "stats":
       return {
@@ -113,6 +116,7 @@ export function reloadTargets(scope: string): ReloadTargets {
         inbox: false,
         labels: false,
         openTabs: false,
+        allPapers: false,
       };
     case "inbox":
       return {
@@ -122,6 +126,7 @@ export function reloadTargets(scope: string): ReloadTargets {
         inbox: true,
         labels: false,
         openTabs: false,
+        allPapers: false,
       };
     default:
       return {
@@ -131,6 +136,7 @@ export function reloadTargets(scope: string): ReloadTargets {
         inbox: true,
         labels: true,
         openTabs: true,
+        allPapers: true,
       };
   }
 }

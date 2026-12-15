@@ -40,6 +40,7 @@ describe("reloadTargets", () => {
       inbox: false,
       labels: true,
       openTabs: true,
+      allPapers: true,
     });
   });
 
@@ -51,6 +52,7 @@ describe("reloadTargets", () => {
       inbox: false,
       labels: true,
       openTabs: true,
+      allPapers: true,
     });
   });
 
@@ -69,6 +71,15 @@ describe("reloadTargets", () => {
     }
   });
 
+  it("refreshes allPapers for library, trash and all scopes", () => {
+    for (const scope of ["library", "trash", "all", "whatever"]) {
+      expect(reloadTargets(scope).allPapers).toBe(true);
+    }
+    for (const scope of ["stats", "inbox"]) {
+      expect(reloadTargets(scope).allPapers).toBe(false);
+    }
+  });
+
   it("covers every dataset for all, and nothing else for stats/inbox", () => {
     expect(reloadTargets("all")).toEqual({
       library: true,
@@ -77,6 +88,7 @@ describe("reloadTargets", () => {
       inbox: true,
       labels: true,
       openTabs: true,
+      allPapers: true,
     });
     expect(reloadTargets("stats")).toEqual({
       library: false,
@@ -85,6 +97,7 @@ describe("reloadTargets", () => {
       inbox: false,
       labels: false,
       openTabs: false,
+      allPapers: false,
     });
     expect(reloadTargets("inbox")).toEqual({
       library: false,
@@ -93,6 +106,7 @@ describe("reloadTargets", () => {
       inbox: true,
       labels: false,
       openTabs: false,
+      allPapers: false,
     });
   });
 
@@ -104,6 +118,7 @@ describe("reloadTargets", () => {
       inbox: true,
       labels: true,
       openTabs: true,
+      allPapers: true,
     });
   });
 });
