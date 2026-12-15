@@ -150,8 +150,7 @@ class TestToApiDictFromRow:
         repo = MagicMock()
         row = self._make_row(has_pdf=0, file_count=3)
         result = to_api_dict(row, repo)
-        assert len(result["files"]) == 1
-        assert result["files"][0]["name"] == "(files)"
+        assert result["files"] == []
 
 
 class TestApplyStructuredAuthors:

@@ -349,8 +349,6 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
     if source["has_pdf"]:
         pdf_name = _find_pdf_filename(repo, source["key"])
         files_cache.append({"name": pdf_name or "fulltext.pdf", "size": 0, "sort_order": 0})
-    elif (source["file_count"] or 0) > 0:
-        files_cache.append({"name": "(files)", "size": 0, "sort_order": 0})
     return {
         "key": source["key"],
         "entry_type": source["entry_type"],
