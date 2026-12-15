@@ -14,6 +14,9 @@ created: 2026-12-15
 blocked_at: out-of-scope
 dec: -
 verified_sha: 99136859971d
+verdict: pass
+verdict_sha: 99136859971d
+risk: T1
 ---
 ## 目标
 
