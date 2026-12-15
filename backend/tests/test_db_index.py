@@ -701,6 +701,69 @@ def test_sort_by_journal_uses_the_journal_field(tmp_path: Path) -> None:
     assert [row["key"] for row in rows] == ["b_2024_beta", "a_2024_alpha"]
 
 
+def test_sort_by_venue_uses_derived_value(tmp_path: Path) -> None:
+    """Sorting by journal uses the same derived venue as venue_from_fields."""
+    repo = _make_repo(tmp_path)
+    repo.save_fields(
+        "journal_2024",
+        "article",
+        {"title": "Journal", "year": "2024", "journal": "art journal"},
+        overwrite=True,
+    )
+    repo.save_fields(
+        "conference_2024",
+        "inproceedings",
+        {"title": "Conference", "year": "2024", "booktitle": "proceedings of alpha"},
+        overwrite=True,
+    )
+    repo.save_fields(
+        "arxiv_2024",
+        "article",
+        {
+            "title": "Preprint",
+            "year": "2024",
+            "archiveprefix": "arxiv",
+            "eprint": "2401.12345",
+        },
+        overwrite=True,
+    )
+    repo.save_fields(
+        "biorxiv_2024",
+        "article",
+        {
+            "title": "Bio",
+            "year": "2024",
+            "doi": "10.1101/2024.01.01.123456",
+            "url": "https://www.biorxiv.org/content/10.1101/2024.01.01.123456",
+        },
+        overwrite=True,
+    )
+    repo.save_fields(
+        "medrxiv_2024",
+        "article",
+        {
+            "title": "Med",
+            "year": "2024",
+            "doi": "10.1101/2024.01.01.654321",
+            "url": "https://www.medrxiv.org/content/10.1101/2024.01.01.654321",
+        },
+        overwrite=True,
+    )
+    repo.db_index.rebuild(repo)
+
+    rows, _total = repo.db_index.search(sort_by="journal", sort_dir="asc", limit=10)
+
+    # arXiv sorts before "art journal" only because the lowercase
+    # archiveprefix is normalised to "arXiv" (uppercase X, ASCII 88 < "t").
+    assert [row["key"] for row in rows] == [
+        "arxiv_2024",
+        "journal_2024",
+        "biorxiv_2024",
+        "medrxiv_2024",
+        "conference_2024",
+    ]
+
+
 def test_calendar_label_filter_matches_a_whole_label(tmp_path: Path) -> None:
     """Label "AI" must not also match papers labelled "RNAi"."""
     repo = _make_repo(tmp_path)

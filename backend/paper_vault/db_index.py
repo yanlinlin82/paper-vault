@@ -95,6 +95,60 @@ END;
 _KEY_FILTER_CHUNK = 500
 
 
+def _venue_field(field: str) -> str:
+    """SQL expression for a trimmed, non-empty BibTeX field from ``fields_json``."""
+    whitespace = "' ' || char(9) || char(10) || char(13)"
+    return (
+        "NULLIF(TRIM(COALESCE("
+        f"json_extract(papers.fields_json, '$.{field}'), ''), "
+        f"{whitespace}), '')"
+    )
+
+
+_VENUE_FIELDS = {
+    name: _venue_field(name)
+    for name in (
+        "journal",
+        "journaltitle",
+        "booktitle",
+        "archiveprefix",
+        "eprinttype",
+        "eprint",
+        "doi",
+        "url",
+        "howpublished",
+        "publisher",
+    )
+}
+_VENUE_EPRINT_PREFIX = (
+    f"COALESCE({_VENUE_FIELDS['archiveprefix']}, "
+    f"{_VENUE_FIELDS['eprinttype']}, 'arXiv')"
+)
+_VENUE_EPRINT_PREFIX_NORMALIZED = (
+    f"CASE WHEN LOWER({_VENUE_EPRINT_PREFIX}) = 'arxiv' "
+    f"THEN 'arXiv' ELSE {_VENUE_EPRINT_PREFIX} END"
+)
+_VENUE_EPRINT = (
+    f"({_VENUE_EPRINT_PREFIX_NORMALIZED} || ':' || {_VENUE_FIELDS['eprint']})"
+)
+_VENUE_URL = f"LOWER(COALESCE({_VENUE_FIELDS['url']}, ''))"
+_VENUE_DOI = (
+    f"CASE WHEN LOWER({_VENUE_FIELDS['doi']}) LIKE '10.1101/%' THEN "
+    f"CASE WHEN INSTR({_VENUE_URL}, 'medrxiv') > 0 THEN 'medRxiv' "
+    f"WHEN INSTR({_VENUE_URL}, 'biorxiv') > 0 THEN 'bioRxiv' "
+    "ELSE 'bioRxiv/medRxiv' END END"
+)
+#: Mirrors :func:`paper_vault.bibtex.venue_from_fields` in SQL so the index and
+#: the filesystem fallback agree on what "journal" means when sorting.
+_VENUE_SQL = (
+    "COALESCE("
+    f"{_VENUE_FIELDS['journal']}, {_VENUE_FIELDS['journaltitle']}, "
+    f"{_VENUE_FIELDS['booktitle']}, {_VENUE_EPRINT}, {_VENUE_DOI}, "
+    f"{_VENUE_FIELDS['howpublished']}, {_VENUE_FIELDS['publisher']}, ''"
+    ")"
+)
+
+
 def _keys_condition(
     keys: set[str], column: str = "papers.key"
 ) -> tuple[str, list[str]]:
@@ -165,7 +219,7 @@ class PaperDbIndex:
         "title": "papers.title",
         "author": "papers.author",
         "year": "papers.year",
-        "journal": "json_extract(papers.fields_json, '$.journal')",
+        "journal": _VENUE_SQL,
         "added_at": "papers.added_at",
         "star": "papers.star",
         "pdf": "papers.has_pdf",
