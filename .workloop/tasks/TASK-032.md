@@ -3,7 +3,7 @@ id: TASK-032
 title: Make 0.8 the effective default zoom
 commit_title: Default UI zoom to 0.8 and reset Ctrl+0 to 0.8
 item: REQ-012
-status: verifying
+status: reviewing
 priority: P2
 paths: frontend/src/zoom.ts, frontend/src/useZoomPersistence.ts, frontend/src/App.tsx, frontend/src/__tests__/useZoomPersistence.test.ts, frontend/src/__tests__/zoom.test.ts, docs/dev-workflow.md, docs/test-coverage.md
 deps: -
@@ -12,6 +12,7 @@ attempts: 1
 branch: workloop/TASK-032
 base: 7b6a6b20e390b42f97d376f0fa827bdd1462d28b
 created: 2026-12-16
+verified_sha: 61e5e9ab5ac5
 ---
 ## 目标
 - Add `frontend/src/zoom.ts` with `DEFAULT_ZOOM = 0.8`, `ZOOM_STEP = 0.1`, `MIN_ZOOM = 0.3`, `MAX_ZOOM = 2.0`, `zoomIn`, `zoomOut`, `resetZoom`, and `zoomForShortcut(key, current)` preserving the existing 0.1 step and 0.3–2.0 clamps (`=`, `+`; `-`; `0`; other keys → `null`).
