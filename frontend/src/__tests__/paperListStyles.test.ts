@@ -113,6 +113,80 @@ describe("PaperList styles", () => {
     expect(getDeclaration(actionButton, "display")).toBe("block");
   });
 
+  it("keeps translated title and labels inline on one line", () => {
+    const titleTd = getRule(appCss, ".library-table-td-title");
+    expect(getDeclaration(titleTd, "white-space")).toBe("nowrap");
+
+    const titleLine = getRule(appCss, ".lib-title-line");
+    expect(getDeclaration(titleLine, "display")).toBe("flex");
+    expect(getDeclaration(titleLine, "flex-wrap")).toBe("nowrap");
+    expect(getDeclaration(titleLine, "white-space")).toBe("nowrap");
+    expect(getDeclaration(titleLine, "min-width")).toBe("0");
+    expect(getDeclaration(titleLine, "max-width")).toBe("100%");
+    expect(getDeclaration(titleLine, "overflow")).toBe("hidden");
+
+    for (const selector of [
+      ".lib-title-line .lib-title-row",
+      ".lib-title-line .lib-translated-row",
+      ".lib-title-line .lib-labels-row",
+      ".lib-title-line .inbox-translate-status",
+    ]) {
+      const rule = getRule(appCss, selector);
+      expect(getDeclaration(rule, "min-width")).toBe("0");
+      expect(getDeclaration(rule, "margin-top") ?? "0").toBe("0");
+    }
+
+    const translatedRow = getRule(appCss, ".lib-title-line .lib-translated-row");
+    expect(getDeclaration(translatedRow, "border-left")).toBe(
+      "1px solid var(--border-color)",
+    );
+    expect(getDeclaration(translatedRow, "padding-left")).toBe("6px");
+
+    const translatedTitle = getRule(
+      appCss,
+      ".lib-title-line .library-table-title-translated",
+    );
+    expect(getDeclaration(translatedTitle, "color")).toBe(
+      "var(--text-secondary)",
+    );
+  });
+
+  it("truncates inline translated title and labels with ellipsis without growing the table", () => {
+    const table = getRule(appCss, ".library-table");
+    expect(getDeclaration(table, "width")).toBe("100%");
+    expect(getDeclaration(table, "table-layout")).toBe("fixed");
+
+    const titleTd = getRule(appCss, ".library-table-td-title");
+    expect(getDeclaration(titleTd, "overflow")).toBe("hidden");
+    expect(getDeclaration(titleTd, "white-space")).toBe("nowrap");
+
+    const translatedText = getRule(appCss, ".lib-title-line .lib-translated-text");
+    expect(getDeclaration(translatedText, "overflow")).toBe("hidden");
+    expect(getDeclaration(translatedText, "text-overflow")).toBe("ellipsis");
+    expect(getDeclaration(translatedText, "white-space")).toBe("nowrap");
+
+    const labelsRow = getRule(appCss, ".lib-title-line .lib-labels-row");
+    expect(getDeclaration(labelsRow, "flex-wrap")).toBe("nowrap");
+    expect(getDeclaration(labelsRow, "overflow")).toBe("hidden");
+    expect(getDeclaration(labelsRow, "min-width")).toBe("0");
+
+    const badge = getRule(
+      appCss,
+      ".lib-title-line .lib-labels-row .item-label-badge",
+    );
+    expect(getDeclaration(badge, "overflow")).toBe("hidden");
+    expect(getDeclaration(badge, "text-overflow")).toBe("ellipsis");
+    expect(getDeclaration(badge, "white-space")).toBe("nowrap");
+    expect(getDeclaration(badge, "max-width")).toBeDefined();
+    expect(getDeclaration(badge, "max-width")).not.toBe("none");
+
+    const baseLabelsRow = getRule(appCss, ".lib-labels-row");
+    expect(getDeclaration(baseLabelsRow, "flex-wrap")).toBe("nowrap");
+    expect(getDeclaration(baseLabelsRow, "overflow")).toBe("hidden");
+    expect(getDeclaration(baseLabelsRow, "min-width")).toBe("0");
+    expect(getDeclaration(baseLabelsRow, "max-width")).toBe("100%");
+  });
+
   it("preserves sticky headers and essential icon column rules", () => {
     const th = getRule(appCss, ".library-table th");
     expect(getDeclaration(th, "position")).toBe("sticky");

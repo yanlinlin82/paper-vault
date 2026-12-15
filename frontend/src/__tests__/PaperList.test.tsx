@@ -183,6 +183,113 @@ describe("PaperList row text accent", () => {
   });
 });
 
+describe("PaperList inline title line", () => {
+  it("renders translated title and labels inline in a single title line", () => {
+    const papers: Paper[] = [
+      {
+        ...makePaper("p1"),
+        title: "Original title",
+        translated_title: "Translated title",
+        labels: ["alpha", "beta"],
+      },
+    ];
+    render(<PaperList {...baseProps} papers={papers} />);
+
+    const row = screen.getByText("Original title").closest("tr") as HTMLElement;
+    const titleCell = row.querySelector(".library-table-td-title") as HTMLElement;
+    expect(titleCell).not.toBeNull();
+
+    const titleLines = titleCell.querySelectorAll(".lib-title-line");
+    expect(titleLines).toHaveLength(1);
+    const line = titleLines[0] as HTMLElement;
+
+    const ordered = Array.from(
+      line.querySelectorAll(
+        ".library-table-title-text, .library-table-title-translated, .item-label-badge",
+      ),
+    );
+    expect(ordered.map((el) => el.textContent)).toEqual([
+      "Original title",
+      "Translated title",
+      "alpha",
+      "beta",
+    ]);
+    for (const el of ordered) {
+      expect(line.contains(el)).toBe(true);
+    }
+  });
+
+  it("keeps label click-to-filter and existing title-cell controls", async () => {
+    const user = userEvent.setup();
+    const onLabelClick = vi.fn();
+    const onSelect = vi.fn();
+    const papers: Paper[] = [
+      {
+        ...makePaper("p1"),
+        title: "Labelled paper",
+        translated_title: "Translated labelled paper",
+        labels: ["paid"],
+      },
+    ];
+    render(
+      <PaperList
+        {...baseProps}
+        papers={papers}
+        selectedKey={null}
+        onSelect={onSelect}
+        onLabelClick={onLabelClick}
+        openTabKeys={new Set(["p1"])}
+        labelColors={{ paid: "red" }}
+      />,
+    );
+
+    const row = screen.getByText("Labelled paper").closest("tr") as HTMLElement;
+    const titleCell = row.querySelector(".library-table-td-title") as HTMLElement;
+    const line = titleCell.querySelector(".lib-title-line") as HTMLElement;
+    expect(line).not.toBeNull();
+
+    const badge = within(line).getByText("paid");
+    expect(badge.className).toContain("label-color-red");
+
+    await user.click(badge);
+    expect(onLabelClick).toHaveBeenCalledTimes(1);
+    expect(onLabelClick).toHaveBeenCalledWith("paid", expect.anything());
+    expect(onSelect).not.toHaveBeenCalled();
+
+    const starButton = row.querySelector(".star-btn");
+    expect(starButton).not.toBeNull();
+    expect(within(row).getByLabelText("Tab open")).toBeInTheDocument();
+    expect(within(titleCell).getByText("Translated labelled paper")).toBeInTheDocument();
+  });
+
+  it("renders translate status indicators inline in the title line", () => {
+    const papers: Paper[] = [
+      { ...makePaper("p1"), title: "Pending paper" },
+      { ...makePaper("p2"), title: "Active paper" },
+    ];
+    render(
+      <PaperList
+        {...baseProps}
+        papers={papers}
+        batchPendingKeys={new Set(["p1"])}
+        batchActiveKeys={new Set(["p2"])}
+      />,
+    );
+
+    const pendingRow = screen.getByText("Pending paper").closest("tr") as HTMLElement;
+    const pendingLine = pendingRow.querySelector(".lib-title-line") as HTMLElement;
+    expect(pendingLine).not.toBeNull();
+    expect(within(pendingLine).getByText("Waiting...")).toBeInTheDocument();
+    expect(within(pendingLine).getByText("Pending paper")).toBeInTheDocument();
+
+    const activeRow = screen.getByText("Active paper").closest("tr") as HTMLElement;
+    const activeLine = activeRow.querySelector(".lib-title-line") as HTMLElement;
+    expect(activeLine).not.toBeNull();
+    expect(within(activeLine).getByText("Translating...")).toBeInTheDocument();
+    expect(within(activeLine).getByText("Active paper")).toBeInTheDocument();
+  });
+});
+
 describe("PaperList label badge colours", () => {
   it("paints a badge with the label's persisted colour", () => {
     const papers: Paper[] = [
