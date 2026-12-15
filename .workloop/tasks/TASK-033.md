@@ -3,14 +3,14 @@ id: TASK-033
 title: Update architecture and test coverage docs
 commit_title: Document combinable filter bar
 item: REQ-008
-status: queued
+status: running
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-035
 verify: npm run verify
-attempts: 0
+attempts: 1
 branch: workloop/TASK-033
-base: 
+base: ee0b0e7c8252161d0084f54e49040184d67ef9cd
 created: 2026-12-16
 ---
 ## 目标
