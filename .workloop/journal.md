@@ -288,3 +288,4 @@
 - 2026-12-16T01:55:04+08:00 · REQ-008 accepted, verify passed (20261216-015436-REQ-008-accept)
 - 2026-12-16T01:55:04+08:00 · supervisor exit: tasks: blocked=1, merged=34, queued=1; done items: BUG-001, BUG-002, BUG-003, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-012, REQ-014; blocked: TASK-031(DEC-007)
 - 2026-12-16T02:07:42+08:00 · supervisor exit: tasks: blocked=1, merged=34, queued=1; done items: BUG-001, BUG-002, BUG-003, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-012, REQ-014; blocked: TASK-031(DEC-007)
+- 2026-12-16T03:01:58+08:00 · TASK-031 rebased onto c2f94a45 at c0636c03

@@ -10,12 +10,9 @@ deps: TASK-030
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/PaperList.test.tsx src/__tests__/paperListStyles.test.ts src/__tests__/useNarrowPaperLayout.test.ts
 attempts: 2
 branch: workloop/TASK-031
-base: 64f54a75cfe4373bf84ed5c9123685af82f188ac
+base: c2f94a45228a946fdb27273ef9aa34e21954cd5c
 created: 2026-12-16
 last_failure: 6e7db9e27e29
-verified_sha: 74c87396091c
-verdict: pass
-verdict_sha: 74c87396091c
 risk: T1
 blocked_at: rebase
 dec: DEC-007
