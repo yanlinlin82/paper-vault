@@ -13,6 +13,9 @@ base: a7420a47fb08d6f32157f4a27f06318d38981f47
 created: 2026-12-15
 last_failure: 6e7db9e27e29
 verified_sha: 50b59f0fa74f
+verdict: pass
+verdict_sha: 50b59f0fa74f
+risk: T1
 ---
 ## 目标
 
