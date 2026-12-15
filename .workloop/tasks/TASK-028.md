@@ -13,6 +13,9 @@ branch: workloop/TASK-028
 base: e64396ca3d1db089f5d0bf20d918303d4c945aa2
 created: 2026-12-16
 verified_sha: 52706ca3096c
+verdict: pass
+verdict_sha: 52706ca3096c
+risk: T1
 ---
 ## 目标
 让 `reloadTargets` 表达标签与已打开标签页的刷新需求，并用纯函数模块 `uiReload.ts` 承载按 scope 执行刷新、只按 404 关闭标签页以及选择保留判定，便于单元测试。
