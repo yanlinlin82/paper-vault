@@ -3,7 +3,7 @@ id: TASK-050
 title: Restore frontend lockfile version
 commit_title: Restore frontend lockfile root version to 0.3.0
 item: BUG-006
-status: running
+status: verifying
 priority: P2
 paths: frontend/package-lock.json
 deps: -
