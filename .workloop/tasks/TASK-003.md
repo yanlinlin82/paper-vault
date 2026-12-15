@@ -1,14 +1,14 @@
 ---
 id: TASK-003
 item: REQ-001
-status: queued
+status: running
 priority: P1
 paths: README.md, docs/architecture.md, docs/test-coverage.md, docs/agent-interfaces.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-004
 verify: npm run check:docs && npm --prefix frontend run test -- src/__tests__/refreshDocs.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-003
-base: 
+base: bc9a6ebfb4f000340e3674b858bd258aaaa4b869
 created: 2026-12-15
 ---
 ## 目标
