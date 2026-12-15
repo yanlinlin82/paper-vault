@@ -2,7 +2,7 @@
 id: TASK-013
 title: Move Hide sidebar toggle into sidebar tabs row
 item: REQ-004
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/components/PaperSidebar.tsx, frontend/src/components/PaperDetail.tsx, frontend/src/App.css, frontend/src/__tests__/PaperSidebar.test.tsx
 deps: TASK-014
