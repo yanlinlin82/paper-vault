@@ -2,7 +2,7 @@
 id: TASK-005
 title: Persist and restore tabs through Electron UI state
 item: BUG-001
-status: running
+status: verifying
 priority: P1
 paths: frontend/src/useTabs.ts, frontend/src/__tests__/useTabs.test.ts
 deps: TASK-006
