@@ -3,7 +3,7 @@ id: TASK-053
 title: Hide synthetic files placeholder in the Files tab
 commit_title: Hide synthetic (files) placeholder in Files tab
 item: BUG-007
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/paperDetailUtils.ts, frontend/src/components/PaperDetail.tsx, frontend/src/__tests__/paperDetailUtils.test.ts, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: -
@@ -17,6 +17,7 @@ verified_sha: 6a1c87926a2d
 verdict: pass
 verdict_sha: 6a1c87926a2d
 risk: T1
+merged_sha: 7cd2f2e0db83
 ---
 ## 目标
 在 `frontend/src/paperDetailUtils.ts` 新增并导出占位列表判定与过滤辅助函数，在 `frontend/src/components/PaperDetail.tsx` 中不再把列表 API 的合成占位行当作附件展示，而是在仅拿到占位列表时显示加载提示。
