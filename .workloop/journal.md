@@ -329,3 +329,4 @@
 - 2026-12-16T03:15:50+08:00 · BUG-004 accepted, verify passed (20261216-031521-BUG-004-accept)
 - 2026-12-16T03:15:50+08:00 · supervisor exit: tasks: merged=38; done items: BUG-001, BUG-002, BUG-003, BUG-004, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-014; decision DEC-006: analysis failed: task card compact-title-inline: dep 'TASK-031' is not a card slug or task id
 - 2026-12-16T03:19:11+08:00 · DEC-006 answered; REQ-013 -> draft
+- 2026-12-16T03:20:19+08:00 · REQ-013 planned: TASK-039, TASK-040
