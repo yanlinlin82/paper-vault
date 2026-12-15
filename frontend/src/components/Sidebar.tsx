@@ -14,8 +14,6 @@ import LabelsHeaderActions from "./LabelsHeaderActions";
 interface Props {
   stats: Stats | null;
   view: "library" | "trash" | "calendar" | "inbox" | "inbox-archived";
-  inboxUnreadCount: number;
-  inboxArchivedCount: number;
   trashCount: number;
   filterYear: string | null;
   filterType: string | null;
@@ -186,8 +184,6 @@ function findNode(nodes: TreeNode[], name: string): TreeNode | null {
 export default function Sidebar({
   stats,
   view,
-  inboxUnreadCount,
-  inboxArchivedCount,
   trashCount,
   filterYear,
   filterType,
@@ -577,28 +573,6 @@ export default function Sidebar({
 
   return (
     <aside className="sidebar" style={style}>
-      {/* Inbox & Archive */}
-      <div className="sidebar-section">
-        <button
-          className={`sidebar-item ${view === "inbox" ? "active" : ""}`}
-          onClick={() => onViewChange("inbox")}
-        >
-          <span>Inbox</span>
-          {inboxUnreadCount > 0 && (
-            <span className="count">{inboxUnreadCount}</span>
-          )}
-        </button>
-        <button
-          className={`sidebar-item ${view === "inbox-archived" ? "active" : ""}`}
-          onClick={() => onViewChange("inbox-archived")}
-        >
-          <span>Archived</span>
-          {inboxArchivedCount > 0 && (
-            <span className="count">{inboxArchivedCount}</span>
-          )}
-        </button>
-      </div>
-
       {/* Library */}
       <div className="sidebar-section">
         <button

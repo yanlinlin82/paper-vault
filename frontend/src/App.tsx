@@ -2493,8 +2493,6 @@ export default function App() {
             <Sidebar
               stats={stats}
               view={view}
-              inboxUnreadCount={inboxUnreadCount}
-              inboxArchivedCount={inboxArchivedCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
@@ -2534,8 +2532,6 @@ export default function App() {
             <Sidebar
               stats={stats}
               view={view}
-              inboxUnreadCount={inboxUnreadCount}
-              inboxArchivedCount={inboxArchivedCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}
@@ -2616,8 +2612,6 @@ export default function App() {
             <Sidebar
               stats={stats}
               view={view}
-              inboxUnreadCount={inboxUnreadCount}
-              inboxArchivedCount={inboxArchivedCount}
               trashCount={trashCount}
               filterYear={filterYear}
               filterType={filterType}

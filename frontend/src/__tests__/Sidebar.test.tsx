@@ -39,7 +39,6 @@ const mockStats: Stats = {
 const defaultProps = {
   stats: mockStats,
   view: "library" as const,
-  inboxUnreadCount: 0,
   trashCount: 0,
   filterYear: null as string | null,
   filterType: null as string | null,
@@ -115,9 +114,6 @@ describe("Sidebar", () => {
     expect(screen.getByText("1")).toBeInTheDocument(); // recent_read — unique
     expect(screen.getByText("Trash")).toBeInTheDocument();
 
-    // Inbox section
-    expect(screen.getByText("Inbox")).toBeInTheDocument();
-
     // Calendar section
     expect(screen.getByText("Calendar")).toBeInTheDocument();
 
@@ -165,28 +161,20 @@ describe("Sidebar", () => {
     expect(onViewChange).toHaveBeenCalledWith("calendar");
   });
 
-  it("calls onViewChange with 'inbox' when Inbox is clicked", async () => {
-    const onViewChange = vi.fn();
-    const user = userEvent.setup();
+  it("does not render Inbox or Archived entries", async () => {
+    await renderAndSettle(<Sidebar {...defaultProps} />);
 
-    render(
-      <Sidebar
-        {...defaultProps}
-        inboxUnreadCount={3}
-        onViewChange={onViewChange}
-      />,
-    );
+    expect(screen.queryByText("Inbox")).toBeNull();
+    expect(screen.queryByText("Archived")).toBeNull();
 
-    await user.click(screen.getByText("Inbox"));
-
-    expect(onViewChange).toHaveBeenCalledWith("inbox");
-  });
-
-  it("shows inbox unread count badge when > 0", async () => {
-    // Use a unique count value to avoid collisions with other stat values
-    await renderAndSettle(<Sidebar {...defaultProps} inboxUnreadCount={7} />);
-
-    expect(screen.getByText("7")).toBeInTheDocument();
+    // Library navigation remains available
+    expect(screen.getByText("All Papers")).toBeInTheDocument();
+    expect(screen.getByText("Starred")).toBeInTheDocument();
+    expect(screen.getByText("Recent Added")).toBeInTheDocument();
+    expect(screen.getByText("Recent Read")).toBeInTheDocument();
+    expect(screen.getByText("Trash")).toBeInTheDocument();
+    expect(screen.getByText("Calendar")).toBeInTheDocument();
+    expect(screen.getByText("Labels")).toBeInTheDocument();
   });
 
   it("shows trash count badge when > 0", async () => {
