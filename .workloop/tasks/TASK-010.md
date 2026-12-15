@@ -2,14 +2,14 @@
 id: TASK-010
 title: Persist paper sidebar open state and width restore
 item: REQ-002
-status: queued
+status: running
 priority: P2
 paths: frontend/src/useSidebarWidths.ts, frontend/src/__tests__/useSidebarWidths.test.ts
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/useSidebarWidths.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-010
-base: 
+base: a4eafebebd4f7affaa88e0716ba2cc4b39be2f89
 created: 2026-12-15
 ---
 ## 目标
