@@ -10,15 +10,12 @@ deps: TASK-030
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/PaperList.test.tsx src/__tests__/paperListStyles.test.ts src/__tests__/useNarrowPaperLayout.test.ts
 attempts: 2
 branch: workloop/TASK-031
-base: 217941b4eadedefce29b3c4373bf5d86d1952428
+base: 077c2375fc1ca20ad0af05056974fdec745b8d19
 created: 2026-12-16
 last_failure: 6e7db9e27e29
 risk: T1
 blocked_at: merge
 dec: DEC-008
-verified_sha: 7cf94e93c6f8
-verdict: pass
-verdict_sha: 7cf94e93c6f8
 ---
 ## 目标
 Wire the allocator into `PaperList.tsx` and switch the table to fixed layout:
