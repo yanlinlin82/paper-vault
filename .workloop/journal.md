@@ -345,3 +345,4 @@
 - 2026-12-16T03:23:35+08:00 · TASK-039 merged into main at 4d97b479 (risk T1)
 - 2026-12-16T03:24:08+08:00 · REQ-013 accepted, verify passed (20261216-032335-REQ-013-accept)
 - 2026-12-16T03:24:08+08:00 · supervisor exit: tasks: merged=40; done items: BUG-001, BUG-002, BUG-003, BUG-004, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014
+- 2026-12-16T04:13:55+08:00 · REQ-015 submitted (feature, P2)
