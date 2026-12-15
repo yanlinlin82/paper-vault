@@ -3,7 +3,7 @@ id: TASK-035
 title: Add ActiveFilterBar and combinable sidebar toggles
 commit_title: Add combinable filter bar and sidebar toggles
 item: REQ-008
-status: verifying
+status: reviewing
 priority: P2
 paths: frontend/src/components/ActiveFilterBar.tsx, frontend/src/components/Sidebar.tsx, frontend/src/App.tsx, frontend/src/App.css, frontend/src/__tests__/ActiveFilterBar.test.tsx, frontend/src/__tests__/Sidebar.test.tsx
 deps: TASK-034
@@ -12,6 +12,7 @@ attempts: 1
 branch: workloop/TASK-035
 base: 17a5056aa8993f6de89179cfefa55511cfc4a938
 created: 2026-12-16
+verified_sha: 4878a66fdcb9
 ---
 ## 目标
 
