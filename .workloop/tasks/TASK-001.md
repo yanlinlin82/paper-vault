@@ -1,14 +1,14 @@
 ---
 id: TASK-001
 item: REQ-001
-status: queued
+status: running
 priority: P1
 paths: frontend/src/components/RefreshButton.tsx, frontend/src/__tests__/RefreshButton.test.tsx, frontend/src/App.css
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/RefreshButton.test.tsx
-attempts: 0
+attempts: 1
 branch: workloop/TASK-001
-base: 
+base: 950931b8ba8cbb071cef86fc8f93bc4d8451d78b
 created: 2026-12-15
 ---
 ## 目标
