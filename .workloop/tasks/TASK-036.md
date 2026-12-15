@@ -3,7 +3,7 @@ id: TASK-036
 title: Ignore node_modules symlinks
 commit_title: Ignore node_modules symlinks in .gitignore
 item: REQ-014
-status: running
+status: verifying
 priority: P2
 paths: .gitignore, backend/tests/test_gitignore.py
 deps: -
