@@ -2,7 +2,7 @@
 id: TASK-021
 title: Document inbox workspace entry and refresh test coverage
 item: REQ-009
-status: running
+status: verifying
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-022, TASK-024, TASK-023
