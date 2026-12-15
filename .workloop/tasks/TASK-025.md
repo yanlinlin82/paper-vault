@@ -16,6 +16,9 @@ last_failure: 6e7db9e27e29
 blocked_at: verify
 dec: -
 verified_sha: 1ccf16cf15ad
+verdict: pass
+verdict_sha: 1ccf16cf15ad
+risk: T1
 ---
 ## 目标
 让 `uiActions.reload` 通过 `runUiReload` 刷新当前页列表、标签列表与样式、已打开标签页及收件箱条目，保持页码/筛选/排序/选择与编辑草稿不变，并仅按 404 关闭标签页。
