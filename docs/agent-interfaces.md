@@ -499,9 +499,17 @@ MCP 客户端配置示例：
 
 ### 6.5 自动刷新
 
-改变文库可见内容的 MCP 写工具（新增/更新论文、标签、星标、回收站操作等，清单见 `mcp_server.UI_RELOAD_SCOPE`）在成功后向 UI 队列投递一条 `reload`：`scope` 为 `library` 或 `all`（论文在文库与回收站之间移动时用后者）。投递是尽力而为的，队列满或界面未连接只丢掉这次通知，不影响写入结果；`reload` 会被合并。只读工具不投递。
+改变界面可见内容的 MCP 写工具（完整清单见 `backend/paper_vault/mcp_server.py` 的 `mcp_server.UI_RELOAD_SCOPE`）在成功后向 UI 队列投递一条 `reload`。`scope` 语义：
 
-`reload` 的 `library` 与 `trash` 两个 `scope` 同时刷新侧栏计数（`library` → `loadPapers` + `loadStats`，见 `frontend/src/uiCommands.ts` 的 `reloadTargets`），否则“All Papers”与标签树会停在写入前的数字。
+- `library`：刷新当前页列表、统计、标签列表与标签样式，以及已打开的标签页。
+- `inbox`：刷新收件箱计数、规则与条目列表。
+- `all`：刷新全部数据，用于跨文库/回收站/收件箱的写入（如回收站操作、合并重复项、收件箱加入文库、重命名或删除标签）。
+
+投递是尽力而为的：队列满或界面未连接只丢掉这次通知，不影响写入结果；`reload` 会被合并（新 `reload` 只扩大待执行命令的 `scope`）。只读工具不投递。
+
+不自动 reload 的写工具清单见 `backend/paper_vault/mcp_server.py` 的 `mcp_server.UI_RELOAD_SKIP`：长任务（`reindex`、`inbox_fetch`、`citations_refresh_all`）由调用方在完成后显式执行 `ui reload`；进度/取消类工具（`inbox_fetch_status`、`inbox_fetch_cancel`、`citations_cancel`）、仅配置类工具（`set_pubmed_data_dir`、`set_inbox_max_age`）、纯文本翻译与不持久化工具（`ai_translate_text`、`ai_chat`、`extract_page_metadata`）也不会投递。
+
+`reload` 的 `library`、`trash` 与 `all` 会连带刷新侧栏计数、标签列表与标签样式、已打开标签页（由 `frontend/src/uiCommands.ts` 的 `reloadTargets` 展开，`frontend/src/uiReload.ts` 的 `runUiReload` 执行）；`inbox` 只刷新收件箱自身，`stats` 只刷新统计。
 
 ## 7. UI 控制协议
 
@@ -703,7 +711,7 @@ export function useUiCommandChannel(options: {
 | `set_theme` | `setTheme` |
 | `show_dialog` | 现有 `setShow*Dialog` |
 | `toast` | 新增轻量 toast 状态 |
-| `reload` | `loadPapers`、`loadTrash`、`loadStats`、`refreshInboxStats`（按 `scope` 取子集，`library`/`trash` 连带 `loadStats`） |
+| `reload` | `frontend/src/uiReload.ts` 的 `runUiReload`：复用当前页 `goToPage`、`loadTrash`、`loadStats`、`refreshInboxStats`、收件箱规则/条目标记、`labelsRefreshTick`、`refreshLabelStyles`、`refreshOpenTabs`（`refreshTabPaper`） |
 | `capture` | `window.electronAPI.captureWindow()` |
 | `focus_window` | `window.electronAPI.focusWindow()` |
 
@@ -714,7 +722,8 @@ export function useUiCommandChannel(options: {
 - 写操作完成后，CLI/MCP 投递 `reload`，让可见列表与侧栏计数尽快反映变化（CLI 需显式 `ui reload`）。
 - `reload` 不等待索引重建；重建期间列表由现有 filesystem fallback 提供。
 - `reindex`、`citations_refresh_all`、`inbox_fetch` 不自动 reload，避免长时间轮询；调用方完成后显式 `ui reload`。
-- 界面刷新不改变当前选择与打开的标签页；仅当被删除的论文仍在标签页中时，渲染进程按现有 `handlePaperKeyChange` / 关闭逻辑处理。
+- `reload` 不改变当前视图、筛选、排序、当前页、选择与打开的标签页。`library`/`trash`/`all` 刷新已打开论文标签页（仅在后端 404 确认缺失时关闭标签页，网络错误则保留）与侧栏标签列表、标签徽章与行文字颜色；`inbox` 刷新收件箱条目、规则与计数。
+- 刷新只替换标签页数据，不清空正在编辑的草稿（如笔记编辑中的内容）。
 - 人工界面手动刷新与 `ui reload` 各自独立：手动刷新（标签栏 Refresh 按钮、文库/回收站共用顶部工具栏的 Refresh 按钮、`r` 快捷键）保留当前视图、筛选、排序、当前页、选择与勾选，重新拉取当前页列表或回收站列表、`allPapers`、统计、标签列表、标签徽章与行文字颜色、已打开标签页，并仅在后端 404 确认缺失时清除选中/勾选项（其他错误保留），页码越界则回退到最后一个有效页；`ui reload` 是写入后由 CLI/MCP 投递的按 `scope` 刷新，不校验也不清除当前选择，不改变打开的标签页。
 
 ### 7.9 端到端示例
@@ -724,7 +733,7 @@ export function useUiCommandChannel(options: {
 1. 调用 `lookup_metadata(id="10.1038/...")` 拿到候选元数据。
 2. 调用 `add_paper(fields=..., download_pdf=true)`，得到 `key`。
 3. 调用 `ui_open_paper(key=..., sidebar_tab="abstract")`；命令经队列抵达渲染进程，打开标签页。
-4. 工具默认投递 `reload`，文库列表同步刷新。
+4. 工具默认投递 `reload`，文库列表同步刷新；该论文若已打开，标签页内容一并刷新。
 
 **示例二：Agent 巡检收件箱。**
 
@@ -824,7 +833,7 @@ docs/agent-interfaces.md
 
 1. 是否把 `instance.json` 改为 Unix domain socket，进一步收窄本地攻击面？当前 TCP + token 已满足单用户模型。
 2. `ui_screenshot` 是否默认开启？它能捕获窗口内任何内容，建议在首次使用时由用户确认，或默认关闭。
-3. 写操作后自动 `reload` 是否会让用户正在编辑的表单丢失草稿？可改成只刷新列表与计数，不动编辑态。
+3. ~~写操作后自动 `reload` 是否会让用户正在编辑的表单丢失草稿？可改成只刷新列表与计数，不动编辑态。~~ 已解决：刷新只替换标签页数据，保留正在编辑的草稿，并有 `frontend/src/__tests__/PaperDetail.drafts.test.tsx` 回归测试覆盖。
 4. MCP 是否需要在应用未启动时自动拉起 headless 后端？这会引入第二个写者，需要与单实例锁协调。
 5. 是否引入独立 agent token 与 scope（只读 / UI-only / 允许破坏性）？这会影响发现文件与配置格式。
 
@@ -836,8 +845,8 @@ docs/agent-interfaces.md
 | 共享 REST 客户端 | `backend/paper_vault/client.py` |
 | CLI | `backend/paper_vault/cli.py`，console script `paper-vault` |
 | MCP | `backend/paper_vault/mcp_server.py`，console script `paper-vault-mcp` |
-| UI 通道 | `backend/paper_vault/ui_bus.py`、`ui_routes.py`、`frontend/src/useUiCommandChannel.ts` |
+| UI 通道 | `backend/paper_vault/ui_bus.py`、`ui_routes.py`、`frontend/src/useUiCommandChannel.ts`、`frontend/src/uiCommands.ts`、`frontend/src/uiReload.ts` |
 | 截图/聚焦窗口 | `shared/windowBridge.ts`、`electron/main.ts`、`electron/preload.js` |
-| 测试 | `backend/tests/test_instance.py`、`test_ui_bus.py`、`test_ui_routes.py`、`test_client.py`、`test_client_paths.py`、`test_cli.py`、`test_cli_matrix.py`、`test_mcp_server.py`、`test_mcp_tools.py`、`test_mcp_stdio.py`；`frontend/src/__tests__/uiCommands.test.ts`、`useUiCommandChannel.test.ts`、`instancePath.test.ts`、`instanceFile.test.ts`、`windowBridge.test.ts`；`tests/e2e/electron/electron.e2e.spec.ts` |
+| 测试 | `backend/tests/test_instance.py`、`test_ui_bus.py`、`test_ui_routes.py`、`test_client.py`、`test_client_paths.py`、`test_cli.py`、`test_cli_matrix.py`、`test_mcp_server.py`、`test_mcp_tools.py`、`test_mcp_stdio.py`；`frontend/src/__tests__/uiCommands.test.ts`、`uiReload.test.ts`、`PaperDetail.drafts.test.tsx`、`refreshDocs.test.ts`、`useUiCommandChannel.test.ts`、`instancePath.test.ts`、`instanceFile.test.ts`、`windowBridge.test.ts`；`tests/e2e/electron/electron.e2e.spec.ts` |
 
 已实现 P0/P1 与 P2 的大部分数据面工具。尚未实现：MCP 资源与提示、headless 自动拉起、独立 agent token、审计日志、SSE/多窗口。E2E 已加入 `tests/e2e/electron/electron.e2e.spec.ts`（10 条，含 5 条 agent），但本环境没有 packaged build/显示器，未执行；其余新增逻辑均有单测或协议测试覆盖。

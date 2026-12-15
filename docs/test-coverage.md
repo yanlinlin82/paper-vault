@@ -9,8 +9,8 @@
 
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
-| Python backend | pytest | 54 | 1208 | 2026-12-15 |
-| Frontend unit (src) | vitest | 84 | 809 | 2026-12-16 |
+| Python backend | pytest | 54 | 1210 | 2026-12-16 |
+| Frontend unit (src) | vitest | 85 | 812 | 2026-12-16 |
 | Frontend enhancer | vitest | 12 | 56 | 2026-12-15 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -42,12 +42,13 @@ numbers between runs.
 | `useAllPapers.ts` — `useAllPapers`（2000 条缓存、失败保留列表、live ref） | 3 | `src/__tests__/useAllPapers.test.ts` |
 | `useLabelStyles.ts` — `useLabelStyles`（徽章/行文字颜色表、失败保留旧值） | 2 | `src/__tests__/useLabelStyles.test.ts` |
 | `useCalendarNavigation.ts` — `useCalendarNavigation`, `useCalendarHashSync`（日历视图切换保留/清除过滤、日期与年份选择、calendarFilters 上下文、自触发 hash 同步） | 9 | `src/__tests__/useCalendarNavigation.test.ts` |
-| `uiCommands.ts` — `readFilters`, `dispatchUiCommand`, `reloadTargets` | 21 | `src/__tests__/uiCommands.test.ts` |
+| `uiCommands.ts` — `readFilters`, `dispatchUiCommand`, `reloadTargets`（各 scope 展开的刷新目标、未知 scope 回退全量） | 22 | `src/__tests__/uiCommands.test.ts` |
+| `uiReload.ts` — `runUiReload`, `refreshOpenPaperTabs`, `selectionToPreserve` | 8 | `src/__tests__/uiReload.test.ts` |
 | `agentTranscript.ts` — `applyAgentRecord`, `appendUserItem`, `appendNotice`, `messageText`, `toolResultText`, `displayToolName`, `describeToolArgs`, `parseArtifact`, `transcriptFromMessages`, `splitPromptContext`, `formatWhen`, `buildPromptContext` | 41 | `src/__tests__/agentTranscript.test.ts` |
 | `shared/agentProtocol.ts` — `buildPiArgs`, `buildMcpConfig`, `buildWorkspaceInstructions`, `buildAuditEntry`, `summarizeSessionFile`, `agentExtensionPath`, `resolveMcpServerCommand`, `resolvePiCommand`, `userPiAgentDir`, `mcpServerNames`, `shortToolName`, `appendAndSplitLines`, `agentPaths` | 33 | `src/__tests__/agentProtocol.test.ts` |
 | `agent/pv-agent.ts` — 运行时由 Pi 加载，故测源文件的约定：liveness 命令、`destructiveHint` 判定、`ctx.ui.confirm` 拦截、artifact 工具与 5 分钟超时 | 3 | `src/__tests__/agentProtocol.test.ts` |
 | `chrome-extension/` — manifest, packaged files, popup DOM contract | 4 | `src/__tests__/extension.test.ts` |
-| `refreshDocs.test.ts` — 文档回归：手动刷新入口、重载范围与选择规则 | 1 | `src/__tests__/refreshDocs.test.ts` |
+| `refreshDocs.test.ts` — 文档回归：手动刷新入口、重载范围与选择规则、自动 reload scope、跳过工具与已打开标签页刷新 | 2 | `src/__tests__/refreshDocs.test.ts` |
 
 ### Fully covered (component tests)
 
@@ -63,7 +64,7 @@ numbers between runs.
 | Labels header styles (CSS regression) | 2 | 24-28px square icon buttons, readable SVG sizing, hover/focus-visible states, action spacing, compact section title padding | `src/__tests__/labelsHeaderStyles.test.ts` |
 | `PaperListContextMenu` | 29 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, translate, move-to-trash/permanent-delete, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
-| `Inbox` | 21 | Entry list rendering, loading/empty/error states, search, pagination, rules dialog, more menu, refresh, add-to-library and skipped labels, internal Unread/Archived switch, unread/archived counts, archived entries and unarchive action | `src/__tests__/Inbox.test.tsx` |
+| `Inbox` | 22 | Entry list rendering, loading/empty/error states, search, pagination, rules dialog, more menu, refresh, `entriesRefreshKey` refetch, add-to-library and skipped labels, internal Unread/Archived switch, unread/archived counts, archived entries and unarchive action | `src/__tests__/Inbox.test.tsx` |
 | `InboxNavButton` | 2 | Inbox entry render, unread badge (hidden at zero), active state, click callback | `src/__tests__/InboxNavButton.test.tsx` |
 | `api.ts` | 36 | fetchPapers URL construction, fetchCalendarCounts active-filter serialization, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, `paperExists` 404/inconclusive semantics, error handling | `src/__tests__/api.test.ts` |
 | `MetaFieldList` | 3 | Metadata rows, DOI/URL links, empty-value filtering | `src/__tests__/MetaFieldList.test.tsx` |

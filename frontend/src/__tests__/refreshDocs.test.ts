@@ -46,4 +46,24 @@ describe("refreshDocs", () => {
     expect(interfaces).toMatch(/^### 7\.8 刷新与一致性$/m);
     expect(interfaces).toMatch(/手动刷新/);
   });
+
+  it("documents the automatic reload scopes, skipped tools and open-tab refresh", () => {
+    const interfaces = readDoc("docs/agent-interfaces.md");
+
+    expect(interfaces).toContain("UI_RELOAD_SCOPE");
+    expect(interfaces).toContain("UI_RELOAD_SKIP");
+    expect(interfaces).toContain("reindex");
+    expect(interfaces).toContain("citations_refresh_all");
+    expect(interfaces).toContain("inbox_fetch");
+    expect(interfaces).toContain("ui reload");
+
+    const refreshSection = interfaces.match(
+      /^### 7\.8 刷新与一致性\n([\s\S]*?)(?=^### 7\.9)/m,
+    );
+    expect(refreshSection).not.toBeNull();
+    const section = refreshSection?.[1] ?? "";
+    expect(section).toContain("已打开论文标签页");
+    expect(section).toContain("404");
+    expect(section).toContain("草稿");
+  });
 });
