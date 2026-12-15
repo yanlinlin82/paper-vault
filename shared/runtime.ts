@@ -119,6 +119,8 @@ export const UI_STATE_KEYS: ReadonlySet<string> = new Set([
   "preview-panel-size",
   "preview-visible",
   "sidebar-collapsed",
+  "open-tabs",
+  "active-tab-id",
 ]);
 
 /** Only keys the renderer actually persists may reach the UI-state file. */

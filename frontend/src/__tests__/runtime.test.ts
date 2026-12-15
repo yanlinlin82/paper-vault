@@ -116,9 +116,16 @@ describe("isUiStateKey", () => {
       "preview-panel-size",
       "preview-visible",
       "sidebar-collapsed",
+      "open-tabs",
+      "active-tab-id",
     ]) {
       expect(isUiStateKey(key)).toBe(true);
     }
+  });
+
+  it("accepts open-tabs and active-tab-id as UI state keys", () => {
+    expect(isUiStateKey("open-tabs")).toBe(true);
+    expect(isUiStateKey("active-tab-id")).toBe(true);
   });
 
   it("rejects unknown and prototype-pollution keys", () => {
