@@ -9,9 +9,9 @@
 
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
-| Python backend | pytest | 53 | 1182 | 2026-12-06 |
-| Frontend unit (src) | vitest | 69 | 678 | 2026-12-06 |
-| Frontend enhancer | vitest | 9 | 44 | 2026-12-05 |
+| Python backend | pytest | 53 | 1205 | 2026-12-15 |
+| Frontend unit (src) | vitest | 75 | 730 | 2026-12-15 |
+| Frontend enhancer | vitest | 9 | 44 | 2026-12-15 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
 Refresh the counts after a test run with `npm run test:backend -- --collect-only -q | tail -1`
@@ -35,11 +35,17 @@ numbers between runs.
 | `paperDetailUtils.ts` — `md`, `getBodyFile`, `getFileType`, `formatDate`, `formatSize`, `buildMetaFields` | 10 | `src/__tests__/paperDetailUtils.test.ts` |
 | `inboxUtils.ts` — `splitHighlight`, `formatInboxDate` | 7 | `src/__tests__/inboxUtils.test.ts` |
 | `extension.ts` — `stageExtension`, `EXTENSION_PORT_CANDIDATES` | 5 | `src/__tests__/extension.test.ts` |
+| `manualRefresh.ts` — `runManualRefresh`, `clampRefreshPage` | 8 | `src/__tests__/manualRefresh.test.ts` |
+| `useManualRefresh.ts` — `useManualRefresh`（`refreshing` 状态、稳定 `refresh`、错误恢复） | 3 | `src/__tests__/useManualRefresh.test.ts` |
+| `usePaperList.ts` — `usePaperList`（分页、请求仲裁、首载重试、越界页回退） | 9 | `src/__tests__/usePaperList.test.ts` |
+| `useAllPapers.ts` — `useAllPapers`（2000 条缓存、失败保留列表、live ref） | 3 | `src/__tests__/useAllPapers.test.ts` |
+| `useLabelStyles.ts` — `useLabelStyles`（徽章/行文字颜色表、失败保留旧值） | 2 | `src/__tests__/useLabelStyles.test.ts` |
 | `uiCommands.ts` — `readFilters`, `dispatchUiCommand`, `reloadTargets` | 21 | `src/__tests__/uiCommands.test.ts` |
 | `agentTranscript.ts` — `applyAgentRecord`, `appendUserItem`, `appendNotice`, `messageText`, `toolResultText`, `displayToolName`, `describeToolArgs`, `parseArtifact`, `transcriptFromMessages`, `splitPromptContext`, `formatWhen`, `buildPromptContext` | 41 | `src/__tests__/agentTranscript.test.ts` |
 | `shared/agentProtocol.ts` — `buildPiArgs`, `buildMcpConfig`, `buildWorkspaceInstructions`, `buildAuditEntry`, `summarizeSessionFile`, `agentExtensionPath`, `resolveMcpServerCommand`, `resolvePiCommand`, `userPiAgentDir`, `mcpServerNames`, `shortToolName`, `appendAndSplitLines`, `agentPaths` | 33 | `src/__tests__/agentProtocol.test.ts` |
 | `agent/pv-agent.ts` — 运行时由 Pi 加载，故测源文件的约定：liveness 命令、`destructiveHint` 判定、`ctx.ui.confirm` 拦截、artifact 工具与 5 分钟超时 | 3 | `src/__tests__/agentProtocol.test.ts` |
 | `chrome-extension/` — manifest, packaged files, popup DOM contract | 4 | `src/__tests__/extension.test.ts` |
+| `refreshDocs.test.ts` — 文档回归：手动刷新入口、重载范围与选择规则 | 1 | `src/__tests__/refreshDocs.test.ts` |
 
 ### Fully covered (component tests)
 
@@ -51,21 +57,22 @@ numbers between runs.
 | `BatchLabelDialog` | 12 | Add/remove labels, indeterminate state, create, loading | `src/__tests__/BatchLabelDialog.test.tsx` |
 | `CalendarView` | 11 | Year/month render, year jump(+-1/+-5), date select | `src/__tests__/CalendarView.test.tsx` |
 | `RulesEditor` | 12 | Tabs, create/edit/delete, validation, empty/loading | `src/__tests__/RulesEditor.test.tsx` |
-| `Sidebar` | 13 | Label tree, nav clicks, badges, includeSub | `src/__tests__/Sidebar.test.tsx` |
+| `Sidebar` | 20 | Label tree, nav clicks, badges, includeSub, collapse/expand, context menu, `labelsRefreshKey` refetch | `src/__tests__/Sidebar.test.tsx` |
 | `PaperListContextMenu` | 29 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, translate, move-to-trash/permanent-delete, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
 | `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
-| `api.ts` | 20 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, error handling | `src/__tests__/api.test.ts` |
+| `api.ts` | 35 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, `paperExists` 404/inconclusive semantics, error handling | `src/__tests__/api.test.ts` |
 | `MetaFieldList` | 3 | Metadata rows, DOI/URL links, empty-value filtering | `src/__tests__/MetaFieldList.test.tsx` |
 | `HighlightedText` | 2 | Plain text without a query, `<mark>` around matches | `src/__tests__/HighlightedText.test.tsx` |
 | `FileList` | 12 | Empty hint, default/viewing badges, reorder and default callbacks, rename save/cancel, delete confirmation | `src/__tests__/FileList.test.tsx` |
 | `AuthorEditor` | 3 | Add blank row, name↔person toggle keeps split, single-token name conversion | `src/__tests__/AuthorEditor.test.tsx` |
 | `PaperList` | 5 | Scroll restore on remount/refresh, per-list positions, double-click open, tab-open indicator | `src/__tests__/PaperList.test.tsx` |
+| `RefreshButton` | 2 | Accessible Refresh button click, busy disabled state | `src/__tests__/RefreshButton.test.tsx` |
 | `ResizableHandle` | 2 | Horizontal delta callback, iframe pointer events during drag | `src/__tests__/ResizableHandle.test.tsx` |
 | `TabContextMenu` | 9 | Action set per tab type, disabled Close to Right, all close/locate callbacks | `src/__tests__/TabContextMenu.test.tsx` |
 | `BrowserExtensionDialog` | 8 | Target directory display, install + path copy, install failure, pairing token copy, stale-preload and browser-mode hints, unreachable backend | `src/__tests__/BrowserExtensionDialog.test.tsx` |
 
-Hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)`; they are not repeated in the table above.
+The hooks listed above are covered with their modules; other hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)` and are not repeated in the table.
 
 ---
 

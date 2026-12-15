@@ -1,0 +1,46 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+const repoRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../..",
+);
+
+function readDoc(relativePath: string): string {
+  return readFileSync(resolve(repoRoot, relativePath), "utf8");
+}
+
+describe("refreshDocs", () => {
+  it("documents the manual refresh entry, reload scope and selection rules", () => {
+    const readme = readDoc("README.md");
+    expect(readme).toContain("Manual refresh");
+    expect(readme).toContain("Refresh");
+    expect(readme).toMatch(/`r`/);
+    expect(readme).toContain("allPapers");
+    expect(readme).toContain("404");
+
+    const architecture = readDoc("docs/architecture.md");
+    expect(architecture).toMatch(/^### 4\.8 Manual refresh$/m);
+    expect(architecture).toContain("frontend/src/manualRefresh.ts");
+    expect(architecture).toContain("frontend/src/useManualRefresh.ts");
+    expect(architecture).toContain("frontend/src/components/RefreshButton.tsx");
+    expect(architecture).toContain("runManualRefresh");
+    expect(architecture).toContain("clampRefreshPage");
+    expect(architecture).toContain("paperExists");
+    expect(architecture).toContain("labelsRefreshKey");
+    expect(architecture).toContain("refreshing");
+
+    const coverage = readDoc("docs/test-coverage.md");
+    expect(coverage).toContain("src/__tests__/manualRefresh.test.ts");
+    expect(coverage).toContain("src/__tests__/useManualRefresh.test.ts");
+    expect(coverage).toContain("src/__tests__/RefreshButton.test.tsx");
+    expect(coverage).toContain("src/__tests__/refreshDocs.test.ts");
+
+    const interfaces = readDoc("docs/agent-interfaces.md");
+    expect(interfaces).toMatch(/^### 7\.8 刷新与一致性$/m);
+    expect(interfaces).toMatch(/手动刷新/);
+  });
+});

@@ -674,11 +674,12 @@ Domain state is grouped into hooks in `src/use*.ts`; `App.tsx` keeps the remaini
 
 ```
 App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here, no context)
-├── Tab bar                            # Home tab + paper tabs + gear menu
+├── Tab bar                            # Home tab + paper tabs + trailing Refresh + gear menu
 │   ├── Home tab (logo + "Paper Vault") + right-click context menu (Close All)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
 │   │   Close Tab / Close Others / Close to the Right / Close All /
 │   │   Locate in Library) → TabContextMenu
+│   ├── Trailing Refresh button → RefreshButton (manual refresh; busy state)
 │   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, locate, reindex, refresh citations
 ├── Sidebar                            # Navigation tree
 │   ├── Inbox / Archived (unread counts)
@@ -688,7 +689,7 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   └── Drag-drop label targets (from PaperList rows)
 ├── [Main area]
 │   ├── Library:
-│   │   ├── Toolbar: Refresh/Add, batch actions, search input
+│   │   ├── Toolbar: Refresh (manual refresh)/Add, batch actions, search input
 │   │   │   (fullTextQuery, debounced 300ms → backend FTS5)
 │   │   ├── Active-filter chips (FilterChip) + date-range bar
 │   │   ├── Pagination bar (page size, PreviewToggle, calendar toggle)
@@ -711,7 +712,7 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   │   ├── RulesEditor (full-page or dialog)
 │   │   └── FetchDialog
 │   ├── CalendarView
-│   └── Trash (PaperList with trash actions)
+│   └── Trash (toolbar Refresh + PaperList with trash actions)
 ├── Dialogs:
 │   ├── AddPaperDialog                 # ID/URL → lookup → preview → create
 │   ├── FetchDialog                    # Trigger PubMed scan
@@ -743,9 +744,9 @@ LocateDialog.tsx         MetaFieldList.tsx        PaperAbstract.tsx
 PaperDetail.tsx          PaperList.tsx            PaperListContextMenu.tsx
 PdfCapturePreview.tsx    PdfContextMenu.tsx       PdfViewer.tsx
 PreviewToggle.tsx        RebuildIndexDialog.tsx   ResizableHandle.tsx
-RulesEditor.tsx          Sidebar.tsx              SplitDetailLayout.tsx
-Tabs.tsx                 TabContextMenu.tsx       TextViewer.tsx
-TranslatableTitle.tsx
+RefreshButton.tsx        RulesEditor.tsx           Sidebar.tsx
+SplitDetailLayout.tsx    Tabs.tsx                 TabContextMenu.tsx
+TextViewer.tsx           TranslatableTitle.tsx
 ```
 
 Structured-author helpers live in `frontend/src/authorNames.ts` (parse
@@ -771,6 +772,7 @@ Domain state (tabs, filters, paper list, polling, persisted preferences, URL syn
 - **Search**: `fullTextQuery` (input value, immediate) is debounced 300 ms into `debouncedQuery`; the filtered fetch reads the debounced value, so a keystroke burst fires one backend FTS5 search (no Enter-to-search, no client-side filter)
 - **Request arbitration**: paper-list fetches are sequenced via `loadGuard.ts`; only the newest request may apply its result or clear the loading state, so a slow stale response cannot overwrite a newer one
 - **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `currentPage`, `trashPapers`, `stats`, `trashCount`, `inboxUnreadCount`/`inboxArchivedCount`, `checkedKeys` (multi-select)
+- **Manual refresh**: `refreshing` is the busy flag owned by `useManualRefresh` (disables the Refresh buttons while in flight); `labelsRefreshKey` (from `labelsRefreshTick` in `App.tsx`) forces the Sidebar label tree to re-fetch labels; after reloading, only selection/checked items confirmed missing by a backend 404 are cleared and an out-of-range page is clamped back to the last valid page (§4.8)
 - **Sorting**: `sortColumn` (default `added_at`) and `sortDirection` (`asc`/`desc`), sent to the API as `sort`
 - **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `libraryShowCalendar`/`inboxShowCalendar` + `calendarYear`
 - **Preview panel**: `previewVisible` (persisted, manually toggled — NOT auto-triggered by selection), `previewPaper`, `previewPanelPos` (right/bottom), `previewPanelSize`; detail pane also shows a multi-select summary or an inline edit form
@@ -794,11 +796,28 @@ Error handling is centralised in `ensureOk(res)`: it throws the server's `error`
 A label carries up to two colours, both persisted by name in `labels.json`:
 
 - `label_colors` paints the badge/dot, in the sidebar tree and in the paper-list label badges; unset falls back to the default blue. The label editor offers the 10 defined colour names.
-- `label_text_colors` paints the paper-list row text of every paper carrying that label (`.row-accent-*` in `App.css`, with separate light/dark shades). It is meant for cross-cutting marks rather than classification — e.g. a root label `付费` in red for papers bought in full text. The first label of a paper that has a text colour wins, so the order of `paper_labels` decides precedence. `POST /api/labels/color` with `target: "text"` sets it; the frontend caches both colour maps in `useLabelStyles` and refreshes them on `handleRefreshAll`. Row classes are `row-accent row-accent-<colour>`: the generic class is what the CSS rule matches, the colour class supplies `--row-accent`.
+- `label_text_colors` paints the paper-list row text of every paper carrying that label (`.row-accent-*` in `App.css`, with separate light/dark shades). It is meant for cross-cutting marks rather than classification — e.g. a root label `付费` in red for papers bought in full text. The first label of a paper that has a text colour wins, so the order of `paper_labels` decides precedence. `POST /api/labels/color` with `target: "text"` sets it; the frontend caches both colour maps in `useLabelStyles` and refreshes them on `handleRefreshAll` and on manual refresh. Row classes are `row-accent row-accent-<colour>`: the generic class is what the CSS rule matches, the colour class supplies `--row-accent`.
 
 ### 4.7 Star colors
 
 Multi-color stars (Gmail-style) with cycling order: yellow → orange → red → purple → blue → green. Clicking cycles through colors; clicking again on the last color removes the star.
+
+### 4.8 Manual refresh
+
+Manual refresh is the user-triggered way to reconcile the whole UI with the backend after external changes (CLI/MCP writes, another window, files changed on disk). It is independent of the post-write `handleRefreshAll` path used by mutations inside this window.
+
+**Entry points.** The tab-bar trailing button (`frontend/src/components/RefreshButton.tsx`), the Library toolbar Refresh button and the Trash toolbar Refresh button (`frontend/src/App.tsx`), and the `r` keyboard shortcut (ignored while typing in an input/textarea or when modifiers are held). All go through `handleManualRefresh`, which guards against re-entrant runs.
+
+**Modules.**
+
+- `frontend/src/manualRefresh.ts` — `runManualRefresh(snapshot, actions)` orchestrates the reloads and returns the validated selection; `clampRefreshPage(currentPage, total, pageSize)` clamps an out-of-range page to the last valid page (page 0 is always valid, including for an empty library).
+- `frontend/src/useManualRefresh.ts` — `useManualRefresh` owns the `refreshing` busy flag, exposes a stable `refresh` callback, reads the latest snapshot/actions from a ref, and always resets `refreshing` on completion or unexpected error.
+- `frontend/src/usePaperList.ts` — `goToPage` catches an empty page past the end (`total > 0`, `items.length === 0`, `page > 0`), recomputes the last valid page with `clampRefreshPage`, and re-fetches it.
+- `frontend/src/api.ts` — `paperExists(key)` is the selection-validity probe: `true` when `GET /api/papers/{key}` is ok, `false` only on HTTP 404, and `null` for any other status or network failure. Only `false` is treated as proven missing; `true` and inconclusive `null` keep the item.
+
+**Reload scope.** In library view it reloads the current page (and `allPapers`, the unfiltered 2000-item cache); in trash view it reloads `loadTrash()` instead of the library page, while still reloading `allPapers`. Every run also reloads stats, label styles (`refreshLabelStyles`, updating label badge and row-text colours), the Sidebar label list (by bumping `labelsRefreshTick`, passed down as `labelsRefreshKey`), and open paper tabs (`refreshOpenTabs`). Each source is isolated: a failure or null result in one reload does not skip the remaining sources.
+
+**Preservation and selection rules.** The current view, filters, sort, current page, selected paper and checked rows are kept. After reloading, the selected/checked keys are compared with the freshly loaded list and, for keys absent from it, probed with `paperExists`. Only keys confirmed missing (404) are dropped from selection/checked sets; keys that still exist or whose existence cannot be confirmed are preserved. If no authoritative list could be loaded, nothing is pruned. Open tabs are refreshed individually and closed only when their paper is confirmed missing (404); a failed fetch keeps the tab. `handleRefreshAll` remains the lighter post-write refresh (current view, `allPapers`, stats, inbox rules tick, open tabs, label styles) and does not perform selection validation or reload the label tree.
 
 ---
 
