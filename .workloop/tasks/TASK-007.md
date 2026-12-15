@@ -2,7 +2,7 @@
 id: TASK-007
 title: Set pdf.js sidebarViewOnLoad to NONE
 item: BUG-002
-status: reviewing
+status: merged
 priority: P1
 paths: frontend/pdf-enhancer/src/sidebar-guard.ts, frontend/pdf-enhancer/src/sidebar-disabler.ts, frontend/pdf-enhancer/src/index.ts, frontend/pdf-enhancer/tests/sidebar-guard.test.ts, frontend/pdf-enhancer/tests/index.test.ts
 deps: -
@@ -16,6 +16,7 @@ verified_sha: 8f9102434235
 verdict: pass
 verdict_sha: 8f9102434235
 risk: T1
+merged_sha: ce7e30ca0db7
 ---
 ## 目标
 用基于 pdf.js 初始选项的 sidebar guard 替换未使用的 `sidebar-disabler.ts`：在 viewer 应用初始视图前将 `sidebarViewOnLoad` 设为 `SidebarView.NONE (0)`，并在 viewer 偏好初始化完成后重申该值，从而忽略 PDF PageMode 与每文档存储的 sidebar 状态；不调用 `pdfSidebar.close()`、不注册定时器、不影响手动工具栏切换，并补充对应测试。
