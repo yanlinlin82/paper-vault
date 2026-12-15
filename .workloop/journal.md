@@ -273,3 +273,4 @@
 - 2026-12-16T01:49:59+08:00 · TASK-036 merged into main at 308e2947 (risk T1)
 - 2026-12-16T01:50:28+08:00 · REQ-014 accepted, verify passed (20261216-014959-REQ-014-accept)
 - 2026-12-16T01:50:50+08:00 · TASK-031 review passed
+- 2026-12-16T01:50:50+08:00 · TASK-031 blocked, DEC-007 opened: rebase: rebase conflict onto main: Could not apply 74c8739... # implement(TASK-031): Fit paper list columns to table width
