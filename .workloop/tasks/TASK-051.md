@@ -3,7 +3,7 @@ id: TASK-051
 title: Reconcile open tabs after external re-key
 commit_title: Prune stale open tabs after external re-key
 item: BUG-007
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/openTabs.ts, frontend/src/App.tsx, frontend/src/useTabs.ts, frontend/src/__tests__/openTabs.test.ts, frontend/src/__tests__/useTabs.test.ts, docs/agent-interfaces.md, docs/architecture.md
 deps: TASK-053, TASK-054
