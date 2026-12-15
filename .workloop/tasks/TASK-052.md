@@ -3,14 +3,14 @@ id: TASK-052
 title: Drop synthetic (files) row from paper list API
 commit_title: Stop returning the synthetic (files) list row
 item: BUG-007
-status: queued
+status: running
 priority: P2
 paths: backend/paper_vault/api.py, backend/tests/test_api_serializers.py
 deps: -
 verify: uv run --locked pytest backend/tests/test_api_serializers.py
-attempts: 0
+attempts: 1
 branch: workloop/TASK-052
-base: 
+base: 95422f35f9de445bfe066f34f63a6e144de100c0
 created: 2026-12-16
 ---
 ## 目标
