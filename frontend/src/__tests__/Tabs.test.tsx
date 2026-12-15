@@ -354,6 +354,40 @@ describe("Tabs horizontal overflow", () => {
     expect(scrollSpy).not.toHaveBeenCalled();
   });
 
+  it("renders navActions at the right end of the tabs nav row after scroll controls", () => {
+    geometry = { scrollWidth: 600, clientWidth: 200 };
+    const { container } = render(
+      <Tabs
+        tabs={makeTabs(8)}
+        navActions={<button type="button">Hide sidebar</button>}
+      />,
+    );
+
+    const navWrap = container.querySelector(".tabs-nav-wrap") as HTMLElement;
+    const nav = container.querySelector(".tabs-nav") as HTMLElement;
+    const leftBtn = screen.getByRole("button", { name: "Scroll tabs left" });
+    const rightBtn = screen.getByRole("button", { name: "Scroll tabs right" });
+    const actions = container.querySelector(".tabs-nav-actions") as HTMLElement;
+    const actionButton = screen.getByRole("button", { name: "Hide sidebar" });
+
+    expect(nav).toHaveClass("tabs-nav--scrollable");
+    expect(leftBtn).toBeInTheDocument();
+    expect(rightBtn).toBeInTheDocument();
+    expect(navWrap).toContainElement(actions);
+    expect(actions).toContainElement(actionButton);
+    expect(navWrap.lastElementChild).toBe(actions);
+    expect(
+      rightBtn.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("does not render the navActions container when navActions is omitted", () => {
+    geometry = { scrollWidth: 600, clientWidth: 200 };
+    const { container } = render(<Tabs tabs={makeTabs(8)} />);
+
+    expect(container.querySelector(".tabs-nav-actions")).toBeNull();
+  });
+
   it("recomputes overflow when the strip is resized", () => {
     geometry = { scrollWidth: 200, clientWidth: 200 };
     const { container } = render(<Tabs tabs={makeTabs(8)} />);

@@ -32,6 +32,11 @@ interface Props {
    * scroll positions across tab switches.
    */
   keepMounted?: boolean;
+  /**
+   * Optional actions rendered at the right end of the tab nav row,
+   * after the horizontal scroll controls.
+   */
+  navActions?: ReactNode;
 }
 
 export default function Tabs({
@@ -41,6 +46,7 @@ export default function Tabs({
   onClose,
   onReorder,
   keepMounted,
+  navActions,
 }: Props) {
   const [internalActiveId, setInternalActiveId] = useState(tabs[0]?.id || "");
 
@@ -251,6 +257,9 @@ export default function Tabs({
           >
             &#8250;
           </button>
+        )}
+        {navActions != null && (
+          <div className="tabs-nav-actions">{navActions}</div>
         )}
       </div>
       <div className="tabs-content">
