@@ -14,6 +14,9 @@ base: 1810ee7092032eabba203166b926b522c8f1950e
 created: 2026-12-16
 last_failure: 043405fa7e33
 verified_sha: 7ffc811929d0
+verdict: pass
+verdict_sha: 7ffc811929d0
+risk: T1
 ---
 ## 目标
 Create `frontend/src/paperListLayout.ts` with a pure allocator for the PaperList column set:
