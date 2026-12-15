@@ -2,7 +2,7 @@
 id: TASK-017
 title: Labels header style regression tests and coverage docs
 item: REQ-006
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/__tests__/labelsHeaderStyles.test.ts, docs/test-coverage.md
 deps: TASK-016
