@@ -306,3 +306,4 @@
 - 2026-12-16T03:07:39+08:00 · TASK-029 verified at 8ef4df03
 - 2026-12-16T03:07:39+08:00 · TASK-029 risk T0: independent review skipped
 - 2026-12-16T03:07:40+08:00 · TASK-029 merged into main at 387b5b7b (risk T0)
+- 2026-12-16T03:08:09+08:00 · REQ-011 accepted, verify passed (20261216-030740-REQ-011-accept)
