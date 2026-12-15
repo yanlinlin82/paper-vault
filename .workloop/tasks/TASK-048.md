@@ -2,7 +2,7 @@
 id: TASK-048
 commit_title: Show derived venue in paper list and detail
 item: REQ-016
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/paperListUtils.ts, frontend/src/components/PaperList.tsx, frontend/src/paperDetailUtils.ts, frontend/src/__tests__/paperListUtils.test.ts, frontend/src/__tests__/PaperList.test.tsx, frontend/src/__tests__/paperDetailUtils.test.ts, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: -
