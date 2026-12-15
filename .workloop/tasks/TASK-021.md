@@ -2,14 +2,14 @@
 id: TASK-021
 title: Document inbox workspace entry and refresh test coverage
 item: REQ-009
-status: queued
+status: running
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-022, TASK-024, TASK-023
 verify: npm run check:docs && npm --prefix frontend run test -- src/__tests__/refreshDocs.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-021
-base: 
+base: 44a5a1125089c05472d38cfd002663c61fd41232
 created: 2026-12-15
 ---
 ## 目标
