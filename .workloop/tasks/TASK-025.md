@@ -3,7 +3,7 @@ id: TASK-025
 title: Wire the reload action to open tabs, labels and inbox entries
 commit_title: Refresh open tabs and labels on UI reload
 item: REQ-010
-status: verifying
+status: reviewing
 priority: P1
 paths: frontend/src/App.tsx, frontend/src/components/Inbox.tsx, frontend/src/__tests__/Inbox.test.tsx, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: TASK-028
@@ -15,6 +15,7 @@ created: 2026-12-16
 last_failure: 6e7db9e27e29
 blocked_at: verify
 dec: -
+verified_sha: 1ccf16cf15ad
 ---
 ## 目标
 让 `uiActions.reload` 通过 `runUiReload` 刷新当前页列表、标签列表与样式、已打开标签页及收件箱条目，保持页码/筛选/排序/选择与编辑草稿不变，并仅按 404 关闭标签页。
