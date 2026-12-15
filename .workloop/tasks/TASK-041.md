@@ -3,7 +3,7 @@ id: TASK-041
 title: Adaptive column widths and auto-hide predicate
 commit_title: Add preferred column widths and hide order
 item: REQ-015
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/paperListLayout.ts, frontend/src/__tests__/paperListLayout.test.ts
 deps: -
@@ -16,6 +16,7 @@ verified_sha: 7844836b4a43
 verdict: pass
 verdict_sha: 7844836b4a43
 risk: T1
+merged_sha: 7886dd671e79
 ---
 ## 目标
 
