@@ -3,7 +3,7 @@ id: TASK-030
 title: Add paper list column width allocator
 commit_title: Add paper list column width allocator
 item: REQ-011
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/paperListLayout.ts, frontend/src/__tests__/paperListLayout.test.ts
 deps: -
@@ -17,6 +17,7 @@ verified_sha: 7ffc811929d0
 verdict: pass
 verdict_sha: 7ffc811929d0
 risk: T1
+merged_sha: 6ab1c3981bed
 ---
 ## 目标
 Create `frontend/src/paperListLayout.ts` with a pure allocator for the PaperList column set:
