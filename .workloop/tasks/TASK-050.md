@@ -17,6 +17,8 @@ blocked_at: merge
 dec: DEC-012
 approval: DEC-012
 verified_sha: 8b1254910f7e
+verdict: pass
+verdict_sha: 8b1254910f7e
 ---
 ## 目标
 将 `frontend/package-lock.json` 顶层 `"version"`（第 3 行）和 `packages[""]` 下的 `"version"`（第 9 行）从 `0.1.0` 改为 `0.3.0`，与 `frontend/package.json` 一致。只编辑这两行；不要运行完整 `npm install`，不要改动依赖条目、`resolved`、`integrity` 或 `lockfileVersion`。
