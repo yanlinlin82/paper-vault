@@ -10,11 +10,8 @@ deps: -
 verify: uv run --locked pytest backend/tests/test_manifest_versions.py
 attempts: 1
 branch: workloop/TASK-050
-base: 69384a326799400cbefd77ad398ee8f44aca3f5d
+base: c4ced6ec48ec17f99c4ec8baa16eee907ebb1b1e
 created: 2026-12-16
-verified_sha: a5b5ab17006e
-verdict: pass
-verdict_sha: a5b5ab17006e
 risk: T1
 blocked_at: merge
 dec: DEC-012
