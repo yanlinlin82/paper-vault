@@ -3,7 +3,7 @@ id: TASK-034
 title: Add combinable filter state and preserving library navigation
 commit_title: Add combinable filter state actions
 item: REQ-008
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/usePaperFilters.ts, frontend/src/useCalendarNavigation.ts, frontend/src/__tests__/usePaperFilters.test.ts, frontend/src/__tests__/useCalendarNavigation.test.ts
 deps: -
