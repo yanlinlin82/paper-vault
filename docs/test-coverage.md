@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
 | Python backend | pytest | 54 | 1208 | 2026-12-15 |
-| Frontend unit (src) | vitest | 81 | 793 | 2026-12-15 |
+| Frontend unit (src) | vitest | 84 | 809 | 2026-12-16 |
 | Frontend enhancer | vitest | 12 | 56 | 2026-12-15 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -26,7 +26,7 @@ numbers between runs.
 
 | Module | Tests | File |
 |---|---|---|
-| `urlState.ts` — `parseHash`, `buildHash` | 12 | `src/__tests__/urlState.test.ts` |
+| `urlState.ts` — `parseHash`, `buildHash` | 14 | `src/__tests__/urlState.test.ts` |
 | `labelColors.ts` — `labelColorClass`, `colorIndex` | 7 | `src/__tests__/labelColors.test.ts` |
 | `listNav.ts` — `computeListNavAction` | 19 | `src/__tests__/listNav.test.ts` |
 | `paperListUtils.ts` — `hasPdfFile`, `hasNotes`, `firstLabel`, `sortPapers`, `truncateText`, `formatDate`, constants | 38 | `src/__tests__/paperListUtils.test.ts` |
@@ -34,6 +34,7 @@ numbers between runs.
 | `starColors.ts` — `STAR_COLORS`, `getStarDef`, `nextStarColor`, `starChar` | 17 | `src/__tests__/starColors.test.ts` |
 | `paperDetailUtils.ts` — `md`, `getBodyFile`, `getFileType`, `formatDate`, `formatSize`, `buildMetaFields` | 10 | `src/__tests__/paperDetailUtils.test.ts` |
 | `inboxUtils.ts` — `splitHighlight`, `formatInboxDate` | 7 | `src/__tests__/inboxUtils.test.ts` |
+| `inboxNav.ts` — `inboxArchivedViewFor`, `viewForInboxArchivedView` | 1 | `src/__tests__/inboxNav.test.ts` |
 | `extension.ts` — `stageExtension`, `EXTENSION_PORT_CANDIDATES` | 5 | `src/__tests__/extension.test.ts` |
 | `manualRefresh.ts` — `runManualRefresh`, `clampRefreshPage` | 8 | `src/__tests__/manualRefresh.test.ts` |
 | `useManualRefresh.ts` — `useManualRefresh`（`refreshing` 状态、稳定 `refresh`、错误恢复） | 3 | `src/__tests__/useManualRefresh.test.ts` |
@@ -58,11 +59,12 @@ numbers between runs.
 | `BatchLabelDialog` | 12 | Add/remove labels, indeterminate state, create, loading | `src/__tests__/BatchLabelDialog.test.tsx` |
 | `CalendarView` | 13 | Year/month render, year jump(+-1/+-5), date select, refetch on combined filter changes, inbox sources send only source/year | `src/__tests__/CalendarView.test.tsx` |
 | `RulesEditor` | 12 | Tabs, create/edit/delete, validation, empty/loading | `src/__tests__/RulesEditor.test.tsx` |
-| `Sidebar` | 22 | Label tree, nav clicks, badges, includeSub, collapse/expand, context menu, `labelsRefreshKey` refetch, labels header icon/accessible names, actions keep section expanded | `src/__tests__/Sidebar.test.tsx` |
+| `Sidebar` | 21 | Label tree, nav clicks, badges, includeSub, collapse/expand, context menu, `labelsRefreshKey` refetch, labels header icon/accessible names, actions keep section expanded, no Inbox/Archived entries | `src/__tests__/Sidebar.test.tsx` |
 | Labels header styles (CSS regression) | 2 | 24-28px square icon buttons, readable SVG sizing, hover/focus-visible states, action spacing, compact section title padding | `src/__tests__/labelsHeaderStyles.test.ts` |
 | `PaperListContextMenu` | 29 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, translate, move-to-trash/permanent-delete, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
-| `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
+| `Inbox` | 21 | Entry list rendering, loading/empty/error states, search, pagination, rules dialog, more menu, refresh, add-to-library and skipped labels, internal Unread/Archived switch, unread/archived counts, archived entries and unarchive action | `src/__tests__/Inbox.test.tsx` |
+| `InboxNavButton` | 2 | Inbox entry render, unread badge (hidden at zero), active state, click callback | `src/__tests__/InboxNavButton.test.tsx` |
 | `api.ts` | 36 | fetchPapers URL construction, fetchCalendarCounts active-filter serialization, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, `paperExists` 404/inconclusive semantics, error handling | `src/__tests__/api.test.ts` |
 | `MetaFieldList` | 3 | Metadata rows, DOI/URL links, empty-value filtering | `src/__tests__/MetaFieldList.test.tsx` |
 | `HighlightedText` | 2 | Plain text without a query, `<mark>` around matches | `src/__tests__/HighlightedText.test.tsx` |
