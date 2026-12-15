@@ -3,12 +3,12 @@ id: TASK-025
 title: Wire the reload action to open tabs, labels and inbox entries
 commit_title: Refresh open tabs and labels on UI reload
 item: REQ-010
-status: queued
+status: running
 priority: P1
 paths: frontend/src/App.tsx, frontend/src/components/Inbox.tsx, frontend/src/__tests__/Inbox.test.tsx, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: TASK-028
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/Inbox.test.tsx src/__tests__/PaperDetail.drafts.test.tsx
-attempts: 0
+attempts: 1
 branch: workloop/TASK-025
 base: 279103f5413919070d9c4df9572d0c3bcc06b789
 created: 2026-12-16
