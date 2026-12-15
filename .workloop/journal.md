@@ -189,3 +189,4 @@
 - 2026-12-16T01:19:32+08:00 · TASK-025 implemented at 1ccf16cf, verifying
 - 2026-12-16T01:19:32+08:00 · TASK-025 verify failed, re-queued (attempt 1): npm notice run paper-vault-frontend@0.3.0 typecheck
 - 2026-12-16T01:19:33+08:00 · TASK-025 attempt 2 started from 279103f5
+- 2026-12-16T01:20:00+08:00 · TASK-025 blocked, DEC-004 opened: out-of-scope: changed outside declared paths: frontend/node_modules
