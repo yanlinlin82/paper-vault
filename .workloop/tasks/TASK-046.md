@@ -2,14 +2,14 @@
 id: TASK-046
 commit_title: Add venue_from_fields helper for BibTeX entries
 item: REQ-016
-status: queued
+status: running
 priority: P2
 paths: backend/paper_vault/bibtex.py, backend/tests/test_bibtex.py
 deps: -
 verify: uv run --locked pytest backend/tests/test_bibtex.py
-attempts: 0
+attempts: 1
 branch: workloop/TASK-046
-base: 
+base: 8d11f968591b6feaf33fd3c4acd028c54b146ab3
 created: 2026-12-16
 ---
 ## 目标
