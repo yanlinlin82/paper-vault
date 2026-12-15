@@ -3,14 +3,14 @@ id: TASK-026
 title: Cover every MCP write tool in the reload scope map
 commit_title: Cover all MCP write tools in UI reload scope
 item: REQ-010
-status: queued
+status: running
 priority: P1
 paths: backend/paper_vault/mcp_server.py, backend/tests/test_mcp_tools.py
 deps: -
 verify: uv run --locked pytest backend/tests/test_mcp_tools.py
-attempts: 0
+attempts: 1
 branch: workloop/TASK-026
-base: 
+base: 13acc6ea016a571eda13a65a9557bd83be295a1f
 created: 2026-12-16
 ---
 ## 目标
