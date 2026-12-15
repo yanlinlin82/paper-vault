@@ -257,4 +257,103 @@ test.describe("Paper Vault Electron App", () => {
       true,
     );
   });
+
+  test("11. narrow library view has no horizontal scrollbar", async () => {
+    // Navigate explicitly so this test does not depend on the current view.
+    await uiCommand("navigate", { view: "library" });
+    await waitForState((s) => s.view === "library");
+
+    // Wait for the seeded paper list to render.
+    await expect(appPage.getByText(paperTitle).first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const wrapper = appPage.locator(".library-table-wrapper:visible").first();
+    await expect(wrapper).toBeVisible({ timeout: 15_000 });
+
+    const originalSize = await electronApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      return win ? win.getSize() : null;
+    });
+    expect(originalSize).not.toBeNull();
+
+    try {
+      await electronApp.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        if (!win) throw new Error("No BrowserWindow available");
+        win.setSize(900, 700);
+      });
+
+      // Wait for the window resize and the wrapper's ResizeObserver-driven
+      // column recalculation to settle before measuring.
+      await expect
+        .poll(
+          async () =>
+            appPage.evaluate(() => {
+              const wrapperEl = document.querySelector(
+                ".library-table-wrapper",
+              ) as HTMLElement | null;
+              const table = wrapperEl?.querySelector(
+                ".library-table",
+              ) as HTMLTableElement | null;
+              if (!wrapperEl || !table) return false;
+              const headers = Array.from(table.querySelectorAll("thead th"));
+              const cols = Array.from(table.querySelectorAll("colgroup col"));
+              const headerWidths = headers.map(
+                (header) => header.getBoundingClientRect().width,
+              );
+              return (
+                window.innerWidth <= 950 &&
+                wrapperEl.clientWidth > 0 &&
+                wrapperEl.scrollWidth <= wrapperEl.clientWidth + 1 &&
+                headers.length > 0 &&
+                cols.length === headers.length &&
+                headerWidths.every((width) => width > 0)
+              );
+            }),
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+
+      const layout = await wrapper.evaluate((wrapperEl) => {
+        const table = wrapperEl.querySelector(
+          ".library-table",
+        ) as HTMLTableElement | null;
+        const headers = table
+          ? Array.from(table.querySelectorAll("thead th"))
+          : [];
+        const cols = table
+          ? Array.from(table.querySelectorAll("colgroup col"))
+          : [];
+        return {
+          hasTable: Boolean(table),
+          scrollWidth: wrapperEl.scrollWidth,
+          clientWidth: wrapperEl.clientWidth,
+          headerCount: headers.length,
+          colCount: cols.length,
+          headerWidths: headers.map(
+            (header) => header.getBoundingClientRect().width,
+          ),
+        };
+      });
+
+      expect(layout.hasTable).toBe(true);
+      expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
+      expect(layout.headerCount).toBeGreaterThan(0);
+      expect(layout.colCount).toBe(layout.headerCount);
+      for (const width of layout.headerWidths) {
+        expect(width).toBeGreaterThan(0);
+      }
+    } finally {
+      if (originalSize) {
+        await electronApp.evaluate(
+          ({ BrowserWindow }, [width, height]) => {
+            const win = BrowserWindow.getAllWindows()[0];
+            if (win) win.setSize(width, height);
+          },
+          originalSize,
+        );
+      }
+    }
+  });
 });
