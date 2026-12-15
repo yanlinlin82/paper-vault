@@ -2,7 +2,7 @@
 id: TASK-011
 title: Add visible paper sidebar toggle and closed layout
 item: REQ-002
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/components/PaperSidebar.tsx, frontend/src/components/PaperDetail.tsx, frontend/src/App.tsx, frontend/src/App.css, frontend/src/__tests__/PaperSidebar.test.tsx
 deps: TASK-010
@@ -16,6 +16,7 @@ verified_sha: 50b59f0fa74f
 verdict: pass
 verdict_sha: 50b59f0fa74f
 risk: T1
+merged_sha: c8bfae048557
 ---
 ## 目标
 

@@ -85,3 +85,4 @@
 - 2026-12-15T21:04:58+08:00 · TASK-011 verified at 50b59f0f
 - 2026-12-15T21:05:00+08:00 · REQ-003 submitted (change, P2)
 - 2026-12-15T21:05:17+08:00 · TASK-011 review passed
+- 2026-12-15T21:05:18+08:00 · TASK-011 merged into main at c8bfae04 (risk T1)
