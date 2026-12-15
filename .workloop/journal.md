@@ -113,3 +113,4 @@
 - 2026-12-15T21:43:23+08:00 · TASK-013 review passed
 - 2026-12-15T21:43:24+08:00 · TASK-013 merged into main at fcf7ad83 (risk T1)
 - 2026-12-15T21:43:51+08:00 · REQ-004 accepted, verify passed (20261215-214324-REQ-004-accept)
+- 2026-12-15T21:43:51+08:00 · supervisor exit: tasks: merged=14; done items: BUG-001, BUG-002, BUG-003, REQ-001, REQ-002, REQ-003, REQ-004
