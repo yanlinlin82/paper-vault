@@ -3,7 +3,7 @@ id: TASK-051
 title: Reconcile open tabs after external re-key
 commit_title: Prune stale open tabs after external re-key
 item: BUG-007
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/openTabs.ts, frontend/src/App.tsx, frontend/src/useTabs.ts, frontend/src/__tests__/openTabs.test.ts, frontend/src/__tests__/useTabs.test.ts, docs/agent-interfaces.md, docs/architecture.md
 deps: TASK-053, TASK-054
@@ -17,6 +17,7 @@ verified_sha: 2d96a62dfcf7
 verdict: pass
 verdict_sha: 2d96a62dfcf7
 risk: T1
+merged_sha: aedfa18535af
 ---
 ## 目标
 把打开标签页的刷新、恢复与重新打开统一到"确认 404 关闭、网络错误保留"的语义；在标签恢复完成后清理失效旧 key；`ui reload` 刷新 `allPapers`，`ui open_paper` 对新 key 先查缓存再按需拉取详情后打开，而不是静默落到 locate 分支；合并列表数据时过滤旧缓存里的 `(files)` 占位行。
