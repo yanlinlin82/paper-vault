@@ -17,6 +17,8 @@ risk: T1
 blocked_at: merge
 dec: DEC-008
 verified_sha: 617bccbed9e4
+verdict: pass
+verdict_sha: 617bccbed9e4
 ---
 ## 目标
 Wire the allocator into `PaperList.tsx` and switch the table to fixed layout:
