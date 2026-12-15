@@ -2,14 +2,14 @@
 id: TASK-016
 title: Legible SVG icons for Labels header actions
 item: REQ-006
-status: queued
+status: running
 priority: P2
 paths: frontend/src/components/LabelsHeaderActions.tsx, frontend/src/components/Sidebar.tsx, frontend/src/App.css, frontend/src/__tests__/Sidebar.test.tsx
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/Sidebar.test.tsx
-attempts: 0
+attempts: 1
 branch: workloop/TASK-016
-base: 
+base: f55926b363132432868a51b6ce9c3daf22ab7a95
 created: 2026-12-15
 ---
 ## 目标
