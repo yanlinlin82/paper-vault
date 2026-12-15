@@ -11,6 +11,9 @@ branch: workloop/TASK-004
 base: 0bffc97d8dc1cebbdeb9022be4ecd31595744b94
 created: 2026-12-15
 verified_sha: fa9715950d19
+verdict: pass
+verdict_sha: fa9715950d19
+risk: T1
 ---
 ## 目标
 把手动刷新接入 `App`：主标签栏常驻 `RefreshButton`、文库/回收站工具栏按钮和 `r` 快捷键共用 `useManualRefresh`；侧栏标签列表通过 `labelsRefreshKey` 重载；保留当前视图/筛选/页面/选择并处理缺失项。
