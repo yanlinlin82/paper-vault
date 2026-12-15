@@ -49,6 +49,33 @@ export function usePaperFilters(initial: PaperFilterInitial) {
     [],
   );
 
+  const toggleLabel = useCallback((label: string) => {
+    setFilterLabel((prev) =>
+      prev.includes(label)
+        ? prev.filter((item) => item !== label)
+        : [...prev, label],
+    );
+  }, []);
+
+  const removeLabel = useCallback((label: string) => {
+    setFilterLabel((prev) => prev.filter((item) => item !== label));
+  }, []);
+
+  const togglePreset = useCallback((preset: string) => {
+    setFilterPreset((prev) => (prev === preset ? null : preset));
+  }, []);
+
+  const clearAllFilters = useCallback(() => {
+    setFilterLabel([]);
+    setFilterYear(null);
+    setFilterType(null);
+    setFilterPreset(null);
+    setDateFrom(null);
+    setDateTo(null);
+    setFullTextQuery("");
+    setLabelIncludeSub(true);
+  }, []);
+
   // Reset labelIncludeSub to the default whenever the label selection changes
   // externally too (e.g. browser back/forward).
   useEffect(() => {
@@ -90,6 +117,10 @@ export function usePaperFilters(initial: PaperFilterInitial) {
     filterLabel,
     setFilterLabel,
     handleFilterLabelChange,
+    toggleLabel,
+    removeLabel,
+    togglePreset,
+    clearAllFilters,
     filterYear,
     setFilterYear,
     filterType,

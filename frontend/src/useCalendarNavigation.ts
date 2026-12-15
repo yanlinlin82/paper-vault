@@ -104,6 +104,12 @@ export function useCalendarNavigation({
     ],
   );
 
+  const showLibraryKeepingFilters = useCallback(() => {
+    setView("library");
+    resetSelection();
+    closeCalendars();
+  }, [setView, resetSelection, closeCalendars]);
+
   const selectDateRange = useCallback(
     (from: string, to: string) => {
       setDateFrom(from);
@@ -152,6 +158,7 @@ export function useCalendarNavigation({
 
   return {
     changeView,
+    showLibraryKeepingFilters,
     selectDateRange,
     selectYear,
     clearDateRange,

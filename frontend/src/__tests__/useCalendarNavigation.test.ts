@@ -159,6 +159,34 @@ describe("useCalendarNavigation", () => {
     });
   });
 
+  it("showLibraryKeepingFilters preserves all active filters", async () => {
+    const { result } = renderHook(() => useHarness());
+    setAllFilters(result);
+    act(() => {
+      result.current.filters.setDateFrom("2024-01-01");
+      result.current.filters.setDateTo("2024-12-31");
+    });
+
+    act(() => result.current.nav.showLibraryKeepingFilters());
+
+    expect(result.current.view).toBe("library");
+    expect(result.current.selectedKey).toBeNull();
+    expect(result.current.checkedKeys.size).toBe(0);
+    expect(result.current.libraryShowCalendar).toBe(false);
+    expect(result.current.inboxShowCalendar).toBe(false);
+    expect(result.current.filters.filterLabel).toEqual(["ai", "ml"]);
+    expect(result.current.filters.filterYear).toBe("2024");
+    expect(result.current.filters.filterType).toBe("article");
+    expect(result.current.filters.filterPreset).toBe("starred");
+    expect(result.current.filters.dateFrom).toBe("2024-01-01");
+    expect(result.current.filters.dateTo).toBe("2024-12-31");
+    expect(result.current.filters.fullTextQuery).toBe("alpha");
+    expect(result.current.filters.labelIncludeSub).toBe(false);
+    await waitFor(() => {
+      expect(result.current.nav.calendarFilters.query).toBe("alpha");
+    });
+  });
+
   it("exposes calendar filter context with multiple labels and sub flag", async () => {
     const { result } = renderHook(() => useHarness());
     setAllFilters(result);
