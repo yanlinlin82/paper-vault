@@ -2,7 +2,7 @@
 id: TASK-012
 title: Hide tab-strip native scrollbar and add edge fade affordances
 item: REQ-003
-status: verifying
+status: reviewing
 priority: P2
 paths: frontend/src/components/Tabs.tsx, frontend/src/App.css, frontend/src/__tests__/Tabs.test.tsx
 deps: -
@@ -11,6 +11,7 @@ attempts: 1
 branch: workloop/TASK-012
 base: 13ab2b97f7fa8680337ec8e84c17a2d50ceeaaa2
 created: 2026-12-15
+verified_sha: 343ff04dfecf
 ---
 ## 目标
 
