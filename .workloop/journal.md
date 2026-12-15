@@ -72,3 +72,4 @@
 - 2026-12-15T21:02:46+08:00 · TASK-010 attempt 1 started from a4eafebe
 - 2026-12-15T21:02:46+08:00 · TASK-008 review passed
 - 2026-12-15T21:02:46+08:00 · TASK-008 merged into main at 8652965f (risk T1)
+- 2026-12-15T21:03:16+08:00 · BUG-003 accepted, verify passed (20261215-210246-BUG-003-accept)
