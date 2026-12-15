@@ -97,9 +97,13 @@ import {
 import { useUiCommandChannel } from "./useUiCommandChannel";
 import {
   dispatchUiCommand,
-  reloadTargets,
   type UiCommandActions,
 } from "./uiCommands";
+import {
+  refreshOpenPaperTabs,
+  runUiReload,
+  selectionToPreserve,
+} from "./uiReload";
 import "./App.css";
 
 const MIN_SIDEBAR = 140;
@@ -165,6 +169,8 @@ export default function App() {
   const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
   /** Bumped whenever inbox rules may have changed (label rename / delete). */
   const [inboxRulesTick, setInboxRulesTick] = useState(0);
+  /** Bumped by UI reload to refetch inbox entries. */
+  const [inboxEntriesTick, setInboxEntriesTick] = useState(0);
   /** Bumped by manual refresh to reload the sidebar label list. */
   const [labelsRefreshTick, setLabelsRefreshTick] = useState(0);
   const [inboxArchivedCount, setInboxArchivedCount] = useState(0);
@@ -349,6 +355,7 @@ export default function App() {
   });
 
   const manualRefreshInFlightRef = useRef(false);
+  const uiReloadInFlightRef = useRef(false);
   const manualRefreshPageRef = useRef<Paper[] | null>(null);
   const manualRefreshTrashRef = useRef<Paper[] | null>(null);
   const manualPreservedSelectionRef = useRef<{
@@ -497,6 +504,11 @@ export default function App() {
   // Latest `loadPapers`, for effects that must not re-run on filter changes.
   const loadPapersRef = useRef(loadPapers);
   loadPapersRef.current = loadPapers;
+
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  const selectedKeyRef = useRef(selectedKey);
+  selectedKeyRef.current = selectedKey;
 
   // Drop any outstanding fetch when the app unmounts.
   useEffect(() => () => loadGuardRef.current.invalidate(), []);
@@ -994,7 +1006,7 @@ export default function App() {
       manualPreservedSelectionRef.current = null;
       return;
     }
-    if (manualRefreshInFlightRef.current) return;
+    if (manualRefreshInFlightRef.current || uiReloadInFlightRef.current) return;
     setSelectedKey(null);
   }, [view, papers, trashPapers, selectedKey]);
 
@@ -1299,13 +1311,11 @@ export default function App() {
   }, []);
 
   const refreshOpenTabs = useCallback(async () => {
-    for (const t of openTabsRef.current) {
-      const result = await refreshTabPaper(t.key);
-      // Only close tabs confirmed missing (404); keep them on network errors.
-      if (result === null) {
-        handleCloseTab(t.key);
-      }
-    }
+    await refreshOpenPaperTabs(
+      openTabsRef.current.map((t) => t.key),
+      refreshTabPaper,
+      handleCloseTab,
+    );
   }, [refreshTabPaper, handleCloseTab]);
 
   const { refreshing: manualRefreshing, refresh: runManualRefresh } =
@@ -1609,15 +1619,38 @@ export default function App() {
     toast: (message, level) => setUiToast({ message, level }),
 
     reload: (scope) => {
-      const targets = reloadTargets(scope);
-      if (targets.library) void loadPapers();
-      if (targets.trash) void loadTrash();
-      if (targets.stats) void loadStats();
-      if (targets.inbox) {
-        void refreshInboxStats();
-        // A label rename or delete rewrites the rules' label targets.
-        setInboxRulesTick((t) => t + 1);
-      }
+      uiReloadInFlightRef.current = true;
+      void runUiReload(scope, currentPageRef.current, {
+        reloadPage: async (page) => {
+          const result = await goToPageRef.current(page);
+          if (result) {
+            const preserved = selectionToPreserve(
+              selectedKeyRef.current,
+              result.items,
+            );
+            if (preserved) manualPreservedSelectionRef.current = preserved;
+          }
+          return result;
+        },
+        reloadTrash: async () => {
+          const result = await loadTrash();
+          const preserved = selectionToPreserve(
+            selectedKeyRef.current,
+            result,
+          );
+          if (preserved) manualPreservedSelectionRef.current = preserved;
+          return result;
+        },
+        reloadStats: () => loadStats(),
+        reloadInbox: () => refreshInboxStats(),
+        reloadInboxRules: () => setInboxRulesTick((t) => t + 1),
+        reloadInboxEntries: () => setInboxEntriesTick((t) => t + 1),
+        refreshLabels: () => setLabelsRefreshTick((t) => t + 1),
+        refreshLabelStyles: () => refreshLabelStyles(),
+        refreshOpenTabs: () => refreshOpenTabs(),
+      }).finally(() => {
+        uiReloadInFlightRef.current = false;
+      });
     },
 
     capture: async () => {
@@ -2600,6 +2633,7 @@ export default function App() {
                   onAddToLibrary={loadStats}
                   onStatsChanged={refreshInboxStats}
                   rulesRefreshKey={inboxRulesTick}
+                  entriesRefreshKey={inboxEntriesTick}
                   showCalendar={inboxShowCalendar}
                   onCalendarToggle={() => setInboxShowCalendar((v) => !v)}
                 />

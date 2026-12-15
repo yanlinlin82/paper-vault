@@ -66,6 +66,9 @@ interface InboxProps {
   /** Bumped by the parent when inbox rules may have changed (a label rename or
    *  delete rewrites their label target), so the rules list is refetched. */
   rulesRefreshKey?: number;
+  /** Bumped by the parent on UI reload to refetch the inbox entries list while
+   *  keeping the current page, filters and selection. */
+  entriesRefreshKey?: number;
   /** Whether the detail panel is visible (controlled by parent for shared preview state). */
   detailVisible: boolean;
   /** Called when the detail panel should toggle. */
@@ -98,6 +101,7 @@ export default function Inbox({
   showCalendar,
   onCalendarToggle,
   rulesRefreshKey = 0,
+  entriesRefreshKey = 0,
 }: InboxProps) {
   // Sub-page: inbox list or rules editor
   const [page, setPage] = useState<InboxPage>("inbox");
@@ -457,7 +461,14 @@ export default function Inbox({
       }
     };
     doLoad();
-  }, [archivedView, searchQuery, currentPage, pageSize, refreshTick]);
+  }, [
+    archivedView,
+    searchQuery,
+    currentPage,
+    pageSize,
+    refreshTick,
+    entriesRefreshKey,
+  ]);
 
   // ESC to close detail dialog
   useEffect(() => {

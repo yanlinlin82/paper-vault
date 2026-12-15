@@ -857,4 +857,36 @@ describe("Inbox", () => {
     expect(alertSpy.mock.calls[0][0]).toContain("keyword-legacy");
     alertSpy.mockRestore();
   });
+
+  it("refetches entries when entriesRefreshKey changes", async () => {
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [],
+      total: 0,
+      all_total: 0,
+      unread_total: 0,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+
+    const { rerender } = renderInbox({ entriesRefreshKey: 0 });
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchInboxEntries)).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(
+      <Inbox
+        pageSize={10}
+        onPageSizeChange={vi.fn()}
+        detailVisible={false}
+        onToggleDetail={vi.fn()}
+        entriesRefreshKey={1}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchInboxEntries)).toHaveBeenCalledTimes(2);
+    });
+  });
 });
