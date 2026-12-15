@@ -9,9 +9,9 @@
 
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
-| Python backend | pytest | 53 | 1204 | 2026-12-15 |
-| Frontend unit (src) | vitest | 79 | 776 | 2026-12-15 |
-| Frontend enhancer | vitest | 9 | 44 | 2026-12-15 |
+| Python backend | pytest | 54 | 1208 | 2026-12-15 |
+| Frontend unit (src) | vitest | 81 | 793 | 2026-12-15 |
+| Frontend enhancer | vitest | 12 | 56 | 2026-12-15 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
 Refresh the counts after a test run with `npm run test:backend -- --collect-only -q | tail -1`
@@ -40,6 +40,7 @@ numbers between runs.
 | `usePaperList.ts` — `usePaperList`（分页、请求仲裁、首载重试、越界页回退） | 9 | `src/__tests__/usePaperList.test.ts` |
 | `useAllPapers.ts` — `useAllPapers`（2000 条缓存、失败保留列表、live ref） | 3 | `src/__tests__/useAllPapers.test.ts` |
 | `useLabelStyles.ts` — `useLabelStyles`（徽章/行文字颜色表、失败保留旧值） | 2 | `src/__tests__/useLabelStyles.test.ts` |
+| `useCalendarNavigation.ts` — `useCalendarNavigation`, `useCalendarHashSync`（日历视图切换保留/清除过滤、日期与年份选择、calendarFilters 上下文、自触发 hash 同步） | 9 | `src/__tests__/useCalendarNavigation.test.ts` |
 | `uiCommands.ts` — `readFilters`, `dispatchUiCommand`, `reloadTargets` | 21 | `src/__tests__/uiCommands.test.ts` |
 | `agentTranscript.ts` — `applyAgentRecord`, `appendUserItem`, `appendNotice`, `messageText`, `toolResultText`, `displayToolName`, `describeToolArgs`, `parseArtifact`, `transcriptFromMessages`, `splitPromptContext`, `formatWhen`, `buildPromptContext` | 41 | `src/__tests__/agentTranscript.test.ts` |
 | `shared/agentProtocol.ts` — `buildPiArgs`, `buildMcpConfig`, `buildWorkspaceInstructions`, `buildAuditEntry`, `summarizeSessionFile`, `agentExtensionPath`, `resolveMcpServerCommand`, `resolvePiCommand`, `userPiAgentDir`, `mcpServerNames`, `shortToolName`, `appendAndSplitLines`, `agentPaths` | 33 | `src/__tests__/agentProtocol.test.ts` |
@@ -55,14 +56,14 @@ numbers between runs.
 | `EditLabelDialog` | 6 | Rename, color, parent, error, empty name | `src/__tests__/EditLabelDialog.test.tsx` |
 | `LabelSearchDialog` | 11 | Search filter, keyboard nav, empty states, overlay close | `src/__tests__/LabelSearchDialog.test.tsx` |
 | `BatchLabelDialog` | 12 | Add/remove labels, indeterminate state, create, loading | `src/__tests__/BatchLabelDialog.test.tsx` |
-| `CalendarView` | 11 | Year/month render, year jump(+-1/+-5), date select | `src/__tests__/CalendarView.test.tsx` |
+| `CalendarView` | 13 | Year/month render, year jump(+-1/+-5), date select, refetch on combined filter changes, inbox sources send only source/year | `src/__tests__/CalendarView.test.tsx` |
 | `RulesEditor` | 12 | Tabs, create/edit/delete, validation, empty/loading | `src/__tests__/RulesEditor.test.tsx` |
 | `Sidebar` | 22 | Label tree, nav clicks, badges, includeSub, collapse/expand, context menu, `labelsRefreshKey` refetch, labels header icon/accessible names, actions keep section expanded | `src/__tests__/Sidebar.test.tsx` |
 | Labels header styles (CSS regression) | 2 | 24-28px square icon buttons, readable SVG sizing, hover/focus-visible states, action spacing, compact section title padding | `src/__tests__/labelsHeaderStyles.test.ts` |
 | `PaperListContextMenu` | 29 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, translate, move-to-trash/permanent-delete, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
 | `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
-| `api.ts` | 35 | fetchPapers URL construction, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, `paperExists` 404/inconclusive semantics, error handling | `src/__tests__/api.test.ts` |
+| `api.ts` | 36 | fetchPapers URL construction, fetchCalendarCounts active-filter serialization, fetchLabels, createLabel, trashPaper, restorePaper, importPdfFile, locatePaper, citation relations, citation batch refresh, `paperExists` 404/inconclusive semantics, error handling | `src/__tests__/api.test.ts` |
 | `MetaFieldList` | 3 | Metadata rows, DOI/URL links, empty-value filtering | `src/__tests__/MetaFieldList.test.tsx` |
 | `HighlightedText` | 2 | Plain text without a query, `<mark>` around matches | `src/__tests__/HighlightedText.test.tsx` |
 | `FileList` | 12 | Empty hint, default/viewing badges, reorder and default callbacks, rename save/cancel, delete confirmation | `src/__tests__/FileList.test.tsx` |
@@ -74,6 +75,14 @@ numbers between runs.
 | `BrowserExtensionDialog` | 8 | Target directory display, install + path copy, install failure, pairing token copy, stale-preload and browser-mode hints, unreachable backend | `src/__tests__/BrowserExtensionDialog.test.tsx` |
 
 The hooks listed above are covered with their modules; other hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)` and are not repeated in the table.
+
+---
+
+## Backend Test Coverage
+
+| Focus | Tests | Key scenarios | File |
+|---|---|---|---|
+| Calendar counts with combined filters | 4 | Combined label/type/preset/query filters, multi-label + sub-label matching, filesystem fallback applies filters, inbox/archived sources ignore paper filters | `backend/tests/test_calendar_filters.py` |
 
 ---
 

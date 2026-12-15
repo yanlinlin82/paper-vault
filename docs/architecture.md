@@ -205,7 +205,7 @@ Every handler is a plain `def`, so FastAPI runs it in the threadpool: a slow dow
 |---|---|---|
 | **Papers** | | |
 | `GET` | `/api/papers` | List/search papers (query, year, type, author, title, label, `label_include_sub`, preset, date_from/to, sort, limit/offset) |
-| `GET` | `/api/papers/calendar` | Day-level `added_at` counts (`source`: papers/inbox/archived, year, label) |
+| `GET` | `/api/papers/calendar` | Day-level `added_at` counts. `source=papers` (library) filters by `year`, `label`, `label_include_sub`, `type`, `preset`, `query`; `source=inbox`/`archived` accept only `source` and `year` and ignore paper filters |
 | `GET` | `/api/papers/position` | Zero-based position of a paper in the current sort order (locates papers beyond the client cache) |
 | `GET` | `/api/papers/{key}` | Get one paper |
 | `POST` | `/api/papers` | Create paper from bib data (optional `download_pdf`) |
@@ -698,7 +698,7 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   │   │   ├── PaperList              # Sortable table, batch selection
 │   │   │   │   └── PaperListContextMenu
 │   │   │   └── detail: multi-select summary | inline edit | PaperAbstract
-│   │   └── (libraryShowCalendar → CalendarView)
+│   │   └── (libraryShowCalendar → CalendarView with the current filter context)
 │   ├── Paper tabs → PaperDetail       # Per-paper detail
 │   │   ├── Left: PdfViewer (right-click link/text/image; region capture) / image / TextViewer
 │   │   ├── Right sidebar tabs: Abstract / Info / Edit / Files / Notes / AI / Citations / BibTeX
@@ -711,8 +711,9 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   │   │   └── Tabs (keepMounted panes)
 │   ├── Inbox view (Inbox.tsx)         # PubMed scan results table
 │   │   ├── RulesEditor (full-page or dialog)
-│   │   └── FetchDialog
-│   ├── CalendarView
+│   │   ├── FetchDialog
+│   │   └── (inboxShowCalendar → CalendarView, source=inbox/archived)
+│   ├── CalendarView                   # Library heatmap applies label/type/preset/query filters; inbox calendars use only year + source
 │   └── Trash (shares the Library top toolbar above: Refresh + Restore/Delete forever; PaperList with trash actions)
 ├── Dialogs:
 │   ├── AddPaperDialog                 # ID/URL → lookup → preview → create
@@ -769,13 +770,14 @@ Right-clicks arrive as messages (`PDF_LINK_CONTEXT_MENU`,
 
 Domain state (tabs, filters, paper list, polling, persisted preferences, URL sync) lives in hooks under `src/use*.ts`; `App.tsx` keeps the remaining UI state. No Redux/Zustand and no context yet.
 
-- **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar)
+- **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar). The same paper filters feed the library Calendar through a `calendarFilters` context (`labels` = all selected `filterLabel` values, `labelIncludeSub`, `type`, `preset`, debounced `query`), so its heatmap counts match the current list scope; inbox/archived calendars send only `source` and `year`.
+- **Calendar navigation**: `useCalendarNavigation` (`frontend/src/useCalendarNavigation.ts`) owns calendar view transitions and hash sync. Entering the calendar keeps all active paper filters; selecting a day/week/month sets `dateFrom`/`dateTo` and returns to the library list (other filters preserved); selecting a year sets `filterYear`, clears `dateFrom`/`dateTo`, and returns to the library; switching to any non-calendar view clears all paper filters. The date `FilterChip` (`Date: <from> ~ <to>`) removes only `dateFrom`/`dateTo` via `clearDateRange()`, preserving label/year/type/preset/search filters, while the separate year chip clears only `filterYear`. `useCalendarHashSync` guards self-induced hash writes so filters the URL hash cannot encode (multiple labels, `labelIncludeSub`, dates, query) survive the round-trip; the date-range bar's “Back to Calendar” clears `filterYear`/`dateFrom`/`dateTo` and reopens the library calendar.
 - **Search**: `fullTextQuery` (input value, immediate) is debounced 300 ms into `debouncedQuery`; the filtered fetch reads the debounced value, so a keystroke burst fires one backend FTS5 search (no Enter-to-search, no client-side filter)
 - **Request arbitration**: paper-list fetches are sequenced via `loadGuard.ts`; only the newest request may apply its result or clear the loading state, so a slow stale response cannot overwrite a newer one
 - **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `currentPage`, `trashPapers`, `stats`, `trashCount`, `inboxUnreadCount`/`inboxArchivedCount`, `checkedKeys` (multi-select)
 - **Manual refresh**: `refreshing` is the busy flag owned by `useManualRefresh` (disables the Refresh buttons while in flight); `labelsRefreshKey` (from `labelsRefreshTick` in `App.tsx`) forces the Sidebar label tree to re-fetch labels; after reloading, only selection/checked items confirmed missing by a backend 404 are cleared and an out-of-range page is clamped back to the last valid page (§4.8)
 - **Sorting**: `sortColumn` (default `added_at`) and `sortDirection` (`asc`/`desc`), sent to the API as `sort`
-- **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `libraryShowCalendar`/`inboxShowCalendar` + `calendarYear`
+- **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme`, `libraryShowCalendar`/`inboxShowCalendar` (library pagination-bar toggle vs. Inbox calendar toggle) + shared `calendarYear`
 - **Preview panel**: `previewVisible` (persisted, manually toggled — NOT auto-triggered by selection), `previewPaper`, `previewPanelPos` (right/bottom), `previewPanelSize`; detail pane also shows a multi-select summary or an inline edit form
 - **Multi-tab**: `openTabs` (persisted in localStorage with cached `paper` objects) and `activeTabId` (also persisted in localStorage, so the app reopens on the same tab — including the library tab — after a restart)
 - **URL sync**: `parseHash()` / `buildHash()` in `urlState.ts` — bi-directional sync with `window.location.hash` (encodes view + one filter + `selectedKey`)
