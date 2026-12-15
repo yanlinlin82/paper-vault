@@ -1,7 +1,7 @@
 ---
 id: TASK-002
 item: REQ-001
-status: running
+status: verifying
 priority: P1
 paths: frontend/src/api.ts, frontend/src/usePaperList.ts, frontend/src/useAllPapers.ts, frontend/src/useLabelStyles.ts, frontend/src/manualRefresh.ts, frontend/src/useManualRefresh.ts, frontend/src/__tests__/api.test.ts, frontend/src/__tests__/usePaperList.test.ts, frontend/src/__tests__/useAllPapers.test.ts, frontend/src/__tests__/useLabelStyles.test.ts, frontend/src/__tests__/manualRefresh.test.ts, frontend/src/__tests__/useManualRefresh.test.ts
 deps: -
