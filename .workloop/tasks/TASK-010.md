@@ -2,7 +2,7 @@
 id: TASK-010
 title: Persist paper sidebar open state and width restore
 item: REQ-002
-status: verifying
+status: reviewing
 priority: P2
 paths: frontend/src/useSidebarWidths.ts, frontend/src/__tests__/useSidebarWidths.test.ts
 deps: -
@@ -11,6 +11,7 @@ attempts: 1
 branch: workloop/TASK-010
 base: a4eafebebd4f7affaa88e0716ba2cc4b39be2f89
 created: 2026-12-15
+verified_sha: 32d49050d314
 ---
 ## 目标
 
