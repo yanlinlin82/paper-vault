@@ -138,6 +138,41 @@ def arxiv_from_fields(fields: dict[str, str]) -> str:
     return (fields.get("eprint") or "").strip()
 
 
+def venue_from_fields(fields: dict[str, str]) -> str:
+    """Return a display venue for a BibTeX field dict."""
+    for key in ("journal", "journaltitle", "booktitle"):
+        value = (fields.get(key) or "").strip()
+        if value:
+            return value
+
+    eprint = (fields.get("eprint") or "").strip()
+    if eprint:
+        prefix = (fields.get("archiveprefix") or "").strip()
+        if not prefix:
+            prefix = (fields.get("eprinttype") or "").strip()
+        if not prefix:
+            prefix = "arXiv"
+        elif prefix.lower() == "arxiv":
+            prefix = "arXiv"
+        return f"{prefix}:{eprint}"
+
+    doi = (fields.get("doi") or "").strip()
+    if doi.lower().startswith("10.1101/"):
+        url = (fields.get("url") or "").strip().lower()
+        if "medrxiv" in url:
+            return "medRxiv"
+        if "biorxiv" in url:
+            return "bioRxiv"
+        return "bioRxiv/medRxiv"
+
+    for key in ("howpublished", "publisher"):
+        value = (fields.get(key) or "").strip()
+        if value:
+            return value
+
+    return ""
+
+
 def build_entry_text(entry_type: str, key: str, fields: dict[str, str]) -> str:
     lines = [f"@{entry_type}{{{key},"]
 

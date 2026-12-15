@@ -1,4 +1,9 @@
-from paper_vault.bibtex import build_entry_text, parse_entries, split_entries
+from paper_vault.bibtex import (
+    build_entry_text,
+    parse_entries,
+    split_entries,
+    venue_from_fields,
+)
 
 
 def test_split_entries_and_parse_entries() -> None:
@@ -87,3 +92,134 @@ def test_parse_entry_strips_braces_and_quotes() -> None:
 def test_build_entry_text_empty_fields() -> None:
     text = build_entry_text("article", "empty", {})
     assert text == "@article{empty,\n}"
+
+
+def test_venue_from_fields_follows_the_fallback_order() -> None:
+    assert venue_from_fields({"journal": "  Nature  "}) == "Nature"
+    assert venue_from_fields({"journal": "  "}) == ""
+    assert (
+        venue_from_fields(
+            {"journal": "", "journaltitle": " Journal Title ", "booktitle": "Book"}
+        )
+        == "Journal Title"
+    )
+    assert (
+        venue_from_fields(
+            {"journaltitle": " ", "booktitle": " Book Title ", "howpublished": "Web"}
+        )
+        == "Book Title"
+    )
+    assert (
+        venue_from_fields(
+            {
+                "booktitle": "  ",
+                "eprint": "1234.5678",
+                "archiveprefix": "arXiv",
+                "howpublished": "Web",
+            }
+        )
+        == "arXiv:1234.5678"
+    )
+    assert (
+        venue_from_fields(
+            {
+                "eprint": "  ",
+                "doi": "10.1234/other",
+                "howpublished": "  Web  ",
+                "publisher": "Publisher",
+            }
+        )
+        == "Web"
+    )
+    assert (
+        venue_from_fields(
+            {
+                "doi": "10.1101/2024.01.01.123456",
+                "howpublished": " ",
+                "publisher": " Publisher ",
+            }
+        )
+        == "bioRxiv/medRxiv"
+    )
+    assert (
+        venue_from_fields(
+            {
+                "howpublished": "",
+                "publisher": "  Elsevier  ",
+            }
+        )
+        == "Elsevier"
+    )
+    assert venue_from_fields({}) == ""
+    assert venue_from_fields({"journal": " ", "booktitle": " "}) == ""
+    assert venue_from_fields({"eprint": "", "doi": "", "publisher": " "}) == ""
+
+
+def test_venue_from_fields_formats_eprint_and_doi_servers() -> None:
+    assert (
+        venue_from_fields({"eprint": " 1234.5678 ", "archiveprefix": " arxiv "})
+        == "arXiv:1234.5678"
+    )
+    assert (
+        venue_from_fields({"eprint": "1234.5678", "archiveprefix": "ARXIV"})
+        == "arXiv:1234.5678"
+    )
+    assert (
+        venue_from_fields({"eprint": "1234.5678", "archiveprefix": "  "})
+        == "arXiv:1234.5678"
+    )
+    assert (
+        venue_from_fields({"eprint": "1234.5678", "eprinttype": " arxiv "})
+        == "arXiv:1234.5678"
+    )
+    assert (
+        venue_from_fields({"eprint": "1234.5678", "eprinttype": "  "})
+        == "arXiv:1234.5678"
+    )
+    assert (
+        venue_from_fields(
+            {"eprint": "1234.5678", "archiveprefix": "  ", "eprinttype": " PubMed "}
+        )
+        == "PubMed:1234.5678"
+    )
+    assert (
+        venue_from_fields({"eprint": "1234.5678", "archiveprefix": "PubMed"})
+        == "PubMed:1234.5678"
+    )
+    assert venue_from_fields({"eprint": "1234.5678", "archiveprefix": " arXiv "}) == (
+        "arXiv:1234.5678"
+    )
+    assert venue_from_fields({"eprint": "  "}) == ""
+
+    assert (
+        venue_from_fields(
+            {
+                "doi": " 10.1101/2024.01.01.123456 ",
+                "url": "https://www.medrxiv.org/content/10.1101/foo",
+            }
+        )
+        == "medRxiv"
+    )
+    assert (
+        venue_from_fields(
+            {
+                "doi": "10.1101/2024.01.01.123456",
+                "url": "https://www.BIORXIV.org/content/foo",
+            }
+        )
+        == "bioRxiv"
+    )
+    assert (
+        venue_from_fields({"doi": "10.1101/2024.01.01.123456"})
+        == "bioRxiv/medRxiv"
+    )
+    assert (
+        venue_from_fields(
+            {
+                "doi": "10.1101/2024.01.01.123456",
+                "url": "https://example.com/paper",
+            }
+        )
+        == "bioRxiv/medRxiv"
+    )
+    assert venue_from_fields({"doi": "10.1234/other"}) == ""
