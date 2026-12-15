@@ -1,14 +1,14 @@
 ---
 id: TASK-004
 item: REQ-001
-status: queued
+status: running
 priority: P1
 paths: frontend/src/App.tsx, frontend/src/components/Sidebar.tsx, frontend/src/__tests__/Sidebar.test.tsx
 deps: TASK-002, TASK-001
 verify: npm --prefix frontend run typecheck && npm run test:frontend
-attempts: 0
+attempts: 1
 branch: workloop/TASK-004
-base: 
+base: 0bffc97d8dc1cebbdeb9022be4ecd31595744b94
 created: 2026-12-15
 ---
 ## 目标

@@ -12,3 +12,4 @@
 - 2026-12-15T11:56:32+08:00 · TASK-002 verified at 14c17eee
 - 2026-12-15T11:57:08+08:00 · TASK-002 review passed
 - 2026-12-15T11:57:08+08:00 · TASK-002 merged into main at 6a07e801 (risk T1)
+- 2026-12-15T11:57:09+08:00 · TASK-004 attempt 1 started from 0bffc97d
