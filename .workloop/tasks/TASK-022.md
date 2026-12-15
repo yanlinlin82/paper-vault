@@ -2,7 +2,7 @@
 id: TASK-022
 title: Add internal Unread/Archived switch to the Inbox workspace
 item: REQ-009
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/inboxNav.ts, frontend/src/components/Inbox.tsx, frontend/src/components/Inbox.css, frontend/src/App.tsx, frontend/src/__tests__/inboxNav.test.ts, frontend/src/__tests__/Inbox.test.tsx, frontend/src/__tests__/urlState.test.ts
 deps: -
