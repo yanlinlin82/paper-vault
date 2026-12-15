@@ -314,4 +314,20 @@ describe("Sidebar", () => {
     const trashButton = screen.getByText("Trash").closest("button");
     expect(trashButton?.className).toContain("active");
   });
+
+  it("refetches labels when labelsRefreshKey changes", async () => {
+    const { rerender } = render(
+      <Sidebar {...defaultProps} labelsRefreshKey={0} />,
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchLabels)).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(<Sidebar {...defaultProps} labelsRefreshKey={1} />);
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchLabels)).toHaveBeenCalledTimes(2);
+    });
+  });
 });

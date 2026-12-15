@@ -35,6 +35,8 @@ interface Props {
   expandLabelPath?: string | null;
   onExpandLabelPath?: () => void;
   onRefreshAll?: () => void;
+  /** Bumped externally to force a label list reload. */
+  labelsRefreshKey?: number;
   /** List of selected paper keys for drag operations */
   draggedKeys?: Set<string> | null;
   style?: CSSProperties;
@@ -201,6 +203,7 @@ export default function Sidebar({
   onLabelIncludeSubChange,
   onRefreshPapers,
   onRefreshAll,
+  labelsRefreshKey = 0,
   expandLabelPath,
   onExpandLabelPath,
   style,
@@ -272,7 +275,7 @@ export default function Sidebar({
     fetchLabels()
       .then(handleLabelsFetched)
       .catch(() => {});
-  }, [stats, refreshTick]);
+  }, [stats, refreshTick, labelsRefreshKey]);
 
   const tree = useMemo(() => buildTree(labels), [labels]);
 

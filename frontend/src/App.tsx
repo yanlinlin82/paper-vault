@@ -8,6 +8,7 @@ import {
   fetchPapers,
   fetchPaperPosition,
   fetchPaper,
+  paperExists,
   fetchStats,
   fetchTrashedPapers,
   fetchTrashStats,
@@ -36,6 +37,7 @@ import type { View } from "./urlState";
 
 import { createLeaderKey } from "./leaderKey";
 import Sidebar from "./components/Sidebar";
+import RefreshButton from "./components/RefreshButton";
 import CalendarView from "./components/CalendarView";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
@@ -78,6 +80,7 @@ import { useTheme } from "./useTheme";
 import { useSidebarWidths } from "./useSidebarWidths";
 import { useAllPapers } from "./useAllPapers";
 import { usePaperList } from "./usePaperList";
+import { useManualRefresh } from "./useManualRefresh";
 import { useReindexPolling } from "./useReindexPolling";
 import { useCitationPolling } from "./useCitationPolling";
 import { useLabelStyles } from "./useLabelStyles";
@@ -154,6 +157,8 @@ export default function App() {
   const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
   /** Bumped whenever inbox rules may have changed (label rename / delete). */
   const [inboxRulesTick, setInboxRulesTick] = useState(0);
+  /** Bumped by manual refresh to reload the sidebar label list. */
+  const [labelsRefreshTick, setLabelsRefreshTick] = useState(0);
   const [inboxArchivedCount, setInboxArchivedCount] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialURL.selectedKey,
@@ -302,6 +307,14 @@ export default function App() {
 
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
 
+  const manualRefreshInFlightRef = useRef(false);
+  const manualRefreshPageRef = useRef<Paper[] | null>(null);
+  const manualRefreshTrashRef = useRef<Paper[] | null>(null);
+  const manualPreservedSelectionRef = useRef<{
+    key: string;
+    papers: Paper[];
+  } | null>(null);
+
   // Reset calendar views when the top-level view changes
   const prevViewRef = useRef(view);
   useEffect(() => {
@@ -345,21 +358,26 @@ export default function App() {
    * `files` placeholder (first PDF or "(files)"), so without this the Files
    * tab would show a single placeholder and appear to lose uploaded files.
    */
-  const refreshTabPaper = useCallback(async (key: string) => {
-    try {
-      const p = await fetchPaper(key);
-      if (!p) return;
-      setOpenTabs((prev) =>
-        prev.map((tab) =>
-          tab.key === key
-            ? { ...tab, title: p.title || tab.title, paper: p }
-            : tab,
-        ),
-      );
-    } catch {
-      // Keep the existing tab data if the fetch fails
-    }
-  }, []);
+  const refreshTabPaper = useCallback(
+    async (key: string): Promise<Paper | null | undefined> => {
+      try {
+        const p = await fetchPaper(key);
+        if (!p) return null;
+        setOpenTabs((prev) =>
+          prev.map((tab) =>
+            tab.key === key
+              ? { ...tab, title: p.title || tab.title, paper: p }
+              : tab,
+          ),
+        );
+        return p;
+      } catch {
+        // Keep the existing tab data if the fetch fails
+        return undefined;
+      }
+    },
+    [],
+  );
 
 
   const restoreSelectedRef = useRef(false);
@@ -508,14 +526,16 @@ export default function App() {
 
   // ── Load trashed papers ─────────────────────────────────────────
 
-  const loadTrash = useCallback(async () => {
+  const loadTrash = useCallback(async (): Promise<Paper[] | null> => {
     setTrashLoading(true);
     try {
       const data = await fetchTrashedPapers();
       setTrashPapers(data);
+      return data;
     } catch (e) {
       console.error("Failed to load trash:", e);
       setTrashPapers([]);
+      return null;
     } finally {
       setTrashLoading(false);
     }
@@ -929,13 +949,30 @@ export default function App() {
     restoreSelectedRef.current = true;
   }, [loading, papers, selectedKey]);
 
-  // Also clear selection when view changes if paper not found
+  // Also clear selection when view changes if paper not found. Manual refresh
+  // validates the selection against the backend and may keep a paper that
+  // moved off the current page.
   useEffect(() => {
     const currentPapers = view === "trash" ? trashPapers : papers;
     if (currentPapers.length === 0) return;
-    if (selectedKey && !currentPapers.find((p) => p.key === selectedKey)) {
-      setSelectedKey(null);
+    if (!selectedKey) return;
+    if (currentPapers.find((p) => p.key === selectedKey)) {
+      if (manualPreservedSelectionRef.current?.key === selectedKey) {
+        manualPreservedSelectionRef.current = null;
+      }
+      return;
     }
+    const preserved = manualPreservedSelectionRef.current;
+    if (
+      preserved &&
+      preserved.key === selectedKey &&
+      preserved.papers === currentPapers
+    ) {
+      manualPreservedSelectionRef.current = null;
+      return;
+    }
+    if (manualRefreshInFlightRef.current) return;
+    setSelectedKey(null);
   }, [view, papers, trashPapers, selectedKey]);
 
   // Sync selectedKey / checkedKeys to previewPaper when the preview panel is visible
@@ -1266,6 +1303,75 @@ export default function App() {
       return newTabs;
     });
   }, []);
+
+  const refreshOpenTabs = useCallback(async () => {
+    for (const t of openTabsRef.current) {
+      const result = await refreshTabPaper(t.key);
+      // Only close tabs confirmed missing (404); keep them on network errors.
+      if (result === null) {
+        handleCloseTab(t.key);
+      }
+    }
+  }, [refreshTabPaper, handleCloseTab]);
+
+  const { refreshing: manualRefreshing, refresh: runManualRefresh } =
+    useManualRefresh({
+      view,
+      currentPage,
+      selectedKey,
+      checkedKeys,
+      onSelectionChange: (nextSelectedKey, nextCheckedKeys) => {
+        setSelectedKey(nextSelectedKey);
+        setCheckedKeys(nextCheckedKeys);
+        if (nextSelectedKey !== null) {
+          const refreshedPapers =
+            view === "trash"
+              ? manualRefreshTrashRef.current
+              : manualRefreshPageRef.current;
+          if (
+            refreshedPapers &&
+            !refreshedPapers.some((p) => p.key === nextSelectedKey)
+          ) {
+            manualPreservedSelectionRef.current = {
+              key: nextSelectedKey,
+              papers: refreshedPapers,
+            };
+            return;
+          }
+        }
+        manualPreservedSelectionRef.current = null;
+      },
+      reloadPage: async (page) => {
+        const result = await goToPage(page);
+        if (result) manualRefreshPageRef.current = result.items;
+        return result;
+      },
+      reloadTrash: async () => {
+        const result = await loadTrash();
+        if (result) manualRefreshTrashRef.current = result;
+        return result;
+      },
+      reloadAllPapers: () => loadAllPapers(),
+      reloadStats: () => loadStats(),
+      refreshLabelStyles: () => refreshLabelStyles(),
+      refreshLabels: () => {
+        setLabelsRefreshTick((t) => t + 1);
+      },
+      refreshOpenTabs: () => refreshOpenTabs(),
+      paperExists: (key) => paperExists(key),
+    });
+
+  const handleManualRefresh = useCallback(async () => {
+    manualRefreshPageRef.current = null;
+    manualRefreshTrashRef.current = null;
+    manualPreservedSelectionRef.current = null;
+    manualRefreshInFlightRef.current = true;
+    try {
+      await runManualRefresh();
+    } finally {
+      manualRefreshInFlightRef.current = false;
+    }
+  }, [runManualRefresh]);
 
   const handleCloseAllTabs = useCallback(() => {
     setOpenTabs([]);
@@ -1751,9 +1857,9 @@ export default function App() {
         return;
       }
 
-      if (e.key === "r" && view !== "trash") {
+      if (e.key === "r") {
         e.preventDefault();
-        goToPage(currentPage);
+        void handleManualRefresh();
         return;
       }
 
@@ -1791,6 +1897,7 @@ export default function App() {
     selectedKey,
     allPapers,
     handleStarChange,
+    handleManualRefresh,
   ]);
 
   // Electron main process intercepts Ctrl+W at the webContents level (see
@@ -2134,6 +2241,12 @@ export default function App() {
           ))}
         </div>
         <div className="app-tab-trailing">
+          <RefreshButton
+            onRefresh={handleManualRefresh}
+            refreshing={manualRefreshing}
+            className="app-tab-refresh"
+            title="Refresh from backend (r)"
+          />
           <div className="gear-menu-wrap" ref={gearMenuRef}>
             <button
               className="gear-btn"
@@ -2393,6 +2506,7 @@ export default function App() {
               onLabelIncludeSubChange={setLabelIncludeSub}
               onRefreshPapers={handleRefreshAll}
               onRefreshAll={handleRefreshAll}
+              labelsRefreshKey={labelsRefreshTick}
               style={{ width: sidebarWidth }}
               expandLabelPath={expandLabelPath}
               onExpandLabelPath={() => setExpandLabelPath(null)}
@@ -2432,6 +2546,7 @@ export default function App() {
               onLabelIncludeSubChange={setLabelIncludeSub}
               onRefreshPapers={handleRefreshAll}
               onRefreshAll={handleRefreshAll}
+              labelsRefreshKey={labelsRefreshTick}
               style={{ width: sidebarWidth }}
               expandLabelPath={expandLabelPath}
               onExpandLabelPath={() => setExpandLabelPath(null)}
@@ -2510,6 +2625,7 @@ export default function App() {
               onLabelIncludeSubChange={setLabelIncludeSub}
               onRefreshPapers={handleRefreshAll}
               onRefreshAll={handleRefreshAll}
+              labelsRefreshKey={labelsRefreshTick}
               style={{ width: sidebarWidth }}
               expandLabelPath={expandLabelPath}
               onExpandLabelPath={() => setExpandLabelPath(null)}
@@ -2540,15 +2656,16 @@ export default function App() {
                 {/* ── Top toolbar (outside SplitDetailLayout) ── */}
                 <div className="library-top-bar" style={{ flexShrink: 0 }}>
                   <div className="library-top-bar-left" ref={toolbarLeftRef}>
+                    <button
+                      className="btn btn-secondary"
+                      onClick={handleManualRefresh}
+                      disabled={manualRefreshing}
+                      title="Reload papers, labels, and label styles from the backend"
+                    >
+                      Refresh
+                    </button>
                     {view !== "trash" && (
                       <>
-                        <button
-                          className="btn btn-secondary"
-                          onClick={() => goToPage(currentPage)}
-                          title="Refresh the current list"
-                        >
-                          Refresh
-                        </button>
                         <button
                           className="btn btn-primary"
                           onClick={() => setShowAddDialog(true)}
