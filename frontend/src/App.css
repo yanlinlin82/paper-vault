@@ -965,7 +965,7 @@ body,
 
 .library-table-td-title {
     overflow: hidden;
-    white-space: normal;
+    white-space: nowrap;
     line-height: 1.5;
     min-width: 0;
 }
@@ -1127,6 +1127,77 @@ body,
     overflow: hidden;
     text-overflow: ellipsis;
     direction: rtl;
+}
+
+/* Inline single-line title layout: title, translation and labels in one row */
+.lib-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.lib-title-line .lib-title-row {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.lib-title-line .lib-translated-row {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-top: 0;
+    border-left: 1px solid var(--border-color);
+    padding-left: 6px;
+}
+
+.lib-title-line .library-table-title-translated {
+    color: var(--text-secondary);
+}
+
+.lib-title-line .lib-translated-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lib-title-line .inbox-translate-status {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-top: 0;
+    white-space: nowrap;
+}
+
+.lib-title-line .inbox-translate-retry-btn {
+    flex-shrink: 0;
+}
+
+.lib-title-line .inbox-translate-dismiss-btn {
+    flex-shrink: 0;
+}
+
+.lib-title-line .lib-labels-row {
+    flex: 0 1 auto;
+    display: flex;
+    flex-wrap: nowrap;
+    min-width: 0;
+    max-width: 100%;
+    margin-top: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.lib-title-line .lib-labels-row .item-label-badge {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Offset for sticky header when scrolling rows into view */

@@ -949,6 +949,7 @@ export default function PaperList({
 
                   {/* Data columns */}
                   <td className="library-table-td-title">
+                    <div className="lib-title-line">
                     <span className="lib-title-row">
                       {openTabKeys?.has(paper.key) && (
                         <span className="lib-tab-open-badge" title="Tab open">
@@ -1052,7 +1053,7 @@ export default function PaperList({
                         (l) =>
                           l !== "starred" && !activeLabelFilter?.includes(l),
                       ).length > 0 && (
-                        <div className="lib-labels-row">
+                        <span className="lib-labels-row">
                           {paper.labels
                             .filter(
                               (lbl) =>
@@ -1073,8 +1074,9 @@ export default function PaperList({
                                 {lbl}
                               </span>
                             ))}
-                        </div>
+                        </span>
                       )}
+                    </div>
                   </td>
                   <td className="library-table-td">
                     {paperAuthors(paper).length
