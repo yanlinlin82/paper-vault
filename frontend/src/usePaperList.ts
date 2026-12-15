@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchPapers } from "./api";
 import { createLoadGuard } from "./loadGuard";
 import type { LoadGuard } from "./loadGuard";
+import { clampRefreshPage } from "./manualRefresh";
+import type { PaperPage } from "./manualRefresh";
 import type { Paper } from "./types";
 
 type AutoSelect = "first" | "last";
@@ -11,7 +13,7 @@ export type GoToPage = (
   autoSelect?: AutoSelect,
   skipSearch?: boolean,
   overridePageSize?: number,
-) => Promise<void>;
+) => Promise<PaperPage | null>;
 
 /**
  * Paginated paper list with request arbitration and first-load retry.
@@ -48,13 +50,12 @@ export function usePaperList(
 
   const goToPage = useCallback<GoToPage>(
     async (page, autoSelect, skipSearch, overridePageSize) => {
-      if (page < 0) return;
+      if (page < 0) return null;
       const token = loadGuardRef.current.next();
       const effectivePageSize = overridePageSize ?? pageSize;
       setCurrentPage(page);
       setLoading(true);
       try {
-        const offset = page * effectivePageSize;
         // Copy before deleting so the memoized `filterParams` is not mutated.
         const filteredParams: Record<string, string | number | boolean> = {
           ...filterParams,
@@ -62,10 +63,37 @@ export function usePaperList(
         if (skipSearch) {
           delete filteredParams.query;
         }
-        const params = { ...filteredParams, limit: effectivePageSize, offset };
-        const result = await fetchPapers(params);
+        const fetchPage = async (targetPage: number) => {
+          const offset = targetPage * effectivePageSize;
+          const params = {
+            ...filteredParams,
+            limit: effectivePageSize,
+            offset,
+          };
+          return fetchPapers(params);
+        };
+
+        let result = await fetchPage(page);
         // A newer request superseded this one — discard the stale response.
-        if (!loadGuardRef.current.isCurrent(token)) return;
+        if (!loadGuardRef.current.isCurrent(token)) return null;
+
+        if (
+          result.items.length === 0 &&
+          result.total > 0 &&
+          page > 0
+        ) {
+          const clamped = clampRefreshPage(
+            page,
+            result.total,
+            effectivePageSize,
+          );
+          if (clamped !== page) {
+            setCurrentPage(clamped);
+            result = await fetchPage(clamped);
+            if (!loadGuardRef.current.isCurrent(token)) return null;
+          }
+        }
+
         setPapers(result.items);
         initialLoadRetriesRef.current = 0;
         setPaperTotal(result.total);
@@ -74,8 +102,9 @@ export function usePaperList(
         } else if (autoSelect === "last" && result.items.length > 0) {
           onAutoSelectRef.current?.(result.items[result.items.length - 1].key);
         }
+        return { items: result.items, total: result.total };
       } catch (e) {
-        if (!loadGuardRef.current.isCurrent(token)) return;
+        if (!loadGuardRef.current.isCurrent(token)) return null;
         console.error("Failed to load papers:", e);
         // Keep the last known good state instead of showing an empty list.
         // On the very first load there is no previous state to fall back to,
@@ -97,6 +126,7 @@ export function usePaperList(
             delay,
           );
         }
+        return null;
       } finally {
         // Only the current request may clear the spinner; a superseded one
         // must not hide the newer request's loading state.

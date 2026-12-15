@@ -21,6 +21,7 @@ import {
   fetchAnnotations,
   fetchPaperPosition,
   fetchExtensionState,
+  paperExists,
 } from "../api";
 
 // Mock global fetch
@@ -413,6 +414,23 @@ describe("fetchExtensionState", () => {
       version: "0.3.0",
     });
     expect(mockFetch.mock.calls[0][0]).toBe("/api/extension/state");
+  });
+});
+
+describe("paperExists", () => {
+  it("paperExists treats 404 as missing and other errors as inconclusive", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200 });
+    await expect(paperExists("a b")).resolves.toBe(true);
+    expect(mockFetch.mock.calls[0][0]).toBe("/api/papers/a%20b");
+
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 404 });
+    await expect(paperExists("gone")).resolves.toBe(false);
+
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 500 });
+    await expect(paperExists("error")).resolves.toBeNull();
+
+    mockFetch.mockRejectedValueOnce(new Error("network down"));
+    await expect(paperExists("offline")).resolves.toBeNull();
   });
 });
 

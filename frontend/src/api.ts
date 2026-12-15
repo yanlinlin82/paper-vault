@@ -112,6 +112,24 @@ export async function fetchPaper(key: string): Promise<Paper | null> {
 }
 
 /**
+ * Check whether a paper still exists on the backend.
+ *
+ * Returns ``true`` for any 2xx response, ``false`` only for an explicit 404,
+ * and ``null`` when the result is inconclusive (other HTTP errors or a
+ * network failure). Callers must treat ``null`` as "keep" rather than prune.
+ */
+export async function paperExists(key: string): Promise<boolean | null> {
+  try {
+    const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}`);
+    if (res.ok) return true;
+    if (res.status === 404) return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Zero-based position of a paper in the given sort order, or null when the
  * paper is absent (or the index is not ready).  Used to locate papers that
  * are outside the client's 2000-item cache.

@@ -16,13 +16,15 @@ export function useAllPapers() {
     allPapersRef.current = allPapers;
   }, [allPapers]);
 
-  const loadAllPapers = useCallback(async () => {
+  const loadAllPapers = useCallback(async (): Promise<Paper[] | null> => {
     try {
       // Load a generous initial batch for tab metadata lookups.
       const result = await fetchPapers({ limit: 2000, offset: 0 });
       setAllPapers(result.items);
+      return result.items;
     } catch (e) {
       console.error("Failed to load all papers:", e);
+      return null;
     }
   }, []);
 

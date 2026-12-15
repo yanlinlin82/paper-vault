@@ -19,11 +19,13 @@ describe("useAllPapers", () => {
     mockedFetch.mockResolvedValue({ items: [paper("a")], total: 1 });
 
     const { result } = renderHook(() => useAllPapers());
+    let loaded: Paper[] | null = null;
     await act(async () => {
-      await result.current.loadAllPapers();
+      loaded = await result.current.loadAllPapers();
     });
 
     expect(mockedFetch).toHaveBeenCalledWith({ limit: 2000, offset: 0 });
+    expect(loaded).toEqual([paper("a")]);
     expect(result.current.allPapers).toEqual([paper("a")]);
   });
 
@@ -32,10 +34,12 @@ describe("useAllPapers", () => {
     mockedFetch.mockRejectedValue(new Error("boom"));
 
     const { result } = renderHook(() => useAllPapers());
+    let loaded: Paper[] | null = [];
     await act(async () => {
-      await result.current.loadAllPapers();
+      loaded = await result.current.loadAllPapers();
     });
 
+    expect(loaded).toBeNull();
     expect(result.current.allPapers).toEqual([]);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();

@@ -98,6 +98,70 @@ describe("usePaperList", () => {
     spy.mockRestore();
   });
 
+  it("returns the refreshed page and keeps the requested page and filters", async () => {
+    const items = [paper("a"), paper("b")];
+    mockedFetch.mockResolvedValue({ items, total: 42 });
+    const { result } = renderHook(() =>
+      usePaperList({ label: "AI", sort_by: "year" }, 10),
+    );
+
+    let refreshed: Awaited<ReturnType<typeof result.current.goToPage>> = null;
+    await act(async () => {
+      refreshed = await result.current.goToPage(3);
+    });
+
+    expect(mockedFetch).toHaveBeenCalledWith({
+      label: "AI",
+      sort_by: "year",
+      limit: 10,
+      offset: 30,
+    });
+    expect(refreshed).toEqual({ items, total: 42 });
+    expect(result.current.papers).toEqual(items);
+    expect(result.current.paperTotal).toBe(42);
+    expect(result.current.currentPage).toBe(3);
+  });
+
+  it("clamps an out-of-range page to the last valid page", async () => {
+    mockedFetch
+      .mockResolvedValueOnce({ items: [], total: 25 })
+      .mockResolvedValueOnce({ items: [paper("c")], total: 25 });
+    const { result } = renderHook(() => usePaperList({ label: "AI" }, 10));
+
+    let refreshed: Awaited<ReturnType<typeof result.current.goToPage>> = null;
+    await act(async () => {
+      refreshed = await result.current.goToPage(4);
+    });
+
+    expect(mockedFetch).toHaveBeenNthCalledWith(1, {
+      label: "AI",
+      limit: 10,
+      offset: 40,
+    });
+    expect(mockedFetch).toHaveBeenNthCalledWith(2, {
+      label: "AI",
+      limit: 10,
+      offset: 20,
+    });
+    expect(refreshed).toEqual({ items: [paper("c")], total: 25 });
+    expect(result.current.papers).toEqual([paper("c")]);
+    expect(result.current.currentPage).toBe(2);
+  });
+
+  it("returns null when a request fails", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedFetch.mockRejectedValueOnce(new Error("boom"));
+    const { result } = renderHook(() => usePaperList({}, 10));
+
+    let refreshed: Awaited<ReturnType<typeof result.current.goToPage>> = null;
+    await act(async () => {
+      refreshed = await result.current.goToPage(1);
+    });
+
+    expect(refreshed).toBeNull();
+    spy.mockRestore();
+  });
+
   it("schedules a retry when the first load fails", async () => {
     vi.useFakeTimers();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});

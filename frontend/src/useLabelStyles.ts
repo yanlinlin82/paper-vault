@@ -15,32 +15,31 @@ import { fetchLabels } from "./api";
 export function useLabelStyles(): {
   labelColors: Record<string, string>;
   labelTextColors: Record<string, string>;
-  refreshLabelStyles: () => void;
+  refreshLabelStyles: () => Promise<void>;
 } {
   const [labelColors, setLabelColors] = useState<Record<string, string>>({});
   const [labelTextColors, setLabelTextColors] = useState<
     Record<string, string>
   >({});
 
-  const refreshLabelStyles = useCallback(() => {
-    fetchLabels()
-      .then((labels) => {
-        const colors: Record<string, string> = {};
-        const textColors: Record<string, string> = {};
-        for (const label of labels) {
-          if (label.color) colors[label.name] = label.color;
-          if (label.text_color) textColors[label.name] = label.text_color;
-        }
-        setLabelColors(colors);
-        setLabelTextColors(textColors);
-      })
-      .catch(() => {
-        // Keep the previous maps: a failed fetch must not strip row colours.
-      });
+  const refreshLabelStyles = useCallback(async (): Promise<void> => {
+    try {
+      const labels = await fetchLabels();
+      const colors: Record<string, string> = {};
+      const textColors: Record<string, string> = {};
+      for (const label of labels) {
+        if (label.color) colors[label.name] = label.color;
+        if (label.text_color) textColors[label.name] = label.text_color;
+      }
+      setLabelColors(colors);
+      setLabelTextColors(textColors);
+    } catch {
+      // Keep the previous maps: a failed fetch must not strip row colours.
+    }
   }, []);
 
   useEffect(() => {
-    refreshLabelStyles();
+    void refreshLabelStyles();
   }, [refreshLabelStyles]);
 
   return { labelColors, labelTextColors, refreshLabelStyles };
