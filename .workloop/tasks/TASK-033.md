@@ -3,7 +3,7 @@ id: TASK-033
 title: Update architecture and test coverage docs
 commit_title: Document combinable filter bar
 item: REQ-008
-status: running
+status: verifying
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-035
