@@ -2,7 +2,7 @@
 id: TASK-006
 title: Whitelist open-tabs and active-tab-id UI state keys
 item: BUG-001
-status: verifying
+status: reviewing
 priority: P1
 paths: shared/runtime.ts, frontend/src/__tests__/runtime.test.ts
 deps: -
@@ -11,6 +11,7 @@ attempts: 1
 branch: workloop/TASK-006
 base: 5b8ee7c791caaafa9bd3e9ea8d53c89dcced45dc
 created: 2026-12-15
+verified_sha: 6d56d89886f9
 ---
 ## 目标
 在 `shared/runtime.ts` 的 `UI_STATE_KEYS` 中加入 `open-tabs` 与 `active-tab-id`，使 Electron 的 `save-ui-state` / `load-ui-state` 接受这两个键，并补充白名单测试。
