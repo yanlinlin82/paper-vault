@@ -284,3 +284,4 @@
 - 2026-12-16T01:54:07+08:00 · TASK-033 implemented at 1e2aa71e, verifying
 - 2026-12-16T01:54:36+08:00 · TASK-033 verified at 1e2aa71e
 - 2026-12-16T01:54:36+08:00 · TASK-033 risk T0: independent review skipped
+- 2026-12-16T01:54:36+08:00 · TASK-033 merged into main at 5a24ba9b (risk T0)

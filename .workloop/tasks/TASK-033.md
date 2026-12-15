@@ -3,7 +3,7 @@ id: TASK-033
 title: Update architecture and test coverage docs
 commit_title: Document combinable filter bar
 item: REQ-008
-status: reviewing
+status: merged
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-035
@@ -16,6 +16,7 @@ verified_sha: 1e2aa71ec5e2
 verdict: pass
 verdict_sha: 1e2aa71ec5e2
 risk: T0
+merged_sha: 5a24ba9b0205
 ---
 ## 目标
 
