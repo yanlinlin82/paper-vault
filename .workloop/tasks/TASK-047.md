@@ -2,7 +2,7 @@
 id: TASK-047
 commit_title: Sort papers by derived venue in index and API
 item: REQ-016
-status: verifying
+status: reviewing
 priority: P2
 paths: backend/paper_vault/db_index.py, backend/paper_vault/api.py, backend/tests/test_db_index.py, backend/tests/test_api.py
 deps: TASK-046
@@ -11,6 +11,7 @@ attempts: 1
 branch: workloop/TASK-047
 base: 97e94e7cc029f966cd8b0f623803b4d6aa1c7871
 created: 2026-12-16
+verified_sha: c8ee55c4093c
 ---
 ## 目标
 
