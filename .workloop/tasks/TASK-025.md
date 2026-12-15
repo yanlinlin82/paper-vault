@@ -3,7 +3,7 @@ id: TASK-025
 title: Wire the reload action to open tabs, labels and inbox entries
 commit_title: Refresh open tabs and labels on UI reload
 item: REQ-010
-status: running
+status: verifying
 priority: P1
 paths: frontend/src/App.tsx, frontend/src/components/Inbox.tsx, frontend/src/__tests__/Inbox.test.tsx, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: TASK-028
