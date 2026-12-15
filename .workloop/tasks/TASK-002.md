@@ -11,6 +11,9 @@ branch: workloop/TASK-002
 base: a2d74c2dc9444b0ccfb4874c9407ccb87df5861b
 created: 2026-12-15
 verified_sha: 14c17eee919e
+verdict: pass
+verdict_sha: 14c17eee919e
+risk: T1
 ---
 ## 目标
 建立可单测的手动刷新数据层：API 存在性检查、列表/缓存/标签样式加载原语返回值，以及 `runManualRefresh` 编排与 `useManualRefresh` hook。
