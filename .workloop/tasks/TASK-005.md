@@ -2,7 +2,7 @@
 id: TASK-005
 title: Persist and restore tabs through Electron UI state
 item: BUG-001
-status: reviewing
+status: merged
 priority: P1
 paths: frontend/src/useTabs.ts, frontend/src/__tests__/useTabs.test.ts
 deps: TASK-006
@@ -15,6 +15,7 @@ verified_sha: c1e6a1587742
 verdict: pass
 verdict_sha: c1e6a1587742
 risk: T1
+merged_sha: 887466a24908
 ---
 ## 目标
 让 `useTabs` 通过 Electron UI state IPC 异步恢复并持久化 `openTabs` 与 `activeTabId`：恢复前不写回初始状态，无 IPC 状态时迁移已有 localStorage 标签，无 `electronAPI` 时保留 localStorage 回退，并处理非法/空载荷。

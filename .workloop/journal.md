@@ -48,3 +48,4 @@
 - 2026-12-15T20:49:41+08:00 · TASK-005 implemented at c1e6a158, verifying
 - 2026-12-15T20:49:43+08:00 · TASK-005 verified at c1e6a158
 - 2026-12-15T20:50:24+08:00 · TASK-005 review passed
+- 2026-12-15T20:50:25+08:00 · TASK-005 merged into main at 887466a2 (risk T1)
