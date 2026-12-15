@@ -2,7 +2,7 @@
 id: TASK-009
 title: Responsive narrow-width paper sidebar drawer
 item: REQ-002
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/useNarrowPaperLayout.ts, frontend/src/useNarrowPaperLayout.test.ts, frontend/src/components/PaperSidebar.tsx, frontend/src/components/PaperDetail.tsx, frontend/src/App.css, frontend/src/__tests__/PaperSidebar.test.tsx
 deps: TASK-011
@@ -15,6 +15,7 @@ verified_sha: 8657446721a3
 verdict: pass
 verdict_sha: 8657446721a3
 risk: T1
+merged_sha: aa7f869c9d6b
 ---
 ## 目标
 
