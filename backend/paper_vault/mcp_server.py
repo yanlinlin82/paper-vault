@@ -23,21 +23,52 @@ from paper_vault.instance import discover
 #: learn about the write (``docs/agent-interfaces.md`` §6.5).  Read-only tools
 #: must stay out of this map: they have nothing to refetch.
 UI_RELOAD_SCOPE: dict[str, str] = {
+    # Library writes change the paper list, rows, notes/files, PDF notes,
+    # annotations or cached AI data shown in the library and open tabs.
     "add_paper": "library",
     "update_paper": "library",
     "import_pdf": "library",
     "label_papers": "library",
     "create_label": "library",
-    # Renaming or deleting a label rewrites the inbox rules that target it, so
-    # the rules editor needs a fetch too, not just the library list.
-    "rename_label": "all",
     "set_label_color": "library",
-    "delete_label": "all",
     "set_star": "library",
     "upload_file": "library",
     "delete_file": "library",
-    "inbox_add_to_library": "library",
+    "download_pdfs": "library",
+    "touch_paper": "library",
+    "set_notes": "library",
+    "set_inbox_note": "library",
+    "update_file": "library",
+    "reorder_files": "library",
+    "save_annotations": "library",
+    "delete_annotations": "library",
+    "pdf_note_create": "library",
+    "pdf_note_update": "library",
+    "pdf_note_delete": "library",
+    "ai_translate": "library",
+    "ai_translate_batch": "library",
+    "ai_summarize": "library",
+    "ai_interpret": "library",
+    "citations_refresh": "library",
     "duplicates_apply_correction": "library",
+    "duplicates_dismiss": "library",
+    "duplicates_undismiss": "library",
+    # Inbox writes change entry state, labels, translations or rules rendered
+    # only by the inbox view.
+    "inbox_mark_read": "inbox",
+    "inbox_archive": "inbox",
+    "inbox_set_labels": "inbox",
+    "inbox_translate": "inbox",
+    "inbox_rule_create": "inbox",
+    "inbox_rule_update": "inbox",
+    "inbox_rule_delete": "inbox",
+    # Renaming or deleting a label rewrites the inbox rules that target it, so
+    # the rules editor needs a fetch too, not just the library list.
+    "rename_label": "all",
+    "delete_label": "all",
+    # Moving an inbox entry into the library changes both the library list and
+    # the inbox entry state, so both scopes reload.
+    "inbox_add_to_library": "all",
     # Paper membership moves between the library and the trash.
     "trash_papers": "all",
     "restore_papers": "all",
@@ -46,6 +77,31 @@ UI_RELOAD_SCOPE: dict[str, str] = {
     "duplicates_merge": "all",
     "duplicates_merge_batch": "all",
 }
+
+#: Write tools that intentionally do not enqueue an automatic reload, mapped to
+#: the reason.  Long-running jobs leave the explicit ``ui reload`` to the
+#: caller; the remaining entries either poll/cancel work or never persist data.
+UI_RELOAD_SKIP: dict[str, str] = {
+    # Long-running background jobs: the caller runs `ui reload` when done.
+    "reindex": "long-running background job; the caller reloads explicitly",
+    "inbox_fetch": "long-running background scan; the caller reloads explicitly",
+    "citations_refresh_all": (
+        "long-running background refresh; the caller reloads explicitly"
+    ),
+    # Progress/cancel endpoints do not change visible data.
+    "inbox_fetch_status": "progress polling only; does not change visible data",
+    "inbox_fetch_cancel": "cancel request only; progress is polled separately",
+    "citations_cancel": "cancel request only; does not change visible data",
+    # Configuration setters are read when the matching dialog opens.
+    "set_pubmed_data_dir": "configuration only; read when the inbox dialog opens",
+    "set_inbox_max_age": "configuration only; read when the inbox dialog opens",
+    # Return-only tools do not persist anything.
+    "ai_translate_text": "pure text translation; does not persist anything",
+    "ai_chat": "returns an answer only; the UI explicitly saves chat history",
+    "extract_page_metadata": "returns metadata only; does not persist anything",
+}
+
+_REGISTERED_WRITE_TOOLS: frozenset[str] = frozenset()
 
 _IDENTIFIER_FIELDS = (
     "title",
@@ -124,6 +180,8 @@ def _load_image_class():
 
 def register_tools(mcp: Any, client: PaperVaultClient) -> None:
     """Register every tool.  Kept separate so tests can inspect the server."""
+
+    global _REGISTERED_WRITE_TOOLS
 
     # ── papers: read ──────────────────────────────────────────────
 
@@ -978,6 +1036,43 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         inbox_fetch,
         extract_page_metadata,
     }
+    plain = {
+        trash_papers,
+        restore_papers,
+        create_label,
+        rename_label,
+        set_label_color,
+        label_papers,
+        upload_file,
+        touch_paper,
+        inbox_mark_read,
+        inbox_archive,
+        inbox_translate,
+        inbox_add_to_library,
+        inbox_rule_create,
+        reindex,
+        pdf_note_create,
+        pdf_note_update,
+        inbox_fetch_status,
+        inbox_fetch_cancel,
+        citations_cancel,
+    }
+
+    _REGISTERED_WRITE_TOOLS = frozenset(
+        function.__name__
+        for function in destructive | idempotent | open_world | plain
+        if function not in read_only and not function.__name__.startswith("ui_")
+    )
+    unclassified = sorted(
+        name
+        for name in _REGISTERED_WRITE_TOOLS
+        if name not in UI_RELOAD_SCOPE and name not in UI_RELOAD_SKIP
+    )
+    if unclassified:
+        raise RuntimeError(
+            "MCP write tools missing from UI_RELOAD_SCOPE/UI_RELOAD_SKIP: "
+            + ", ".join(unclassified)
+        )
 
     tool_error = _load_tool_error_class()
 
@@ -1022,27 +1117,7 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         _register(mcp, with_reload(anticipated(function)), idempotent=True)
     for function in open_world:
         _register(mcp, with_reload(anticipated(function)), open_world=True)
-
-    for function in (
-        trash_papers,
-        restore_papers,
-        create_label,
-        rename_label,
-        set_label_color,
-        label_papers,
-        upload_file,
-        inbox_mark_read,
-        inbox_archive,
-        inbox_translate,
-        inbox_add_to_library,
-        inbox_rule_create,
-        reindex,
-        pdf_note_create,
-        pdf_note_update,
-        inbox_fetch_status,
-        inbox_fetch_cancel,
-        citations_cancel,
-    ):
+    for function in plain:
         _register(mcp, with_reload(anticipated(function)))
 
 

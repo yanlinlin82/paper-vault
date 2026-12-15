@@ -139,6 +139,7 @@ TOOL_ARGS: dict[str, dict] = {
     "set_notes": {"key": "k", "content": "x"},
     "set_pubmed_data_dir": {"path": "/p"},
     "set_star": {"key": "k", "color": "yellow"},
+    "touch_paper": {"key": "k"},
     "trash_papers": {"keys": ["k"]},
     "trash_stats": {},
     "ui_activate_tab": {"key": "library"},
@@ -279,6 +280,23 @@ def test_expected_failures_reach_the_model(registered):
     assert "view must be one of" in str(excinfo.value)
 
 
+def test_ui_reload_scope_covers_every_write_tool(registered):
+    mcp, _client = registered
+    classified = mcp_server.UI_RELOAD_SCOPE.keys() | mcp_server.UI_RELOAD_SKIP.keys()
+    unclassified = mcp_server._REGISTERED_WRITE_TOOLS - classified
+    assert not unclassified, sorted(unclassified)
+    for name, reason in mcp_server.UI_RELOAD_SKIP.items():
+        assert name in mcp_server._REGISTERED_WRITE_TOOLS, name
+        assert isinstance(reason, str) and reason.strip(), name
+        assert name not in mcp_server.UI_RELOAD_SCOPE, name
+    assert set(mcp_server.UI_RELOAD_SCOPE.values()) <= {
+        "library",
+        "inbox",
+        "all",
+        "trash",
+    }
+
+
 def test_library_writes_ask_the_ui_to_reload(registered):
     """A write through MCP leaves the sidebar counts and list behind.
 
@@ -300,6 +318,20 @@ def test_library_writes_ask_the_ui_to_reload(registered):
         assert len(reloads) == 1, (name, client.calls)
         assert reloads[0][1][1] == {"scope": scope}, name
         assert client.calls[-1][0] == "ui_command", name
+
+
+def test_skipped_write_tools_leave_reload_to_the_caller(registered):
+    mcp, client = registered
+    for name in sorted(mcp_server.UI_RELOAD_SKIP):
+        assert name in TOOL_ARGS, f"{name} is not exercised by this test"
+        client.calls.clear()
+        mcp.tools[name](**TOOL_ARGS[name])
+        reloads = [
+            call
+            for call in client.calls
+            if call[0] == "ui_command" and call[1][0] == "reload"
+        ]
+        assert not reloads, (name, client.calls)
 
 
 def test_read_only_tools_never_ask_the_ui_to_reload(registered):
