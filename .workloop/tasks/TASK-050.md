@@ -3,14 +3,14 @@ id: TASK-050
 title: Restore frontend lockfile version
 commit_title: Restore frontend lockfile root version to 0.3.0
 item: BUG-006
-status: queued
+status: running
 priority: P2
 paths: frontend/package-lock.json
 deps: -
 verify: uv run --locked pytest backend/tests/test_manifest_versions.py
-attempts: 0
+attempts: 1
 branch: workloop/TASK-050
-base: 
+base: 69384a326799400cbefd77ad398ee8f44aca3f5d
 created: 2026-12-16
 ---
 ## 目标
