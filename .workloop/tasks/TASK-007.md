@@ -13,6 +13,9 @@ base: 3de3e5e9151fb21d02ee49bbc2906730b7102fa0
 created: 2026-12-15
 last_failure: 73b6c667f8be
 verified_sha: 8f9102434235
+verdict: pass
+verdict_sha: 8f9102434235
+risk: T1
 ---
 ## 目标
 用基于 pdf.js 初始选项的 sidebar guard 替换未使用的 `sidebar-disabler.ts`：在 viewer 应用初始视图前将 `sidebarViewOnLoad` 设为 `SidebarView.NONE (0)`，并在 viewer 偏好初始化完成后重申该值，从而忽略 PDF PageMode 与每文档存储的 sidebar 状态；不调用 `pdfSidebar.close()`、不注册定时器、不影响手动工具栏切换，并补充对应测试。
