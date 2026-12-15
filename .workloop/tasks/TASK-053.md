@@ -14,6 +14,9 @@ base: abb0ff92ce4a619880efb1aea4ea8983c50e6150
 created: 2026-12-16
 last_failure: 6e7db9e27e29
 verified_sha: 6a1c87926a2d
+verdict: pass
+verdict_sha: 6a1c87926a2d
+risk: T1
 ---
 ## 目标
 在 `frontend/src/paperDetailUtils.ts` 新增并导出占位列表判定与过滤辅助函数，在 `frontend/src/components/PaperDetail.tsx` 中不再把列表 API 的合成占位行当作附件展示，而是在仅拿到占位列表时显示加载提示。
