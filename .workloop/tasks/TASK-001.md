@@ -11,6 +11,9 @@ branch: workloop/TASK-001
 base: 950931b8ba8cbb071cef86fc8f93bc4d8451d78b
 created: 2026-12-15
 verified_sha: 74813cd8863c
+verdict: pass
+verdict_sha: 74813cd8863c
+risk: T1
 ---
 ## 目标
 提供一个可复用的可见手动刷新按钮组件 `RefreshButton`，带无障碍名称、忙碌禁用态与图标，并补充样式。
