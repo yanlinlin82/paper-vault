@@ -2,7 +2,7 @@
 id: TASK-014
 title: Add navActions slot to Tabs nav row
 item: REQ-004
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/components/Tabs.tsx, frontend/src/__tests__/Tabs.test.tsx
 deps: -
@@ -15,6 +15,7 @@ verified_sha: e5836b0e6eca
 verdict: pass
 verdict_sha: e5836b0e6eca
 risk: T1
+merged_sha: 65721c74a4f6
 ---
 ## 目标
 
