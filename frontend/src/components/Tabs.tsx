@@ -189,49 +189,57 @@ export default function Tabs({
             &#8249;
           </button>
         )}
-        <nav
-          ref={navRef}
-          className={`tabs-nav ${overflow ? "tabs-nav--scrollable" : ""}`}
+        <div
+          className={
+            "tabs-nav-viewport" +
+            (canScrollLeft ? " tabs-nav-viewport--fade-left" : "") +
+            (canScrollRight ? " tabs-nav-viewport--fade-right" : "")
+          }
         >
-          {tabs.map((tab, index) => (
-            <div
-              key={tab.id}
-              className={`tabs-tab-wrap ${activeId === tab.id ? "active" : ""}`}
-              draggable={!!onReorder}
-              onDragStart={(e) => handleDragStart(e, index)}
-              onDragOver={handleDragOver}
-              onDrop={(e) => handleDrop(e, index)}
-              onDragEnd={handleDragEnd}
-            >
-              <button
-                className={`tabs-tab ${activeId === tab.id ? "active" : ""}`}
-                onClick={() => handleTabClick(tab.id)}
-                onFocus={(e) => {
-                  if (overflow) {
-                    e.currentTarget.scrollIntoView({
-                      block: "nearest",
-                      inline: "nearest",
-                    });
-                  }
-                }}
+          <nav
+            ref={navRef}
+            className={`tabs-nav ${overflow ? "tabs-nav--scrollable" : ""}`}
+          >
+            {tabs.map((tab, index) => (
+              <div
+                key={tab.id}
+                className={`tabs-tab-wrap ${activeId === tab.id ? "active" : ""}`}
+                draggable={!!onReorder}
+                onDragStart={(e) => handleDragStart(e, index)}
+                onDragOver={handleDragOver}
+                onDrop={(e) => handleDrop(e, index)}
+                onDragEnd={handleDragEnd}
               >
-                {tab.label}
-              </button>
-              {tab.closable && onClose && (
                 <button
-                  className="tabs-tab-close"
-                  title="Close tab"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClose(tab.id);
+                  className={`tabs-tab ${activeId === tab.id ? "active" : ""}`}
+                  onClick={() => handleTabClick(tab.id)}
+                  onFocus={(e) => {
+                    if (overflow) {
+                      e.currentTarget.scrollIntoView({
+                        block: "nearest",
+                        inline: "nearest",
+                      });
+                    }
                   }}
                 >
-                  &times;
+                  {tab.label}
                 </button>
-              )}
-            </div>
-          ))}
-        </nav>
+                {tab.closable && onClose && (
+                  <button
+                    className="tabs-tab-close"
+                    title="Close tab"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onClose(tab.id);
+                    }}
+                  >
+                    &times;
+                  </button>
+                )}
+              </div>
+            ))}
+          </nav>
+        </div>
         {overflow && (
           <button
             type="button"

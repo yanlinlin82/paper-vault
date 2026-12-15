@@ -2037,15 +2037,57 @@ body,
     min-width: 0;
 }
 
-.tabs-nav-wrap > .tabs-nav {
+.tabs-nav-viewport {
+    position: relative;
+    display: flex;
     flex: 1;
     min-width: 0;
+}
+
+.tabs-nav-viewport > .tabs-nav {
+    flex: 1;
+    min-width: 0;
+}
+
+.tabs-nav-viewport::before,
+.tabs-nav-viewport::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 18px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    z-index: 1;
+}
+
+.tabs-nav-viewport::before {
+    left: 0;
+    background: linear-gradient(to right, var(--bg-secondary), transparent);
+}
+
+.tabs-nav-viewport::after {
+    right: 0;
+    background: linear-gradient(to left, var(--bg-secondary), transparent);
+}
+
+.tabs-nav-viewport--fade-left::before {
+    opacity: 1;
+}
+
+.tabs-nav-viewport--fade-right::after {
+    opacity: 1;
 }
 
 .tabs-nav--scrollable {
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+}
+
+.tabs-nav--scrollable::-webkit-scrollbar {
+    display: none;
 }
 
 .tabs-nav--scrollable .tabs-tab-wrap {

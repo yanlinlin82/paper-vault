@@ -1,8 +1,20 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { useState } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Tabs from "../components/Tabs";
+
+const appCssPath = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../App.css",
+);
+
+function readAppCss(): string {
+  return readFileSync(appCssPath, "utf8");
+}
 
 type Geometry = { scrollWidth: number; clientWidth: number };
 
@@ -60,6 +72,94 @@ afterEach(() => {
 });
 
 describe("Tabs horizontal overflow", () => {
+  it("hides the native horizontal scrollbar and styles edge fades on the scrollable tab strip", () => {
+    const css = readAppCss();
+
+    const scrollableRule = css.match(
+      /\.tabs-nav--scrollable\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(scrollableRule).toBeDefined();
+    expect(scrollableRule).toMatch(/overflow-x:\s*auto/);
+    expect(scrollableRule).toMatch(/scrollbar-width:\s*none/);
+    expect(scrollableRule).not.toMatch(/scrollbar-width:\s*thin/);
+
+    const webkitRule = css.match(
+      /\.tabs-nav--scrollable::-webkit-scrollbar\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(webkitRule).toBeDefined();
+    expect(webkitRule).toMatch(/display:\s*none/);
+
+    const fadeBaseRule = css.match(
+      /\.tabs-nav-viewport::before,\s*\.tabs-nav-viewport::after\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(fadeBaseRule).toBeDefined();
+    expect(fadeBaseRule).toMatch(/pointer-events:\s*none/);
+
+    const fadeLeftRule = css.match(
+      /\.tabs-nav-viewport--fade-left::before\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(fadeLeftRule).toBeDefined();
+    expect(fadeLeftRule).toMatch(/opacity:\s*1/);
+
+    const fadeRightRule = css.match(
+      /\.tabs-nav-viewport--fade-right::after\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(fadeRightRule).toBeDefined();
+    expect(fadeRightRule).toMatch(/opacity:\s*1/);
+  });
+
+  it("shows edge fades only toward directions with off-screen tabs", () => {
+    geometry = { scrollWidth: 600, clientWidth: 200 };
+    const { container } = render(<Tabs tabs={makeTabs(8)} />);
+
+    const nav = container.querySelector(".tabs-nav") as HTMLElement;
+    const viewport = container.querySelector(
+      ".tabs-nav-viewport",
+    ) as HTMLElement;
+    expect(viewport).not.toBeNull();
+
+    // Initial position: content is off-screen only to the right.
+    expect(viewport).toHaveClass("tabs-nav-viewport--fade-right");
+    expect(viewport).not.toHaveClass("tabs-nav-viewport--fade-left");
+    expect(nav).toHaveClass("tabs-nav--scrollable");
+    expect(
+      screen.getByRole("button", { name: "Scroll tabs left" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Scroll tabs right" }),
+    ).toBeEnabled();
+
+    // Middle position: content is off-screen on both sides.
+    act(() => {
+      nav.scrollLeft = 200;
+      nav.dispatchEvent(new Event("scroll"));
+    });
+    expect(viewport).toHaveClass("tabs-nav-viewport--fade-left");
+    expect(viewport).toHaveClass("tabs-nav-viewport--fade-right");
+    expect(nav).toHaveClass("tabs-nav--scrollable");
+    expect(
+      screen.getByRole("button", { name: "Scroll tabs left" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Scroll tabs right" }),
+    ).toBeEnabled();
+
+    // Far right: content is off-screen only to the left.
+    act(() => {
+      nav.scrollLeft = 400;
+      nav.dispatchEvent(new Event("scroll"));
+    });
+    expect(viewport).toHaveClass("tabs-nav-viewport--fade-left");
+    expect(viewport).not.toHaveClass("tabs-nav-viewport--fade-right");
+    expect(nav).toHaveClass("tabs-nav--scrollable");
+    expect(
+      screen.getByRole("button", { name: "Scroll tabs left" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Scroll tabs right" }),
+    ).toBeDisabled();
+  });
+
   it("shows scroll controls and scrolls horizontally when the tab strip overflows", async () => {
     geometry = { scrollWidth: 600, clientWidth: 200 };
     const user = userEvent.setup();
@@ -71,6 +171,8 @@ describe("Tabs horizontal overflow", () => {
     const leftBtn = screen.getByRole("button", { name: "Scroll tabs left" });
     const rightBtn = screen.getByRole("button", { name: "Scroll tabs right" });
 
+    expect(leftBtn).toHaveAttribute("title", "Scroll tabs left");
+    expect(rightBtn).toHaveAttribute("title", "Scroll tabs right");
     expect(leftBtn).toBeDisabled();
     expect(rightBtn).toBeEnabled();
 
@@ -236,6 +338,12 @@ describe("Tabs horizontal overflow", () => {
     expect(container.querySelector(".tabs-nav-scroll-btn")).toBeNull();
     const nav = container.querySelector(".tabs-nav") as HTMLElement;
     expect(nav).not.toHaveClass("tabs-nav--scrollable");
+    const viewport = container.querySelector(
+      ".tabs-nav-viewport",
+    ) as HTMLElement;
+    expect(viewport).not.toBeNull();
+    expect(viewport).not.toHaveClass("tabs-nav-viewport--fade-left");
+    expect(viewport).not.toHaveClass("tabs-nav-viewport--fade-right");
 
     scrollSpy.mockClear();
     const button = screen.getByRole("button", { name: "Tab 2" });
@@ -262,6 +370,10 @@ describe("Tabs horizontal overflow", () => {
     expect(
       screen.getByRole("button", { name: "Scroll tabs right" }),
     ).toBeInTheDocument();
+    const viewport = container.querySelector(
+      ".tabs-nav-viewport",
+    ) as HTMLElement;
+    expect(viewport).toHaveClass("tabs-nav-viewport--fade-right");
 
     geometry = { scrollWidth: 200, clientWidth: 200 };
     act(() => {
@@ -270,5 +382,7 @@ describe("Tabs horizontal overflow", () => {
     expect(container.querySelector(".tabs-nav-scroll-btn")).toBeNull();
     const nav = container.querySelector(".tabs-nav") as HTMLElement;
     expect(nav).not.toHaveClass("tabs-nav--scrollable");
+    expect(viewport).not.toHaveClass("tabs-nav-viewport--fade-left");
+    expect(viewport).not.toHaveClass("tabs-nav-viewport--fade-right");
   });
 });
