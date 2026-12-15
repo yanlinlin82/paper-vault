@@ -77,7 +77,10 @@ import { useZoomPersistence } from "./useZoomPersistence";
 import { useFileDrop } from "./useFileDrop";
 import { useTabs } from "./useTabs";
 import { useTheme } from "./useTheme";
-import { useSidebarWidths } from "./useSidebarWidths";
+import {
+  clampPaperSidebarWidth,
+  useSidebarWidths,
+} from "./useSidebarWidths";
 import { useAllPapers } from "./useAllPapers";
 import { usePaperList } from "./usePaperList";
 import { useManualRefresh } from "./useManualRefresh";
@@ -212,8 +215,10 @@ export default function App() {
     setSidebarWidth,
     paperSidebarWidth,
     setPaperSidebarWidth,
-    lastPaperSidebarWidth,
-    rememberPaperSidebarWidth,
+    paperSidebarOpen,
+    openPaperSidebar,
+    closePaperSidebar,
+    togglePaperSidebar,
   } = useSidebarWidths();
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [pdfImporting, setPdfImporting] = useState(false);
@@ -908,26 +913,8 @@ export default function App() {
   );
 
   const handlePaperSidebarResize = useCallback((delta: number) => {
-    setPaperSidebarWidth((w) => {
-      const next = w - delta;
-      const maxW = Math.round(window.innerWidth * 0.5);
-      return Math.max(300, Math.min(next, maxW));
-    });
-  }, []);
-
-  const handlePaperSidebarToggle = useCallback(() => {
-    setPaperSidebarWidth((w) => {
-      if (w > 0) {
-        rememberPaperSidebarWidth(w);
-        return 0;
-      }
-      const restoreWidth = lastPaperSidebarWidth.current;
-      return Math.max(
-        300,
-        Math.min(restoreWidth, Math.round(window.innerWidth * 0.5)),
-      );
-    });
-  }, [rememberPaperSidebarWidth]);
+    setPaperSidebarWidth((w) => clampPaperSidebarWidth(w - delta));
+  }, [setPaperSidebarWidth]);
 
   // When switching to trash view, load trashed papers
   useEffect(() => {
@@ -3611,9 +3598,12 @@ export default function App() {
                   initialSidebarTab={paperTabHint.sidebarTab}
                   {...(activeTabId === tab.key
                     ? {
+                        sidebarOpen: paperSidebarOpen,
                         sidebarWidth: paperSidebarWidth,
                         onSidebarResize: handlePaperSidebarResize,
-                        onSidebarToggle: handlePaperSidebarToggle,
+                        onSidebarOpen: openPaperSidebar,
+                        onSidebarClose: closePaperSidebar,
+                        onSidebarToggle: togglePaperSidebar,
                       }
                     : {})}
                 />

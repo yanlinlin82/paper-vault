@@ -41,7 +41,7 @@ import CitationPanel from "./CitationPanel";
 import PdfViewer from "./PdfViewer";
 import { TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
-import ResizableHandle from "./ResizableHandle";
+import PaperSidebar from "./PaperSidebar";
 import MetaFieldList from "./MetaFieldList";
 import FileList from "./FileList";
 import type { FileMetaPatch } from "./FileList";
@@ -67,8 +67,11 @@ interface Props {
   onClose?: () => void;
   /** Open a related paper (from the citation panel) in the library. */
   onOpenPaper?: (key: string) => void;
+  sidebarOpen?: boolean;
   sidebarWidth?: number;
   onSidebarResize?: (delta: number) => void;
+  onSidebarOpen?: () => void;
+  onSidebarClose?: () => void;
   onSidebarToggle?: () => void;
   initialSidebarTab?: string;
 }
@@ -85,8 +88,11 @@ export default function PaperDetail({
   onPaperKeyChange,
   onClose,
   onOpenPaper,
+  sidebarOpen = true,
   sidebarWidth = 380,
   onSidebarResize,
+  onSidebarOpen,
+  onSidebarClose,
   onSidebarToggle,
   initialSidebarTab,
 }: Props) {
@@ -1690,20 +1696,21 @@ export default function PaperDetail({
       {/* Main content: left viewer + right sidebar */}
       <div className="paper-tab-body">
         <div className="paper-tab-left">{renderLeftContent()}</div>
-        {onSidebarResize && (
-          <ResizableHandle
-            onResize={onSidebarResize}
-            onDblClick={onSidebarToggle}
-          />
-        )}
-        <div className="paper-tab-sidebar" style={{ width: sidebarWidth }}>
+        <PaperSidebar
+          open={sidebarOpen}
+          width={sidebarWidth}
+          onResize={onSidebarResize}
+          onOpen={onSidebarOpen}
+          onClose={onSidebarClose}
+          onToggle={onSidebarToggle}
+        >
           <Tabs
             tabs={sidebarTabs}
             activeTab={sidebarTab}
             onTabChange={setSidebarTab}
             keepMounted
           />
-        </div>
+        </PaperSidebar>
       </div>
     </div>
   );

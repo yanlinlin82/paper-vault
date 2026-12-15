@@ -1226,6 +1226,7 @@ body,
     display: flex;
     overflow: hidden;
     min-height: 0;
+    position: relative;
 }
 
 /* ── Paper tab panes (keepMounted) ───────────────────────────── */
@@ -1446,6 +1447,60 @@ body,
     display: flex;
     flex-direction: column;
     background: var(--bg-primary);
+}
+
+.paper-tab-sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-primary);
+}
+
+.paper-sidebar-toggle,
+.paper-sidebar-reopen {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 5px;
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+        background 0.15s,
+        color 0.15s,
+        border-color 0.15s;
+}
+
+.paper-sidebar-toggle:hover,
+.paper-sidebar-reopen:hover {
+    background: var(--bg-hover, var(--bg-secondary));
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+}
+
+.paper-sidebar-icon {
+    display: block;
+    pointer-events: none;
+}
+
+.paper-sidebar-reopen {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+    z-index: 5;
+    width: 24px;
+    height: 44px;
+    border-right: none;
+    border-radius: 6px 0 0 6px;
+    box-shadow: -1px 0 4px rgba(0, 0, 0, 0.12);
 }
 
 .paper-tab-sidebar .tabs {
