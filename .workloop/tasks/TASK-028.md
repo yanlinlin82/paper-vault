@@ -3,7 +3,7 @@ id: TASK-028
 title: Extend reloadTargets and add the pure UI reload helper
 commit_title: Add reload targets and UI reload helper
 item: REQ-010
-status: running
+status: verifying
 priority: P1
 paths: frontend/src/uiCommands.ts, frontend/src/uiReload.ts, frontend/src/__tests__/uiCommands.test.ts, frontend/src/__tests__/uiReload.test.ts
 deps: -
