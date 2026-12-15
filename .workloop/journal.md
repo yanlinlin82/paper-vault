@@ -54,3 +54,4 @@
 - 2026-12-15T20:55:21+08:00 · BUG-002 submitted (bug, P1)
 - 2026-12-15T20:56:01+08:00 · BUG-003 submitted (bug, P1)
 - 2026-12-15T20:58:54+08:00 · REQ-002 submitted (feature, P2)
+- 2026-12-15T20:58:57+08:00 · BUG-002 planned: TASK-007
