@@ -3,14 +3,14 @@ id: TASK-040
 title: Inline translated title and labels in PaperList
 commit_title: Inline translated titles and labels in rows
 item: REQ-013
-status: queued
+status: running
 priority: P2
 paths: frontend/src/components/PaperList.tsx, frontend/src/App.css
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/PaperList.test.tsx src/__tests__/paperListStyles.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-040
-base: 
+base: cb30dde0ec9f9cd48df11a07d488f0ee67389f92
 created: 2026-12-16
 ---
 ## 目标
