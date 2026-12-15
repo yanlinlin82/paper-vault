@@ -12,6 +12,9 @@ branch: workloop/TASK-017
 base: 6705b67ab90cfc82266e809088b25a2fcf1a3eb0
 created: 2026-12-15
 verified_sha: 3c7b6dd693b7
+verdict: pass
+verdict_sha: 3c7b6dd693b7
+risk: T1
 ---
 ## 目标
 为 Labels 标题栏按钮的命中区、图标尺寸、hover/focus-visible、间距与紧凑标题内边距补充基于 `App.css` 的回归测试，并按实际测试运行结果更新覆盖文档。
