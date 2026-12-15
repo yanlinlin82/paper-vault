@@ -3,7 +3,7 @@ id: TASK-049
 title: Forbid reverting lockfile for scope checks
 commit_title: Forbid reverting frontend lockfile for scope checks
 item: BUG-006
-status: running
+status: verifying
 priority: P2
 paths: AGENTS.md
 deps: -
