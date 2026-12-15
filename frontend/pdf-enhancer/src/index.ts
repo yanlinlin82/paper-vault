@@ -1,9 +1,12 @@
 /**
  * PDF Enhancer - Main entry point.
  * Lightweight version: only annotation rendering, search, and selection detection.
- * No EventBus listeners, no console.error overrides, no sidebar manipulation.
+ * No EventBus listeners, no console.error overrides. The sidebar is prevented
+ * from auto-opening only via pdf.js's initial option; the running sidebar is
+ * never manipulated.
  */
 
+import { installSidebarGuard } from "./sidebar-guard";
 import { pdfCore } from "./core";
 import { pdfHighlighter } from "./highlighter";
 import { pdfContextMenu } from "./context-menu";
@@ -11,6 +14,7 @@ import { pdfCapture } from "./capture";
 
 function initialize(): void {
   try {
+    installSidebarGuard();
     pdfCore.init();
     pdfHighlighter.init();
     pdfContextMenu.init();
