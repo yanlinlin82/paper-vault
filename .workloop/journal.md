@@ -258,3 +258,4 @@
 - 2026-12-16T01:47:58+08:00 · TASK-027 merged into main at 9b3e9b29 (risk T1)
 - 2026-12-16T01:48:26+08:00 · REQ-010 accepted, verify passed (20261216-014758-REQ-010-accept)
 - 2026-12-16T01:48:26+08:00 · TASK-031 attempt 2 started from 64f54a75
+- 2026-12-16T01:48:44+08:00 · REQ-013 blocked, DEC-006 opened: analysis failed: task card compact-title-inline: dep 'TASK-031' is not a card slug or task id
