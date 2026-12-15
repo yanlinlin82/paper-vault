@@ -12,6 +12,9 @@ branch: workloop/TASK-016
 base: f55926b363132432868a51b6ce9c3daf22ab7a95
 created: 2026-12-15
 verified_sha: 695b8531ca25
+verdict: pass
+verdict_sha: 695b8531ca25
+risk: T1
 ---
 ## 目标
 把 Labels 标题栏四个操作按钮从内联 unicode 字形改为清晰的内联 SVG 图标，扩大并统一点击命中区，保留原有四个动作与 tooltip 语义并补充 `aria-label`，同时更新现有选择器测试并新增回归测试。
