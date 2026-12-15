@@ -1,19 +1,19 @@
 ---
 id: TASK-003
 item: REQ-001
-status: blocked
+status: queued
 priority: P1
 paths: README.md, docs/architecture.md, docs/test-coverage.md, docs/agent-interfaces.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-004
 verify: npm run check:docs && npm --prefix frontend run test -- src/__tests__/refreshDocs.test.ts
-attempts: 3
+attempts: 0
 branch: workloop/TASK-003
 base: bc9a6ebfb4f000340e3674b858bd258aaaa4b869
 created: 2026-12-15
 last_failure: 67bb53932dca
 verified_sha: e52e56a39ef2
 blocked_at: review
-dec: DEC-001
+dec: -
 ---
 ## 目标
 在用户与开发文档中说明手动刷新功能并补充文档回归测试，保证 `npm run check:docs` 通过。
