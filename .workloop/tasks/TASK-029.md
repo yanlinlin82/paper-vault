@@ -3,7 +3,7 @@ id: TASK-029
 title: Add narrow-width paper list e2e check
 commit_title: Verify narrow paper list has no horizontal scroll
 item: REQ-011
-status: reviewing
+status: merged
 priority: P2
 paths: tests/e2e/electron/electron.e2e.spec.ts
 deps: TASK-031
@@ -16,6 +16,7 @@ verified_sha: 8ef4df032a60
 verdict: pass
 verdict_sha: 8ef4df032a60
 risk: T0
+merged_sha: 387b5b7bd06a
 ---
 ## 目标
 Add an Electron e2e test to `tests/e2e/electron/electron.e2e.spec.ts`:
