@@ -265,3 +265,4 @@
 - 2026-12-16T01:49:26+08:00 · TASK-031 verified at 74c87396
 - 2026-12-16T01:49:28+08:00 · TASK-036 implemented at 3e2ec9d4, verifying
 - 2026-12-16T01:49:29+08:00 · TASK-036 verified at 3e2ec9d4
+- 2026-12-16T01:49:39+08:00 · TASK-036 review failed, re-queued (attempt 1): verdict changes-requested
