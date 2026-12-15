@@ -1,7 +1,7 @@
 ---
 id: TASK-002
 item: REQ-001
-status: reviewing
+status: merged
 priority: P1
 paths: frontend/src/api.ts, frontend/src/usePaperList.ts, frontend/src/useAllPapers.ts, frontend/src/useLabelStyles.ts, frontend/src/manualRefresh.ts, frontend/src/useManualRefresh.ts, frontend/src/__tests__/api.test.ts, frontend/src/__tests__/usePaperList.test.ts, frontend/src/__tests__/useAllPapers.test.ts, frontend/src/__tests__/useLabelStyles.test.ts, frontend/src/__tests__/manualRefresh.test.ts, frontend/src/__tests__/useManualRefresh.test.ts
 deps: -
@@ -14,6 +14,7 @@ verified_sha: 14c17eee919e
 verdict: pass
 verdict_sha: 14c17eee919e
 risk: T1
+merged_sha: 6a07e801f830
 ---
 ## 目标
 建立可单测的手动刷新数据层：API 存在性检查、列表/缓存/标签样式加载原语返回值，以及 `runManualRefresh` 编排与 `useManualRefresh` hook。

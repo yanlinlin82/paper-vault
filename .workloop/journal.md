@@ -11,3 +11,4 @@
 - 2026-12-15T11:56:30+08:00 · TASK-002 implemented at 14c17eee, verifying
 - 2026-12-15T11:56:32+08:00 · TASK-002 verified at 14c17eee
 - 2026-12-15T11:57:08+08:00 · TASK-002 review passed
+- 2026-12-15T11:57:08+08:00 · TASK-002 merged into main at 6a07e801 (risk T1)
