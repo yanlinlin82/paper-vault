@@ -112,3 +112,4 @@
 - 2026-12-15T21:43:07+08:00 · TASK-013 verified at 6863acda
 - 2026-12-15T21:43:23+08:00 · TASK-013 review passed
 - 2026-12-15T21:43:24+08:00 · TASK-013 merged into main at fcf7ad83 (risk T1)
+- 2026-12-15T21:43:51+08:00 · REQ-004 accepted, verify passed (20261215-214324-REQ-004-accept)
