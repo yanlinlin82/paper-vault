@@ -2,7 +2,7 @@
 id: TASK-023
 title: Remove Inbox entry from Library sidebar
 item: REQ-009
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/components/Sidebar.tsx, frontend/src/App.tsx, frontend/src/__tests__/Sidebar.test.tsx
 deps: TASK-024
@@ -15,6 +15,7 @@ verified_sha: 86df9af91f9f
 verdict: pass
 verdict_sha: 86df9af91f9f
 risk: T1
+merged_sha: a425923fa722
 ---
 ## 目标
 
