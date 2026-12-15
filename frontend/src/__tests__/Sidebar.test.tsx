@@ -401,4 +401,99 @@ describe("Sidebar", () => {
       expect(vi.mocked(fetchLabels)).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("clicking labels toggles them without clearing other active conditions", async () => {
+    const user = userEvent.setup();
+    const onFilterLabel = vi.fn();
+    const onFilterYear = vi.fn();
+    const onFilterType = vi.fn();
+    const onFilterPreset = vi.fn();
+    const onViewChange = vi.fn();
+    const onShowLibraryKeepingFilters = vi.fn();
+    const onRefreshPapers = vi.fn();
+
+    render(
+      <Sidebar
+        {...defaultProps}
+        view="calendar"
+        filterLabel={["AI"]}
+        filterYear="2024"
+        filterType="article"
+        filterPreset="starred"
+        onFilterLabel={onFilterLabel}
+        onFilterYear={onFilterYear}
+        onFilterType={onFilterType}
+        onFilterPreset={onFilterPreset}
+        onViewChange={onViewChange}
+        onShowLibraryKeepingFilters={onShowLibraryKeepingFilters}
+        onRefreshPapers={onRefreshPapers}
+      />,
+    );
+
+    await screen.findByText("Biology");
+    await user.click(screen.getByText("Biology"));
+
+    expect(onFilterLabel).toHaveBeenCalledWith("Biology");
+    expect(onShowLibraryKeepingFilters).toHaveBeenCalledTimes(1);
+    expect(onViewChange).not.toHaveBeenCalled();
+    expect(onFilterYear).not.toHaveBeenCalled();
+    expect(onFilterType).not.toHaveBeenCalled();
+    expect(onFilterPreset).not.toHaveBeenCalled();
+    expect(onRefreshPapers).not.toHaveBeenCalled();
+
+    // Clicking an already-active label still toggles through onFilterLabel
+    // instead of short-circuiting to a refresh.
+    await user.click(screen.getByText("AI"));
+
+    expect(onFilterLabel).toHaveBeenLastCalledWith("AI");
+    expect(onShowLibraryKeepingFilters).toHaveBeenCalledTimes(2);
+    expect(onRefreshPapers).not.toHaveBeenCalled();
+  });
+
+  it("clicking a preset toggles it without clearing other active conditions", async () => {
+    const user = userEvent.setup();
+    const onFilterLabel = vi.fn();
+    const onFilterYear = vi.fn();
+    const onFilterType = vi.fn();
+    const onFilterPreset = vi.fn();
+    const onViewChange = vi.fn();
+    const onShowLibraryKeepingFilters = vi.fn();
+
+    render(
+      <Sidebar
+        {...defaultProps}
+        view="library"
+        filterLabel={["AI"]}
+        filterYear="2024"
+        filterType="article"
+        filterPreset="starred"
+        onFilterLabel={onFilterLabel}
+        onFilterYear={onFilterYear}
+        onFilterType={onFilterType}
+        onFilterPreset={onFilterPreset}
+        onViewChange={onViewChange}
+        onShowLibraryKeepingFilters={onShowLibraryKeepingFilters}
+      />,
+    );
+
+    await screen.findByText("AI");
+    const starredButton = screen.getByText("Starred").closest("button");
+    expect(starredButton?.className).toContain("active");
+
+    await user.click(screen.getByText("Starred"));
+
+    expect(onFilterPreset).toHaveBeenCalledWith("starred");
+    expect(onShowLibraryKeepingFilters).toHaveBeenCalledTimes(1);
+    expect(onViewChange).not.toHaveBeenCalled();
+    expect(onFilterYear).not.toHaveBeenCalled();
+    expect(onFilterType).not.toHaveBeenCalled();
+    expect(onFilterLabel).not.toHaveBeenCalled();
+
+    await user.click(screen.getByText("Recent Added"));
+
+    expect(onFilterPreset).toHaveBeenLastCalledWith("recent_added");
+    expect(onFilterYear).not.toHaveBeenCalled();
+    expect(onFilterType).not.toHaveBeenCalled();
+    expect(onFilterLabel).not.toHaveBeenCalled();
+  });
 });

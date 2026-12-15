@@ -71,7 +71,7 @@ import {
   loadNumber,
 } from "./appUtils";
 import type { Theme } from "./appUtils";
-import FilterChip from "./components/FilterChip";
+import ActiveFilterBar from "./components/ActiveFilterBar";
 import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import { useClickOutside } from "./useClickOutside";
 import { PAGE_SIZE_OPTIONS, usePageSize } from "./usePageSize";
@@ -180,7 +180,10 @@ export default function App() {
   const {
     filterLabel,
     setFilterLabel,
-    handleFilterLabelChange,
+    removeLabel,
+    toggleLabel,
+    togglePreset,
+    clearAllFilters,
     filterYear,
     setFilterYear,
     filterType,
@@ -325,6 +328,7 @@ export default function App() {
 
   const {
     changeView: handleViewChange,
+    showLibraryKeepingFilters,
     selectDateRange: handleDateSelect,
     selectYear: handleCalendarYearSelect,
     clearDateRange,
@@ -2533,9 +2537,10 @@ export default function App() {
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
-              onFilterLabel={handleFilterLabelChange}
-              onFilterPreset={setFilterPreset}
+              onFilterLabel={toggleLabel}
+              onFilterPreset={togglePreset}
               onViewChange={handleViewChange}
+              onShowLibraryKeepingFilters={showLibraryKeepingFilters}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
               labelIncludeSub={labelIncludeSub}
@@ -2572,9 +2577,10 @@ export default function App() {
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
-              onFilterLabel={handleFilterLabelChange}
-              onFilterPreset={setFilterPreset}
+              onFilterLabel={toggleLabel}
+              onFilterPreset={togglePreset}
               onViewChange={handleViewChange}
+              onShowLibraryKeepingFilters={showLibraryKeepingFilters}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
               labelIncludeSub={labelIncludeSub}
@@ -2653,9 +2659,10 @@ export default function App() {
               filterPreset={filterPreset}
               onFilterYear={setFilterYear}
               onFilterType={setFilterType}
-              onFilterLabel={handleFilterLabelChange}
-              onFilterPreset={setFilterPreset}
+              onFilterLabel={toggleLabel}
+              onFilterPreset={togglePreset}
               onViewChange={handleViewChange}
+              onShowLibraryKeepingFilters={showLibraryKeepingFilters}
               onManageLabels={() => setShowLabelManager(true)}
               onCreateLabel={() => setShowCreateLabel(true)}
               labelIncludeSub={labelIncludeSub}
@@ -2877,58 +2884,24 @@ export default function App() {
                   )}
                 </div>
                 {/* ── Active filter chips ────────────────────── */}
-                {view !== "trash" &&
-                  (filterLabel.length > 0 ||
-                    filterYear ||
-                    filterType ||
-                    dateFrom ||
-                    dateTo) && (
-                    <div className="library-active-filters">
-                      {filterLabel.length > 0 &&
-                        filterLabel.map((lbl) => (
-                          <FilterChip
-                            key={lbl}
-                            label={`Label: ${lbl}`}
-                            onRemove={() =>
-                              setFilterLabel((prev) =>
-                                prev.filter((l) => l !== lbl),
-                              )
-                            }
-                          />
-                        ))}
-                      {filterYear && (
-                        <FilterChip
-                          label={`Year: ${filterYear}`}
-                          onRemove={() => setFilterYear(null)}
-                        />
-                      )}
-                      {filterType && (
-                        <FilterChip
-                          label={`Type: ${filterType}`}
-                          onRemove={() => setFilterType(null)}
-                        />
-                      )}
-                      {(dateFrom || dateTo) && (
-                        <FilterChip
-                          label={`Date: ${dateFrom} ~ ${dateTo}`}
-                          onRemove={() => clearDateRange()}
-                        />
-                      )}
-                      <button
-                        className="btn btn-small library-clear-all"
-                        onClick={() => {
-                          setFilterLabel([]);
-                          setFilterYear(null);
-                          setFilterType(null);
-                          setFilterPreset(null);
-                          setDateFrom(null);
-                          setDateTo(null);
-                        }}
-                      >
-                        Clear all
-                      </button>
-                    </div>
-                  )}
+                {view !== "trash" && (
+                  <ActiveFilterBar
+                    filterLabel={filterLabel}
+                    filterYear={filterYear}
+                    filterType={filterType}
+                    filterPreset={filterPreset}
+                    dateFrom={dateFrom}
+                    dateTo={dateTo}
+                    query={fullTextQuery}
+                    onClearLabel={removeLabel}
+                    onClearYear={() => setFilterYear(null)}
+                    onClearType={() => setFilterType(null)}
+                    onClearPreset={() => setFilterPreset(null)}
+                    onClearDateRange={clearDateRange}
+                    onClearQuery={() => setFullTextQuery("")}
+                    onClearAll={clearAllFilters}
+                  />
+                )}
                 {(dateFrom || dateTo || filterYear) && view !== "trash" && (
                   <div className="date-range-bar">
                     <span className="date-range-label">

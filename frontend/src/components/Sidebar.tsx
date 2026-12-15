@@ -21,11 +21,12 @@ interface Props {
   filterPreset: string | null;
   onFilterYear: (year: string | null) => void;
   onFilterType: (type: string | null) => void;
-  onFilterLabel: (label: string | null) => void;
-  onFilterPreset: (preset: string | null) => void;
+  onFilterLabel: (label: string) => void;
+  onFilterPreset: (preset: string) => void;
   onViewChange: (
     view: "library" | "trash" | "calendar" | "inbox" | "inbox-archived",
   ) => void;
+  onShowLibraryKeepingFilters?: () => void;
   onManageLabels?: () => void;
   onCreateLabel?: () => void;
   labelIncludeSub?: boolean;
@@ -194,6 +195,7 @@ export default function Sidebar({
   onFilterLabel,
   onFilterPreset,
   onViewChange,
+  onShowLibraryKeepingFilters,
   onManageLabels,
   onCreateLabel,
   labelIncludeSub = true,
@@ -276,15 +278,16 @@ export default function Sidebar({
 
   const tree = useMemo(() => buildTree(labels), [labels]);
 
-  const handleLabelClick = (label: string) => {
-    if (filterLabel.length === 1 && filterLabel[0] === label) {
-      onRefreshPapers?.();
-      return;
+  const showLibraryKeepingFilters = () => {
+    if (onShowLibraryKeepingFilters) {
+      onShowLibraryKeepingFilters();
+    } else {
+      onViewChange("library");
     }
-    onViewChange("library");
-    onFilterYear(null);
-    onFilterType(null);
-    onFilterPreset(null);
+  };
+
+  const handleLabelClick = (label: string) => {
+    showLibraryKeepingFilters();
     onFilterLabel(label);
   };
 
@@ -332,7 +335,7 @@ export default function Sidebar({
       try {
         await deleteLabel(name);
         if (filterLabel.includes(name)) {
-          onFilterLabel(null);
+          onFilterLabel(name);
         }
         refreshLabels();
         onRefreshPapers?.();
@@ -461,11 +464,7 @@ export default function Sidebar({
     !filterPreset;
 
   const isPresetActive = (preset: string) =>
-    view === "library" &&
-    filterPreset === preset &&
-    !filterYear &&
-    !filterType &&
-    filterLabel.length === 0;
+    view === "library" && filterPreset === preset;
 
   /* ---- Render tree node ---- */
   const showCount = (node: TreeNode) =>
@@ -548,11 +547,8 @@ export default function Sidebar({
   };
 
   const handlePresetClick = (preset: string) => {
-    onViewChange("library");
-    onFilterYear(null);
-    onFilterType(null);
-    onFilterLabel(null);
-    onFilterPreset(filterPreset === preset ? null : preset);
+    showLibraryKeepingFilters();
+    onFilterPreset(preset);
   };
 
   const handleTrashClick = () => {
@@ -564,11 +560,17 @@ export default function Sidebar({
   };
 
   const handleAllPapersClick = () => {
-    onViewChange("library");
+    // Toggle off each active condition before the view change clears filters;
+    // this keeps All Papers a full reset even when the callbacks are toggles.
+    for (const label of filterLabel) {
+      onFilterLabel(label);
+    }
+    if (filterPreset) {
+      onFilterPreset(filterPreset);
+    }
     onFilterYear(null);
     onFilterType(null);
-    onFilterLabel(null);
-    onFilterPreset(null);
+    onViewChange("library");
   };
 
   return (
@@ -652,16 +654,8 @@ export default function Sidebar({
           <div onContextMenu={handleLabelsAreaContextMenu}>
             {stats && stats.unlabeled != null && stats.unlabeled > 0 && (
               <button
-                className={`sidebar-tree-item ${filterPreset === "unlabeled" ? "active" : ""}`}
-                onClick={() => {
-                  onViewChange("library");
-                  onFilterYear(null);
-                  onFilterType(null);
-                  onFilterLabel(null);
-                  onFilterPreset(
-                    filterPreset === "unlabeled" ? null : "unlabeled",
-                  );
-                }}
+                className={`sidebar-tree-item ${isPresetActive("unlabeled") ? "active" : ""}`}
+                onClick={() => handlePresetClick("unlabeled")}
                 style={{ paddingLeft: 8 }}
               >
                 <span className="sidebar-tree-arrow sidebar-tree-arrow--spacer" />
