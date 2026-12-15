@@ -14,6 +14,9 @@ base: 9b7367b4f5b7390e58336c2f59bdb5e1c8e15ce1
 created: 2026-12-16
 verified_sha: 094506924efa
 last_failure: b2df2eeaa3f7
+verdict: pass
+verdict_sha: 094506924efa
+risk: T1
 ---
 ## 目标
 同步更新 `docs/agent-interfaces.md` §6.5、§7.7、§7.8、开放问题 3 与实现状态，补充 `docs/test-coverage.md`，并用 `refreshDocs.test.ts` 做文档回归断言。
