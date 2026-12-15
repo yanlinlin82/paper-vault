@@ -3,7 +3,7 @@ id: TASK-038
 title: Test Inbox active tab and sidebar visibility in App
 commit_title: Test Inbox tab state and sidebar visibility
 item: BUG-004
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/__tests__/AppInboxTab.test.tsx
 deps: TASK-037
@@ -19,6 +19,7 @@ verified_sha: a2c5c5ab79a9
 verdict: pass
 verdict_sha: a2c5c5ab79a9
 risk: T1
+merged_sha: 55fc95b23c98
 ---
 ## 目标
 新增 App 级前端组件测试，实际渲染 `<App />` 验证 Inbox 视图下 Inbox tab 激活、Paper Vault tab 取消激活、Library 侧栏不渲染且 Inbox 占满内容区；返回 Library 后 Paper Vault tab 与侧栏/列表筛选控件恢复；Inbox 未读徽标、未读/归档计数、归档切换、日历切换与预览面板开关保持工作。
