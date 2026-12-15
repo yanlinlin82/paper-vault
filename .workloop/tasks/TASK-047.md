@@ -2,7 +2,7 @@
 id: TASK-047
 commit_title: Sort papers by derived venue in index and API
 item: REQ-016
-status: reviewing
+status: merged
 priority: P2
 paths: backend/paper_vault/db_index.py, backend/paper_vault/api.py, backend/tests/test_db_index.py, backend/tests/test_api.py
 deps: TASK-046
@@ -15,6 +15,7 @@ verified_sha: c8ee55c4093c
 verdict: pass
 verdict_sha: c8ee55c4093c
 risk: T1
+merged_sha: 5350e1cecea9
 ---
 ## 目标
 
