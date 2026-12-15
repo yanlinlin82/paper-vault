@@ -3,7 +3,7 @@ id: TASK-045
 title: Sync frontend lockfile version
 commit_title: Sync frontend lockfile version
 item: BUG-005
-status: running
+status: verifying
 priority: P2
 paths: frontend/package-lock.json, backend/tests/test_manifest_versions.py
 deps: -
