@@ -3,7 +3,7 @@ id: TASK-028
 title: Extend reloadTargets and add the pure UI reload helper
 commit_title: Add reload targets and UI reload helper
 item: REQ-010
-status: verifying
+status: reviewing
 priority: P1
 paths: frontend/src/uiCommands.ts, frontend/src/uiReload.ts, frontend/src/__tests__/uiCommands.test.ts, frontend/src/__tests__/uiReload.test.ts
 deps: -
@@ -12,6 +12,7 @@ attempts: 1
 branch: workloop/TASK-028
 base: e64396ca3d1db089f5d0bf20d918303d4c945aa2
 created: 2026-12-16
+verified_sha: 52706ca3096c
 ---
 ## 目标
 让 `reloadTargets` 表达标签与已打开标签页的刷新需求，并用纯函数模块 `uiReload.ts` 承载按 scope 执行刷新、只按 404 关闭标签页以及选择保留判定，便于单元测试。
