@@ -18,6 +18,7 @@ function makeActions(): UiReloadActions {
     refreshLabels: vi.fn(async () => undefined),
     refreshLabelStyles: vi.fn(async () => undefined),
     refreshOpenTabs: vi.fn(async () => undefined),
+    reloadAllPapers: vi.fn(async () => undefined),
   };
 }
 
@@ -42,10 +43,23 @@ describe("runUiReload", () => {
     expect(actions.refreshLabels).toHaveBeenCalledOnce();
     expect(actions.refreshLabelStyles).toHaveBeenCalledOnce();
     expect(actions.refreshOpenTabs).toHaveBeenCalledOnce();
+    expect(actions.reloadAllPapers).toHaveBeenCalledOnce();
     expect(actions.reloadTrash).not.toHaveBeenCalled();
     expect(actions.reloadInbox).not.toHaveBeenCalled();
     expect(actions.reloadInboxRules).not.toHaveBeenCalled();
     expect(actions.reloadInboxEntries).not.toHaveBeenCalled();
+  });
+
+  it("refreshes allPapers alongside the library reload", async () => {
+    const actions = makeActions();
+
+    await runUiReload("library", 3, actions);
+    expect(actions.reloadAllPapers).toHaveBeenCalledOnce();
+    expect(actions.reloadPage).toHaveBeenCalledWith(3);
+
+    const statsActions = makeActions();
+    await runUiReload("stats", 3, statsActions);
+    expect(statsActions.reloadAllPapers).not.toHaveBeenCalled();
   });
 
   it("reloads trash, labels, label styles and open tabs for trash writes", async () => {
@@ -58,6 +72,7 @@ describe("runUiReload", () => {
     expect(actions.refreshLabels).toHaveBeenCalledOnce();
     expect(actions.refreshLabelStyles).toHaveBeenCalledOnce();
     expect(actions.refreshOpenTabs).toHaveBeenCalledOnce();
+    expect(actions.reloadAllPapers).toHaveBeenCalledOnce();
     expect(actions.reloadPage).not.toHaveBeenCalled();
     expect(actions.reloadInbox).not.toHaveBeenCalled();
   });
@@ -76,6 +91,7 @@ describe("runUiReload", () => {
     expect(actions.refreshLabels).not.toHaveBeenCalled();
     expect(actions.refreshLabelStyles).not.toHaveBeenCalled();
     expect(actions.refreshOpenTabs).not.toHaveBeenCalled();
+    expect(actions.reloadAllPapers).not.toHaveBeenCalled();
   });
 
   it("keeps every source isolated when one reload callback fails", async () => {
@@ -90,6 +106,7 @@ describe("runUiReload", () => {
     expect(rejecting.refreshLabels).toHaveBeenCalledOnce();
     expect(rejecting.refreshLabelStyles).toHaveBeenCalledOnce();
     expect(rejecting.refreshOpenTabs).toHaveBeenCalledOnce();
+    expect(rejecting.reloadAllPapers).toHaveBeenCalledOnce();
 
     const throwing = makeActions();
     throwing.reloadStats = vi.fn(() => {
@@ -102,6 +119,7 @@ describe("runUiReload", () => {
     expect(throwing.refreshLabels).toHaveBeenCalledOnce();
     expect(throwing.refreshLabelStyles).toHaveBeenCalledOnce();
     expect(throwing.refreshOpenTabs).toHaveBeenCalledOnce();
+    expect(throwing.reloadAllPapers).toHaveBeenCalledOnce();
   });
 });
 

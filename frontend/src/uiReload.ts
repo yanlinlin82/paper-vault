@@ -12,6 +12,7 @@ export interface UiReloadActions {
   refreshLabels(): unknown;
   refreshLabelStyles(): unknown;
   refreshOpenTabs(): unknown;
+  reloadAllPapers?(): unknown;
 }
 
 /**
@@ -43,6 +44,7 @@ export async function runUiReload(
     run(() => actions.refreshLabelStyles());
   }
   if (targets.openTabs) run(() => actions.refreshOpenTabs());
+  if (targets.allPapers) run(() => actions.reloadAllPapers?.());
   if (targets.inbox) {
     run(() => actions.reloadInbox());
     run(() => actions.reloadInboxRules());
