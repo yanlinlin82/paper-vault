@@ -3,12 +3,12 @@ id: TASK-039
 title: Test compact paper list title rows
 commit_title: Test compact paper list title rows
 item: REQ-013
-status: queued
+status: running
 priority: P2
 paths: frontend/src/__tests__/PaperList.test.tsx, frontend/src/__tests__/paperListStyles.test.ts, docs/test-coverage.md
 deps: TASK-040
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test
-attempts: 1
+attempts: 2
 branch: workloop/TASK-039
 base: d47585e64d4259386d32efcbb510e14c0157c794
 created: 2026-12-16
