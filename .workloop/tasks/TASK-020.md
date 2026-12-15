@@ -2,12 +2,12 @@
 id: TASK-020
 title: Make Calendar combine with label, type, preset and search filters
 item: REQ-007
-status: queued
+status: running
 priority: P2
 paths: frontend/src/api.ts, frontend/src/components/CalendarView.tsx, frontend/src/useCalendarNavigation.ts, frontend/src/App.tsx, frontend/src/__tests__/api.test.ts, frontend/src/__tests__/CalendarView.test.tsx, frontend/src/__tests__/useCalendarNavigation.test.ts
 deps: TASK-018
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- api.test.ts CalendarView.test.tsx useCalendarNavigation.test.ts
-attempts: 2
+attempts: 3
 branch: workloop/TASK-020
 base: 82b615b9d88690392da4b33ee5dedbeabca34d15
 created: 2026-12-15
