@@ -16,6 +16,7 @@ last_failure: 6e7db9e27e29
 risk: T1
 blocked_at: rebase
 dec: DEC-007
+verified_sha: 7cf94e93c6f8
 ---
 ## 目标
 Wire the allocator into `PaperList.tsx` and switch the table to fixed layout:
