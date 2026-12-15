@@ -10,8 +10,16 @@ interface Props {
   onYearChange?: (year: number) => void;
   /** Source context for calendar counts: "papers" (default), "inbox", or "archived". */
   source?: string;
-  /** Optional label filter, used with source="papers" to count only papers with this label. */
-  labelFilter?: string;
+  /** Paper-list filters applied when counting library papers. */
+  filters?: CalendarFilters;
+}
+
+export interface CalendarFilters {
+  labels: string[];
+  labelIncludeSub: boolean;
+  type: string | null;
+  preset: string | null;
+  query: string;
 }
 
 const DAYS_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
@@ -127,7 +135,7 @@ export default function CalendarView({
   initialYear,
   onYearChange,
   source = "papers",
-  labelFilter,
+  filters,
 }: Props) {
   const [year, setYear] = useState<number>(
     initialYear ?? new Date().getFullYear(),
@@ -138,17 +146,49 @@ export default function CalendarView({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
+  const labelKey = filters?.labels.join(",") ?? "";
+  const labelIncludeSub = filters?.labelIncludeSub ?? true;
+  const filterType = filters?.type ?? null;
+  const filterPreset = filters?.preset ?? null;
+  const filterQuery = filters?.query ?? "";
+
   useEffect(() => {
     const guard = loadGuardRef.current;
     const token = guard.next();
-    fetchCalendarCounts(year, source, labelFilter)
+    const params: {
+      year: number;
+      source: string;
+      label?: string;
+      label_include_sub?: boolean;
+      type?: string;
+      preset?: string;
+      query?: string;
+    } = { year, source };
+    if (source === "papers") {
+      if (labelKey) {
+        params.label = labelKey;
+        if (labelIncludeSub) params.label_include_sub = true;
+      }
+      if (filterType) params.type = filterType;
+      if (filterPreset) params.preset = filterPreset;
+      if (filterQuery) params.query = filterQuery;
+    }
+    fetchCalendarCounts(params)
       .then((data) => {
         if (guard.isCurrent(token)) setCounts(data || {});
       })
       .catch(() => {
         if (guard.isCurrent(token)) setCounts({});
       });
-  }, [year, source, labelFilter]);
+  }, [
+    year,
+    source,
+    labelKey,
+    labelIncludeSub,
+    filterType,
+    filterPreset,
+    filterQuery,
+  ]);
 
   // Close context menu on outside click / Escape
   useEffect(() => {

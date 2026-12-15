@@ -148,16 +148,29 @@ export async function fetchPaperPosition(
   return typeof data.position === "number" ? data.position : null;
 }
 
+export interface CalendarCountParams {
+  year?: number;
+  source?: string;
+  label?: string;
+  label_include_sub?: boolean;
+  type?: string;
+  preset?: string;
+  query?: string;
+}
+
 export async function fetchCalendarCounts(
-  year?: number,
-  source?: string,
-  label?: string,
+  params: CalendarCountParams = {},
 ): Promise<Record<string, number>> {
-  const params = new URLSearchParams();
-  if (year) params.set("year", String(year));
-  if (source) params.set("source", source);
-  if (label) params.set("label", label);
-  const res = await fetch(`${BASE}/papers/calendar?${params}`);
+  const search = new URLSearchParams();
+  if (params.year != null) search.set("year", String(params.year));
+  if (params.source) search.set("source", params.source);
+  if (params.label) search.set("label", params.label);
+  if (params.label_include_sub) search.set("label_include_sub", "true");
+  if (params.type) search.set("type", params.type);
+  if (params.preset) search.set("preset", params.preset);
+  if (params.query) search.set("query", params.query);
+  const qs = search.toString();
+  const res = await fetch(`${BASE}/papers/calendar${qs ? "?" + qs : ""}`);
   return (await ensureOk(res)).json();
 }
 

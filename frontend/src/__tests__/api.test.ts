@@ -22,6 +22,7 @@ import {
   fetchPaperPosition,
   fetchExtensionState,
   paperExists,
+  fetchCalendarCounts,
 } from "../api";
 
 // Mock global fetch
@@ -97,6 +98,51 @@ describe("fetchPapers", () => {
     });
 
     await expect(fetchPapers()).rejects.toThrow("HTTP 500");
+  });
+});
+
+describe("fetchCalendarCounts", () => {
+  it("fetchCalendarCounts serializes active filters", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ "2025-01-10": 2 }),
+    });
+
+    await fetchCalendarCounts({
+      year: 2025,
+      source: "papers",
+      label: "AI,topic/nlp",
+      label_include_sub: true,
+      type: "article",
+      preset: "starred",
+      query: "deep learning",
+    });
+
+    const url = new URL(mockFetch.mock.calls[0][0], "http://localhost");
+    expect(url.pathname).toBe("/api/papers/calendar");
+    expect(url.searchParams.get("year")).toBe("2025");
+    expect(url.searchParams.get("source")).toBe("papers");
+    expect(url.searchParams.get("label")).toBe("AI,topic/nlp");
+    expect(url.searchParams.get("label_include_sub")).toBe("true");
+    expect(url.searchParams.get("type")).toBe("article");
+    expect(url.searchParams.get("preset")).toBe("starred");
+    expect(url.searchParams.get("query")).toBe("deep learning");
+    expect(Array.from(url.searchParams.keys())).toEqual([
+      "year",
+      "source",
+      "label",
+      "label_include_sub",
+      "type",
+      "preset",
+      "query",
+    ]);
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({}),
+    });
+    await fetchCalendarCounts({});
+    expect(mockFetch.mock.calls[1][0]).toBe("/api/papers/calendar");
   });
 });
 

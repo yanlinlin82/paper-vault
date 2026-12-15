@@ -156,6 +156,151 @@ describe("CalendarView", () => {
       <CalendarView onDateSelect={() => {}} initialYear={2024} />,
     );
 
-    expect(fetchCalendarCounts).toHaveBeenCalledWith(2024, "papers", undefined);
+    expect(fetchCalendarCounts).toHaveBeenCalledWith({
+      year: 2024,
+      source: "papers",
+    });
+  });
+
+  it("refetches counts when filters change", async () => {
+    const baseFilters = {
+      labels: ["a", "b"],
+      labelIncludeSub: true,
+      type: "article",
+      preset: "starred",
+      query: "alpha",
+    };
+    const renderCalendar = (filters = baseFilters) => (
+      <CalendarView
+        onDateSelect={() => {}}
+        initialYear={2025}
+        filters={filters}
+      />
+    );
+    const { rerender } = render(renderCalendar());
+
+    await waitFor(() => {
+      expect(fetchCalendarCounts).toHaveBeenLastCalledWith({
+        year: 2025,
+        source: "papers",
+        label: "a,b",
+        label_include_sub: true,
+        type: "article",
+        preset: "starred",
+        query: "alpha",
+      });
+    });
+
+    rerender(renderCalendar({ ...baseFilters, labels: ["a", "b", "c"] }));
+    await waitFor(() => {
+      expect(fetchCalendarCounts).toHaveBeenLastCalledWith({
+        year: 2025,
+        source: "papers",
+        label: "a,b,c",
+        label_include_sub: true,
+        type: "article",
+        preset: "starred",
+        query: "alpha",
+      });
+    });
+
+    rerender(
+      renderCalendar({
+        ...baseFilters,
+        labels: ["a", "b", "c"],
+        labelIncludeSub: false,
+      }),
+    );
+    await waitFor(() => {
+      expect(fetchCalendarCounts).toHaveBeenLastCalledWith({
+        year: 2025,
+        source: "papers",
+        label: "a,b,c",
+        type: "article",
+        preset: "starred",
+        query: "alpha",
+      });
+    });
+
+    rerender(
+      renderCalendar({
+        ...baseFilters,
+        labels: ["a", "b", "c"],
+        type: "book",
+      }),
+    );
+    await waitFor(() => {
+      expect(fetchCalendarCounts).toHaveBeenLastCalledWith({
+        year: 2025,
+        source: "papers",
+        label: "a,b,c",
+        label_include_sub: true,
+        type: "book",
+        preset: "starred",
+        query: "alpha",
+      });
+    });
+
+    rerender(
+      renderCalendar({
+        ...baseFilters,
+        labels: ["a", "b", "c"],
+        preset: "recent_read",
+      }),
+    );
+    await waitFor(() => {
+      expect(fetchCalendarCounts).toHaveBeenLastCalledWith({
+        year: 2025,
+        source: "papers",
+        label: "a,b,c",
+        label_include_sub: true,
+        type: "article",
+        preset: "recent_read",
+        query: "alpha",
+      });
+    });
+
+    rerender(
+      renderCalendar({
+        ...baseFilters,
+        labels: ["a", "b", "c"],
+        query: "beta",
+      }),
+    );
+    await waitFor(() => {
+      expect(fetchCalendarCounts).toHaveBeenLastCalledWith({
+        year: 2025,
+        source: "papers",
+        label: "a,b,c",
+        label_include_sub: true,
+        type: "article",
+        preset: "starred",
+        query: "beta",
+      });
+    });
+
+    expect(fetchCalendarCounts).toHaveBeenCalledTimes(6);
+  });
+
+  it("inbox sources send only source and year", async () => {
+    await renderAndSettle(
+      <CalendarView
+        onDateSelect={() => {}}
+        initialYear={2025}
+        source="inbox"
+        filters={{
+          labels: ["a", "b"],
+          labelIncludeSub: true,
+          type: "article",
+          preset: "starred",
+          query: "alpha",
+        }}
+      />,
+    );
+
+    expect(fetchCalendarCounts).toHaveBeenCalledWith({
+      year: 2025,
+      source: "inbox",
+    });
   });
 });

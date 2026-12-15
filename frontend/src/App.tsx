@@ -90,6 +90,7 @@ import { useCitationPolling } from "./useCitationPolling";
 import { useLabelStyles } from "./useLabelStyles";
 import { useUrlHashSync } from "./useUrlHashSync";
 import { usePaperFilters } from "./usePaperFilters";
+import { useCalendarNavigation } from "./useCalendarNavigation";
 import { useUiCommandChannel } from "./useUiCommandChannel";
 import {
   dispatchUiCommand,
@@ -312,6 +313,37 @@ export default function App() {
 
 
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
+
+  const {
+    changeView: handleViewChange,
+    selectDateRange: handleDateSelect,
+    selectYear: handleCalendarYearSelect,
+    clearDateRange,
+    calendarFilters,
+  } = useCalendarNavigation({
+    filters: {
+      filterLabel,
+      setFilterLabel,
+      filterYear,
+      setFilterYear,
+      filterType,
+      setFilterType,
+      filterPreset,
+      setFilterPreset,
+      labelIncludeSub,
+      dateFrom,
+      setDateFrom,
+      dateTo,
+      setDateTo,
+      setFullTextQuery,
+      debouncedQuery,
+    },
+    setView,
+    setSelectedKey,
+    setCheckedKeys,
+    setLibraryShowCalendar,
+    setInboxShowCalendar,
+  });
 
   const manualRefreshInFlightRef = useRef(false);
   const manualRefreshPageRef = useRef<Paper[] | null>(null);
@@ -1224,35 +1256,6 @@ export default function App() {
 
   const handleLibToggleDetail = useCallback(() => {
     setPreviewVisible((v) => !v);
-  }, []);
-
-  const handleViewChange = useCallback((v: View) => {
-    setView(v);
-    setSelectedKey(null);
-    setCheckedKeys(new Set());
-    setFilterLabel([]);
-    setFullTextQuery("");
-    setFilterYear(null);
-    setFilterType(null);
-    setFilterPreset(null);
-    setDateFrom(null);
-    setDateTo(null);
-    setLibraryShowCalendar(false);
-    setInboxShowCalendar(false);
-  }, []);
-
-  const handleDateSelect = useCallback((from: string, to: string) => {
-    setDateFrom(from);
-    setDateTo(to);
-    setView("library");
-    setSelectedKey(null);
-    setCheckedKeys(new Set());
-    setFilterLabel([]);
-    setFullTextQuery("");
-    setFilterYear(null);
-    setFilterType(null);
-    setFilterPreset(null);
-    setLibraryShowCalendar(false);
   }, []);
 
   // ── Tab handlers ────────────────────────────────────────────────
@@ -2501,13 +2504,14 @@ export default function App() {
             />
             <CalendarView
               onDateSelect={handleDateSelect}
-              onYearSelect={setFilterYear}
+              onYearSelect={handleCalendarYearSelect}
               onViewPapers={() => {
                 setView("library");
                 setSelectedKey(null);
               }}
               initialYear={calendarYear}
               onYearChange={setCalendarYear}
+              filters={calendarFilters}
             />
           </>
         ) : view === "inbox" || view === "inbox-archived" ? (
@@ -2550,7 +2554,7 @@ export default function App() {
               <CalendarView
                 source={inboxArchivedViewFor(view)}
                 onDateSelect={handleDateSelect}
-                onYearSelect={setFilterYear}
+                onYearSelect={handleCalendarYearSelect}
                 onViewPapers={() => {
                   setInboxShowCalendar(false);
                   setSelectedKey(null);
@@ -2631,16 +2635,14 @@ export default function App() {
             {libraryShowCalendar ? (
               <CalendarView
                 onDateSelect={handleDateSelect}
-                onYearSelect={setFilterYear}
+                onYearSelect={handleCalendarYearSelect}
                 onViewPapers={() => {
                   setLibraryShowCalendar(false);
                   setSelectedKey(null);
                 }}
                 initialYear={calendarYear}
                 onYearChange={setCalendarYear}
-                labelFilter={
-                  filterLabel.length === 1 ? filterLabel[0] : undefined
-                }
+                filters={calendarFilters}
               />
             ) : (
               <div className="library-main-area">
@@ -2834,7 +2836,11 @@ export default function App() {
                 </div>
                 {/* ── Active filter chips ────────────────────── */}
                 {view !== "trash" &&
-                  (filterLabel.length > 0 || filterYear || filterType) && (
+                  (filterLabel.length > 0 ||
+                    filterYear ||
+                    filterType ||
+                    dateFrom ||
+                    dateTo) && (
                     <div className="library-active-filters">
                       {filterLabel.length > 0 &&
                         filterLabel.map((lbl) => (
@@ -2858,6 +2864,12 @@ export default function App() {
                         <FilterChip
                           label={`Type: ${filterType}`}
                           onRemove={() => setFilterType(null)}
+                        />
+                      )}
+                      {(dateFrom || dateTo) && (
+                        <FilterChip
+                          label={`Date: ${dateFrom} ~ ${dateTo}`}
+                          onRemove={() => clearDateRange()}
                         />
                       )}
                       <button
