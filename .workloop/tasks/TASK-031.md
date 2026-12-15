@@ -14,6 +14,9 @@ base: 64f54a75cfe4373bf84ed5c9123685af82f188ac
 created: 2026-12-16
 last_failure: 6e7db9e27e29
 verified_sha: 74c87396091c
+verdict: pass
+verdict_sha: 74c87396091c
+risk: T1
 ---
 ## 目标
 Wire the allocator into `PaperList.tsx` and switch the table to fixed layout:
