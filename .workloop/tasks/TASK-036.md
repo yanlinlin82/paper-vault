@@ -3,7 +3,7 @@ id: TASK-036
 title: Ignore node_modules symlinks
 commit_title: Ignore node_modules symlinks in .gitignore
 item: REQ-014
-status: reviewing
+status: merged
 priority: P2
 paths: .gitignore, backend/tests/test_gitignore.py
 deps: -
@@ -17,6 +17,7 @@ last_failure: 4fe73e61b34f
 verdict: pass
 verdict_sha: f26fab6f0b95
 risk: T1
+merged_sha: 308e2947075d
 ---
 ## 目标
 
