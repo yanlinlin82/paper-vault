@@ -14,6 +14,9 @@ base: d47585e64d4259386d32efcbb510e14c0157c794
 created: 2026-12-16
 last_failure: 6e7db9e27e29
 verified_sha: 60e1a605cf5a
+verdict: pass
+verdict_sha: 60e1a605cf5a
+risk: T1
 ---
 ## 目标
 
