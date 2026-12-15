@@ -3,14 +3,14 @@ id: TASK-053
 title: Hide synthetic files placeholder in the Files tab
 commit_title: Hide synthetic (files) placeholder in Files tab
 item: BUG-007
-status: queued
+status: running
 priority: P2
 paths: frontend/src/paperDetailUtils.ts, frontend/src/components/PaperDetail.tsx, frontend/src/__tests__/paperDetailUtils.test.ts, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/paperDetailUtils.test.ts src/__tests__/PaperDetail.drafts.test.tsx
-attempts: 0
+attempts: 1
 branch: workloop/TASK-053
-base: 
+base: abb0ff92ce4a619880efb1aea4ea8983c50e6150
 created: 2026-12-16
 ---
 ## 目标
