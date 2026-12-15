@@ -2,7 +2,7 @@
 id: TASK-047
 commit_title: Sort papers by derived venue in index and API
 item: REQ-016
-status: running
+status: verifying
 priority: P2
 paths: backend/paper_vault/db_index.py, backend/paper_vault/api.py, backend/tests/test_db_index.py, backend/tests/test_api.py
 deps: TASK-046
