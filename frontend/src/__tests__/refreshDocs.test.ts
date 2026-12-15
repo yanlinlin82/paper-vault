@@ -65,5 +65,7 @@ describe("refreshDocs", () => {
     expect(section).toContain("已打开论文标签页");
     expect(section).toContain("404");
     expect(section).toContain("草稿");
+    expect(section).toContain("不改变当前视图、筛选、排序、当前页、选择与打开的标签页集合");
+    expect(section).not.toMatch(/ui reload.*不改变打开的标签页/);
   });
 });
