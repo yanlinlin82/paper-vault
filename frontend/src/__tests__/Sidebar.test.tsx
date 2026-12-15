@@ -202,7 +202,7 @@ describe("Sidebar", () => {
     expect(await screen.findByText("No labels yet")).toBeInTheDocument();
   });
 
-  it("calls onCreateLabel when + button is clicked", async () => {
+  it("calls onCreateLabel when the Create label action is clicked", async () => {
     const onCreateLabel = vi.fn();
     const user = userEvent.setup();
 
@@ -210,11 +210,94 @@ describe("Sidebar", () => {
 
     await screen.findByText("AI");
 
-    // Find the + button in the Labels section header
-    const buttons = screen.getAllByText("+");
-    await user.click(buttons[0]);
+    await user.click(screen.getByRole("button", { name: "Create label" }));
 
     expect(onCreateLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders legible SVG icons with tooltips and accessible names for all Labels header actions", async () => {
+    render(
+      <Sidebar
+        {...defaultProps}
+        onManageLabels={vi.fn()}
+        onCreateLabel={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("AI");
+
+    const names = [
+      "Expand all",
+      "Collapse all",
+      "Manage labels",
+      "Create label",
+    ];
+    const svgContents: string[] = [];
+
+    for (const name of names) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("title")).toBe(name);
+      expect(button.getAttribute("aria-label")).toBe(name);
+      expect(button.getAttribute("type")).toBe("button");
+      expect(button.hasAttribute("style")).toBe(false);
+
+      const svg = button.querySelector("svg");
+      expect(svg).not.toBeNull();
+      expect(svg?.getAttribute("aria-hidden")).toBe("true");
+      expect(Number(svg?.getAttribute("width"))).toBeGreaterThanOrEqual(14);
+      expect(Number(svg?.getAttribute("height"))).toBeGreaterThanOrEqual(14);
+      expect(
+        svg!.querySelectorAll("path, line, polyline, polygon, rect, circle")
+          .length,
+      ).toBeGreaterThan(0);
+      svgContents.push(svg!.innerHTML);
+    }
+
+    expect(new Set(svgContents).size).toBe(names.length);
+
+    const labelsTitle = screen.getByText("Labels").closest(
+      ".sidebar-section-title",
+    ) as HTMLElement;
+    for (const glyph of ["\u229E", "\u229F", "\u2699", "+"]) {
+      expect(labelsTitle.textContent).not.toContain(glyph);
+    }
+  });
+
+  it("calls each Labels header action without collapsing the section and keeps Manage labels conditional", async () => {
+    const onManageLabels = vi.fn();
+    const onCreateLabel = vi.fn();
+    const user = userEvent.setup();
+
+    const { rerender } = render(
+      <Sidebar
+        {...defaultProps}
+        onManageLabels={onManageLabels}
+        onCreateLabel={onCreateLabel}
+      />,
+    );
+
+    await screen.findByText("Deep Learning");
+
+    await user.click(screen.getByRole("button", { name: "Collapse all" }));
+    expect(screen.queryByText("Deep Learning")).not.toBeInTheDocument();
+    expect(screen.getByTitle("Collapse Labels")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(screen.getByText("Deep Learning")).toBeInTheDocument();
+    expect(screen.getByTitle("Collapse Labels")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Manage labels" }));
+    expect(onManageLabels).toHaveBeenCalledTimes(1);
+    expect(screen.getByTitle("Collapse Labels")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create label" }));
+    expect(onCreateLabel).toHaveBeenCalledTimes(1);
+    expect(screen.getByTitle("Collapse Labels")).toBeInTheDocument();
+
+    rerender(<Sidebar {...defaultProps} />);
+    expect(
+      screen.queryByRole("button", { name: "Manage labels" }),
+    ).not.toBeInTheDocument();
   });
 
   it("collapse all hides sub-labels and expand all brings them back", async () => {

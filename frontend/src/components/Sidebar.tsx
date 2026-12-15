@@ -9,6 +9,7 @@ import {
 import { labelColorClass } from "../labelColors";
 import LabelContextMenu from "./LabelContextMenu";
 import LabelFormDialog from "./LabelFormDialog";
+import LabelsHeaderActions from "./LabelsHeaderActions";
 
 interface Props {
   stats: Stats | null;
@@ -666,53 +667,12 @@ export default function Sidebar({
             </span>
             Labels
           </span>
-          <div style={{ display: "flex", gap: "0.15rem" }}>
-            <button
-              className="btn-icon"
-              title="Expand all"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleExpandAll();
-              }}
-              style={{ fontSize: "0.65rem" }}
-            >
-              &#x229E;
-            </button>
-            <button
-              className="btn-icon"
-              title="Collapse all"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCollapseAll();
-              }}
-              style={{ fontSize: "0.65rem" }}
-            >
-              &#x229F;
-            </button>
-            {onManageLabels && (
-              <button
-                className="btn-icon"
-                title="Manage labels"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onManageLabels();
-                }}
-                style={{ fontSize: "0.7rem" }}
-              >
-                &#x2699;
-              </button>
-            )}
-            <button
-              className="btn-icon"
-              title="Create label"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCreateLabel?.();
-              }}
-            >
-              +
-            </button>
-          </div>
+          <LabelsHeaderActions
+            onExpandAll={handleExpandAll}
+            onCollapseAll={handleCollapseAll}
+            onManageLabels={onManageLabels}
+            onCreateLabel={onCreateLabel}
+          />
         </div>
         {!labelsCollapsed && (
           <div onContextMenu={handleLabelsAreaContextMenu}>
