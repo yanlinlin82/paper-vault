@@ -80,6 +80,28 @@ describe("PaperDetail drafts", () => {
     expect(within(field).getByDisplayValue("Nature")).toBeInTheDocument();
   });
 
+  it("shows a loading hint instead of the files placeholder row", () => {
+    const { container } = render(
+      <PaperDetail
+        paper={makePaper({ files: [{ name: "(files)", size: 0 }] })}
+        view="library"
+        onRefresh={vi.fn()}
+        active
+      />,
+    );
+
+    const filesTab = Array.from(container.querySelectorAll(".tabs-tab")).find(
+      (el) => el.textContent === "Files",
+    ) as HTMLElement | undefined;
+    expect(filesTab).toBeDefined();
+    fireEvent.click(filesTab!);
+
+    expect(screen.queryByText("(files)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Files (1)")).not.toBeInTheDocument();
+    expect(screen.queryByText("FILE")).not.toBeInTheDocument();
+    expect(screen.getByText("Loading files...")).toBeInTheDocument();
+  });
+
   it("keeps an unsaved notes draft when the paper is refreshed with the same key", async () => {
     const onRefresh = vi.fn();
     const { rerender } = render(

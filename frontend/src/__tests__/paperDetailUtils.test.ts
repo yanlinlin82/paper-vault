@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   buildMetaFields,
+  displayFiles,
   formatDate,
   formatSize,
   getBodyFile,
   getFileType,
+  isPlaceholderFileList,
   md,
 } from "../paperDetailUtils";
 import type { FileInfo, Paper } from "../types";
@@ -31,6 +33,26 @@ describe("getBodyFile", () => {
   it("returns the first PDF regardless of case", () => {
     const pdf = file("Paper.PDF");
     expect(getBodyFile([file("notes.txt"), pdf])).toBe(pdf);
+  });
+});
+
+describe("displayFiles", () => {
+  it("strips the synthetic files placeholder from attachment lists", () => {
+    const placeholder = [{ name: "(files)", size: 0 }];
+    expect(isPlaceholderFileList(placeholder)).toBe(true);
+    expect(displayFiles(placeholder)).toEqual([]);
+
+    const realFiles = [
+      { name: "paper.pdf", size: 1234 },
+      { name: "notes.txt", size: 56 },
+    ];
+    expect(isPlaceholderFileList(realFiles)).toBe(false);
+    expect(displayFiles(realFiles)).toBe(realFiles);
+
+    expect(displayFiles([])).toEqual([]);
+    expect(displayFiles(undefined)).toEqual([]);
+    expect(isPlaceholderFileList([])).toBe(false);
+    expect(isPlaceholderFileList(undefined)).toBe(false);
   });
 });
 

@@ -47,8 +47,10 @@ import FileList from "./FileList";
 import type { FileMetaPatch } from "./FileList";
 import {
   buildMetaFields,
+  displayFiles,
   getBodyFile,
   getFileType,
+  isPlaceholderFileList,
   md,
 } from "../paperDetailUtils";
 
@@ -219,7 +221,7 @@ export default function PaperDetail({
   // Reset state when paper changes
   useEffect(() => {
     setSidebarTab(initialSidebarTab || "abstract");
-    const bf = getBodyFile(paper?.files);
+    const bf = getBodyFile(displayFiles(paper?.files));
     setActiveLeftFile(bf?.name ?? null);
   }, [paper?.key, initialSidebarTab]);
 
@@ -470,7 +472,7 @@ export default function PaperDetail({
 
   const handleMoveFile = async (index: number, direction: 1 | -1) => {
     if (!paper) return;
-    const names = paper.files.map((a) => a.name);
+    const names = displayFiles(paper.files).map((a) => a.name);
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= names.length) return;
     [names[index], names[targetIndex]] = [names[targetIndex], names[index]];
@@ -479,7 +481,7 @@ export default function PaperDetail({
 
   const handleSetDefault = async (filename: string) => {
     if (!paper) return;
-    const names = paper.files.map((a) => a.name);
+    const names = displayFiles(paper.files).map((a) => a.name);
     const idx = names.indexOf(filename);
     if (idx <= 0) return;
     names.splice(idx, 1);
@@ -648,7 +650,8 @@ export default function PaperDetail({
   }, [paper, populateEditFields]);
 
   /* ---- body file detection (before early return for hooks) ---- */
-  const bodyFile = paper ? getBodyFile(paper.files) : undefined;
+  const files = displayFiles(paper?.files);
+  const bodyFile = paper ? getBodyFile(files) : undefined;
   const hasPdf = !!bodyFile;
 
   /* ---- signed URL for the active file (hooks precede the early return) ---- */
@@ -1242,21 +1245,29 @@ export default function PaperDetail({
     </div>
   );
 
+  const placeholderFileList = isPlaceholderFileList(paper.files);
+
   const filesContent = (
     <div className="detail-info">
       <div className="detail-section">
-        <div className="detail-section-title">Files ({paper.files.length})</div>
-        <FileList
-          files={paper.files}
-          activeFile={activeFileTab}
-          onSelect={setActiveLeftFile}
-          onSaveMeta={handleSaveFileMeta}
-          onShowFile={handleShowFile}
-          onOpen={(name) => openFileExternally(name, true)}
-          onSetDefault={handleSetDefault}
-          onMove={handleMoveFile}
-          onDelete={handleDeleteFile}
-        />
+        <div className="detail-section-title">
+          {placeholderFileList ? "Files" : `Files (${files.length})`}
+        </div>
+        {placeholderFileList ? (
+          <p className="detail-empty-hint">Loading files...</p>
+        ) : (
+          <FileList
+            files={files}
+            activeFile={activeFileTab}
+            onSelect={setActiveLeftFile}
+            onSaveMeta={handleSaveFileMeta}
+            onShowFile={handleShowFile}
+            onOpen={(name) => openFileExternally(name, true)}
+            onSetDefault={handleSetDefault}
+            onMove={handleMoveFile}
+            onDelete={handleDeleteFile}
+          />
+        )}
       </div>
 
       {view === "library" && (
