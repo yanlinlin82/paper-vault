@@ -3,7 +3,7 @@ id: TASK-027
 title: Document MCP reload scopes and refresh behaviour
 commit_title: Document MCP reload scopes and refresh rules
 item: REQ-010
-status: running
+status: verifying
 priority: P1
 paths: docs/agent-interfaces.md, docs/test-coverage.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-026, TASK-028, TASK-025
