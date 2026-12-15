@@ -3,7 +3,7 @@ id: TASK-054
 title: Refresh allPapers during UI reload
 commit_title: Refresh allPapers during UI reload
 item: BUG-007
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/uiCommands.ts, frontend/src/uiReload.ts, frontend/src/__tests__/uiCommands.test.ts, frontend/src/__tests__/uiReload.test.ts
 deps: -
