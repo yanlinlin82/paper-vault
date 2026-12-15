@@ -28,3 +28,4 @@
 - 2026-12-15T12:03:58+08:00 · TASK-003 implemented at e52e56a3, verifying
 - 2026-12-15T12:03:59+08:00 · TASK-003 verified at e52e56a3
 - 2026-12-15T12:05:19+08:00 · TASK-003 blocked, DEC-001 opened: review failed: verdict changes-requested
+- 2026-12-15T12:05:19+08:00 · supervisor exit: tasks: blocked=1, merged=3; blocked: TASK-003(DEC-001); decision DEC-001: review failed: verdict changes-requested
