@@ -456,3 +456,4 @@
 - 2026-12-16T05:57:39+08:00 · TASK-050 re-verified at 8b125491
 - 2026-12-16T05:57:43+08:00 · TASK-050 review passed after rebase
 - 2026-12-16T05:57:44+08:00 · TASK-050 merged into main at 7c23f9a7 (risk T1)
+- 2026-12-16T05:57:44+08:00 · supervisor exit: tasks: blocked=1, merged=53; done items: BUG-001, BUG-002, BUG-003, BUG-004, BUG-005, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016; blocked: TASK-049(DEC-013)
