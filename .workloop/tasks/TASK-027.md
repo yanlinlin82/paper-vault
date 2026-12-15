@@ -3,7 +3,7 @@ id: TASK-027
 title: Document MCP reload scopes and refresh behaviour
 commit_title: Document MCP reload scopes and refresh rules
 item: REQ-010
-status: verifying
+status: reviewing
 priority: P1
 paths: docs/agent-interfaces.md, docs/test-coverage.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-026, TASK-028, TASK-025
@@ -12,6 +12,7 @@ attempts: 1
 branch: workloop/TASK-027
 base: 9b7367b4f5b7390e58336c2f59bdb5e1c8e15ce1
 created: 2026-12-16
+verified_sha: a7998818bb97
 ---
 ## 目标
 同步更新 `docs/agent-interfaces.md` §6.5、§7.7、§7.8、开放问题 3 与实现状态，补充 `docs/test-coverage.md`，并用 `refreshDocs.test.ts` 做文档回归断言。
