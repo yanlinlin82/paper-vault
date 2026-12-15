@@ -2,14 +2,14 @@
 id: TASK-008
 title: Make overflowing Tabs strip horizontally scrollable
 item: BUG-003
-status: queued
+status: running
 priority: P1
 paths: frontend/src/components/Tabs.tsx, frontend/src/App.css, frontend/src/__tests__/Tabs.test.tsx
 deps: -
 verify: npm --prefix frontend run test -- src/__tests__/Tabs.test.tsx && npm --prefix frontend run typecheck
-attempts: 0
+attempts: 1
 branch: workloop/TASK-008
-base: 
+base: cc9222a9c99621c2864a688e9d757cec215c0b16
 created: 2026-12-15
 ---
 ## 目标
