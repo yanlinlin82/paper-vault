@@ -3,14 +3,14 @@ id: TASK-030
 title: Add paper list column width allocator
 commit_title: Add paper list column width allocator
 item: REQ-011
-status: queued
+status: running
 priority: P2
 paths: frontend/src/paperListLayout.ts, frontend/src/__tests__/paperListLayout.test.ts
 deps: -
 verify: npm --prefix frontend run test -- src/__tests__/paperListLayout.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-030
-base: 
+base: 1810ee7092032eabba203166b926b522c8f1950e
 created: 2026-12-16
 ---
 ## 目标
