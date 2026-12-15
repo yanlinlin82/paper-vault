@@ -180,3 +180,4 @@
 - 2026-12-16T01:18:10+08:00 · TASK-028 implemented at 52706ca3, verifying
 - 2026-12-16T01:18:12+08:00 · TASK-028 verified at 52706ca3
 - 2026-12-16T01:18:24+08:00 · TASK-028 review passed
+- 2026-12-16T01:18:25+08:00 · TASK-028 merged into main at 0f05c0e6 (risk T1)
