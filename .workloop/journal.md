@@ -39,3 +39,4 @@
 - 2026-12-15T12:08:22+08:00 · supervisor exit: tasks: merged=4; done items: REQ-001
 - 2026-12-15T20:47:23+08:00 · BUG-001 submitted (bug, P1)
 - 2026-12-15T20:48:36+08:00 · BUG-001 planned: TASK-005, TASK-006
+- 2026-12-15T20:48:37+08:00 · TASK-006 attempt 1 started from 5b8ee7c7

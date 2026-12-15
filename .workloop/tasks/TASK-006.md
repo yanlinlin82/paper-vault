@@ -2,14 +2,14 @@
 id: TASK-006
 title: Whitelist open-tabs and active-tab-id UI state keys
 item: BUG-001
-status: queued
+status: running
 priority: P1
 paths: shared/runtime.ts, frontend/src/__tests__/runtime.test.ts
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/runtime.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-006
-base: 
+base: 5b8ee7c791caaafa9bd3e9ea8d53c89dcced45dc
 created: 2026-12-15
 ---
 ## 目标
