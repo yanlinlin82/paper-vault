@@ -520,6 +520,38 @@ class TestListPapers:
         assert data["total"] == 1
         assert data["items"][0]["key"] == "k1"
 
+    @patch("paper_vault.api.get_repo")
+    def test_list_papers_filesystem_fallback_sorts_by_venue(
+        self, mock_get_repo: MagicMock
+    ) -> None:
+        """The filesystem fallback orders by derived venue, not raw journal."""
+        repo = MagicMock()
+        repo.db_index.is_ready.return_value = False
+        repo.key_dir.return_value = Path("/nonexistent")
+
+        empty = _make_record("k_empty", "Empty", "A", "2024")
+        gamma = _make_record("k_gamma", "Gamma", "B", "2024")
+        gamma.fields.update({"booktitle": "Gamma Conference"})
+        beta = _make_record("k_beta", "Beta", "C", "2024")
+        beta.fields.update({"journal": "Beta Journal"})
+        delta = _make_record("k_delta", "Delta", "D", "2024")
+        delta.fields.update({"publisher": "Delta Press"})
+
+        # Deliberately unsorted so a default/added_at ordering cannot pass.
+        repo.search_svc.search_filesystem.return_value = [gamma, empty, delta, beta]
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.get("/api/papers?sort_by=journal&sort_dir=asc")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert [item["key"] for item in data["items"]] == [
+            "k_empty",
+            "k_beta",
+            "k_delta",
+            "k_gamma",
+        ]
+
 
 class TestGetPaper:
     """Tests for GET /api/papers/{key}."""

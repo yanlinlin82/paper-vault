@@ -27,6 +27,7 @@ from paper_vault.authors import (
     from_payload,
     parse_authors,
 )
+from paper_vault.bibtex import venue_from_fields
 from paper_vault.citation_routes import citation_router
 from paper_vault.config_routes import config_router
 from paper_vault.dedup_routes import dedup_router
@@ -440,6 +441,7 @@ def _list_papers_from_filesystem(
         "title": lambda rec: (rec.fields.get("title") or "").lower(),
         "author": lambda rec: (rec.fields.get("author") or "").lower(),
         "year": lambda rec: (rec.fields.get("year") or "").lower(),
+        "journal": lambda rec: venue_from_fields(rec.fields).lower(),
         "last_read_at": lambda rec: rec.last_read_at or "",
         "star": lambda rec: rec.star or "",
     }
