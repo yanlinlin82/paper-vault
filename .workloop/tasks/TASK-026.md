@@ -13,6 +13,9 @@ branch: workloop/TASK-026
 base: 13acc6ea016a571eda13a65a9557bd83be295a1f
 created: 2026-12-16
 verified_sha: 48c816895963
+verdict: pass
+verdict_sha: 48c816895963
+risk: T1
 ---
 ## 目标
 逐一核对 `mcp_server.py` 的全部写工具并补齐 `UI_RELOAD_SCOPE`，用显式的 `UI_RELOAD_SKIP` 记录不自动 reload 的写工具及原因，并在注册时强制每个非只读、非 `ui_*` 写工具都被归类。
