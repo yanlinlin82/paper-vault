@@ -1,4 +1,11 @@
-import { useState, useRef, type ReactNode, useCallback } from "react";
+import {
+  useState,
+  useRef,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  type ReactNode,
+} from "react";
 
 interface Tab {
   id: string;
@@ -51,6 +58,91 @@ export default function Tabs({
     [isControlled, onTabChange],
   );
 
+  /* ── Horizontal overflow / scroll controls ─────────────────── */
+  const navRef = useRef<HTMLElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const overflowing = nav.scrollWidth > nav.clientWidth + 1;
+    setOverflow(overflowing);
+    setCanScrollLeft(overflowing && nav.scrollLeft > 1);
+    setCanScrollRight(
+      overflowing && nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1,
+    );
+  }, []);
+
+  const scrollByTabs = useCallback(
+    (dir: number) => {
+      const nav = navRef.current;
+      if (!nav) return;
+      const step = Math.max(80, Math.floor(nav.clientWidth * 0.6));
+      const max = Math.max(0, nav.scrollWidth - nav.clientWidth);
+      nav.scrollLeft = Math.min(
+        max,
+        Math.max(0, nav.scrollLeft + dir * step),
+      );
+      updateScrollState();
+    },
+    [updateScrollState],
+  );
+
+  useLayoutEffect(() => {
+    updateScrollState();
+  }, [tabs.length, updateScrollState]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+
+    const observer = new ResizeObserver(() => updateScrollState());
+    observer.observe(nav);
+    window.addEventListener("resize", updateScrollState);
+    nav.addEventListener("scroll", updateScrollState);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateScrollState);
+      nav.removeEventListener("scroll", updateScrollState);
+    };
+  }, [updateScrollState]);
+
+  // Convert vertical wheel gestures into horizontal scrolling only while
+  // the tab strip actually overflows. Horizontal deltaX falls through to
+  // native `overflow-x: auto` behavior.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || !overflow) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (
+        Math.abs(e.deltaY) >= Math.abs(e.deltaX) &&
+        e.deltaY !== 0
+      ) {
+        e.preventDefault();
+        nav.scrollLeft += e.deltaY;
+        updateScrollState();
+      }
+    };
+
+    nav.addEventListener("wheel", handleWheel, { passive: false });
+    return () => nav.removeEventListener("wheel", handleWheel);
+  }, [overflow, updateScrollState]);
+
+  // Keep the active tab visible on initial restore and on selection changes.
+  useEffect(() => {
+    if (!overflow) return;
+    const nav = navRef.current;
+    if (!nav) return;
+    const activeTab = nav.querySelector<HTMLElement>(
+      ".tabs-tab-wrap.active .tabs-tab",
+    );
+    activeTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [overflow, activeId, tabs.length]);
+
   /* ── Drag-and-drop reorder ─────────────────────────────────── */
   const dragIndexRef = useRef<number | null>(null);
 
@@ -84,38 +176,75 @@ export default function Tabs({
 
   return (
     <div className="tabs">
-      <nav className="tabs-nav">
-        {tabs.map((tab, index) => (
-          <div
-            key={tab.id}
-            className={`tabs-tab-wrap ${activeId === tab.id ? "active" : ""}`}
-            draggable={!!onReorder}
-            onDragStart={(e) => handleDragStart(e, index)}
-            onDragOver={handleDragOver}
-            onDrop={(e) => handleDrop(e, index)}
-            onDragEnd={handleDragEnd}
+      <div className="tabs-nav-wrap">
+        {overflow && (
+          <button
+            type="button"
+            className="tabs-nav-scroll-btn tabs-nav-scroll-btn--left"
+            aria-label="Scroll tabs left"
+            title="Scroll tabs left"
+            disabled={!canScrollLeft}
+            onClick={() => scrollByTabs(-1)}
           >
-            <button
-              className={`tabs-tab ${activeId === tab.id ? "active" : ""}`}
-              onClick={() => handleTabClick(tab.id)}
+            &#8249;
+          </button>
+        )}
+        <nav
+          ref={navRef}
+          className={`tabs-nav ${overflow ? "tabs-nav--scrollable" : ""}`}
+        >
+          {tabs.map((tab, index) => (
+            <div
+              key={tab.id}
+              className={`tabs-tab-wrap ${activeId === tab.id ? "active" : ""}`}
+              draggable={!!onReorder}
+              onDragStart={(e) => handleDragStart(e, index)}
+              onDragOver={handleDragOver}
+              onDrop={(e) => handleDrop(e, index)}
+              onDragEnd={handleDragEnd}
             >
-              {tab.label}
-            </button>
-            {tab.closable && onClose && (
               <button
-                className="tabs-tab-close"
-                title="Close tab"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClose(tab.id);
+                className={`tabs-tab ${activeId === tab.id ? "active" : ""}`}
+                onClick={() => handleTabClick(tab.id)}
+                onFocus={(e) => {
+                  if (overflow) {
+                    e.currentTarget.scrollIntoView({
+                      block: "nearest",
+                      inline: "nearest",
+                    });
+                  }
                 }}
               >
-                &times;
+                {tab.label}
               </button>
-            )}
-          </div>
-        ))}
-      </nav>
+              {tab.closable && onClose && (
+                <button
+                  className="tabs-tab-close"
+                  title="Close tab"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClose(tab.id);
+                  }}
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+          ))}
+        </nav>
+        {overflow && (
+          <button
+            type="button"
+            className="tabs-nav-scroll-btn tabs-nav-scroll-btn--right"
+            aria-label="Scroll tabs right"
+            title="Scroll tabs right"
+            disabled={!canScrollRight}
+            onClick={() => scrollByTabs(1)}
+          >
+            &#8250;
+          </button>
+        )}
+      </div>
       <div className="tabs-content">
         {keepMounted
           ? tabs.map((tab) => (
