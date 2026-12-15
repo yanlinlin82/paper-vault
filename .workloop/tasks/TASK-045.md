@@ -3,7 +3,7 @@ id: TASK-045
 title: Sync frontend lockfile version
 commit_title: Sync frontend lockfile version
 item: BUG-005
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/package-lock.json, backend/tests/test_manifest_versions.py
 deps: -
@@ -16,6 +16,7 @@ verified_sha: 958215c27c6f
 verdict: pass
 verdict_sha: 958215c27c6f
 risk: T1
+merged_sha: e1bb1e29de85
 ---
 ## 目标
 
