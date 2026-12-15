@@ -2,7 +2,7 @@
 id: TASK-018
 title: Apply combined filters to the calendar counts API
 item: REQ-007
-status: verifying
+status: reviewing
 priority: P2
 paths: backend/paper_vault/paper_routes.py, backend/paper_vault/db_index.py, backend/tests/test_calendar_filters.py
 deps: -
@@ -11,6 +11,7 @@ attempts: 1
 branch: workloop/TASK-018
 base: 20f31c1f1d72c90a4db29e6d6fe5a08d220c9bfc
 created: 2026-12-15
+verified_sha: da8eadf3f810
 ---
 ## 目标
 
