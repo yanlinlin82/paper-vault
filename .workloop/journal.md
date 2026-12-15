@@ -125,3 +125,4 @@
 - 2026-12-15T21:46:07+08:00 · supervisor exit: tasks: merged=15; done items: BUG-001, BUG-002, BUG-003, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005
 - 2026-12-15T23:09:32+08:00 · REQ-006 submitted (change, P2)
 - 2026-12-15T23:10:48+08:00 · REQ-007 submitted (change, P2)
+- 2026-12-15T23:10:58+08:00 · REQ-006 planned: TASK-016, TASK-017
