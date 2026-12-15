@@ -76,6 +76,7 @@ import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import { useClickOutside } from "./useClickOutside";
 import { PAGE_SIZE_OPTIONS, usePageSize } from "./usePageSize";
 import { useZoomPersistence } from "./useZoomPersistence";
+import { DEFAULT_ZOOM, zoomForShortcut } from "./zoom";
 import { useFileDrop } from "./useFileDrop";
 import { useTabs } from "./useTabs";
 import { useTheme } from "./useTheme";
@@ -1737,24 +1738,12 @@ export default function App() {
           }
           return;
         }
-        // Ctrl+= or Ctrl++ → zoom in via CSS zoom
-        if (e.key === "=" || e.key === "+") {
+        // Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0 → CSS zoom
+        if (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0") {
           e.preventDefault();
-          const z = parseFloat(document.body.style.zoom) || 1;
-          saveZoom(Math.min(z + 0.1, 2.0));
-          return;
-        }
-        // Ctrl+- → zoom out via CSS zoom
-        if (e.key === "-") {
-          e.preventDefault();
-          const z = parseFloat(document.body.style.zoom) || 1;
-          saveZoom(Math.max(z - 0.1, 0.3));
-          return;
-        }
-        // Ctrl+0 → reset zoom via CSS zoom
-        if (e.key === "0") {
-          e.preventDefault();
-          saveZoom(1.0);
+          const z = parseFloat(document.body.style.zoom) || DEFAULT_ZOOM;
+          const next = zoomForShortcut(e.key, z);
+          if (next !== null) saveZoom(next);
           return;
         }
 

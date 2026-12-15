@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
 | Python backend | pytest | 54 | 1210 | 2026-12-16 |
-| Frontend unit (src) | vitest | 85 | 812 | 2026-12-16 |
+| Frontend unit (src) | vitest | 87 | 827 | 2026-12-16 |
 | Frontend enhancer | vitest | 12 | 56 | 2026-12-15 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -32,6 +32,7 @@ numbers between runs.
 | `paperListUtils.ts` — `hasPdfFile`, `hasNotes`, `firstLabel`, `sortPapers`, `truncateText`, `formatDate`, constants | 38 | `src/__tests__/paperListUtils.test.ts` |
 | `appUtils.ts` — `loadTheme`, `applyTheme`, `loadNumber`, `loadOpenTabs`, `saveOpenTabs`, constants | 25 | `src/__tests__/appUtils.test.ts` |
 | `starColors.ts` — `STAR_COLORS`, `getStarDef`, `nextStarColor`, `starChar` | 17 | `src/__tests__/starColors.test.ts` |
+| `zoom.ts` — `DEFAULT_ZOOM`, `ZOOM_STEP`, `MIN_ZOOM`, `MAX_ZOOM`, `zoomIn`, `zoomOut`, `resetZoom`, `zoomForShortcut` + docs contract | 4 | `src/__tests__/zoom.test.ts` |
 | `paperDetailUtils.ts` — `md`, `getBodyFile`, `getFileType`, `formatDate`, `formatSize`, `buildMetaFields` | 10 | `src/__tests__/paperDetailUtils.test.ts` |
 | `inboxUtils.ts` — `splitHighlight`, `formatInboxDate` | 7 | `src/__tests__/inboxUtils.test.ts` |
 | `inboxNav.ts` — `inboxArchivedViewFor`, `viewForInboxArchivedView` | 1 | `src/__tests__/inboxNav.test.ts` |
