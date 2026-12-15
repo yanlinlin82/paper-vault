@@ -3,7 +3,7 @@ id: TASK-044
 title: Wire LibrarySidebar into App and update docs
 commit_title: Wire responsive library sidebar and docs
 item: REQ-015
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/App.tsx, frontend/src/test-setup.ts, docs/architecture.md
 deps: TASK-043, TASK-042
@@ -16,6 +16,7 @@ verified_sha: ca13b228aa4a
 verdict: pass
 verdict_sha: ca13b228aa4a
 risk: T1
+merged_sha: 87cdbb92ad03
 ---
 ## 目标
 
