@@ -13,6 +13,9 @@ branch: workloop/TASK-037
 base: 48a03318e37881f8ad96295babb88f039941ed09
 created: 2026-12-16
 verified_sha: 01f55ae0b75e
+verdict: pass
+verdict_sha: 01f55ae0b75e
+risk: T1
 ---
 ## 目标
 让 Inbox 视图拥有独立的激活态：Inbox tab 处于 active 时 Paper Vault/home tab 不再 active，Inbox 视图不再渲染 Library 侧栏并占满内容宽度；返回 Library 后恢复 Paper Vault 激活态和侧栏布局，同时不改变 Inbox 现有 props/功能与 Library 列表/筛选/阅读行为。
