@@ -116,3 +116,4 @@
 - 2026-12-15T21:43:51+08:00 · supervisor exit: tasks: merged=14; done items: BUG-001, BUG-002, BUG-003, REQ-001, REQ-002, REQ-003, REQ-004
 - 2026-12-15T21:43:54+08:00 · REQ-005 submitted (change, P2)
 - 2026-12-15T21:44:49+08:00 · REQ-005 planned: TASK-015
+- 2026-12-15T21:44:50+08:00 · TASK-015 attempt 1 started from a9b3f55e
