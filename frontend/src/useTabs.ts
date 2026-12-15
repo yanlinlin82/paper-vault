@@ -18,6 +18,8 @@ export interface TabsState {
   setActiveTabId: Dispatch<SetStateAction<string>>;
   /** Live mirror for stable callbacks that need the current keys. */
   openTabsRef: MutableRefObject<OpenTabInfo[]>;
+  /** True once localStorage/Electron UI-state restoration has resolved. */
+  restored: boolean;
 }
 
 /** Parse IPC tab state; null means no usable saved state. */
@@ -156,5 +158,12 @@ export function useTabs(initialSelectedKey: string | null): TabsState {
     }
   }, [activeTabId, restored]);
 
-  return { openTabs, setOpenTabs, activeTabId, setActiveTabId, openTabsRef };
+  return {
+    openTabs,
+    setOpenTabs,
+    activeTabId,
+    setActiveTabId,
+    openTabsRef,
+    restored,
+  };
 }

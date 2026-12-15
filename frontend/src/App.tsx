@@ -82,6 +82,7 @@ import { useZoomPersistence } from "./useZoomPersistence";
 import { DEFAULT_ZOOM, zoomForShortcut } from "./zoom";
 import { useFileDrop } from "./useFileDrop";
 import { useTabs } from "./useTabs";
+import { mergeTabPaper, resolveOpenPaper } from "./openTabs";
 import { useTheme } from "./useTheme";
 import {
   clampPaperSidebarWidth,
@@ -405,8 +406,14 @@ export default function App() {
   }, [previewPaper?.key]);
 
   /* ── Tab management ───────────────────────────────────────────── */
-  const { openTabs, setOpenTabs, activeTabId, setActiveTabId, openTabsRef } =
-    useTabs(initialURL.selectedKey);
+  const {
+    openTabs,
+    setOpenTabs,
+    activeTabId,
+    setActiveTabId,
+    openTabsRef,
+    restored,
+  } = useTabs(initialURL.selectedKey);
 
   const inboxActive = isInboxView(view);
   useEffect(() => {
@@ -442,6 +449,30 @@ export default function App() {
     },
     [],
   );
+
+  const handleCloseTab = useCallback((key: string) => {
+    setOpenTabs((prev) => {
+      const idx = prev.findIndex((t) => t.key === key);
+      const newTabs = prev.filter((t) => t.key !== key);
+      setActiveTabId((prevActive) => {
+        if (prevActive === key) {
+          return newTabs.length > 0
+            ? newTabs[Math.min(idx, newTabs.length - 1)].key
+            : "library";
+        }
+        return prevActive;
+      });
+      return newTabs;
+    });
+  }, []);
+
+  const refreshOpenTabs = useCallback(async () => {
+    await refreshOpenPaperTabs(
+      openTabsRef.current.map((t) => t.key),
+      refreshTabPaper,
+      handleCloseTab,
+    );
+  }, [refreshTabPaper, handleCloseTab]);
 
 
   const restoreSelectedRef = useRef(false);
@@ -692,12 +723,15 @@ export default function App() {
   useEffect(() => {
     loadAllPapers();
     loadStats();
-    // Refresh restored tabs so their Files lists show the current state
-    // (the list API only returns a placeholder file list).
-    for (const t of openTabsRef.current) {
-      refreshTabPaper(t.key);
-    }
-  }, [loadAllPapers, loadStats, refreshTabPaper]);
+  }, [loadAllPapers, loadStats]);
+
+  // Refresh restored tabs once persisted state has resolved. Electron restores
+  // asynchronously, so gating on `restored` lets stale restored keys go through
+  // the same confirmed-404 cleanup as tabs refreshed later.
+  useEffect(() => {
+    if (!restored) return;
+    void refreshOpenTabs();
+  }, [restored, refreshOpenTabs]);
 
   // Single owner of the filtered-paper fetch: reloads on mount and whenever
   // the query (filters, sort, search term) or page size changes. This is the
@@ -933,10 +967,8 @@ export default function App() {
     await loadAllPapers();
     await loadStats();
     // Batch downloads add PDFs, so refresh open tabs' full file lists too.
-    for (const t of openTabsRef.current) {
-      refreshTabPaper(t.key);
-    }
-  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats, refreshTabPaper]);
+    await refreshOpenTabs();
+  }, [view, loadPapers, loadTrash, loadAllPapers, loadStats, refreshOpenTabs]);
 
   const handleBatchStar = useCallback(
     async (keys: string[], star: string | null) => {
@@ -1109,9 +1141,7 @@ export default function App() {
     // Re-fetch the full data for open tabs so their Files lists stay
     // accurate after uploads/deletes/renames (the list API only returns
     // a placeholder file list).
-    for (const t of openTabsRef.current) {
-      refreshTabPaper(t.key);
-    }
+    await refreshOpenTabs();
     // Label edits can change a label's badge or row-text colour.
     refreshLabelStyles();
   }, [
@@ -1120,7 +1150,7 @@ export default function App() {
     loadTrash,
     loadAllPapers,
     loadStats,
-    refreshTabPaper,
+    refreshOpenTabs,
     refreshLabelStyles,
   ]);
 
@@ -1305,34 +1335,12 @@ export default function App() {
       setPaperTabHint(tab === "notes" ? { sidebarTab: "notes" } : {});
       // Ensure the Files tab shows the full file list, not the list-API
       // placeholder from `paper`.
-      refreshTabPaper(paper.key);
-    },
-    [refreshTabPaper],
-  );
-
-  const handleCloseTab = useCallback((key: string) => {
-    setOpenTabs((prev) => {
-      const idx = prev.findIndex((t) => t.key === key);
-      const newTabs = prev.filter((t) => t.key !== key);
-      setActiveTabId((prevActive) => {
-        if (prevActive === key) {
-          return newTabs.length > 0
-            ? newTabs[Math.min(idx, newTabs.length - 1)].key
-            : "library";
-        }
-        return prevActive;
+      void refreshTabPaper(paper.key).then((result) => {
+        if (result === null) handleCloseTab(paper.key);
       });
-      return newTabs;
-    });
-  }, []);
-
-  const refreshOpenTabs = useCallback(async () => {
-    await refreshOpenPaperTabs(
-      openTabsRef.current.map((t) => t.key),
-      refreshTabPaper,
-      handleCloseTab,
-    );
-  }, [refreshTabPaper, handleCloseTab]);
+    },
+    [refreshTabPaper, handleCloseTab],
+  );
 
   const { refreshing: manualRefreshing, refresh: runManualRefresh } =
     useManualRefresh({
@@ -1438,10 +1446,15 @@ export default function App() {
   );
 
   // Open a paper by key (e.g. from the citation panel), reusing the cached
-  // allPapers entry; fall back to locating it in the library list.
+  // allPapers entry; on a cache miss fetch its detail before opening, and
+  // fall back to locating it in the library list if it cannot be fetched.
   const handleOpenPaperByKey = useCallback(
-    (key: string) => {
-      const paper = allPapers.find((p) => p.key === key);
+    async (key: string) => {
+      const paper = await resolveOpenPaper(
+        key,
+        allPapers.find((p) => p.key === key),
+        fetchPaper,
+      );
       if (paper) {
         handleOpenPaper(paper);
       } else {
@@ -1554,8 +1567,9 @@ export default function App() {
     },
 
     openPaper: (key, sidebarTab) => {
-      handleOpenPaperByKey(key);
-      if (sidebarTab) setPaperTabHint({ sidebarTab });
+      void handleOpenPaperByKey(key).then(() => {
+        if (sidebarTab) setPaperTabHint({ sidebarTab });
+      });
     },
 
     activateTab: (key) => setActiveTabId(key),
@@ -1664,6 +1678,7 @@ export default function App() {
         refreshLabels: () => setLabelsRefreshTick((t) => t + 1),
         refreshLabelStyles: () => refreshLabelStyles(),
         refreshOpenTabs: () => refreshOpenTabs(),
+        reloadAllPapers: () => loadAllPapers(),
       }).finally(() => {
         uiReloadInFlightRef.current = false;
       });
@@ -1960,19 +1975,7 @@ export default function App() {
       prev.map((tab) => {
         const p = allPapers.find((pp) => pp.key === tab.key);
         if (!p) return tab;
-        // The list API returns only a placeholder `files` array (first PDF
-        // name or "(files)"). Keep the tab's full file list — fetched via
-        // GET /papers/{key} — so the Files tab doesn't appear to lose
-        // uploaded files after a list refresh.
-        const files =
-          tab.paper && tab.paper.files && tab.paper.files.length > 0
-            ? tab.paper.files
-            : p.files;
-        return {
-          ...tab,
-          title: p.title || tab.title,
-          paper: tab.paper ? { ...tab.paper, ...p, files } : p,
-        };
+        return mergeTabPaper(tab, p);
       }),
     );
   }, [allPapers]);

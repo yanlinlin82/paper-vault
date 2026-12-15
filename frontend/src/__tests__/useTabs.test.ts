@@ -100,6 +100,33 @@ describe("useTabs", () => {
     expect(loadActiveTabId()).toBe("b");
   });
 
+  it("reports restored after Electron UI state resolves", async () => {
+    let resolveOpen!: (value: unknown) => void;
+    let resolveActive!: (value: unknown) => void;
+    const openPromise = new Promise((resolve) => {
+      resolveOpen = resolve;
+    });
+    const activePromise = new Promise((resolve) => {
+      resolveActive = resolve;
+    });
+    setElectronApi((key) =>
+      key === "open-tabs" ? openPromise : activePromise,
+    );
+
+    const { result } = renderHook(() => useTabs(null));
+
+    expect(result.current.restored).toBe(false);
+
+    await act(async () => {
+      resolveOpen([tab("saved")]);
+      resolveActive("saved");
+    });
+
+    await waitFor(() => {
+      expect(result.current.restored).toBe(true);
+    });
+  });
+
   it("does not save the initial state before Electron restore resolves", async () => {
     saveOpenTabs([tab("local")]);
     saveActiveTabId("local");
