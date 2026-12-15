@@ -25,6 +25,7 @@ import {
 } from "../paperListUtils";
 import type { SortColumn } from "../paperListUtils";
 import { computePaperListColumnWidths } from "../paperListLayout";
+import type { PaperListColumnKey } from "../paperListLayout";
 
 /**
  * Remembers each list's scroll position across remounts (switching to a paper
@@ -212,6 +213,17 @@ export default function PaperList({
     showDeleted,
     showActions,
   });
+  // Content columns the allocator dropped because the table is too narrow to
+  // show them clearly; the rows below must skip the matching cells too.
+  const visibleColumns = new Set(columnWidths.map((column) => column.key));
+  const showColumn = (key: PaperListColumnKey) => visibleColumns.has(key);
+  const COLUMN_KEY_BY_SORT: Partial<Record<SortColumn, PaperListColumnKey>> = {
+    title: "title",
+    author: "author",
+    year: "year",
+    journal: "journal",
+    added_at: "added",
+  };
 
   const setTableWrapperRef = useCallback(
     (el: HTMLDivElement | null) => {
@@ -763,7 +775,10 @@ export default function PaperList({
                 aria-label="Star"
                 onClick={() => handleHeaderClick("star")}
               />
-              {COLUMNS.map((col) => (
+              {COLUMNS.filter((col) => {
+                const key = COLUMN_KEY_BY_SORT[col.key];
+                return key ? showColumn(key) : false;
+              }).map((col) => (
                 <th
                   key={col.key}
                   className={`library-table-th-sortable ${sortColumn === col.key ? (sortDirection === "asc" ? "sorted-asc" : "sorted-desc") : ""}`}
@@ -772,7 +787,7 @@ export default function PaperList({
                   {col.label}
                 </th>
               ))}
-              {showDeleted && (
+              {showDeleted && showColumn("deleted") && (
                 <th
                   className={`library-table-th-sortable ${thClass("deleted_at")}`}
                   onClick={() => handleHeaderClick("deleted_at")}
@@ -1078,23 +1093,34 @@ export default function PaperList({
                       )}
                     </div>
                   </td>
-                  <td className="library-table-td">
-                    {paperAuthors(paper).length
-                      ? truncateText(formatAuthorDisplay(paperAuthors(paper)), 50)
-                      : ""}
-                  </td>
-                  <td className="library-table-td library-table-td-numeric">
-                    {paper.year || ""}
-                  </td>
+                  {showColumn("author") && (
+                    <td className="library-table-td">
+                      {paperAuthors(paper).length
+                        ? truncateText(
+                            formatAuthorDisplay(paperAuthors(paper)),
+                            50,
+                          )
+                        : ""}
+                    </td>
+                  )}
+                  {showColumn("year") && (
+                    <td className="library-table-td library-table-td-numeric">
+                      {paper.year || ""}
+                    </td>
+                  )}
 
-                  <td className="library-table-td">
-                    {paper.journal ? truncateText(paper.journal, 40) : ""}
-                  </td>
-                  <td className="library-table-td library-table-td-numeric">
-                    {paper.added_at ? formatDate(paper.added_at) : ""}
-                  </td>
+                  {showColumn("journal") && (
+                    <td className="library-table-td">
+                      {paper.journal ? truncateText(paper.journal, 40) : ""}
+                    </td>
+                  )}
+                  {showColumn("added") && (
+                    <td className="library-table-td library-table-td-numeric">
+                      {paper.added_at ? formatDate(paper.added_at) : ""}
+                    </td>
+                  )}
 
-                  {showDeleted && (
+                  {showDeleted && showColumn("deleted") && (
                     <td className="library-table-td library-table-td-numeric">
                       {paper.deleted_at ? formatDate(paper.deleted_at) : ""}
                     </td>

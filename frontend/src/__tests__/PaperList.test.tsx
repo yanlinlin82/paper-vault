@@ -335,9 +335,20 @@ describe("PaperList fixed-layout columns", () => {
     };
 
     const library = getCols();
-    // num, checkbox, star + Title/Authors/Year/Journal/Added + PDF, Notes
-    expect(library.cols).toHaveLength(10);
+    // The default fallback width (600px, jsdom has no layout) keeps
+    // num, checkbox, star, Title, Year, PDF, Notes — journal, added and
+    // author give way so the columns that remain read clearly.
+    expect(library.cols).toHaveLength(7);
     expect(library.cols).toHaveLength(library.headers.length);
+    expect(library.headers.map((th) => th.textContent)).toEqual([
+      "#",
+      "",
+      "",
+      "Title",
+      "Year",
+      "PDF",
+      "Notes",
+    ]);
     for (const col of library.cols) {
       const width = parseInt(col.style.width, 10);
       expect(Number.isInteger(width)).toBe(true);
@@ -355,9 +366,37 @@ describe("PaperList fixed-layout columns", () => {
     );
 
     const trash = getCols();
-    // num, checkbox, star + 5 data columns + Deleted + PDF, Notes + Actions
-    expect(trash.cols).toHaveLength(12);
+    // Trash keeps num, checkbox, star, Title, PDF, Notes and Actions.
+    expect(trash.cols).toHaveLength(7);
     expect(trash.cols).toHaveLength(trash.headers.length);
+    expect(
+      trash.headers.some(
+        (th) => th.getAttribute("aria-label") === "Actions",
+      ),
+    ).toBe(true);
+  });
+
+  it("skips the cells of dropped columns so rows match the header", () => {
+    const papers: Paper[] = [
+      {
+        ...makePaper("p1"),
+        title: "A paper",
+        authors: ["Ada Lovelace"],
+        year: 2024,
+        journal: "Nature",
+        added_at: "2024-01-02T03:04:00",
+      },
+    ];
+    const { container } = render(
+      <PaperList {...baseProps} papers={papers} />,
+    );
+    const headerCount = container.querySelectorAll("thead th").length;
+    const rowCells = container.querySelectorAll("tbody tr td");
+
+    expect(headerCount).toBe(7);
+    expect(rowCells).toHaveLength(headerCount);
+    expect(container.textContent).not.toContain("Nature");
+    expect(container.textContent).toContain("2024");
   });
 
   it("updates col widths when the wrapper resizes", () => {
