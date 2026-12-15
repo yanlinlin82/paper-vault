@@ -689,7 +689,8 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   └── Drag-drop label targets (from PaperList rows)
 ├── [Main area]
 │   ├── Library:
-│   │   ├── Toolbar: Refresh (manual refresh)/Add, batch actions, search input
+│   │   ├── Top toolbar (shared with Trash): Refresh (manual refresh) in both views;
+│   │   │   Library adds + Add, batch actions, search input
 │   │   │   (fullTextQuery, debounced 300ms → backend FTS5)
 │   │   ├── Active-filter chips (FilterChip) + date-range bar
 │   │   ├── Pagination bar (page size, PreviewToggle, calendar toggle)
@@ -712,7 +713,7 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   │   ├── RulesEditor (full-page or dialog)
 │   │   └── FetchDialog
 │   ├── CalendarView
-│   └── Trash (toolbar Refresh + PaperList with trash actions)
+│   └── Trash (shares the Library top toolbar above: Refresh + Restore/Delete forever; PaperList with trash actions)
 ├── Dialogs:
 │   ├── AddPaperDialog                 # ID/URL → lookup → preview → create
 │   ├── FetchDialog                    # Trigger PubMed scan
@@ -806,7 +807,7 @@ Multi-color stars (Gmail-style) with cycling order: yellow → orange → red �
 
 Manual refresh is the user-triggered way to reconcile the whole UI with the backend after external changes (CLI/MCP writes, another window, files changed on disk). It is independent of the post-write `handleRefreshAll` path used by mutations inside this window.
 
-**Entry points.** The tab-bar trailing button (`frontend/src/components/RefreshButton.tsx`), the Library toolbar Refresh button and the Trash toolbar Refresh button (`frontend/src/App.tsx`), and the `r` keyboard shortcut (ignored while focus is in an input/textarea/contenteditable; Ctrl/Meta combinations are handled by the Ctrl shortcut branch). All go through `handleManualRefresh`, which guards against re-entrant runs.
+**Entry points.** The tab-bar trailing button (`frontend/src/components/RefreshButton.tsx`), the Refresh button in the shared Library/Trash top toolbar (`frontend/src/App.tsx`), and the `r` keyboard shortcut (ignored while focus is in an input/textarea/contenteditable; Ctrl/Meta combinations are handled by the Ctrl shortcut branch). All go through `handleManualRefresh`. While a refresh is in flight, the `refreshing`/`manualRefreshing` busy flag disables both Refresh buttons, but the `r` shortcut still calls `handleManualRefresh` unconditionally, so overlapping refreshes are not prevented.
 
 **Modules.**
 

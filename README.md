@@ -96,7 +96,7 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - **Full-text search** with SQLite FTS5 index (auto-rebuildable)
 - **Labels** — hierarchical (`/`-separated), color-coded, filterable
 - **Multi-color stars** — 6-color Gmail-style star system
-- **Manual refresh** — refresh from the backend via the tab-bar **Refresh** button, the Library/Trash toolbar **Refresh** button, or the `r` shortcut. Reloads the current paper list (or trash list), the `allPapers` cache, stats, the label list, label badge and row-text colours, and open paper tabs. The current view, filters, sort, page, selection and checked rows are preserved; selected/checked items are cleared only when a backend 404 confirms they no longer exist (other errors keep them), and an out-of-range page falls back to the last valid page.
+- **Manual refresh** — refresh from the backend via the tab-bar **Refresh** button, the **Refresh** button in the shared Library/Trash top toolbar, or the `r` shortcut. Reloads the current paper list (or trash list), the `allPapers` cache, stats, the label list, label badge and row-text colours, and open paper tabs. The current view, filters, sort, page, selection and checked rows are preserved; selected/checked items are cleared only when a backend 404 confirms they no longer exist (other errors keep them), and an out-of-range page falls back to the last valid page.
 - **PDF viewer** with text highlights and free-text annotations
 - **AI assistant** — translation, summarization, Q&A chat
 - **Inbox** — scan PubMed XML dumps, auto-import matching papers
