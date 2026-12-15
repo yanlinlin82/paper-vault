@@ -3,7 +3,7 @@ id: TASK-043
 title: PaperList skips dropped column headers and cells
 commit_title: Hide dropped table columns and cells
 item: REQ-015
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/components/PaperList.tsx, frontend/src/__tests__/PaperList.test.tsx
 deps: TASK-041
@@ -17,6 +17,7 @@ verified_sha: 91fdf210c240
 verdict: pass
 verdict_sha: 91fdf210c240
 risk: T1
+merged_sha: 723cc5e2a943
 ---
 ## 目标
 
