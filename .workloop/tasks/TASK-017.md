@@ -2,14 +2,14 @@
 id: TASK-017
 title: Labels header style regression tests and coverage docs
 item: REQ-006
-status: queued
+status: running
 priority: P2
 paths: frontend/src/__tests__/labelsHeaderStyles.test.ts, docs/test-coverage.md
 deps: TASK-016
 verify: npm --prefix frontend run test -- src/__tests__/labelsHeaderStyles.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-017
-base: 
+base: 6705b67ab90cfc82266e809088b25a2fcf1a3eb0
 created: 2026-12-15
 ---
 ## 目标
