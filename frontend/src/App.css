@@ -338,6 +338,7 @@ body,
 
 /* Sidebar + views; the agent panel is its sibling inside .app-body. */
 .app-body-main {
+    position: relative;
     display: flex;
     flex: 1 1 auto;
     min-width: 0;
@@ -1637,6 +1638,74 @@ body,
     z-index: 21;
     max-width: 100%;
     box-shadow: -4px 0 16px rgba(0, 0, 0, 0.25);
+}
+
+/* ── Narrow-window library sidebar drawer ─────────────────── */
+.library-sidebar-drawer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 21;
+    max-width: 100%;
+    box-shadow: 4px 0 16px rgba(0, 0, 0, 0.25);
+}
+
+.library-sidebar-drawer .sidebar {
+    height: 100%;
+}
+
+.library-sidebar-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+}
+
+.library-sidebar-reopen {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    transform: translateY(-50%);
+    z-index: 5;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-left: none;
+    border-radius: 0 6px 6px 0;
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    box-shadow: 1px 0 4px rgba(0, 0, 0, 0.12);
+    cursor: pointer;
+    transition:
+        background 0.15s,
+        color 0.15s,
+        border-color 0.15s;
+}
+
+.library-sidebar-reopen:hover {
+    background: var(--bg-hover, var(--bg-secondary));
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+}
+
+.library-sidebar-reopen:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.library-sidebar-backdrop:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .paper-sidebar-backdrop {
