@@ -142,6 +142,66 @@ body,
     white-space: nowrap;
 }
 
+/* ── Inbox workspace entry (top-bar, non-draggable) ── */
+.app-tab-inbox {
+    cursor: default;
+    border-right: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
+.app-tab-inbox:active {
+    cursor: default;
+}
+
+.app-tab-inbox .app-tab-inbox-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.app-tab-inbox .app-tab-inbox-btn:hover {
+    color: var(--text-primary);
+}
+
+.app-tab-inbox.active {
+    background: var(--bg-primary);
+    box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.app-tab-inbox.active::before,
+.app-tab-inbox.active::after {
+    display: none;
+}
+
+.app-tab-inbox.active .app-tab-inbox-btn {
+    color: var(--text-primary);
+    font-weight: 700;
+}
+
+.app-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    padding: 1px 5px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--on-primary);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: center;
+}
+
 .app-logo-icon {
     display: block;
     flex-shrink: 0;

@@ -39,6 +39,7 @@ import { inboxArchivedViewFor, viewForInboxArchivedView } from "./inboxNav";
 import { createLeaderKey } from "./leaderKey";
 import Sidebar from "./components/Sidebar";
 import RefreshButton from "./components/RefreshButton";
+import InboxNavButton from "./components/InboxNavButton";
 import CalendarView from "./components/CalendarView";
 import PaperList from "./components/PaperList";
 import PaperDetail from "./components/PaperDetail";
@@ -2181,6 +2182,17 @@ export default function App() {
               <span className="app-tab-home-title">Paper Vault</span>
             </button>
           </div>
+          <InboxNavButton
+            active={
+              activeTabId === "library" &&
+              (view === "inbox" || view === "inbox-archived")
+            }
+            unreadCount={inboxUnreadCount}
+            onClick={() => {
+              setActiveTabId("library");
+              handleViewChange("inbox");
+            }}
+          />
           {openTabs.map((tab, index) => (
             <div
               key={tab.key}
