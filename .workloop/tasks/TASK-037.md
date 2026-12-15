@@ -3,7 +3,7 @@ id: TASK-037
 title: Make Inbox its own active tab without sidebar
 commit_title: Make Inbox its own active tab without sidebar
 item: BUG-004
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/inboxNav.ts, frontend/src/App.tsx, frontend/src/__tests__/inboxNav.test.ts
 deps: -

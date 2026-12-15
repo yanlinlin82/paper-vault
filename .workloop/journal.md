@@ -309,3 +309,4 @@
 - 2026-12-16T03:08:09+08:00 · REQ-011 accepted, verify passed (20261216-030740-REQ-011-accept)
 - 2026-12-16T03:09:27+08:00 · BUG-004 planned: TASK-037, TASK-038
 - 2026-12-16T03:09:27+08:00 · TASK-037 attempt 1 started from 48a03318
+- 2026-12-16T03:09:57+08:00 · TASK-037 implemented at 01f55ae0, verifying
