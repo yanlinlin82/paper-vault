@@ -2,14 +2,14 @@
 id: TASK-007
 title: Set pdf.js sidebarViewOnLoad to NONE
 item: BUG-002
-status: queued
+status: running
 priority: P1
 paths: frontend/pdf-enhancer/src/sidebar-guard.ts, frontend/pdf-enhancer/src/sidebar-disabler.ts, frontend/pdf-enhancer/src/index.ts, frontend/pdf-enhancer/tests/sidebar-guard.test.ts, frontend/pdf-enhancer/tests/index.test.ts
 deps: -
 verify: npm --prefix frontend/pdf-enhancer run typecheck && npm --prefix frontend/pdf-enhancer run test
-attempts: 0
+attempts: 1
 branch: workloop/TASK-007
-base: 
+base: 3de3e5e9151fb21d02ee49bbc2906730b7102fa0
 created: 2026-12-15
 ---
 ## 目标
