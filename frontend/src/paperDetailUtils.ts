@@ -14,6 +14,25 @@ export function getBodyFile(atts?: FileInfo[]): FileInfo | undefined {
   return atts.find((a) => a.name.toLowerCase().endsWith(".pdf"));
 }
 
+/**
+ * True when the list API returned its synthetic loading placeholder instead of
+ * real attachments.
+ */
+export function isPlaceholderFileList(files?: FileInfo[]): boolean {
+  return (
+    !!files &&
+    files.length === 1 &&
+    files[0].name === "(files)" &&
+    files[0].size === 0
+  );
+}
+
+/** Attachment list for display/actions, stripping the synthetic placeholder. */
+export function displayFiles(files?: FileInfo[]): FileInfo[] {
+  if (!files) return [];
+  return isPlaceholderFileList(files) ? [] : files;
+}
+
 export function getFileType(name: string): "pdf" | "image" | "text" | "other" {
   if (name.toLowerCase().endsWith(".pdf")) return "pdf";
   if (name.match(/\.(png|jpg|jpeg|gif|webp|bmp|tiff?)$/i)) return "image";
