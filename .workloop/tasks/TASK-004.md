@@ -1,7 +1,7 @@
 ---
 id: TASK-004
 item: REQ-001
-status: running
+status: verifying
 priority: P1
 paths: frontend/src/App.tsx, frontend/src/components/Sidebar.tsx, frontend/src/__tests__/Sidebar.test.tsx
 deps: TASK-002, TASK-001
