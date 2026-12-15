@@ -3,7 +3,7 @@ id: TASK-037
 title: Make Inbox its own active tab without sidebar
 commit_title: Make Inbox its own active tab without sidebar
 item: BUG-004
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/inboxNav.ts, frontend/src/App.tsx, frontend/src/__tests__/inboxNav.test.ts
 deps: -
@@ -16,6 +16,7 @@ verified_sha: 01f55ae0b75e
 verdict: pass
 verdict_sha: 01f55ae0b75e
 risk: T1
+merged_sha: 2bcf7ead3840
 ---
 ## 目标
 让 Inbox 视图拥有独立的激活态：Inbox tab 处于 active 时 Paper Vault/home tab 不再 active，Inbox 视图不再渲染 Library 侧栏并占满内容宽度；返回 Library 后恢复 Paper Vault 激活态和侧栏布局，同时不改变 Inbox 现有 props/功能与 Library 列表/筛选/阅读行为。
