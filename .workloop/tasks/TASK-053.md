@@ -3,7 +3,7 @@ id: TASK-053
 title: Hide synthetic files placeholder in the Files tab
 commit_title: Hide synthetic (files) placeholder in Files tab
 item: BUG-007
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/paperDetailUtils.ts, frontend/src/components/PaperDetail.tsx, frontend/src/__tests__/paperDetailUtils.test.ts, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: -
