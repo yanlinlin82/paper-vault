@@ -2,14 +2,14 @@
 id: TASK-019
 title: Document combinable calendar filters and refresh test coverage
 item: REQ-007
-status: queued
+status: running
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-018, TASK-020
 verify: npm run verify
-attempts: 0
+attempts: 1
 branch: workloop/TASK-019
-base: 
+base: 660e888ebadd0affc2fe302b308104dbc9dfd8d9
 created: 2026-12-15
 ---
 ## 目标
