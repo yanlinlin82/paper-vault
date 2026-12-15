@@ -3,18 +3,18 @@ id: TASK-049
 title: Forbid reverting lockfile for scope checks
 commit_title: Forbid reverting frontend lockfile for scope checks
 item: BUG-006
-status: blocked
+status: queued
 priority: P2
 paths: AGENTS.md
 deps: -
 verify: uv run --locked python scripts/check-doc-facts.py && uv run --locked pytest backend/tests/test_manifest_versions.py
-attempts: 2
+attempts: 0
 branch: workloop/TASK-049
 base: 36b63a883d92ca70235a66241f557ae98da746bc
 created: 2026-12-16
 last_failure: c6d9574e73e1
 blocked_at: verify
-dec: DEC-013
+dec: -
 ---
 ## 目标
 在 `AGENTS.md` 中新增一条项目规则：`frontend/package-lock.json` 顶层 `version` 与 `packages[""].version` 必须与 `frontend/package.json` 的 `version` 一致；禁止为通过 scope gate 或满足任务 `paths` 而把该 lockfile 还原到旧版本，并明确说明该规则取代 DEC-010 中“若 npm install 再改 frontend/package-lock.json，提交前还原它”的旧建议。若 `npm install` 改动了该文件，应在任务中声明 `frontend/package-lock.json` 路径或上报，而不是还原。
