@@ -1,5 +1,6 @@
 import { isTextFile } from "./components/TextViewer";
 import { renderMarkdown } from "./markdown";
+import { paperVenue } from "./paperListUtils";
 import type { FileInfo, Paper } from "./types";
 
 /** Markdown → sanitized HTML, shaped for `dangerouslySetInnerHTML`. */
@@ -71,7 +72,7 @@ const STANDARD_PAPER_KEYS = new Set([
 const KNOWN_FIELD_LABELS: Record<string, string> = {
   date: "Date",
   urldate: "URL Date",
-  journaltitle: "Journal",
+  journaltitle: "Venue",
   booktitle: "Booktitle",
   shorttitle: "Short Title",
   langid: "Language",
@@ -113,7 +114,7 @@ export function buildMetaFields(paper: Paper): MetaField[] {
   return [
     ["Key", paper.key],
     ["Type", paper.entry_type],
-    ["Journal", paper.journal || (extra.journaltitle as string | undefined)],
+    ["Venue", paperVenue(paper)],
     ["DOI", paper.doi],
     ["URL", paper.url],
     ["Volume", paper.volume],

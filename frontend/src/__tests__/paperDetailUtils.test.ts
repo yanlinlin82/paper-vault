@@ -83,7 +83,7 @@ describe("buildMetaFields", () => {
       expect.arrayContaining([
         ["Key", "smith2024"],
         ["Type", "article"],
-        ["Journal", "Nature"],
+        ["Venue", "Nature"],
         ["DOI", "10.1/x"],
         ["Added", "2024-03-05 14:30"],
         ["PMID", "123"],
@@ -92,13 +92,22 @@ describe("buildMetaFields", () => {
     );
   });
 
-  it("uses journaltitle when journal is absent", () => {
-    const fields = buildMetaFields({
+  it("buildMetaFields_shows_derived_Venue", () => {
+    const journaltitleOnly = buildMetaFields({
       ...paper,
       journal: undefined,
       journaltitle: "J Title",
     } as unknown as Paper);
 
-    expect(fields).toContainEqual(["Journal", "J Title"]);
+    expect(journaltitleOnly).toContainEqual(["Venue", "J Title"]);
+
+    const derived = buildMetaFields({
+      ...paper,
+      journal: undefined,
+      eprint: "2401.12345",
+      archiveprefix: "arxiv",
+    } as unknown as Paper);
+
+    expect(derived).toContainEqual(["Venue", "arXiv:2401.12345"]);
   });
 });

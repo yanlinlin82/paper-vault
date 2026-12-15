@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import PaperDetail from "../components/PaperDetail";
 import type { Paper } from "../types";
 
@@ -56,6 +56,28 @@ describe("PaperDetail drafts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(fetchNotes).mockResolvedValue("old note");
+  });
+
+  it("edit_form_keeps_the_Journal_field_label", () => {
+    const { container } = render(
+      <PaperDetail
+        paper={makePaper({ journal: "Nature", eprint: "2401.12345" })}
+        view="library"
+        onRefresh={vi.fn()}
+        active
+      />,
+    );
+
+    const editTab = Array.from(container.querySelectorAll(".tabs-tab")).find(
+      (el) => el.textContent === "Edit",
+    ) as HTMLElement | undefined;
+    expect(editTab).toBeDefined();
+    fireEvent.click(editTab!);
+
+    const journalLabel = screen.getByText("Journal");
+    const field = journalLabel.closest(".detail-field") as HTMLElement;
+    expect(field).not.toBeNull();
+    expect(within(field).getByDisplayValue("Nature")).toBeInTheDocument();
   });
 
   it("keeps an unsaved notes draft when the paper is refreshed with the same key", async () => {

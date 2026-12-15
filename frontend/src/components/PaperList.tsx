@@ -19,6 +19,7 @@ import {
   hasPdfFile,
   hasNotes,
   truncateText,
+  paperVenue,
   formatDate,
   COLUMNS,
   STAR_CYCLE_WINDOW,
@@ -1111,7 +1112,7 @@ export default function PaperList({
 
                   {showColumn("journal") && (
                     <td className="library-table-td">
-                      {paper.journal ? truncateText(paper.journal, 40) : ""}
+                      {truncateText(paperVenue(paper), 40)}
                     </td>
                   )}
                   {showColumn("added") && (
