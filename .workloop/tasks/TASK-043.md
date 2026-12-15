@@ -14,6 +14,9 @@ base: acb95e8e2f570dde64a9e30bdbd3c3e262f59e15
 created: 2026-12-16
 last_failure: 7d8d0330b574
 verified_sha: 91fdf210c240
+verdict: pass
+verdict_sha: 91fdf210c240
+risk: T1
 ---
 ## 目标
 
