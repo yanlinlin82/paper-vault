@@ -2,14 +2,14 @@
 id: TASK-023
 title: Remove Inbox entry from Library sidebar
 item: REQ-009
-status: queued
+status: running
 priority: P2
 paths: frontend/src/components/Sidebar.tsx, frontend/src/App.tsx, frontend/src/__tests__/Sidebar.test.tsx
 deps: TASK-024
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/Sidebar.test.tsx
-attempts: 0
+attempts: 1
 branch: workloop/TASK-023
-base: 
+base: e9a9e8277fad44fe303c69aeed08c40dac93da55
 created: 2026-12-15
 ---
 ## 目标
