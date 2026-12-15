@@ -101,3 +101,4 @@
 - 2026-12-15T21:10:30+08:00 · REQ-003 accepted, verify passed (20261215-210954-REQ-003-accept)
 - 2026-12-15T21:10:30+08:00 · supervisor exit: tasks: merged=12; done items: BUG-001, BUG-002, BUG-003, REQ-001, REQ-002, REQ-003
 - 2026-12-15T21:41:14+08:00 · REQ-004 submitted (change, P2)
+- 2026-12-15T21:42:04+08:00 · REQ-004 planned: TASK-013, TASK-014
