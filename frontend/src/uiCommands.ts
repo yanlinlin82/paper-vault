@@ -66,30 +66,72 @@ export interface ReloadTargets {
   trash: boolean;
   stats: boolean;
   inbox: boolean;
+  /** Sidebar label list plus label badges and row text styles. */
+  labels: boolean;
+  openTabs: boolean;
 }
 
 /**
  * Turn a `reload` scope into the fetches the renderer has to run.
  *
- * `library` and `trash` also refresh `stats`: the sidebar counts ("All Papers",
- * the label tree) are derived from `/api/stats` and `/api/labels`, so a write
- * that reached the backend from outside the renderer (MCP, CLI, browser
- * extension) must refresh them together with the list — otherwise the count
- * keeps showing the pre-write total.  An unknown scope refreshes everything,
- * which is slower but never leaves the UI stale.
+ * `library` and `trash` also refresh `stats`, `labels` and `openTabs`: the
+ * sidebar counts ("All Papers", the label tree) are derived from
+ * `/api/stats` and `/api/labels`, so a write that reached the backend from
+ * outside the renderer (MCP, CLI, browser extension) must refresh them
+ * together with the list — otherwise the count keeps showing the pre-write
+ * total. The same external write can rename/delete labels or move/delete a
+ * paper, so label styles and each open tab's paper also have to be refreshed
+ * to stay in sync. `stats` and `inbox` do not touch the paper list or tabs.
+ * An unknown scope refreshes everything, which is slower but never leaves the
+ * UI stale.
  */
 export function reloadTargets(scope: string): ReloadTargets {
   switch (scope) {
     case "library":
-      return { library: true, trash: false, stats: true, inbox: false };
+      return {
+        library: true,
+        trash: false,
+        stats: true,
+        inbox: false,
+        labels: true,
+        openTabs: true,
+      };
     case "trash":
-      return { library: false, trash: true, stats: true, inbox: false };
+      return {
+        library: false,
+        trash: true,
+        stats: true,
+        inbox: false,
+        labels: true,
+        openTabs: true,
+      };
     case "stats":
-      return { library: false, trash: false, stats: true, inbox: false };
+      return {
+        library: false,
+        trash: false,
+        stats: true,
+        inbox: false,
+        labels: false,
+        openTabs: false,
+      };
     case "inbox":
-      return { library: false, trash: false, stats: false, inbox: true };
+      return {
+        library: false,
+        trash: false,
+        stats: false,
+        inbox: true,
+        labels: false,
+        openTabs: false,
+      };
     default:
-      return { library: true, trash: true, stats: true, inbox: true };
+      return {
+        library: true,
+        trash: true,
+        stats: true,
+        inbox: true,
+        labels: true,
+        openTabs: true,
+      };
   }
 }
 

@@ -38,6 +38,8 @@ describe("reloadTargets", () => {
       trash: false,
       stats: true,
       inbox: false,
+      labels: true,
+      openTabs: true,
     });
   });
 
@@ -47,7 +49,24 @@ describe("reloadTargets", () => {
       trash: true,
       stats: true,
       inbox: false,
+      labels: true,
+      openTabs: true,
     });
+  });
+
+  it("refreshes open tabs and labels for library, trash and all scopes", () => {
+    for (const scope of ["library", "trash", "all"]) {
+      expect(reloadTargets(scope)).toMatchObject({
+        labels: true,
+        openTabs: true,
+      });
+    }
+    for (const scope of ["stats", "inbox"]) {
+      expect(reloadTargets(scope)).toMatchObject({
+        labels: false,
+        openTabs: false,
+      });
+    }
   });
 
   it("covers every dataset for all, and nothing else for stats/inbox", () => {
@@ -56,18 +75,24 @@ describe("reloadTargets", () => {
       trash: true,
       stats: true,
       inbox: true,
+      labels: true,
+      openTabs: true,
     });
     expect(reloadTargets("stats")).toEqual({
       library: false,
       trash: false,
       stats: true,
       inbox: false,
+      labels: false,
+      openTabs: false,
     });
     expect(reloadTargets("inbox")).toEqual({
       library: false,
       trash: false,
       stats: false,
       inbox: true,
+      labels: false,
+      openTabs: false,
     });
   });
 
@@ -77,6 +102,8 @@ describe("reloadTargets", () => {
       trash: true,
       stats: true,
       inbox: true,
+      labels: true,
+      openTabs: true,
     });
   });
 });
