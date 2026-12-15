@@ -1,7 +1,7 @@
 ---
 id: TASK-001
 item: REQ-001
-status: running
+status: verifying
 priority: P1
 paths: frontend/src/components/RefreshButton.tsx, frontend/src/__tests__/RefreshButton.test.tsx, frontend/src/App.css
 deps: -
