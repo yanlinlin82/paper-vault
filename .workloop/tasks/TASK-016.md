@@ -2,7 +2,7 @@
 id: TASK-016
 title: Legible SVG icons for Labels header actions
 item: REQ-006
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/components/LabelsHeaderActions.tsx, frontend/src/components/Sidebar.tsx, frontend/src/App.css, frontend/src/__tests__/Sidebar.test.tsx
 deps: -
@@ -15,6 +15,7 @@ verified_sha: 695b8531ca25
 verdict: pass
 verdict_sha: 695b8531ca25
 risk: T1
+merged_sha: 94bc378b346b
 ---
 ## 目标
 把 Labels 标题栏四个操作按钮从内联 unicode 字形改为清晰的内联 SVG 图标，扩大并统一点击命中区，保留原有四个动作与 tooltip 语义并补充 `aria-label`，同时更新现有选择器测试并新增回归测试。
