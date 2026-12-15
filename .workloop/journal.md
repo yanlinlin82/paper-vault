@@ -151,3 +151,4 @@
 - 2026-12-15T23:21:11+08:00 · TASK-022 implemented at c900f6ac, verifying
 - 2026-12-15T23:21:13+08:00 · TASK-022 verified at c900f6ac
 - 2026-12-15T23:21:30+08:00 · TASK-022 review passed
+- 2026-12-15T23:21:31+08:00 · TASK-022 merged into main at 96347cb9 (risk T1)
