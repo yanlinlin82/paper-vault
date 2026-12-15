@@ -2,7 +2,7 @@
 id: TASK-015
 title: Hide pdf.js sidebar notification green dot
 item: REQ-005
-status: verifying
+status: reviewing
 priority: P2
 paths: frontend/pdf-enhancer/src/sidebar-notification.ts, frontend/pdf-enhancer/src/index.ts, frontend/pdf-enhancer/tests/sidebar-notification.test.ts, frontend/pdf-enhancer/tests/index.test.ts
 deps: -
@@ -11,6 +11,7 @@ attempts: 1
 branch: workloop/TASK-015
 base: a9b3f55e3d6399818f32671785d1e4356cb04468
 created: 2026-12-15
+verified_sha: 0c3d3a7f67d7
 ---
 ## 目标
 在 pdf-enhancer 中注入仅隐藏 `.pdfSidebarNotification::after` 的 CSS 规则，并在 enhancer 初始化时安装，使 dev viewer 与 packaged backend static viewer 都不再显示侧栏通知绿点，同时保持侧栏切换按钮、tooltip/l10n 与手动打开侧栏完全不变；补充单元测试与准备脚本接线回归测试。
