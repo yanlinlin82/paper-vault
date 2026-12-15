@@ -12,6 +12,9 @@ branch: workloop/TASK-005
 base: ecaa3f7c5feb6e736e00438b89ad9b3392bb71a9
 created: 2026-12-15
 verified_sha: c1e6a1587742
+verdict: pass
+verdict_sha: c1e6a1587742
+risk: T1
 ---
 ## 目标
 让 `useTabs` 通过 Electron UI state IPC 异步恢复并持久化 `openTabs` 与 `activeTabId`：恢复前不写回初始状态，无 IPC 状态时迁移已有 localStorage 标签，无 `electronAPI` 时保留 localStorage 回退，并处理非法/空载荷。
