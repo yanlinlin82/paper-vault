@@ -12,6 +12,9 @@ branch: workloop/TASK-008
 base: cc9222a9c99621c2864a688e9d757cec215c0b16
 created: 2026-12-15
 verified_sha: 2f037bc28143
+verdict: pass
+verdict_sha: 2f037bc28143
+risk: T1
 ---
 ## 目标
 让共享 `Tabs` 组件在 tab strip 溢出时自动提供横向滚动、滚轮/触控板横向导航、可见左右滚动按钮，并在选中/恢复/键盘聚焦时把 tab 滚入可视区；未溢出时保持现有单行布局和 DOM 行为不变（不破坏 `AddPaperDialog` 等调用方）。补齐 `frontend/src/__tests__/Tabs.test.tsx` 覆盖所有验收场景。
