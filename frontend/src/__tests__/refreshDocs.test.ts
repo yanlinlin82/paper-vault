@@ -21,6 +21,7 @@ describe("refreshDocs", () => {
     expect(readme).toMatch(/`r`/);
     expect(readme).toContain("allPapers");
     expect(readme).toContain("404");
+    expect(readme).toContain("checked rows");
 
     const architecture = readDoc("docs/architecture.md");
     expect(architecture).toMatch(/^### 4\.8 Manual refresh$/m);
@@ -32,6 +33,8 @@ describe("refreshDocs", () => {
     expect(architecture).toContain("paperExists");
     expect(architecture).toContain("labelsRefreshKey");
     expect(architecture).toContain("refreshing");
+    expect(architecture).toContain("handleRefreshAll");
+    expect(architecture).toContain("usePaperList.ts");
 
     const coverage = readDoc("docs/test-coverage.md");
     expect(coverage).toContain("src/__tests__/manualRefresh.test.ts");
