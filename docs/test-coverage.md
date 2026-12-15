@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
 | Python backend | pytest | 53 | 1204 | 2026-12-15 |
-| Frontend unit (src) | vitest | 75 | 730 | 2026-12-15 |
+| Frontend unit (src) | vitest | 79 | 776 | 2026-12-15 |
 | Frontend enhancer | vitest | 9 | 44 | 2026-12-15 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -57,7 +57,8 @@ numbers between runs.
 | `BatchLabelDialog` | 12 | Add/remove labels, indeterminate state, create, loading | `src/__tests__/BatchLabelDialog.test.tsx` |
 | `CalendarView` | 11 | Year/month render, year jump(+-1/+-5), date select | `src/__tests__/CalendarView.test.tsx` |
 | `RulesEditor` | 12 | Tabs, create/edit/delete, validation, empty/loading | `src/__tests__/RulesEditor.test.tsx` |
-| `Sidebar` | 20 | Label tree, nav clicks, badges, includeSub, collapse/expand, context menu, `labelsRefreshKey` refetch | `src/__tests__/Sidebar.test.tsx` |
+| `Sidebar` | 22 | Label tree, nav clicks, badges, includeSub, collapse/expand, context menu, `labelsRefreshKey` refetch, labels header icon/accessible names, actions keep section expanded | `src/__tests__/Sidebar.test.tsx` |
+| Labels header styles (CSS regression) | 2 | 24-28px square icon buttons, readable SVG sizing, hover/focus-visible states, action spacing, compact section title padding | `src/__tests__/labelsHeaderStyles.test.ts` |
 | `PaperListContextMenu` | 29 | Star/unstar, mixed state, DOI/PDF enabled/disabled, single/multi select, translate, move-to-trash/permanent-delete, click handlers | `src/__tests__/PaperListContextMenu.test.tsx` |
 | `LabelManagerDialog` | 8 | Labels CRUD, filter, edit sub-dialog, delete confirm, error/retry, empty | `src/__tests__/LabelManagerDialog.test.tsx` |
 | `Inbox` | 9 | Entry list rendering, loading/empty states, status filter, search, pagination, rules dialog, gear/more menu, refresh | `src/__tests__/Inbox.test.tsx` |
