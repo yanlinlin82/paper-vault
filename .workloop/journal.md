@@ -260,3 +260,4 @@
 - 2026-12-16T01:48:26+08:00 · TASK-031 attempt 2 started from 64f54a75
 - 2026-12-16T01:48:44+08:00 · REQ-013 blocked, DEC-006 opened: analysis failed: task card compact-title-inline: dep 'TASK-031' is not a card slug or task id
 - 2026-12-16T01:49:22+08:00 · REQ-014 planned: TASK-036
+- 2026-12-16T01:49:22+08:00 · TASK-036 attempt 1 started from 4de3bcb1
