@@ -3,9 +3,10 @@
  * Lightweight version: only annotation rendering, search, and selection detection.
  * No EventBus listeners, no console.error overrides. The sidebar is prevented
  * from auto-opening only via pdf.js's initial option; the running sidebar is
- * never manipulated.
+ * never manipulated. The sidebar notification dot is hidden via injected CSS.
  */
 
+import { hideSidebarNotification } from "./sidebar-notification";
 import { installSidebarGuard } from "./sidebar-guard";
 import { pdfCore } from "./core";
 import { pdfHighlighter } from "./highlighter";
@@ -14,6 +15,7 @@ import { pdfCapture } from "./capture";
 
 function initialize(): void {
   try {
+    hideSidebarNotification();
     installSidebarGuard();
     pdfCore.init();
     pdfHighlighter.init();
