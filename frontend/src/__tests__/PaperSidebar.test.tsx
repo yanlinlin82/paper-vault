@@ -1,7 +1,40 @@
 import { useState } from "react";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import PaperSidebar from "../components/PaperSidebar";
+
+const originalMatchMedia = window.matchMedia;
+
+function installMatchMedia(matches: boolean) {
+  const mediaQuery = {
+    matches,
+    media: "(max-width: 899px)",
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
+  } as unknown as MediaQueryList;
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: vi.fn(() => mediaQuery),
+  });
+  return mediaQuery;
+}
+
+afterEach(() => {
+  if (originalMatchMedia) {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
+  } else {
+    Reflect.deleteProperty(window, "matchMedia");
+  }
+});
 
 function SidebarHarness({
   initialOpen = true,
@@ -117,5 +150,112 @@ describe("PaperSidebar", () => {
       { clientX: 10 },
     );
     fireEvent.mouseUp(document);
+  });
+
+  it("narrow viewport renders sidebar as overlay drawer with dismiss controls", () => {
+    installMatchMedia(true);
+    const { container } = render(<SidebarHarness />);
+
+    expect(container.querySelector(".resize-handle")).toBeNull();
+    expect(container.querySelector(".paper-tab-left")).toHaveTextContent(
+      "main content",
+    );
+    const sidebar = container.querySelector(
+      ".paper-tab-sidebar",
+    ) as HTMLElement;
+    expect(sidebar).toHaveClass("paper-tab-sidebar--drawer");
+    expect(sidebar).toHaveAttribute("data-layout", "drawer");
+    expect(sidebar.style.width).toBe("380px");
+    expect(sidebar.style.maxWidth).toBe("100%");
+
+    const backdrop = container.querySelector(
+      ".paper-sidebar-backdrop",
+    ) as HTMLElement;
+    expect(backdrop).toBeInTheDocument();
+    expect(backdrop.tagName).toBe("BUTTON");
+
+    // Backdrop click dismisses the drawer.
+    fireEvent.click(backdrop);
+    expect(container.querySelector(".paper-tab-sidebar")).toBeNull();
+    expect(container.querySelector(".paper-sidebar-backdrop")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Show sidebar" }),
+    ).toBeInTheDocument();
+
+    // Header close button dismisses the drawer.
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    expect(
+      container.querySelector(".paper-tab-sidebar--drawer"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    expect(container.querySelector(".paper-tab-sidebar")).toBeNull();
+
+    // Escape dismisses the drawer.
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    expect(
+      container.querySelector(".paper-tab-sidebar--drawer"),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(container.querySelector(".paper-tab-sidebar")).toBeNull();
+    expect(container.querySelector(".paper-sidebar-backdrop")).toBeNull();
+  });
+
+  it("ignores Escape from inputs in the narrow drawer", () => {
+    installMatchMedia(true);
+    const onClose = vi.fn();
+    const { container } = render(
+      <PaperSidebar open width={380} onClose={onClose}>
+        <input aria-label="Sidebar input" />
+      </PaperSidebar>,
+    );
+
+    fireEvent.keyDown(screen.getByLabelText("Sidebar input"), {
+      key: "Escape",
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".resize-handle")).toBeNull();
+  });
+
+  it("does not handle Escape for the wide docked sidebar", () => {
+    installMatchMedia(false);
+    const onClose = vi.fn();
+    render(<PaperSidebar open width={380} onClose={onClose} />);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("toggle, width restore, and narrow modes are covered by frontend tests", () => {
+    installMatchMedia(true);
+    const { container } = render(
+      <SidebarHarness initialOpen={false} width={460} />,
+    );
+
+    expect(container.querySelector(".paper-tab-sidebar")).toBeNull();
+    expect(container.querySelector(".paper-sidebar-backdrop")).toBeNull();
+    const reopen = screen.getByRole("button", { name: "Show sidebar" });
+    expect(reopen).toBeInTheDocument();
+
+    fireEvent.click(reopen);
+    const firstOpen = container.querySelector(
+      ".paper-tab-sidebar",
+    ) as HTMLElement;
+    expect(firstOpen).toHaveClass("paper-tab-sidebar--drawer");
+    expect(firstOpen.style.width).toBe("460px");
+    expect(container.querySelector(".resize-handle")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    expect(container.querySelector(".paper-tab-sidebar")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    const reopened = container.querySelector(
+      ".paper-tab-sidebar",
+    ) as HTMLElement;
+    expect(reopened).toHaveClass("paper-tab-sidebar--drawer");
+    expect(reopened.style.width).toBe("460px");
   });
 });

@@ -1449,6 +1449,28 @@ body,
     background: var(--bg-primary);
 }
 
+.paper-tab-sidebar--drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 21;
+    max-width: 100%;
+    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.25);
+}
+
+.paper-sidebar-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+}
+
 .paper-tab-sidebar-header {
     display: flex;
     align-items: center;
@@ -1483,6 +1505,17 @@ body,
     background: var(--bg-hover, var(--bg-secondary));
     color: var(--text-primary);
     border-color: var(--text-muted);
+}
+
+.paper-sidebar-toggle:focus-visible,
+.paper-sidebar-reopen:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.paper-sidebar-backdrop:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .paper-sidebar-icon {
