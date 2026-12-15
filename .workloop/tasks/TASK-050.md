@@ -13,6 +13,9 @@ branch: workloop/TASK-050
 base: 69384a326799400cbefd77ad398ee8f44aca3f5d
 created: 2026-12-16
 verified_sha: a5b5ab17006e
+verdict: pass
+verdict_sha: a5b5ab17006e
+risk: T1
 ---
 ## 目标
 将 `frontend/package-lock.json` 顶层 `"version"`（第 3 行）和 `packages[""]` 下的 `"version"`（第 9 行）从 `0.1.0` 改为 `0.3.0`，与 `frontend/package.json` 一致。只编辑这两行；不要运行完整 `npm install`，不要改动依赖条目、`resolved`、`integrity` 或 `lockfileVersion`。
