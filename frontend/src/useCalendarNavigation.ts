@@ -1,6 +1,9 @@
 import { useCallback, useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { buildHash } from "./urlState";
 import type { View } from "./urlState";
+import { useUrlHashSync } from "./useUrlHashSync";
+import type { UrlHashSyncParams } from "./useUrlHashSync";
 import type { CalendarFilters } from "./components/CalendarView";
 
 type FilterState = {
@@ -154,4 +157,48 @@ export function useCalendarNavigation({
     clearDateRange,
     calendarFilters,
   };
+}
+
+function guardSelfHashChange<T>(
+  setter: Dispatch<SetStateAction<T>>,
+  expectedHash: string,
+): Dispatch<SetStateAction<T>> {
+  return (value) => {
+    // A hashchange caused by our own state→hash write must not re-apply the
+    // parsed hash: buildHash cannot encode every filter dimension (for
+    // example preset/year/type while viewing Calendar, or a year selected on
+    // top of a label).  Re-applying it would silently drop those filters.
+    if (window.location.hash === expectedHash) return;
+    setter(value);
+  };
+}
+
+/**
+ * `useUrlHashSync` with a guard for self-induced hash changes, so calendar
+ * navigation preserves filters that the URL hash does not represent.
+ */
+export function useCalendarHashSync(params: UrlHashSyncParams) {
+  const expectedHash = buildHash({
+    view: params.view,
+    filterYear: params.filterYear,
+    filterType: params.filterType,
+    filterLabel: params.filterLabel[0] || null,
+    filterPreset: params.filterPreset,
+    selectedKey: params.selectedKey,
+  });
+  useUrlHashSync({
+    ...params,
+    setView: guardSelfHashChange(params.setView, expectedHash),
+    setFilterYear: guardSelfHashChange(params.setFilterYear, expectedHash),
+    setFilterType: guardSelfHashChange(params.setFilterType, expectedHash),
+    setFilterPreset: guardSelfHashChange(params.setFilterPreset, expectedHash),
+    setSelectedKey: guardSelfHashChange(params.setSelectedKey, expectedHash),
+    setFilterLabel: guardSelfHashChange(params.setFilterLabel, expectedHash),
+    setFullTextQuery: guardSelfHashChange(
+      params.setFullTextQuery,
+      expectedHash,
+    ),
+    setDateFrom: guardSelfHashChange(params.setDateFrom, expectedHash),
+    setDateTo: guardSelfHashChange(params.setDateTo, expectedHash),
+  });
 }

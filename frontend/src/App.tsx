@@ -88,9 +88,11 @@ import { useManualRefresh } from "./useManualRefresh";
 import { useReindexPolling } from "./useReindexPolling";
 import { useCitationPolling } from "./useCitationPolling";
 import { useLabelStyles } from "./useLabelStyles";
-import { useUrlHashSync } from "./useUrlHashSync";
 import { usePaperFilters } from "./usePaperFilters";
-import { useCalendarNavigation } from "./useCalendarNavigation";
+import {
+  useCalendarHashSync,
+  useCalendarNavigation,
+} from "./useCalendarNavigation";
 import { useUiCommandChannel } from "./useUiCommandChannel";
 import {
   dispatchUiCommand,
@@ -1017,7 +1019,7 @@ export default function App() {
 
 
   // ── Sync URL hash and state (back/forward + user actions) ─────
-  useUrlHashSync({
+  useCalendarHashSync({
     view,
     filterYear,
     filterType,
