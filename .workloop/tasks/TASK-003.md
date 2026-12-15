@@ -1,7 +1,7 @@
 ---
 id: TASK-003
 item: REQ-001
-status: reviewing
+status: merged
 priority: P1
 paths: README.md, docs/architecture.md, docs/test-coverage.md, docs/agent-interfaces.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-004
@@ -17,6 +17,7 @@ dec: -
 verdict: pass
 verdict_sha: 248fefe577dc
 risk: T1
+merged_sha: fd8bc7025977
 ---
 ## 目标
 在用户与开发文档中说明手动刷新功能并补充文档回归测试，保证 `npm run check:docs` 通过。
