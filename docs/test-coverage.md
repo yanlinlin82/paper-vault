@@ -10,7 +10,7 @@
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
 | Python backend | pytest | 54 | 1212 | 2026-12-16 |
-| Frontend unit (src) | vitest | 87 | 827 | 2026-12-16 |
+| Frontend unit (src) | vitest | 88 | 832 | 2026-12-16 |
 | Frontend enhancer | vitest | 12 | 56 | 2026-12-16 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
@@ -30,6 +30,7 @@ numbers between runs.
 | `labelColors.ts` — `labelColorClass`, `colorIndex` | 7 | `src/__tests__/labelColors.test.ts` |
 | `listNav.ts` — `computeListNavAction` | 19 | `src/__tests__/listNav.test.ts` |
 | `paperListUtils.ts` — `hasPdfFile`, `hasNotes`, `firstLabel`, `sortPapers`, `truncateText`, `formatDate`, constants | 38 | `src/__tests__/paperListUtils.test.ts` |
+| `paperListLayout.ts` — `computePaperListColumnWidths`, `minimumPaperListWidth`, fixed/flexible column constants | 6 | `src/__tests__/paperListLayout.test.ts` |
 | `appUtils.ts` — `loadTheme`, `applyTheme`, `loadNumber`, `loadOpenTabs`, `saveOpenTabs`, constants | 25 | `src/__tests__/appUtils.test.ts` |
 | `starColors.ts` — `STAR_COLORS`, `getStarDef`, `nextStarColor`, `starChar` | 17 | `src/__tests__/starColors.test.ts` |
 | `zoom.ts` — `DEFAULT_ZOOM`, `ZOOM_STEP`, `MIN_ZOOM`, `MAX_ZOOM`, `zoomIn`, `zoomOut`, `resetZoom`, `zoomForShortcut` + docs contract | 4 | `src/__tests__/zoom.test.ts` |
@@ -74,7 +75,8 @@ numbers between runs.
 | `HighlightedText` | 2 | Plain text without a query, `<mark>` around matches | `src/__tests__/HighlightedText.test.tsx` |
 | `FileList` | 12 | Empty hint, default/viewing badges, reorder and default callbacks, rename save/cancel, delete confirmation | `src/__tests__/FileList.test.tsx` |
 | `AuthorEditor` | 3 | Add blank row, name↔person toggle keeps split, single-token name conversion | `src/__tests__/AuthorEditor.test.tsx` |
-| `PaperList` | 5 | Scroll restore on remount/refresh, per-list positions, double-click open, tab-open indicator | `src/__tests__/PaperList.test.tsx` |
+| `PaperList` | 11 | Scroll restore on remount/refresh, per-list positions, double-click open, tab-open indicator, label badge colours/row accents, fixed-layout colgroup per visible column, resize updates col widths | `src/__tests__/PaperList.test.tsx` |
+| PaperList styles (CSS regression) | 3 | Fixed layout/border-box with ellipsis clipping, sticky headers and essential icon column sizing, Inbox resize rules preserved | `src/__tests__/paperListStyles.test.ts` |
 | `RefreshButton` | 2 | Accessible Refresh button click, busy disabled state | `src/__tests__/RefreshButton.test.tsx` |
 | `ResizableHandle` | 2 | Horizontal delta callback, iframe pointer events during drag | `src/__tests__/ResizableHandle.test.tsx` |
 | `TabContextMenu` | 9 | Action set per tab type, disabled Close to Right, all close/locate callbacks | `src/__tests__/TabContextMenu.test.tsx` |

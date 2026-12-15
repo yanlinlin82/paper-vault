@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import PaperList from "../components/PaperList";
@@ -204,5 +204,121 @@ describe("PaperList label badge colours", () => {
     render(<PaperList {...baseProps} papers={papers} />);
 
     expect(screen.getByText("paid").className).toContain("label-color-blue");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fixed-layout column widths
+// ---------------------------------------------------------------------------
+
+describe("PaperList fixed-layout columns", () => {
+  it("renders a colgroup with one col per visible column", () => {
+    const onCheckChange = vi.fn();
+    const { rerender } = render(
+      <PaperList {...baseProps} onCheckChange={onCheckChange} />,
+    );
+
+    const getCols = () => {
+      const table = document.querySelector(".library-table") as HTMLElement;
+      expect(table).not.toBeNull();
+      return {
+        cols: Array.from(table.querySelectorAll("colgroup col")) as HTMLElement[],
+        headers: Array.from(table.querySelectorAll("thead th")),
+      };
+    };
+
+    const library = getCols();
+    // num, checkbox, star + Title/Authors/Year/Journal/Added + PDF, Notes
+    expect(library.cols).toHaveLength(10);
+    expect(library.cols).toHaveLength(library.headers.length);
+    for (const col of library.cols) {
+      const width = parseInt(col.style.width, 10);
+      expect(Number.isInteger(width)).toBe(true);
+      expect(width).toBeGreaterThan(0);
+    }
+
+    rerender(
+      <PaperList
+        {...baseProps}
+        onCheckChange={onCheckChange}
+        showTrashActions
+        onRestore={vi.fn()}
+        onDeleteForever={vi.fn()}
+      />,
+    );
+
+    const trash = getCols();
+    // num, checkbox, star + 5 data columns + Deleted + PDF, Notes + Actions
+    expect(trash.cols).toHaveLength(12);
+    expect(trash.cols).toHaveLength(trash.headers.length);
+  });
+
+  it("updates col widths when the wrapper resizes", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const observers: {
+      callback: ResizeObserverCallback;
+      elements: Element[];
+      disconnect: ReturnType<typeof vi.fn>;
+    }[] = [];
+
+    class MockResizeObserver {
+      callback: ResizeObserverCallback;
+      elements: Element[] = [];
+      disconnect = vi.fn();
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+
+      observe(element: Element) {
+        this.elements.push(element);
+      }
+
+      unobserve() {}
+
+      trigger() {
+        this.callback([], this as unknown as ResizeObserver);
+      }
+    }
+
+    // test-setup defines ResizeObserver as writable but non-configurable.
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      const view = render(<PaperList {...baseProps} />);
+      const wrapper = getWrapper();
+
+      const widths = () =>
+        Array.from(
+          document.querySelectorAll(".library-table colgroup col"),
+        ).map((col) => parseInt((col as HTMLElement).style.width, 10));
+      const total = () => widths().reduce((sum, width) => sum + width, 0);
+
+      expect(total()).toBeGreaterThan(0);
+
+      Object.defineProperty(wrapper, "clientWidth", {
+        configurable: true,
+        value: 1000,
+      });
+      act(() => {
+        for (const observer of observers) observer.trigger();
+      });
+      expect(total()).toBe(1000);
+
+      Object.defineProperty(wrapper, "clientWidth", {
+        configurable: true,
+        value: 1400,
+      });
+      act(() => {
+        for (const observer of observers) observer.trigger();
+      });
+      expect(total()).toBe(1400);
+
+      view.unmount();
+      expect(observers.every((observer) => observer.disconnect.mock.calls.length > 0)).toBe(true);
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
   });
 });

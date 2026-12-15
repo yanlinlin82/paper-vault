@@ -24,6 +24,7 @@ import {
   STAR_CYCLE_WINDOW,
 } from "../paperListUtils";
 import type { SortColumn } from "../paperListUtils";
+import { computePaperListColumnWidths } from "../paperListLayout";
 
 /**
  * Remembers each list's scroll position across remounts (switching to a paper
@@ -31,6 +32,9 @@ import type { SortColumn } from "../paperListUtils";
  * Keyed by list identity ("library" vs "trash").
  */
 const listScrollMemory = new Map<string, { top: number; left: number }>();
+
+/** Deterministic width used before the wrapper has been measured (e.g. jsdom). */
+const FALLBACK_TABLE_WIDTH = 600;
 
 interface Props {
   papers: Paper[];
@@ -133,6 +137,7 @@ export default function PaperList({
   // (after loading, or after returning from a paper tab).
   const initialScrollDoneRef = useRef(false);
   const pendingStarKeyRef = useRef(false);
+  const [wrapperWidth, setWrapperWidth] = useState(FALLBACK_TABLE_WIDTH);
   const [showHelp, setShowHelp] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -197,6 +202,17 @@ export default function PaperList({
   // (loading) or the whole component unmounts (switching to a paper tab), so
   // the list does not jump back to the top after a refresh or tab switch.
   const listKey = showTrashActions ? "trash" : "library";
+  const showCheckbox = Boolean(onCheckChange);
+  const showDeleted = Boolean(showTrashActions);
+  const showActions = Boolean(
+    showTrashActions || onRestore || onDeleteForever,
+  );
+  const columnWidths = computePaperListColumnWidths(wrapperWidth, {
+    showCheckbox,
+    showDeleted,
+    showActions,
+  });
+
   const setTableWrapperRef = useCallback(
     (el: HTMLDivElement | null) => {
       if (el) {
@@ -222,6 +238,22 @@ export default function PaperList({
     },
     [listKey],
   );
+
+  // Measure the table wrapper so the fixed-layout columns can be sized to
+  // the available width and recomputed whenever the panel is resized.
+  useLayoutEffect(() => {
+    if (loading || papers.length === 0) return;
+    const el = tableRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const measured = Math.floor(el.clientWidth);
+      setWrapperWidth(measured > 0 ? measured : FALLBACK_TABLE_WIDTH);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loading, papers.length, listKey]);
 
   // Scroll selected row into view when it changes or when the container
   // resizes (e.g. the preview detail panel appears/disappears). The first
@@ -704,10 +736,15 @@ export default function PaperList({
     <>
       <div className="library-table-wrapper" style={style} ref={setTableWrapperRef}>
         <table className="library-table">
+          <colgroup>
+            {columnWidths.map((column) => (
+              <col key={column.key} style={{ width: `${column.width}px` }} />
+            ))}
+          </colgroup>
           <thead>
             <tr>
               <th className="library-table-th-num">#</th>
-              {onCheckChange && (
+              {showCheckbox && (
                 <th className="library-table-th-check">
                   <input
                     type="checkbox"
@@ -735,7 +772,7 @@ export default function PaperList({
                   {col.label}
                 </th>
               ))}
-              {showTrashActions && (
+              {showDeleted && (
                 <th
                   className={`library-table-th-sortable ${thClass("deleted_at")}`}
                   onClick={() => handleHeaderClick("deleted_at")}
@@ -757,7 +794,7 @@ export default function PaperList({
               >
                 Notes
               </th>
-              {showTrashActions && <th aria-label="Actions" />}
+              {showActions && <th aria-label="Actions" />}
             </tr>
           </thead>
           <tbody>
@@ -852,7 +889,7 @@ export default function PaperList({
                     {(page ?? 0) * (pageSize ?? 50) + index + 1}
                   </td>
                   {/* Checkbox column */}
-                  {onCheckChange && (
+                  {showCheckbox && (
                     <td className="library-table-td-check">
                       <input
                         type="checkbox"
@@ -1055,7 +1092,7 @@ export default function PaperList({
                     {paper.added_at ? formatDate(paper.added_at) : ""}
                   </td>
 
-                  {showTrashActions && (
+                  {showDeleted && (
                     <td className="library-table-td library-table-td-numeric">
                       {paper.deleted_at ? formatDate(paper.deleted_at) : ""}
                     </td>
@@ -1094,7 +1131,7 @@ export default function PaperList({
                   </td>
 
                   {/* Trash actions */}
-                  {(onRestore || onDeleteForever) && (
+                  {showActions && (
                     <td
                       className="library-table-td-actions"
                       onClick={(e) => e.stopPropagation()}
