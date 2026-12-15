@@ -13,6 +13,9 @@ branch: workloop/TASK-054
 base: 3337153478284a997844ee2f54ee8fec8abf354d
 created: 2026-12-16
 verified_sha: 07264281a599
+verdict: pass
+verdict_sha: 07264281a599
+risk: T1
 ---
 ## 目标
 把 `allPapers`（未过滤的 2000 条缓存）纳入 UI reload 的刷新目标与执行模型，使外部写入/重设 key 后 `ui reload` 能刷新该缓存，供后续 `ui open_paper` 命中新 key。
