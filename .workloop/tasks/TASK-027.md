@@ -3,14 +3,14 @@ id: TASK-027
 title: Document MCP reload scopes and refresh behaviour
 commit_title: Document MCP reload scopes and refresh rules
 item: REQ-010
-status: queued
+status: running
 priority: P1
 paths: docs/agent-interfaces.md, docs/test-coverage.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-026, TASK-028, TASK-025
 verify: npm run check:docs && npm --prefix frontend run test -- src/__tests__/refreshDocs.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-027
-base: 
+base: 9b7367b4f5b7390e58336c2f59bdb5e1c8e15ce1
 created: 2026-12-16
 ---
 ## 目标
