@@ -2,7 +2,7 @@
 id: TASK-006
 title: Whitelist open-tabs and active-tab-id UI state keys
 item: BUG-001
-status: running
+status: verifying
 priority: P1
 paths: shared/runtime.ts, frontend/src/__tests__/runtime.test.ts
 deps: -
