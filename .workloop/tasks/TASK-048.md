@@ -2,7 +2,7 @@
 id: TASK-048
 commit_title: Show derived venue in paper list and detail
 item: REQ-016
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/paperListUtils.ts, frontend/src/components/PaperList.tsx, frontend/src/paperDetailUtils.ts, frontend/src/__tests__/paperListUtils.test.ts, frontend/src/__tests__/PaperList.test.tsx, frontend/src/__tests__/paperDetailUtils.test.ts, frontend/src/__tests__/PaperDetail.drafts.test.tsx
 deps: -
@@ -15,6 +15,7 @@ verified_sha: 7246f1cf8bf3
 verdict: pass
 verdict_sha: 7246f1cf8bf3
 risk: T1
+merged_sha: 749ead534cb7
 ---
 ## 目标
 
