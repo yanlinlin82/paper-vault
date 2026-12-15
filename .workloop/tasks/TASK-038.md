@@ -3,7 +3,7 @@ id: TASK-038
 title: Test Inbox active tab and sidebar visibility in App
 commit_title: Test Inbox tab state and sidebar visibility
 item: BUG-004
-status: running
+status: verifying
 priority: P2
 paths: frontend/src/__tests__/AppInboxTab.test.tsx
 deps: TASK-037
