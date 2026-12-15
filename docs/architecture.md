@@ -692,7 +692,8 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   │   ├── Top toolbar (shared with Trash): Refresh (manual refresh) in both views;
 │   │   │   Library adds + Add, batch actions, search input
 │   │   │   (fullTextQuery, debounced 300ms → backend FTS5)
-│   │   ├── Active-filter chips (FilterChip) + date-range bar
+│   │   ├── ActiveFilterBar → FilterChip per active condition (labels, year, type,
+│   │   │   preset, date range, search query) + Clear all; date-range bar
 │   │   ├── Pagination bar (page size, PreviewToggle, calendar toggle)
 │   │   ├── SplitDetailLayout (right/bottom preview panel)
 │   │   │   ├── PaperList              # Sortable table, batch selection
@@ -734,9 +735,9 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 Key component files in `frontend/src/components/`:
 
 ```
-AboutDialog.tsx          AddPaperDialog.tsx       AddToLibraryDialog.tsx
-AgentDock.tsx            AiPanel.tsx              AuthorEditor.tsx
-BatchDownloadDialog.tsx  BrowserExtensionDialog.tsx
+AboutDialog.tsx          ActiveFilterBar.tsx      AddPaperDialog.tsx
+AddToLibraryDialog.tsx   AgentDock.tsx            AiPanel.tsx
+AuthorEditor.tsx         BatchDownloadDialog.tsx  BrowserExtensionDialog.tsx
 BatchLabelDialog.tsx     CalendarView.tsx         CitationPanel.tsx
 CitationRefreshDialog.tsx EditLabelDialog.tsx     FileList.tsx
 FetchDialog.tsx          FilterChip.tsx           HighlightedText.tsx
@@ -771,8 +772,8 @@ Right-clicks arrive as messages (`PDF_LINK_CONTEXT_MENU`,
 
 Domain state (tabs, filters, paper list, polling, persisted preferences, URL sync) lives in hooks under `src/use*.ts`; `App.tsx` keeps the remaining UI state. No Redux/Zustand and no context yet.
 
-- **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar). The same paper filters feed the library Calendar through a `calendarFilters` context (`labels` = all selected `filterLabel` values, `labelIncludeSub`, `type`, `preset`, debounced `query`), so its heatmap counts match the current list scope; inbox/archived calendars send only `source` and `year`.
-- **Calendar navigation**: `useCalendarNavigation` (`frontend/src/useCalendarNavigation.ts`) owns calendar view transitions and hash sync. Entering the calendar keeps all active paper filters; selecting a day/week/month sets `dateFrom`/`dateTo` and returns to the library list (other filters preserved); selecting a year sets `filterYear`, clears `dateFrom`/`dateTo`, and returns to the library; switching to any non-calendar view clears all paper filters. The date `FilterChip` (`Date: <from> ~ <to>`) removes only `dateFrom`/`dateTo` via `clearDateRange()`, preserving label/year/type/preset/search filters, while the separate year chip clears only `filterYear`. `useCalendarHashSync` guards self-induced hash writes so filters the URL hash cannot encode (multiple labels, `labelIncludeSub`, dates, query) survive the round-trip; the date-range bar's “Back to Calendar” clears `filterYear`/`dateFrom`/`dateTo` and reopens the library calendar.
+- **Filters**: `filterLabel` (array, joined with `,` for the API), `filterYear`, `filterType`, `filterPreset` (`starred`/`recent_added`/`recent_read`/`unlabeled`), `labelIncludeSub` (default true), `dateFrom`/`dateTo` (date-range from the calendar), and `fullTextQuery`. `ActiveFilterBar` renders a single removable condition bar: one `FilterChip` per active label, year, type, preset, date range, and search query, each clearing only that condition, plus a `Clear all` button. Sidebar label and preset clicks toggle their condition on/off and preserve all other active conditions. `Clear all` (`clearAllFilters`) clears the search query as well as every other condition and resets `labelIncludeSub` to true. The same paper filters feed the library Calendar through a `calendarFilters` context (`labels` = all selected `filterLabel` values, `labelIncludeSub`, `type`, `preset`, debounced `query`), so its heatmap counts match the current list scope; inbox/archived calendars send only `source` and `year`.
+- **Calendar navigation**: `useCalendarNavigation` (`frontend/src/useCalendarNavigation.ts`) owns calendar view transitions and hash sync. Entering the calendar keeps all active paper filters; selecting a day/week/month sets `dateFrom`/`dateTo` and returns to the library list (other filters preserved); selecting a year sets `filterYear`, clears `dateFrom`/`dateTo`, and returns to the library; switching to any non-calendar view clears all paper filters. `showLibraryKeepingFilters()` returns to the library from a sidebar filter action while preserving all active conditions (it only closes calendars and resets selection), so clicking a sidebar label or preset toggles that condition without clearing the rest. The date `FilterChip` (`Date: <from> ~ <to>`) removes only `dateFrom`/`dateTo` via `clearDateRange()`, preserving label/year/type/preset/search filters, while the separate year chip clears only `filterYear`. `useCalendarHashSync` guards self-induced hash writes so filters the URL hash cannot encode (multiple labels, `labelIncludeSub`, dates, query) survive the round-trip; the date-range bar's “Back to Calendar” clears `filterYear`/`dateFrom`/`dateTo` and reopens the library calendar.
 - **Search**: `fullTextQuery` (input value, immediate) is debounced 300 ms into `debouncedQuery`; the filtered fetch reads the debounced value, so a keystroke burst fires one backend FTS5 search (no Enter-to-search, no client-side filter)
 - **Request arbitration**: paper-list fetches are sequenced via `loadGuard.ts`; only the newest request may apply its result or clear the loading state, so a slow stale response cannot overwrite a newer one
 - **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `currentPage`, `trashPapers`, `stats`, `trashCount`, `inboxUnreadCount`/`inboxArchivedCount` (top Inbox entry badge and the Inbox toolbar Unread/Archived switch), `checkedKeys` (multi-select)
