@@ -2,7 +2,7 @@
 id: TASK-019
 title: Document combinable calendar filters and refresh test coverage
 item: REQ-007
-status: reviewing
+status: merged
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-018, TASK-020
@@ -15,6 +15,7 @@ verified_sha: 11dda58f50c4
 verdict: pass
 verdict_sha: 11dda58f50c4
 risk: T0
+merged_sha: ec5888da3ce3
 ---
 ## 目标
 
