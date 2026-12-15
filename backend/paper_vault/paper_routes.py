@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import urllib.error
 from datetime import date
@@ -171,42 +172,125 @@ def list_papers(
     return {"items": items, "total": total}
 
 
+def _calendar_query_terms(db, query: str | None) -> list[str] | None:
+    """Return FTS terms for the filesystem fallback, or None if unusable."""
+    text = (query or "").strip()
+    if not text:
+        return []
+    terms = db._fts_terms(text)
+    return terms or None
+
+
+def _record_matches_terms(rec, terms: list[str]) -> bool:
+    haystack = "\n".join(
+        [
+            rec.key,
+            rec.fields.get("title", ""),
+            rec.fields.get("author", ""),
+            rec.fields.get("year", ""),
+            rec.raw_bib,
+            ",".join(rec.labels),
+        ]
+    ).lower()
+    return all(
+        re.search(rf"(?<!\w){re.escape(term.lower())}", haystack)
+        for term in terms
+    )
+
+
+def _labels_match_spec(
+    labels: list[str], spec: str, include_sub: bool
+) -> bool:
+    def _normalise(name: str) -> str:
+        return "/".join(part.strip() for part in name.split("/") if part.strip())
+
+    targets = [
+        _normalise(target)
+        for target in spec.split(",")
+        if target.strip()
+    ]
+    if not targets:
+        return False
+    normalised = {_normalise(label) for label in labels}
+    return all(
+        any(
+            label == target
+            or (include_sub and label.startswith(target + "/"))
+            for label in normalised
+        )
+        for target in targets
+    )
+
+
 @paper_router.get("/papers/calendar")
 def calendar_counts(
     year: int | None = Query(None),
     source: str = Query("papers"),
     label: str | None = Query(None),
+    query: str | None = Query(None),
+    entry_type: str | None = Query(None, alias="type"),
+    entry_type_param: str | None = Query(None, alias="entry_type"),
+    label_include_sub: bool = Query(False),
+    preset: str | None = Query(None),
 ) -> dict:
     api = _api()
-    if source == "inbox":
+    entry_type = entry_type or entry_type_param
+    if source in ("inbox", "archived"):
+        # Inbox sources keep their own calendar path and ignore paper filters.
         store = api.get_inbox_store()
-        return store.calendar_counts(str(year) if year else None, archived=False)
-    elif source == "archived":
-        store = api.get_inbox_store()
-        return store.calendar_counts(str(year) if year else None, archived=True)
-    # default: papers (optionally filtered by label)
+        return store.calendar_counts(
+            str(year) if year else None, archived=(source == "archived")
+        )
+
     repo = _get_repo()
     db = repo.db_index
+
+    label_keys: set[str] | None = None
+    if label:
+        try:
+            label_keys = repo.labels.matching_keys(
+                label, include_sub=label_include_sub
+            )
+        except LabelsDataError:
+            logging.exception(
+                "calendar label filter: labels.json unreadable, using the index"
+            )
+        else:
+            if not label_keys:
+                return {}
+
     if db.is_ready():
-        keys = None
-        if label:
-            try:
-                keys = repo.labels.matching_keys(label)
-            except LabelsDataError:
-                logging.exception(
-                    "calendar label filter: labels.json unreadable, using the index"
-                )
-            else:
-                if not keys:
-                    return {}
         return db.calendar_counts(
-            str(year) if year else None, label=label, keys=keys
+            str(year) if year else None,
+            label=label,
+            keys=label_keys,
+            entry_type=entry_type,
+            preset=preset,
+            query=query,
+            label_include_sub=label_include_sub,
         )
+
+    query_terms = _calendar_query_terms(db, query)
+    if query_terms is None:
+        return {}
+    records = repo.search_svc.search_filesystem(
+        query=None,
+        entry_type=entry_type,
+        preset=preset,
+    )
     counts: dict[str, int] = {}
-    for rec in repo.iter_records():
-        if not rec.added_at:
+    for rec in records:
+        if label:
+            if label_keys is not None:
+                if rec.key not in label_keys:
+                    continue
+            elif not _labels_match_spec(
+                rec.labels, label, label_include_sub
+            ):
+                continue
+        if query_terms and not _record_matches_terms(rec, query_terms):
             continue
-        if label and label not in rec.labels:
+        if not rec.added_at:
             continue
         day = rec.added_at[:10]
         if year is not None and not day.startswith(str(year)):

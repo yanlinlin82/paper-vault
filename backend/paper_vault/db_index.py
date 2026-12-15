@@ -906,6 +906,98 @@ class PaperDbIndex:
             ).fetchall()
             return rows, total
 
+    def _build_filters(
+        self,
+        *,
+        entry_type: str | None = None,
+        preset: str | None = None,
+        query: str | None = None,
+        label: str | None = None,
+        label_include_sub: bool = False,
+        keys: set[str] | None = None,
+        author: str | None = None,
+        title: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> tuple[list[str], list, bool, bool]:
+        """Build SQL predicates shared by :meth:`search` and :meth:`calendar_counts`.
+
+        Returns ``(conditions, params, uses_fts, invalid_query)``.  The lists are
+        parallel; when ``uses_fts`` is true the caller must join ``papers_fts``
+        so the ``MATCH`` predicate resolves.  ``invalid_query`` means the query
+        had no FTS terms left after sanitizing and the caller should return an
+        empty result.
+        """
+        conditions: list[str] = []
+        params: list = []
+
+        if preset == "starred":
+            conditions.append("papers.star IS NOT NULL")
+        elif preset == "recent_added":
+            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+            conditions.append("papers.added_at >= ?")
+            params.append(cutoff)
+        elif preset == "recent_read":
+            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+            conditions.append("papers.last_read_at >= ?")
+            params.append(cutoff)
+        elif preset == "unlabeled":
+            conditions.append("(papers.labels IS NULL OR papers.labels = '')")
+
+        if date_from:
+            conditions.append("papers.added_at >= ?")
+            params.append(date_from)
+        if date_to:
+            # Use exclusive upper bound: convert YYYY-MM-DD -> next day
+            # so that ISO timestamps like "2026-01-15T10:30:00" are included.
+            next_day = datetime.fromisoformat(date_to) + timedelta(days=1)
+            conditions.append("papers.added_at < ?")
+            params.append(next_day.isoformat())
+        if entry_type:
+            conditions.append("papers.entry_type = ?")
+            params.append(entry_type)
+        if keys is not None:
+            # An explicit key set wins over the cached label column: the caller
+            # resolved the label filter against labels.json, the source of
+            # truth, so the index's own (possibly stale) copy must not narrow
+            # or widen the result.
+            condition, key_params = _keys_condition(keys)
+            conditions.append(condition)
+            params.extend(key_params)
+        elif label:
+            # Support comma-separated multiple labels (AND logic)
+            for lbl in label.split(","):
+                lbl = lbl.strip()
+                if not lbl:
+                    continue
+                if label_include_sub:
+                    conditions.append(
+                        f"(',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE} "
+                        f"OR ',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE})"
+                    )
+                    params.append(delimited_pattern(lbl))
+                    params.append(delimited_prefix_pattern(lbl))
+                else:
+                    conditions.append(
+                        f"',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE}"
+                    )
+                    params.append(delimited_pattern(lbl))
+        if author:
+            conditions.append(f"papers.author LIKE ?{ESCAPE_CLAUSE}")
+            params.append(contains_pattern(author))
+        if title:
+            conditions.append(f"papers.title LIKE ?{ESCAPE_CLAUSE}")
+            params.append(contains_pattern(title))
+
+        query_text = (query or "").strip()
+        fts_query = self._sanitize_fts_query(query_text) if query_text else ""
+        if query_text and not fts_query:
+            return conditions, params, False, True
+        if fts_query:
+            conditions.append("papers_fts MATCH ?")
+            params.append(fts_query)
+        return conditions, params, bool(fts_query), False
+
     def search(
         self,
         query: str | None = None,
@@ -1001,45 +1093,21 @@ class PaperDbIndex:
         # pushing the caller onto the full filesystem scan.  Whitespace-only input
         # carries no term either and is treated as "no query", matching the
         # filesystem path.
-        query = (query or "").strip()
-        fts_query = self._sanitize_fts_query(query) if query else ""
-        if query and not fts_query:
+        conditions, params, use_fts, invalid_query = self._build_filters(
+            entry_type=entry_type,
+            preset=preset,
+            query=query,
+            label=label,
+            label_include_sub=label_include_sub,
+            keys=keys,
+            author=author,
+            title=title,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        if invalid_query:
             return [], 0
 
-        order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")
-        order_dir = "ASC" if sort_dir == "asc" else "DESC"
-        # A deterministic tiebreaker keeps pagination stable and lets
-        # position_of() reproduce exactly the same ordering.
-        order_sql = f"ORDER BY {order_col} {order_dir}, papers.key ASC"
-
-        # Build SQL query. Presets are expressed as conditions instead of
-        # fetching the whole table and filtering in Python, so pagination,
-        # ordering and counting all stay inside SQLite.
-        conditions: list[str] = []
-        params: list = []
-
-        if preset == "starred":
-            conditions.append("papers.star IS NOT NULL")
-        elif preset == "recent_added":
-            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
-            conditions.append("papers.added_at >= ?")
-            params.append(cutoff)
-        elif preset == "recent_read":
-            cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
-            conditions.append("papers.last_read_at >= ?")
-            params.append(cutoff)
-        elif preset == "unlabeled":
-            conditions.append("(papers.labels IS NULL OR papers.labels = '')")
-
-        if date_from:
-            conditions.append("papers.added_at >= ?")
-            params.append(date_from)
-        if date_to:
-            # Use exclusive upper bound: convert YYYY-MM-DD -> next day
-            # so that ISO timestamps like "2026-01-15T10:30:00" are included.
-            next_day = datetime.fromisoformat(date_to) + timedelta(days=1)
-            conditions.append("papers.added_at < ?")
-            params.append(next_day.isoformat())
         if year:
             if year == "unknown":
                 # Same meaning as the filesystem path: no recorded year.
@@ -1047,59 +1115,26 @@ class PaperDbIndex:
             else:
                 conditions.append("papers.year = ?")
                 params.append(year)
-        if entry_type:
-            conditions.append("papers.entry_type = ?")
-            params.append(entry_type)
-        if keys is not None:
-            # An explicit key set wins over the cached label column: the caller
-            # resolved the label filter against labels.json, the source of
-            # truth, so the index's own (possibly stale) copy must not narrow
-            # or widen the result.
-            condition, key_params = _keys_condition(keys)
-            conditions.append(condition)
-            params.extend(key_params)
-        elif label:
-            # Support comma-separated multiple labels (AND logic)
-            for lbl in label.split(","):
-                lbl = lbl.strip()
-                if not lbl:
-                    continue
-                if label_include_sub:
-                    conditions.append(
-                        f"(',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE} "
-                        f"OR ',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE})"
-                    )
-                    params.append(delimited_pattern(lbl))
-                    params.append(delimited_prefix_pattern(lbl))
-                else:
-                    conditions.append(
-                        f"',' || papers.labels || ',' LIKE ?{ESCAPE_CLAUSE}"
-                    )
-                    params.append(delimited_pattern(lbl))
-        if query:
-            pass  # Handled separately via FTS
-        if author:
-            conditions.append(f"papers.author LIKE ?{ESCAPE_CLAUSE}")
-            params.append(contains_pattern(author))
-        if title:
-            conditions.append(f"papers.title LIKE ?{ESCAPE_CLAUSE}")
-            params.append(contains_pattern(title))
 
-        if query:
+        order_col = self.SORT_COLUMNS.get(sort_by or "", "added_at")
+        order_dir = "ASC" if sort_dir == "asc" else "DESC"
+        # A deterministic tiebreaker keeps pagination stable and lets
+        # position_of() reproduce exactly the same ordering.
+        order_sql = f"ORDER BY {order_col} {order_dir}, papers.key ASC"
+
+        if use_fts:
             join_sql = " FROM papers JOIN papers_fts ON papers.rowid = papers_fts.rowid"
-            where_sql = " WHERE papers_fts MATCH ?"
-            if conditions:
-                where_sql += " AND " + " AND ".join(conditions)
-
+            where_clause = " AND ".join(conditions) if conditions else "1"
             row = conn.execute(
-                "SELECT COUNT(*) AS cnt" + join_sql + where_sql,
-                [fts_query] + params,
+                "SELECT COUNT(*) AS cnt" + join_sql + f" WHERE {where_clause}",
+                params,
             ).fetchone()
             total = row["cnt"] if row else 0
-
             rows = conn.execute(
-                "SELECT papers.*" + join_sql + where_sql + f" {order_sql} LIMIT ? OFFSET ?",
-                [fts_query] + params + [limit, offset],
+                "SELECT papers.*"
+                + join_sql
+                + f" WHERE {where_clause} {order_sql} LIMIT ? OFFSET ?",
+                params + [limit, offset],
             ).fetchall()
         else:
             where_clause = " AND ".join(conditions) if conditions else "1"
@@ -1115,14 +1150,16 @@ class PaperDbIndex:
         return rows, total
 
     @staticmethod
+    def _fts_terms(query: str) -> list[str]:
+        """Split *query* into searchable terms after stripping FTS syntax."""
+        sanitized = re.sub(r'["*()~+\-^]', " ", query).strip()
+        return sanitized.split() if sanitized else []
+
+    @staticmethod
     def _sanitize_fts_query(query: str) -> str:
         """Sanitize user query for FTS5 MATCH syntax."""
-        # Escape special FTS5 characters: ^ * " ( ) ~ + -
-        sanitized = re.sub(r'["*()~+\-^]', " ", query).strip()
-        if not sanitized:
-            return ""
         # Use prefix matching for each word
-        terms = sanitized.split()
+        terms = PaperDbIndex._fts_terms(query)
         return " AND ".join(f'"{t}"*' for t in terms)
 
     @_locked
@@ -1131,35 +1168,43 @@ class PaperDbIndex:
         year: str | None = None,
         label: str | None = None,
         keys: set[str] | None = None,
+        entry_type: str | None = None,
+        preset: str | None = None,
+        query: str | None = None,
+        label_include_sub: bool = False,
     ) -> dict[str, int]:
         """Return a map of YYYY-MM-DD -> count for papers added on each day.
 
-        If label is provided, only count papers that have that label.  ``keys``
-        takes precedence over ``label`` for the same reason as in ``search``:
-        the caller resolved the filter against labels.json, whose answers must
-        not be second-guessed by the cached ``labels`` column.
+        Supports the same combined paper filters as :meth:`search` (entry type,
+        preset, FTS query and label/keys including sub-labels and comma AND).
+        ``year`` filters by the ``added_at`` prefix, not the publication year.
+        ``keys`` takes precedence over ``label`` for the same reason as in
+        ``search``: the caller resolved the filter against labels.json, whose
+        answers must not be second-guessed by the cached ``labels`` column.
         """
         conn = self._get_conn()
-        base_query = "SELECT substr(p.added_at, 1, 10) AS day, COUNT(*) AS cnt FROM papers p "
-        where_clauses: list[str] = ["p.added_at != ''"]
-        params: list[str] = []
+        conditions, params, use_fts, invalid_query = self._build_filters(
+            entry_type=entry_type,
+            preset=preset,
+            query=query,
+            label=label,
+            label_include_sub=label_include_sub,
+            keys=keys,
+        )
+        if invalid_query:
+            return {}
 
+        where_clauses = ["papers.added_at != ''", *conditions]
         if year:
-            where_clauses.append(f"p.added_at LIKE ?{ESCAPE_CLAUSE}")
+            where_clauses.append(f"papers.added_at LIKE ?{ESCAPE_CLAUSE}")
             params.append(prefix_pattern(year))
 
-        if keys is not None:
-            condition, key_params = _keys_condition(keys, column="p.key")
-            where_clauses.append(condition)
-            params.extend(key_params)
-        elif label:
-            # Labels are stored comma-joined, so match on a delimited boundary:
-            # "AI" must not also match "RNAi".
-            base_query += "JOIN papers_fts fts ON fts.rowid = p.rowid "
-            where_clauses.append(
-                f"(',' || fts.labels || ',') LIKE ?{ESCAPE_CLAUSE}"
-            )
-            params.append(delimited_pattern(label))
+        base_query = (
+            "SELECT substr(papers.added_at, 1, 10) AS day, COUNT(*) AS cnt "
+            "FROM papers"
+        )
+        if use_fts:
+            base_query += " JOIN papers_fts ON papers.rowid = papers_fts.rowid"
 
         where_sql = " AND ".join(where_clauses)
         full_sql = f"{base_query} WHERE {where_sql} GROUP BY day ORDER BY day"
