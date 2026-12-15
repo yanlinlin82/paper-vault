@@ -37,3 +37,4 @@
 - 2026-12-15T12:07:54+08:00 · TASK-003 merged into main at fd8bc702 (risk T1)
 - 2026-12-15T12:08:22+08:00 · REQ-001 accepted, verify passed (20261215-120754-REQ-001-accept)
 - 2026-12-15T12:08:22+08:00 · supervisor exit: tasks: merged=4; done items: REQ-001
+- 2026-12-15T20:47:23+08:00 · BUG-001 submitted (bug, P1)
