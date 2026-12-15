@@ -183,6 +183,67 @@ describe("PaperList row text accent", () => {
   });
 });
 
+describe("PaperList Venue column", () => {
+  it("renders_Venue_header_and_derived_cell", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const observers: {
+      callback: ResizeObserverCallback;
+      elements: Element[];
+    }[] = [];
+
+    class MockResizeObserver {
+      callback: ResizeObserverCallback;
+      elements: Element[] = [];
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+
+      observe(element: Element) {
+        this.elements.push(element);
+      }
+
+      unobserve() {}
+
+      disconnect() {}
+
+      trigger() {
+        this.callback([], this as unknown as ResizeObserver);
+      }
+    }
+
+    // test-setup defines ResizeObserver as writable but non-configurable.
+    globalThis.ResizeObserver =
+      MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      const papers: Paper[] = [
+        {
+          ...makePaper("preprint"),
+          title: "Preprint paper",
+          eprint: "2401.12345",
+          archiveprefix: "arxiv",
+        },
+      ];
+      render(<PaperList {...baseProps} papers={papers} />);
+      const wrapper = getWrapper();
+      Object.defineProperty(wrapper, "clientWidth", {
+        configurable: true,
+        value: 1000,
+      });
+      act(() => {
+        for (const observer of observers) observer.trigger();
+      });
+
+      expect(screen.getByText("Venue")).toBeInTheDocument();
+      expect(screen.getByText("arXiv:2401.12345")).toBeInTheDocument();
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+});
+
 describe("PaperList inline title line", () => {
   it("renders translated title and labels inline in a single title line", () => {
     const papers: Paper[] = [

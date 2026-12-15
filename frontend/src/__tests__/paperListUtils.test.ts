@@ -5,6 +5,7 @@ import {
   firstLabel,
   truncateText,
   formatDate,
+  paperVenue,
   COLUMNS,
   STAR_CYCLE_WINDOW,
   type Paper,
@@ -178,6 +179,184 @@ describe("formatDate", () => {
 });
 
 // --------------------------------------------------------------------------
+// paperVenue
+// --------------------------------------------------------------------------
+
+describe("paperVenue", () => {
+  it("paperVenue_picks_the_first_matching_venue_field", () => {
+    const allFields = {
+      journal: "  Nature  ",
+      journaltitle: "J Title",
+      booktitle: "Book",
+      eprint: "2401.12345",
+      archiveprefix: "arXiv",
+      doi: "10.1101/2024.01.01.123456",
+      url: "https://www.medrxiv.org/content/1",
+      howpublished: "How",
+      publisher: "Publisher",
+    };
+
+    expect(paperVenue(makePaper(allFields as Partial<Paper>))).toBe("Nature");
+
+    expect(
+      paperVenue(
+        makePaper({ ...allFields, journal: "   " } as Partial<Paper>),
+      ),
+    ).toBe("J Title");
+
+    expect(
+      paperVenue(
+        makePaper({
+          ...allFields,
+          journal: undefined,
+          journaltitle: "",
+          booktitle: "  Book Title  ",
+        } as Partial<Paper>),
+      ),
+    ).toBe("Book Title");
+
+    expect(
+      paperVenue(
+        makePaper({ ...allFields, journal: undefined, journaltitle: "", booktitle: " " } as Partial<Paper>),
+      ),
+    ).toBe("arXiv:2401.12345");
+
+    expect(
+      paperVenue(
+        makePaper({
+          journal: "",
+          eprint: "",
+          doi: "10.1101/2024.01.01.123456",
+          url: "https://www.medrxiv.org/content/1",
+          howpublished: "How",
+          publisher: "Publisher",
+        } as Partial<Paper>),
+      ),
+    ).toBe("medRxiv");
+
+    expect(
+      paperVenue(
+        makePaper({
+          journal: "",
+          doi: "10.1/other",
+          howpublished: "  How Published  ",
+          publisher: "Publisher",
+        } as Partial<Paper>),
+      ),
+    ).toBe("How Published");
+
+    expect(
+      paperVenue(
+        makePaper({
+          journal: "",
+          howpublished: "   ",
+          publisher: "  Publisher  ",
+        } as Partial<Paper>),
+      ),
+    ).toBe("Publisher");
+
+    expect(
+      paperVenue(makePaper({ journal: "", howpublished: "", publisher: " " })),
+    ).toBe("");
+
+    expect(paperVenue(makePaper())).toBe("");
+  });
+
+  it("paperVenue_formats_eprint_with_normalized_prefix", () => {
+    expect(
+      paperVenue(
+        makePaper({ eprint: "2401.12345", archiveprefix: "ARXIV" }),
+      ),
+    ).toBe("arXiv:2401.12345");
+    expect(
+      paperVenue(
+        makePaper({ eprint: "2401.12345", archiveprefix: "arxiv" }),
+      ),
+    ).toBe("arXiv:2401.12345");
+    expect(
+      paperVenue(
+        makePaper({
+          eprint: "2401.12345",
+          archiveprefix: "",
+          eprinttype: "ArXiv",
+        } as Partial<Paper>),
+      ),
+    ).toBe("arXiv:2401.12345");
+    expect(
+      paperVenue(
+        makePaper({ eprint: " 2401.12345 ", archiveprefix: "  " }),
+      ),
+    ).toBe("arXiv:2401.12345");
+    expect(
+      paperVenue(
+        makePaper({ eprint: "12345", archiveprefix: "PubMed" }),
+      ),
+    ).toBe("PubMed:12345");
+  });
+
+  it("paperVenue_maps_preprint_server_dois", () => {
+    const base = {
+      journal: "",
+      eprint: "",
+      howpublished: "",
+      publisher: "",
+    };
+
+    expect(
+      paperVenue(
+        makePaper({
+          ...base,
+          doi: "10.1101/2024.01.01.123456",
+          url: "https://www.medrxiv.org/content/1",
+        }),
+      ),
+    ).toBe("medRxiv");
+
+    expect(
+      paperVenue(
+        makePaper({
+          ...base,
+          doi: "10.1101/2024.01.01.123456",
+          url: "https://www.biorxiv.org/content/1",
+        }),
+      ),
+    ).toBe("bioRxiv");
+
+    expect(
+      paperVenue(
+        makePaper({
+          ...base,
+          doi: "10.1101/2024.01.01.123456",
+          url: "https://example.com/paper",
+        }),
+      ),
+    ).toBe("bioRxiv/medRxiv");
+
+    expect(
+      paperVenue(
+        makePaper({
+          ...base,
+          doi: "10.1038/s41586-024-00001",
+          url: "https://www.medrxiv.org/content/1",
+          howpublished: "How",
+          publisher: "Publisher",
+        }),
+      ),
+    ).toBe("How");
+
+    expect(
+      paperVenue(
+        makePaper({
+          ...base,
+          doi: "10.1038/s41586-024-00001",
+          url: "https://www.medrxiv.org/content/1",
+        }),
+      ),
+    ).toBe("");
+  });
+});
+
+// --------------------------------------------------------------------------
 // Constants
 // --------------------------------------------------------------------------
 
@@ -192,6 +371,10 @@ describe("constants", () => {
       expect(col).toHaveProperty("label");
       expect(col).toHaveProperty("sortable");
     }
+  });
+
+  it("journal column is labelled Venue", () => {
+    expect(COLUMNS.find((col) => col.key === "journal")?.label).toBe("Venue");
   });
 
   it("STAR_CYCLE_WINDOW is 1000", () => {
