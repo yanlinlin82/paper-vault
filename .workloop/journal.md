@@ -1,3 +1,4 @@
 # Journal
 
 - 2026-12-15T11:51:47+08:00 · REQ-001 submitted (feature, P1)
+- 2026-12-15T11:54:41+08:00 · REQ-001 planned: TASK-001, TASK-002, TASK-003, TASK-004
