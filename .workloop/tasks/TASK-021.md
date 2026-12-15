@@ -2,7 +2,7 @@
 id: TASK-021
 title: Document inbox workspace entry and refresh test coverage
 item: REQ-009
-status: reviewing
+status: merged
 priority: P2
 paths: docs/architecture.md, docs/test-coverage.md
 deps: TASK-022, TASK-024, TASK-023
@@ -15,6 +15,7 @@ verified_sha: 4664edee1f32
 verdict: pass
 verdict_sha: 4664edee1f32
 risk: T0
+merged_sha: 277c2fd115a3
 ---
 ## 目标
 
