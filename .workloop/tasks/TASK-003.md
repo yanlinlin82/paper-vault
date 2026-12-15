@@ -1,7 +1,7 @@
 ---
 id: TASK-003
 item: REQ-001
-status: verifying
+status: reviewing
 priority: P1
 paths: README.md, docs/architecture.md, docs/test-coverage.md, docs/agent-interfaces.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-004
@@ -11,6 +11,7 @@ branch: workloop/TASK-003
 base: bc9a6ebfb4f000340e3674b858bd258aaaa4b869
 created: 2026-12-15
 last_failure: 650c7af07c43
+verified_sha: 3fa0c3e84f1d
 ---
 ## 目标
 在用户与开发文档中说明手动刷新功能并补充文档回归测试，保证 `npm run check:docs` 通过。
