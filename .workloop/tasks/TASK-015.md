@@ -2,7 +2,7 @@
 id: TASK-015
 title: Hide pdf.js sidebar notification green dot
 item: REQ-005
-status: running
+status: verifying
 priority: P2
 paths: frontend/pdf-enhancer/src/sidebar-notification.ts, frontend/pdf-enhancer/src/index.ts, frontend/pdf-enhancer/tests/sidebar-notification.test.ts, frontend/pdf-enhancer/tests/index.test.ts
 deps: -
