@@ -1,7 +1,7 @@
 ---
 id: TASK-003
 item: REQ-001
-status: verifying
+status: reviewing
 priority: P1
 paths: README.md, docs/architecture.md, docs/test-coverage.md, docs/agent-interfaces.md, frontend/src/__tests__/refreshDocs.test.ts
 deps: TASK-004
@@ -11,7 +11,7 @@ branch: workloop/TASK-003
 base: bc9a6ebfb4f000340e3674b858bd258aaaa4b869
 created: 2026-12-15
 last_failure: 67bb53932dca
-verified_sha: e52e56a39ef2
+verified_sha: 248fefe577dc
 blocked_at: review
 dec: -
 ---
