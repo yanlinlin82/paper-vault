@@ -133,3 +133,4 @@
 - 2026-12-15T23:11:34+08:00 · TASK-016 review passed
 - 2026-12-15T23:11:35+08:00 · TASK-016 merged into main at 94bc378b (risk T1)
 - 2026-12-15T23:13:37+08:00 · REQ-009 submitted (change, P2)
+- 2026-12-15T23:13:41+08:00 · REQ-007 planned: TASK-018, TASK-019, TASK-020
