@@ -6301,3 +6301,34 @@ body,
     font-size: 11px;
     color: var(--text-muted);
 }
+
+/* ===== Refresh Button ===== */
+.refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.refresh-btn-icon {
+    flex-shrink: 0;
+    transition: transform 0.2s;
+}
+
+.refresh-btn .refresh-btn-icon.refreshing {
+    animation: refresh-btn-spin 0.8s linear infinite;
+}
+
+@keyframes refresh-btn-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.app-tab-refresh {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+}
