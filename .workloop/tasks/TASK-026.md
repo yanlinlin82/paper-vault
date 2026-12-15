@@ -3,7 +3,7 @@ id: TASK-026
 title: Cover every MCP write tool in the reload scope map
 commit_title: Cover all MCP write tools in UI reload scope
 item: REQ-010
-status: running
+status: verifying
 priority: P1
 paths: backend/paper_vault/mcp_server.py, backend/tests/test_mcp_tools.py
 deps: -
