@@ -362,3 +362,4 @@
 - 2026-12-16T04:16:09+08:00 · TASK-043 verified at 91fdf210
 - 2026-12-16T04:16:37+08:00 · TASK-043 review passed
 - 2026-12-16T04:16:37+08:00 · TASK-043 merged into main at 723cc5e2 (risk T1)
+- 2026-12-16T04:16:37+08:00 · supervisor exit: tasks: blocked=1, merged=42, queued=1; done items: BUG-001, BUG-002, BUG-003, BUG-004, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014; blocked: TASK-042(DEC-010)
