@@ -1,7 +1,7 @@
 ---
 id: TASK-004
 item: REQ-001
-status: reviewing
+status: merged
 priority: P1
 paths: frontend/src/App.tsx, frontend/src/components/Sidebar.tsx, frontend/src/__tests__/Sidebar.test.tsx
 deps: TASK-002, TASK-001
@@ -14,6 +14,7 @@ verified_sha: fa9715950d19
 verdict: pass
 verdict_sha: fa9715950d19
 risk: T1
+merged_sha: da7c3822dedd
 ---
 ## 目标
 把手动刷新接入 `App`：主标签栏常驻 `RefreshButton`、文库/回收站工具栏按钮和 `r` 快捷键共用 `useManualRefresh`；侧栏标签列表通过 `labelsRefreshKey` 重载；保留当前视图/筛选/页面/选择并处理缺失项。
