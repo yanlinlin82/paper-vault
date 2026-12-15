@@ -34,6 +34,7 @@ import {
 
 import { parseHash } from "./urlState";
 import type { View } from "./urlState";
+import { inboxArchivedViewFor, viewForInboxArchivedView } from "./inboxNav";
 
 import { createLeaderKey } from "./leaderKey";
 import Sidebar from "./components/Sidebar";
@@ -1732,7 +1733,7 @@ export default function App() {
         pendingAppGKeyRef.current.disarm();
         if (e.key === "i") {
           e.preventDefault();
-          setView("inbox");
+          setView(viewForInboxArchivedView("inbox"));
           setActiveTabId("library");
           return;
         }
@@ -1790,7 +1791,7 @@ export default function App() {
         }
         if (e.key === "h") {
           e.preventDefault();
-          setView("inbox-archived");
+          setView(viewForInboxArchivedView("archived"));
           setActiveTabId("library");
           return;
         }
@@ -2547,7 +2548,7 @@ export default function App() {
             />
             {inboxShowCalendar ? (
               <CalendarView
-                source={view === "inbox-archived" ? "archived" : "inbox"}
+                source={inboxArchivedViewFor(view)}
                 onDateSelect={handleDateSelect}
                 onYearSelect={setFilterYear}
                 onViewPapers={() => {
@@ -2562,9 +2563,12 @@ export default function App() {
                 <Inbox
                   detailVisible={previewVisible}
                   onToggleDetail={() => setPreviewVisible((v) => !v)}
-                  initialArchivedView={
-                    view === "inbox-archived" ? "archived" : "inbox"
+                  archivedView={inboxArchivedViewFor(view)}
+                  onArchivedViewChange={(v) =>
+                    handleViewChange(viewForInboxArchivedView(v))
                   }
+                  unreadCount={inboxUnreadCount}
+                  archivedCount={inboxArchivedCount}
                   onLocateInLibrary={(key) => {
                     setView("library");
                     setSelectedKey(key);

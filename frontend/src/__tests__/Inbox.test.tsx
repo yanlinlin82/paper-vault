@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Inbox from "../components/Inbox";
 import type { InboxEntry } from "../types";
@@ -15,6 +15,8 @@ vi.mock("../api", () => ({
   fetchInboxEntryLabels: vi.fn(),
   markInboxEntryRead: vi.fn(),
   restoreInboxEntry: vi.fn(),
+  archiveInboxEntry: vi.fn(),
+  unarchiveInboxEntry: vi.fn(),
   translateInboxTitle: vi.fn(),
   translateInboxAbstract: vi.fn(),
 }));
@@ -27,6 +29,7 @@ import {
   restoreInboxEntry,
   addInboxEntryToLibrary,
   fetchInboxEntryLabels,
+  unarchiveInboxEntry,
 } from "../api";
 
 // ---------------------------------------------------------------------------
@@ -57,6 +60,7 @@ function makeEntry(overrides: Partial<InboxEntry> = {}): InboxEntry {
     read_at: null,
     translated_title: "",
     translated_abstract: "",
+    archived_at: null,
     ...overrides,
   };
 }
@@ -641,6 +645,175 @@ describe("Inbox", () => {
     });
     expect(alertSpy.mock.calls[0][0]).toContain("keyword-legacy");
     alertSpy.mockRestore();
+  });
+
+  // -----------------------------------------------------------------------
+  // 14. Toolbar mode switch (Unread / Archived)
+  // -----------------------------------------------------------------------
+  it("switches between unread and archived views from the toolbar", async () => {
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [makeEntry({ id: 1, title: "Entry One" })],
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+
+    const onArchivedViewChange = vi.fn();
+    const { rerender } = renderInbox({
+      archivedView: "inbox",
+      onArchivedViewChange,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Entry One")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("button", { name: /^unread$/i }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: /^archived$/i }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(screen.getByRole("button", { name: /^archived$/i }));
+    expect(onArchivedViewChange).toHaveBeenCalledWith("archived");
+
+    vi.mocked(fetchInboxEntries).mockClear();
+    rerender(
+      <Inbox
+        pageSize={10}
+        onPageSizeChange={vi.fn()}
+        archivedView="archived"
+        onArchivedViewChange={onArchivedViewChange}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchInboxEntries)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          archived: "true",
+          sort_by: "archived_at",
+        }),
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: /^archived$/i }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("button", { name: /^unread$/i }));
+    expect(onArchivedViewChange).toHaveBeenCalledWith("inbox");
+
+    vi.mocked(fetchInboxEntries).mockClear();
+    rerender(
+      <Inbox
+        pageSize={10}
+        onPageSizeChange={vi.fn()}
+        archivedView="inbox"
+        onArchivedViewChange={onArchivedViewChange}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(fetchInboxEntries)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          archived: "false",
+          sort_by: "default",
+        }),
+      );
+    });
+  });
+
+  it("shows unread and archived counts on the mode switch", async () => {
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [makeEntry({ id: 1, title: "Entry One" })],
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+
+    const { rerender } = renderInbox({
+      archivedView: "inbox",
+      unreadCount: 7,
+      archivedCount: 4,
+    });
+
+    await waitFor(() => {
+      expect(fetchInboxEntries).toHaveBeenCalled();
+    });
+
+    const unreadButton = screen.getByRole("button", { name: /unread/i });
+    const archivedButton = screen.getByRole("button", { name: /archived/i });
+    expect(unreadButton).toHaveTextContent("7");
+    expect(archivedButton).toHaveTextContent("4");
+    expect(
+      unreadButton.querySelector(".inbox-mode-badge"),
+    ).toHaveTextContent("7");
+    expect(
+      archivedButton.querySelector(".inbox-mode-badge"),
+    ).toHaveTextContent("4");
+
+    rerender(
+      <Inbox
+        pageSize={10}
+        onPageSizeChange={vi.fn()}
+        archivedView="inbox"
+        unreadCount={0}
+        archivedCount={0}
+      />,
+    );
+
+    expect(
+      screen
+        .getByRole("button", { name: /^unread$/i })
+        .querySelector(".inbox-mode-badge"),
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: /^archived$/i })
+        .querySelector(".inbox-mode-badge"),
+    ).toBeNull();
+  });
+
+  it("keeps archived entries and their unarchive action in archived view", async () => {
+    const archivedEntry = makeEntry({
+      id: 42,
+      title: "Archived Paper",
+      archived_at: "2024-02-01T00:00:00Z",
+    });
+    vi.mocked(fetchInboxEntries).mockResolvedValue({
+      items: [archivedEntry],
+      total: 1,
+      all_total: 1,
+      unread_total: 1,
+      read_total: 0,
+      limit: 10,
+      offset: 0,
+    });
+    vi.mocked(unarchiveInboxEntry).mockResolvedValue({
+      success: true,
+      id: 42,
+    });
+
+    renderInbox({ archivedView: "archived" });
+
+    await waitFor(() => {
+      expect(screen.getByText("Archived Paper")).toBeInTheDocument();
+    });
+    expect(vi.mocked(fetchInboxEntries)).toHaveBeenCalledWith(
+      expect.objectContaining({ archived: "true", sort_by: "archived_at" }),
+    );
+
+    fireEvent.contextMenu(screen.getByText("Archived Paper"));
+    await user.click(await screen.findByText("Unarchive"));
+
+    await waitFor(() => {
+      expect(unarchiveInboxEntry).toHaveBeenCalledWith(42);
+    });
   });
 
   it("warns about labels that were skipped because they no longer exist", async () => {

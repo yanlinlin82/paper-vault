@@ -96,6 +96,66 @@
     gap: 0.5rem;
 }
 
+.inbox-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.inbox-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 4px 0.65rem;
+    border: none;
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.inbox-mode-btn + .inbox-mode-btn {
+    border-left: 1px solid var(--border-color);
+}
+
+.inbox-mode-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+.inbox-mode-btn.active {
+    background: var(--accent);
+    color: var(--on-primary);
+}
+
+.inbox-mode-btn.active:hover {
+    background: var(--accent);
+    color: var(--on-primary);
+}
+
+.inbox-mode-badge {
+    display: inline-block;
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+    box-sizing: border-box;
+}
+
+.inbox-mode-btn.active .inbox-mode-badge {
+    background: rgba(255, 255, 255, 0.25);
+    color: var(--on-primary);
+}
+
 /* ── Search ─────────────────────────────────────────────────── */
 
 .inbox-search-form {

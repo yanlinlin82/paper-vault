@@ -12,6 +12,7 @@ import { doiUrl, pubmedUrl } from "../paperLinks";
 import { useInboxTranslation } from "../useInboxTranslation";
 import type { EntryTranslationPatch } from "../useInboxTranslation";
 import { STAR_CYCLE_WINDOW } from "../paperListUtils";
+import type { InboxArchivedView } from "../inboxNav";
 import {
   addInboxEntryToLibrary,
   archiveInboxEntry,
@@ -35,7 +36,6 @@ import PreviewToggle from "./PreviewToggle";
 import RulesEditor from "./RulesEditor";
 import "./Inbox.css";
 
-type InboxView = "inbox" | "archived";
 type InboxPage = "inbox" | "rules";
 
 interface InboxProps {
@@ -49,8 +49,14 @@ interface InboxProps {
   onPageSizeChange: (size: number) => void;
   showRulesDialog?: boolean;
   onCloseRulesDialog?: () => void;
-  /** Which inbox view to show: inbox (non-archived) or archived. */
-  initialArchivedView?: InboxView;
+  /** Controlled inbox view: inbox (non-archived) or archived. When omitted,
+   *  the component keeps its own fallback state. */
+  archivedView?: InboxArchivedView;
+  /** Called when the user clicks Unread / Archived in the toolbar. */
+  onArchivedViewChange?: (v: InboxArchivedView) => void;
+  /** Badge counts shown on the Unread / Archived switch. */
+  unreadCount?: number;
+  archivedCount?: number;
   /** Called after an inbox entry is successfully added to the library,
    *  so the parent can refresh stats (sidebar paper counts, etc.). */
   onAddToLibrary?: () => void;
@@ -81,7 +87,10 @@ export default function Inbox({
   onPageSizeChange,
   showRulesDialog,
   onCloseRulesDialog,
-  initialArchivedView = "inbox",
+  archivedView: controlledArchivedView,
+  onArchivedViewChange,
+  unreadCount = 0,
+  archivedCount = 0,
   onAddToLibrary,
   onStatsChanged,
   detailVisible,
@@ -99,16 +108,16 @@ export default function Inbox({
   // Entries state
   const [entries, setEntries] = useState<InboxEntry[]>([]);
   const [total, setTotal] = useState(0);
-  const [archivedView, setArchivedView] =
-    useState<InboxView>(initialArchivedView);
+  const [fallbackArchivedView, setFallbackArchivedView] =
+    useState<InboxArchivedView>("inbox");
+  const archivedView = controlledArchivedView ?? fallbackArchivedView;
 
-  // Sync archivedView when parent changes initialArchivedView
+  // Reset list position/focus/detail whenever the effective view changes.
   useEffect(() => {
-    setArchivedView(initialArchivedView);
     setCurrentPage(0);
     setFocusedId(null);
     setDetailEntry(null);
-  }, [initialArchivedView]);
+  }, [archivedView]);
 
   const [loading, setLoading] = useState(true);
 
@@ -1496,6 +1505,14 @@ export default function Inbox({
     );
   };
 
+  const handleArchivedViewChange = (next: InboxArchivedView) => {
+    if (onArchivedViewChange) {
+      onArchivedViewChange(next);
+    } else {
+      setFallbackArchivedView(next);
+    }
+  };
+
   const allSelected = entries.length > 0 && selectedIds.size === entries.length;
   const someSelected =
     selectedIds.size > 0 && selectedIds.size < entries.length;
@@ -1510,6 +1527,30 @@ export default function Inbox({
       {/* Toolbar */}
       <div className="inbox-toolbar">
         <div className="inbox-toolbar-left">
+          <div className="inbox-mode-switch" role="group" aria-label="Inbox view">
+            <button
+              type="button"
+              className={`inbox-mode-btn${archivedView === "inbox" ? " active" : ""}`}
+              aria-pressed={archivedView === "inbox"}
+              onClick={() => handleArchivedViewChange("inbox")}
+            >
+              Unread
+              {unreadCount > 0 && (
+                <span className="inbox-mode-badge">{unreadCount}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className={`inbox-mode-btn${archivedView === "archived" ? " active" : ""}`}
+              aria-pressed={archivedView === "archived"}
+              onClick={() => handleArchivedViewChange("archived")}
+            >
+              Archived
+              {archivedCount > 0 && (
+                <span className="inbox-mode-badge">{archivedCount}</span>
+              )}
+            </button>
+          </div>
           <button
             className="btn btn-secondary"
             onClick={() => {

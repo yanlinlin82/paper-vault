@@ -103,6 +103,34 @@ describe("buildHash", () => {
     ).toBe("#label/AI%2FDeep%20Learning");
   });
 
+  it("round-trips inbox and inbox-archived hashes", () => {
+    const cases = [
+      {
+        view: "inbox",
+        filterYear: null,
+        filterType: null,
+        filterLabel: null,
+        filterPreset: null,
+        selectedKey: null,
+      },
+      {
+        view: "inbox-archived",
+        filterYear: null,
+        filterType: null,
+        filterLabel: null,
+        filterPreset: null,
+        selectedKey: null,
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const hash = buildHash(c);
+      expect(hash).toBe(`#${c.view}`);
+      window.location.hash = hash;
+      expect(parseHash()).toEqual(c);
+    }
+  });
+
   it("round-trips correctly", () => {
     const cases = [
       { view: "library", filterYear: null, filterType: null, filterLabel: null, filterPreset: null, selectedKey: null },
