@@ -2,7 +2,7 @@
 id: TASK-046
 commit_title: Add venue_from_fields helper for BibTeX entries
 item: REQ-016
-status: reviewing
+status: merged
 priority: P2
 paths: backend/paper_vault/bibtex.py, backend/tests/test_bibtex.py
 deps: -
@@ -15,6 +15,7 @@ verified_sha: cb5827370e45
 verdict: pass
 verdict_sha: cb5827370e45
 risk: T1
+merged_sha: 9f2f0678c885
 ---
 ## 目标
 
