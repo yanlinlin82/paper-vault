@@ -140,3 +140,4 @@
 - 2026-12-15T23:17:20+08:00 · TASK-017 implemented at 3c7b6dd6, verifying
 - 2026-12-15T23:17:21+08:00 · TASK-017 verified at 3c7b6dd6
 - 2026-12-15T23:17:44+08:00 · TASK-017 review passed
+- 2026-12-15T23:17:44+08:00 · TASK-017 merged into main at 34ceebe7 (risk T1)

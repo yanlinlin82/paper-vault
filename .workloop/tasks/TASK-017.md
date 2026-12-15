@@ -2,7 +2,7 @@
 id: TASK-017
 title: Labels header style regression tests and coverage docs
 item: REQ-006
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/__tests__/labelsHeaderStyles.test.ts, docs/test-coverage.md
 deps: TASK-016
@@ -15,6 +15,7 @@ verified_sha: 3c7b6dd693b7
 verdict: pass
 verdict_sha: 3c7b6dd693b7
 risk: T1
+merged_sha: 34ceebe70b62
 ---
 ## 目标
 为 Labels 标题栏按钮的命中区、图标尺寸、hover/focus-visible、间距与紧凑标题内边距补充基于 `App.css` 的回归测试，并按实际测试运行结果更新覆盖文档。
