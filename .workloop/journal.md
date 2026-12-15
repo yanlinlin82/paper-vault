@@ -52,3 +52,4 @@
 - 2026-12-15T20:50:55+08:00 · BUG-001 accepted, verify passed (20261215-205025-BUG-001-accept)
 - 2026-12-15T20:50:55+08:00 · supervisor exit: tasks: merged=6; done items: BUG-001, REQ-001
 - 2026-12-15T20:55:21+08:00 · BUG-002 submitted (bug, P1)
+- 2026-12-15T20:56:01+08:00 · BUG-003 submitted (bug, P1)
