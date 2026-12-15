@@ -3,14 +3,14 @@ id: TASK-054
 title: Refresh allPapers during UI reload
 commit_title: Refresh allPapers during UI reload
 item: BUG-007
-status: queued
+status: running
 priority: P2
 paths: frontend/src/uiCommands.ts, frontend/src/uiReload.ts, frontend/src/__tests__/uiCommands.test.ts, frontend/src/__tests__/uiReload.test.ts
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/uiCommands.test.ts src/__tests__/uiReload.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-054
-base: 
+base: 3337153478284a997844ee2f54ee8fec8abf354d
 created: 2026-12-16
 ---
 ## 目标
