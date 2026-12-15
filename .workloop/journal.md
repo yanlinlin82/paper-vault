@@ -299,3 +299,4 @@
 - 2026-12-16T03:04:23+08:00 · TASK-031 re-verified at 617bccbe
 - 2026-12-16T03:05:40+08:00 · TASK-031 review passed after rebase
 - 2026-12-16T03:05:40+08:00 · DEC-008 answered
+- 2026-12-16T03:05:41+08:00 · TASK-031 merged into main at 240fa016 (risk T1)

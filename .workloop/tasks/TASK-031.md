@@ -3,7 +3,7 @@ id: TASK-031
 title: Wire fixed-layout paper list columns
 commit_title: Fit paper list columns to table width
 item: REQ-011
-status: reviewing
+status: merged
 priority: P2
 paths: frontend/src/components/PaperList.tsx, frontend/src/App.css, frontend/src/__tests__/PaperList.test.tsx, frontend/src/__tests__/paperListStyles.test.ts, docs/test-coverage.md
 deps: TASK-030
@@ -19,6 +19,7 @@ dec: DEC-008
 verified_sha: 617bccbed9e4
 verdict: pass
 verdict_sha: 617bccbed9e4
+merged_sha: 240fa0165fae
 ---
 ## 目标
 Wire the allocator into `PaperList.tsx` and switch the table to fixed layout:
