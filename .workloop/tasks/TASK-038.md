@@ -3,14 +3,14 @@ id: TASK-038
 title: Test Inbox active tab and sidebar visibility in App
 commit_title: Test Inbox tab state and sidebar visibility
 item: BUG-004
-status: queued
+status: running
 priority: P2
 paths: frontend/src/__tests__/AppInboxTab.test.tsx
 deps: TASK-037
 verify: npm --prefix frontend run test -- src/__tests__/AppInboxTab.test.tsx && npm --prefix frontend run typecheck
-attempts: 0
+attempts: 1
 branch: workloop/TASK-038
-base: 
+base: 72246429efe1fea5465517c7da7a568ed85a5b94
 created: 2026-12-16
 ---
 ## 目标
