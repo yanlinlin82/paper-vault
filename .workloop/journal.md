@@ -121,3 +121,4 @@
 - 2026-12-15T21:45:25+08:00 · TASK-015 verified at 0c3d3a7f
 - 2026-12-15T21:45:38+08:00 · TASK-015 review passed
 - 2026-12-15T21:45:38+08:00 · TASK-015 merged into main at 71b6bd4f (risk T1)
+- 2026-12-15T21:46:07+08:00 · REQ-005 accepted, verify passed (20261215-214538-REQ-005-accept)
