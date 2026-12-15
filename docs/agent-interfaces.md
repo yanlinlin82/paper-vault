@@ -501,7 +501,7 @@ MCP 客户端配置示例：
 
 改变界面可见内容的 MCP 写工具（完整清单见 `backend/paper_vault/mcp_server.py` 的 `mcp_server.UI_RELOAD_SCOPE`）在成功后向 UI 队列投递一条 `reload`。`scope` 语义：
 
-- `library`：刷新当前页列表、统计、标签列表与标签样式，以及已打开的标签页。
+- `library`：刷新当前页列表、`allPapers` 缓存、统计、标签列表与标签样式，以及已打开的标签页。
 - `inbox`：刷新收件箱计数、规则与条目列表。
 - `all`：刷新全部数据，用于跨文库/回收站/收件箱的写入（如回收站操作、合并重复项、收件箱加入文库、重命名或删除标签）。
 
@@ -509,7 +509,7 @@ MCP 客户端配置示例：
 
 不自动 reload 的写工具清单见 `backend/paper_vault/mcp_server.py` 的 `mcp_server.UI_RELOAD_SKIP`：长任务（`reindex`、`inbox_fetch`、`citations_refresh_all`）由调用方在完成后显式执行 `ui reload`；进度/取消类工具（`inbox_fetch_status`、`inbox_fetch_cancel`、`citations_cancel`）、仅配置类工具（`set_pubmed_data_dir`、`set_inbox_max_age`）、纯文本翻译与不持久化工具（`ai_translate_text`、`ai_chat`、`extract_page_metadata`）也不会投递。
 
-`reload` 的 `library`、`trash` 与 `all` 会连带刷新侧栏计数、标签列表与标签样式、已打开标签页（由 `frontend/src/uiCommands.ts` 的 `reloadTargets` 展开，`frontend/src/uiReload.ts` 的 `runUiReload` 执行）；`inbox` 只刷新收件箱自身，`stats` 只刷新统计。
+`reload` 的 `library`、`trash` 与 `all` 会连带刷新侧栏计数、`allPapers` 缓存、标签列表与标签样式、已打开标签页（由 `frontend/src/uiCommands.ts` 的 `reloadTargets` 展开，`frontend/src/uiReload.ts` 的 `runUiReload` 执行）；`inbox` 只刷新收件箱自身，`stats` 只刷新统计。
 
 ## 7. UI 控制协议
 
@@ -702,7 +702,7 @@ export function useUiCommandChannel(options: {
 | 命令 | 复用 |
 |---|---|
 | `navigate` | `handleViewChange`、`handleFilterLabelChange`、`setFilterYear`、`setFilterType`、`setFilterPreset`、`setSelectedKey` |
-| `open_paper` | `handleOpenPaper` / `handleOpenPaperByKey` |
+| `open_paper` | `handleOpenPaperByKey`（先查 `allPapers` 缓存，未命中先拉取论文详情；失败才回退 `handleLocateInLibrary`）、`handleOpenPaper` |
 | `activate_tab` | `setActiveTabId` |
 | `close_tabs` | `handleCloseTab`、`handleCloseOtherTabs`、`handleCloseTabsToRight`、`handleCloseAllTabs` |
 | `set_filter` | `setFilterLabel`、`setFilterYear`、`setFilterType`、`setFilterPreset`、`setFullTextQuery`、`setDateFrom`、`setDateTo`、`setSortColumn`、`setSortDirection` |
@@ -711,9 +711,11 @@ export function useUiCommandChannel(options: {
 | `set_theme` | `setTheme` |
 | `show_dialog` | 现有 `setShow*Dialog` |
 | `toast` | 新增轻量 toast 状态 |
-| `reload` | `frontend/src/uiReload.ts` 的 `runUiReload`：复用当前页 `goToPage`、`loadTrash`、`loadStats`、`refreshInboxStats`、收件箱规则/条目标记、`labelsRefreshTick`、`refreshLabelStyles`、`refreshOpenTabs`（`refreshTabPaper`） |
+| `reload` | `frontend/src/uiReload.ts` 的 `runUiReload`：复用当前页 `goToPage`、`loadTrash`、`loadAllPapers`（`reloadAllPapers`）、`loadStats`、`refreshInboxStats`、收件箱规则/条目标记、`labelsRefreshTick`、`refreshLabelStyles`、`refreshOpenTabs`（`refreshTabPaper`，确认 404 关闭、网络错误保留） |
 | `capture` | `window.electronAPI.captureWindow()` |
 | `focus_window` | `window.electronAPI.focusWindow()` |
+
+`open_paper` 由 `frontend/src/openTabs.ts` 的 `resolveOpenPaper` 解析：`allPapers` 已有缓存时立即打开；缓存未命中时先调用 `GET /api/papers/{key}` 拉取详情再打开，只有在返回 `null`（确认缺失或请求失败）时才回退到 `handleLocateInLibrary(key)`，不会静默落到 locate 分支。
 
 `capture` 在 Electron 中由主进程 `webContents.capturePage()` 实现，通过 IPC 返回 PNG 的 base64；浏览器开发模式下返回 `unsupported` 错误。截图前不隐藏任何内容，画面即用户所见。
 
@@ -722,7 +724,9 @@ export function useUiCommandChannel(options: {
 - 写操作完成后，CLI/MCP 投递 `reload`，让可见列表与侧栏计数尽快反映变化（CLI 需显式 `ui reload`）。
 - `reload` 不等待索引重建；重建期间列表由现有 filesystem fallback 提供。
 - `reindex`、`citations_refresh_all`、`inbox_fetch` 不自动 reload，避免长时间轮询；调用方完成后显式 `ui reload`。
-- `reload` 不改变当前视图、筛选、排序、当前页、选择与打开的标签页集合。`library`/`trash`/`all` 刷新已打开论文标签页内容（仅在后端 404 确认缺失时关闭标签页，网络错误则保留）与侧栏标签列表、标签徽章与行文字颜色；`inbox` 刷新收件箱条目、规则与计数。
+- `reload` 不改变当前视图、筛选、排序、当前页、选择与打开的标签页集合。`library`/`trash`/`all` 刷新 `allPapers` 缓存、已打开论文标签页内容（仅在后端 404 确认缺失时关闭标签页，网络错误则保留）与侧栏标签列表、标签徽章与行文字颜色；`inbox` 刷新收件箱条目、规则与计数。
+- 启动恢复标签页后也执行同一套对账：`useTabs` 在 localStorage 或 Electron UI 状态恢复完成（Electron 为异步恢复）后把 `restored` 置为 `true`，`App.tsx` 据此刷新所有已打开标签页，确认 404 的旧 key 自动关闭，网络错误保留。合并 `allPapers` 列表数据时经 `frontend/src/openTabs.ts` 的 `mergeTabPaper` 过滤 `(files)` 占位行，并保留标签页已有的真实文件列表与显示标题，避免旧缓存占位行覆盖或回流。
+- `ui open_paper` 对 `allPapers` 缓存未命中的 key 先拉取论文详情再打开；仅在确认缺失或请求失败时回退到 locate，不改变打开、激活与 touch 行为。
 - 刷新只替换标签页数据，不清空正在编辑的草稿（如笔记编辑中的内容）。
 - 人工界面手动刷新与 `ui reload` 各自独立：手动刷新（标签栏 Refresh 按钮、文库/回收站共用顶部工具栏的 Refresh 按钮、`r` 快捷键）保留当前视图、筛选、排序、当前页、选择与勾选，重新拉取当前页列表或回收站列表、`allPapers`、统计、标签列表、标签徽章与行文字颜色、已打开标签页，并仅在后端 404 确认缺失时清除选中/勾选项（其他错误保留），页码越界则回退到最后一个有效页；`ui reload` 是写入后由 CLI/MCP 投递的按 `scope` 刷新，不校验也不清除当前选择，`library`/`trash`/`all` 按上文刷新已打开标签页。
 
