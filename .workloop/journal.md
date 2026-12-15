@@ -421,3 +421,4 @@
 - 2026-12-16T05:37:19+08:00 · TASK-049 implemented at 5dd14c2e, verifying
 - 2026-12-16T05:37:19+08:00 · TASK-049 blocked, DEC-013 opened: verify failed: FF                                                                       [100%]
 - 2026-12-16T05:37:19+08:00 · supervisor exit: tasks: blocked=2, merged=48; done items: BUG-001, BUG-002, BUG-003, BUG-004, BUG-005, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016; blocked: TASK-049(DEC-013), TASK-050(DEC-012)
+- 2026-12-16T05:48:23+08:00 · BUG-007 submitted (bug, P2)
