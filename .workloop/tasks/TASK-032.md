@@ -3,14 +3,14 @@ id: TASK-032
 title: Make 0.8 the effective default zoom
 commit_title: Default UI zoom to 0.8 and reset Ctrl+0 to 0.8
 item: REQ-012
-status: queued
+status: running
 priority: P2
 paths: frontend/src/zoom.ts, frontend/src/useZoomPersistence.ts, frontend/src/App.tsx, frontend/src/__tests__/useZoomPersistence.test.ts, frontend/src/__tests__/zoom.test.ts, docs/dev-workflow.md, docs/test-coverage.md
 deps: -
 verify: npm --prefix frontend run typecheck && npm --prefix frontend run test -- src/__tests__/useZoomPersistence.test.ts src/__tests__/zoom.test.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-032
-base: 
+base: 7b6a6b20e390b42f97d376f0fa827bdd1462d28b
 created: 2026-12-16
 ---
 ## 目标
