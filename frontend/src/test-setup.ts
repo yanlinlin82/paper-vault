@@ -1,5 +1,13 @@
 import "@testing-library/jest-dom";
 
+// Default to a desktop-width viewport so docked layout tests are not
+// accidentally pushed into the narrow auto-hide drawer.
+Object.defineProperty(window, "innerWidth", {
+  value: 1440,
+  writable: true,
+  configurable: true,
+});
+
 // Mock window.electronAPI for components that check it.
 Object.defineProperty(window, "electronAPI", {
   value: { apiUrl: "/api", scaleFactor: 1 },

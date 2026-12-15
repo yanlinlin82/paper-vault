@@ -41,7 +41,7 @@ import {
 } from "./inboxNav";
 
 import { createLeaderKey } from "./leaderKey";
-import Sidebar from "./components/Sidebar";
+import LibrarySidebar from "./components/LibrarySidebar";
 import RefreshButton from "./components/RefreshButton";
 import InboxNavButton from "./components/InboxNavButton";
 import CalendarView from "./components/CalendarView";
@@ -55,7 +55,6 @@ import BatchDownloadDialog from "./components/BatchDownloadDialog";
 import DuplicateView from "./components/DuplicateView";
 import LabelManagerDialog from "./components/LabelManagerDialog";
 import LabelFormDialog from "./components/LabelFormDialog";
-import ResizableHandle from "./components/ResizableHandle";
 import SplitDetailLayout from "./components/SplitDetailLayout";
 import TabContextMenu from "./components/TabContextMenu";
 import RebuildIndexDialog from "./components/RebuildIndexDialog";
@@ -2025,6 +2024,31 @@ export default function App() {
   /* ── Drag-and-drop reorder state ────────────────────────────── */
   const dragIndexRef = useRef<number | null>(null);
 
+  const librarySidebarProps = {
+    stats,
+    view,
+    trashCount,
+    filterYear,
+    filterType,
+    filterLabel,
+    filterPreset,
+    onFilterYear: setFilterYear,
+    onFilterType: setFilterType,
+    onFilterLabel: toggleLabel,
+    onFilterPreset: togglePreset,
+    onViewChange: handleViewChange,
+    onShowLibraryKeepingFilters: showLibraryKeepingFilters,
+    onManageLabels: () => setShowLabelManager(true),
+    onCreateLabel: () => setShowCreateLabel(true),
+    labelIncludeSub,
+    onLabelIncludeSubChange: setLabelIncludeSub,
+    onRefreshPapers: handleRefreshAll,
+    onRefreshAll: handleRefreshAll,
+    labelsRefreshKey: labelsRefreshTick,
+    expandLabelPath,
+    onExpandLabelPath: () => setExpandLabelPath(null),
+  };
+
   return (
     <div className="app">
       {/* ── Tab bar at the top of the window ──────────────────── */}
@@ -2573,30 +2597,9 @@ export default function App() {
         ) : activeTabId === "library" && view === "calendar" ? (
           /* ⭐⭐⭐⭐⭐ Calendar view ⭐⭐⭐⭐⭐ */
           <>
-            <Sidebar
-              stats={stats}
-              view={view}
-              trashCount={trashCount}
-              filterYear={filterYear}
-              filterType={filterType}
-              filterLabel={filterLabel}
-              filterPreset={filterPreset}
-              onFilterYear={setFilterYear}
-              onFilterType={setFilterType}
-              onFilterLabel={toggleLabel}
-              onFilterPreset={togglePreset}
-              onViewChange={handleViewChange}
-              onShowLibraryKeepingFilters={showLibraryKeepingFilters}
-              onManageLabels={() => setShowLabelManager(true)}
-              onCreateLabel={() => setShowCreateLabel(true)}
-              labelIncludeSub={labelIncludeSub}
-              onLabelIncludeSubChange={setLabelIncludeSub}
-              onRefreshPapers={handleRefreshAll}
-              onRefreshAll={handleRefreshAll}
-              labelsRefreshKey={labelsRefreshTick}
-              style={{ width: sidebarWidth }}
-              expandLabelPath={expandLabelPath}
-              onExpandLabelPath={() => setExpandLabelPath(null)}
+            <LibrarySidebar
+              sidebarProps={librarySidebarProps}
+              width={sidebarWidth}
             />
             <CalendarView
               onDateSelect={handleDateSelect}
@@ -2613,32 +2616,9 @@ export default function App() {
         ) : activeTabId === "library" ? (
           /* ⭐⭐⭐⭐⭐ Library layout: sidebar + content ⭐⭐⭐⭐⭐ */
           <>
-            <Sidebar
-              stats={stats}
-              view={view}
-              trashCount={trashCount}
-              filterYear={filterYear}
-              filterType={filterType}
-              filterLabel={filterLabel}
-              filterPreset={filterPreset}
-              onFilterYear={setFilterYear}
-              onFilterType={setFilterType}
-              onFilterLabel={toggleLabel}
-              onFilterPreset={togglePreset}
-              onViewChange={handleViewChange}
-              onShowLibraryKeepingFilters={showLibraryKeepingFilters}
-              onManageLabels={() => setShowLabelManager(true)}
-              onCreateLabel={() => setShowCreateLabel(true)}
-              labelIncludeSub={labelIncludeSub}
-              onLabelIncludeSubChange={setLabelIncludeSub}
-              onRefreshPapers={handleRefreshAll}
-              onRefreshAll={handleRefreshAll}
-              labelsRefreshKey={labelsRefreshTick}
-              style={{ width: sidebarWidth }}
-              expandLabelPath={expandLabelPath}
-              onExpandLabelPath={() => setExpandLabelPath(null)}
-            />
-            <ResizableHandle
+            <LibrarySidebar
+              sidebarProps={librarySidebarProps}
+              width={sidebarWidth}
               onResize={(delta) =>
                 setSidebarWidth((w) =>
                   Math.max(MIN_SIDEBAR, Math.min(MAX_SIDEBAR, w + delta)),
