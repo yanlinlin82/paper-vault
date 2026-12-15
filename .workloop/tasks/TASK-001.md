@@ -1,7 +1,7 @@
 ---
 id: TASK-001
 item: REQ-001
-status: verifying
+status: reviewing
 priority: P1
 paths: frontend/src/components/RefreshButton.tsx, frontend/src/__tests__/RefreshButton.test.tsx, frontend/src/App.css
 deps: -
@@ -10,6 +10,7 @@ attempts: 1
 branch: workloop/TASK-001
 base: 950931b8ba8cbb071cef86fc8f93bc4d8451d78b
 created: 2026-12-15
+verified_sha: 74813cd8863c
 ---
 ## 目标
 提供一个可复用的可见手动刷新按钮组件 `RefreshButton`，带无障碍名称、忙碌禁用态与图标，并补充样式。
