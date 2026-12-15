@@ -3,14 +3,14 @@ id: TASK-029
 title: Add narrow-width paper list e2e check
 commit_title: Verify narrow paper list has no horizontal scroll
 item: REQ-011
-status: queued
+status: running
 priority: P2
 paths: tests/e2e/electron/electron.e2e.spec.ts
 deps: TASK-031
 verify: npx playwright test --config=tests/e2e/playwright.config.ts --list tests/e2e/electron/electron.e2e.spec.ts
-attempts: 0
+attempts: 1
 branch: workloop/TASK-029
-base: 
+base: 2116df582585988e198fc1f603994c4cdd8ea3dc
 created: 2026-12-16
 ---
 ## 目标
