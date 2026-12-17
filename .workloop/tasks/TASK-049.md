@@ -3,12 +3,12 @@ id: TASK-049
 title: Forbid reverting lockfile for scope checks
 commit_title: Forbid reverting frontend lockfile for scope checks
 item: BUG-006
-status: queued
+status: running
 priority: P2
 paths: AGENTS.md
 deps: -
 verify: uv run --locked python scripts/check-doc-facts.py && uv run --locked pytest backend/tests/test_manifest_versions.py
-attempts: 0
+attempts: 1
 branch: workloop/TASK-049
 base: 50968f03346d2a470cfb6b997850469fb47d8e3a
 created: 2026-12-16
