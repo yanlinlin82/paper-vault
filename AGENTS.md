@@ -39,6 +39,11 @@ These rules are derived from the 2026 Q2 code review and must be followed for al
 - When adding HTTP calls for external APIs, use the shared `http_client.py` (or extend it with a new fetch method) rather than bare `urllib.request`.
 - When writing JSON files, prefer a shared helper over inline `json.dumps(...).write_text(...)` — this ensures consistent formatting and chmod handling across all data files.
 
+### Lockfile version consistency
+
+- `frontend/package-lock.json` 顶层 `version` 与 `packages[""].version` 必须与 `frontend/package.json` 的 `version` 一致（由 `backend/tests/test_manifest_versions.py` 校验）。
+- 禁止为了通过 scope gate 或满足任务 `paths` 而把 `frontend/package-lock.json` 还原到旧版本。本规则取代 DEC-010 中“若 npm install 再改 frontend/package-lock.json，提交前还原它”的旧建议：若 `npm install` 改动了 `frontend/package-lock.json`，应在任务中声明 `frontend/package-lock.json` 路径或上报，而不是还原。
+
 ### Error handling
 
 - Avoid bare `except Exception` — catch specific exceptions or at minimum exclude `KeyboardInterrupt` and `SystemExit`.
