@@ -10,7 +10,7 @@ deps: -
 verify: uv run --locked python scripts/check-doc-facts.py && uv run --locked pytest backend/tests/test_manifest_versions.py
 attempts: 1
 branch: workloop/TASK-049
-base: 36b63a883d92ca70235a66241f557ae98da746bc
+base: 50968f03346d2a470cfb6b997850469fb47d8e3a
 created: 2026-12-16
 last_failure: c6d9574e73e1
 blocked_at: out-of-scope
