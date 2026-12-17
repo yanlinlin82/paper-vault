@@ -466,3 +466,4 @@
 - 2026-12-17T10:56:06+08:00 · DEC-015 answered; TASK-049 re-queued
 - 2026-12-17T10:56:06+08:00 · TASK-049 attempt 1 started from 36b63a88
 - 2026-12-17T10:56:16+08:00 · TASK-049 blocked, DEC-016 opened: out-of-scope: changed outside declared paths: .workloop/decisions/DEC-012.md, .workloop/decisions/DEC-013.md, .workloop/decisions/DEC-014.md, .workloop/designs/BUG-007.md, .workloop/items/BUG-006.md, .workloop/items/BUG-007.md, .workloop/journal.md, .workloop/tasks/TASK-049.md, .workloop/tasks/TASK-
+- 2026-12-17T10:56:16+08:00 · supervisor exit: tasks: blocked=1, merged=53; done items: BUG-001, BUG-002, BUG-003, BUG-004, BUG-005, BUG-007, REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016; blocked: TASK-049(DEC-016)
