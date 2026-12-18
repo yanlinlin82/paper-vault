@@ -488,3 +488,4 @@
 - 2026-12-19T07:21:38+08:00 · TASK-055 merged into main at 2865c157 (risk T1)
 - 2026-12-19T07:21:42+08:00 · TASK-056 review passed
 - 2026-12-19T07:21:42+08:00 · TASK-056 merged into main at a81a3186 (risk T1)
+- 2026-12-19T07:22:12+08:00 · BUG-008 accepted, verify passed (20261219-072142-BUG-008-accept)
