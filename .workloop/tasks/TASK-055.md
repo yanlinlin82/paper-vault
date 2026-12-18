@@ -3,7 +3,7 @@ id: TASK-055
 title: Resync index from file routes and test
 commit_title: Resync paper index after file upload and delete
 item: BUG-008
-status: running
+status: verifying
 priority: P1
 paths: backend/paper_vault/file_routes.py, backend/tests/test_api.py
 deps: -
