@@ -155,6 +155,8 @@ def test_sync_file_info_holds_connection_lock(tmp_path: Path) -> None:
     files_dir.mkdir()
 
     class FakeConnection:
+        rowcount = 1
+
         def execute(self, *args, **kwargs):
             assert lock._is_owned()
             return self
@@ -168,6 +170,40 @@ def test_sync_file_info_holds_connection_lock(tmp_path: Path) -> None:
     repo.notes_file.return_value = tmp_path / "notes.md"
 
     db.sync_file_info("k1", repo)
+
+
+def test_sync_file_info_inserts_missing_paper_row(tmp_path: Path) -> None:
+    """A paper present only on disk must be inserted when its files change."""
+    repo = _make_repo(tmp_path)
+    db = PaperDbIndex(repo.root)
+    db.rebuild(repo)
+    assert db.is_ready()
+
+    key = "disk_only_2024"
+    key_dir = repo.key_dir(key)
+    key_dir.mkdir(parents=True)
+    (key_dir / "meta.bib").write_text(
+        build_entry_text(
+            "article",
+            key,
+            {"title": "Disk Only", "author": "Doe", "year": "2024"},
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    files_dir = repo.files_dir(key)
+    files_dir.mkdir(parents=True)
+    (files_dir / "paper.pdf").write_bytes(b"pdf-bytes")
+
+    conn = db._get_conn()
+    assert conn.execute("SELECT 1 FROM papers WHERE key=?", (key,)).fetchone() is None
+
+    db.sync_file_info(key, repo)
+
+    row = conn.execute("SELECT * FROM papers WHERE key=?", (key,)).fetchone()
+    assert row is not None
+    assert row["has_pdf"] == 1
+    assert row["file_count"] == 1
 
 
 class TestRebuild:
