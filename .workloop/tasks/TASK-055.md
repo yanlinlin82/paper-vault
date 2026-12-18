@@ -3,7 +3,7 @@ id: TASK-055
 title: Resync index from file routes and test
 commit_title: Resync paper index after file upload and delete
 item: BUG-008
-status: verifying
+status: reviewing
 priority: P1
 paths: backend/paper_vault/file_routes.py, backend/tests/test_api.py
 deps: -
@@ -12,6 +12,7 @@ attempts: 1
 branch: workloop/TASK-055
 base: b900ec69031aaae4b371360a223bb0ade79e0d2c
 created: 2026-12-19
+verified_sha: e15094f3196e
 ---
 ## 目标
 - `upload_file`：`repo.save_stream(...)` 成功后、返回前调用 `repo.db_index.sync_file_info(key, repo)`。
