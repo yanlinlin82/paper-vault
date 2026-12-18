@@ -54,6 +54,23 @@ def test_attach_file(tmp_path: Path) -> None:
     assert target.read_bytes() == b"pdf-bytes"
 
 
+def test_attach_file_refreshes_index_has_pdf(tmp_path: Path) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("smith2024", "Transformers", "Smith", "2024"))
+    repo.db_index.rebuild(repo)
+
+    src = tmp_path / "paper.pdf"
+    src.write_bytes(b"pdf-bytes")
+    repo.attach_file("smith2024", src)
+
+    rows, total = repo.db_index.search()
+    assert total == 1
+    assert rows[0]["key"] == "smith2024"
+    assert rows[0]["has_pdf"] == 1
+    assert rows[0]["file_count"] == 1
+
+
 def test_import_and_export(tmp_path: Path) -> None:
     repo = PaperRepository(tmp_path / "data")
     repo.init_layout()

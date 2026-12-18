@@ -870,10 +870,16 @@ class PaperDbIndex:
             if repo.notes_file(key).exists():
                 has_notes = 1
 
-            conn.execute(
+            cur = conn.execute(
                 "UPDATE papers SET file_count=?, has_pdf=?, has_notes=? WHERE key=?",
                 (file_count, has_pdf, has_notes, key),
             )
+            if cur.rowcount == 0:
+                # The row is missing (e.g. the paper directory was added on
+                # disk while the index was already ready).  Insert it with the
+                # fresh file flags; upsert shares this RLock and commits.
+                self.upsert(key, repo)
+                return
             conn.commit()
         except sqlite3.Error as exc:
             logger.warning("Index file sync skipped for %s: %s", key, exc)

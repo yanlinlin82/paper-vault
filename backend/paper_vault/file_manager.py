@@ -437,4 +437,5 @@ class FileManager:
         target_name = validate_component(target_name, "filename")
         target = safe_join(files_dir, target_name)
         shutil.copy2(source_path, target)
+        self._repo.db_index.sync_file_info(key, self._repo)
         return target
