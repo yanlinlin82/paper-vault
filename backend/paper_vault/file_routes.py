@@ -228,6 +228,7 @@ def upload_file(
             display_name=display_name,
             description=description,
         )
+        repo.db_index.sync_file_info(key, repo)
         return {
             "status": "ok",
             "name": result["name"],
@@ -272,6 +273,7 @@ def import_pdf_paper(file: UploadFile):
         return JSONResponse(
             {"error": "PDF import failed: record was not created"}, status_code=500
         )
+    repo.db_index.sync_file_info(result["record"].key, repo)
     paper = api.to_api_dict(result["record"], repo)
     paper["import_source"] = result["source"]
     paper["import_title_matched"] = result["title_matched"]
@@ -369,4 +371,5 @@ def delete_file(key: str, filename: str):
     ok = repo.delete_file(key, filename)
     if not ok:
         return JSONResponse({"error": "File not found"}, status_code=404)
+    repo.db_index.sync_file_info(key, repo)
     return {"status": "ok"}

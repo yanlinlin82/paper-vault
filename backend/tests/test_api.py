@@ -2196,3 +2196,107 @@ class TestInboxRuleLabelReference:
 
         assert resp.status_code == 200
         assert store.get_entry_effective_labels(entry_id) == ["2-topic/llm"]
+
+
+@patch("paper_vault.api.get_repo")
+def test_upload_pdf_refreshes_index_has_pdf_and_file_count(
+    mock_get_repo: MagicMock, tmp_path: Path
+) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_fields("k1", "article", {"title": "T"})
+    repo.db_index.rebuild(repo)
+    mock_get_repo.return_value = repo
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/papers/k1/files",
+        files={"file": ("paper.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert resp.status_code == 200
+    rows, _ = repo.db_index.query_all()
+    row = next(r for r in rows if r["key"] == "k1")
+    assert row["has_pdf"] == 1
+    assert row["file_count"] == 1
+
+    listing = client.get("/api/papers")
+    assert listing.status_code == 200
+    items = {item["key"]: item for item in listing.json()["items"]}
+    assert any(f["name"] == "paper.pdf" for f in items["k1"]["files"])
+
+
+@patch("paper_vault.api.get_repo")
+def test_upload_non_pdf_refreshes_index_file_count_only(
+    mock_get_repo: MagicMock, tmp_path: Path
+) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_fields("k1", "article", {"title": "T"})
+    repo.db_index.rebuild(repo)
+    mock_get_repo.return_value = repo
+
+    resp = TestClient(app).post(
+        "/api/papers/k1/files",
+        files={"file": ("notes.txt", b"hello", "text/plain")},
+    )
+
+    assert resp.status_code == 200
+    rows, _ = repo.db_index.query_all()
+    row = next(r for r in rows if r["key"] == "k1")
+    assert row["has_pdf"] == 0
+    assert row["file_count"] == 1
+
+
+@patch("paper_vault.api.get_repo")
+def test_delete_file_refreshes_index_has_pdf_and_file_count(
+    mock_get_repo: MagicMock, tmp_path: Path
+) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_fields("k1", "article", {"title": "T"})
+    repo.db_index.rebuild(repo)
+    mock_get_repo.return_value = repo
+    client = TestClient(app)
+
+    upload = client.post(
+        "/api/papers/k1/files",
+        files={"file": ("paper.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+    assert upload.status_code == 200
+
+    resp = client.delete("/api/papers/k1/files/paper.pdf")
+
+    assert resp.status_code == 200
+    rows, _ = repo.db_index.query_all()
+    row = next(r for r in rows if r["key"] == "k1")
+    assert row["has_pdf"] == 0
+    assert row["file_count"] == 0
+
+
+@patch("paper_vault.api.get_repo")
+@patch("paper_vault.pdf_import.lookup_id")
+@patch("paper_vault.pdf_import.extract_first_page_text_bytes", return_value="")
+def test_import_pdf_indexes_new_paper_with_pdf_flag(
+    mock_extract: MagicMock,
+    mock_lookup: MagicMock,
+    mock_get_repo: MagicMock,
+    tmp_path: Path,
+) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.db_index.rebuild(repo)
+    mock_get_repo.return_value = repo
+
+    resp = TestClient(app).post(
+        "/api/papers/import-pdf",
+        files={"file": ("paper.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert resp.status_code == 200
+    mock_lookup.assert_not_called()
+    key = resp.json()["key"]
+    rows, _ = repo.db_index.query_all()
+    row = next(r for r in rows if r["key"] == key)
+    assert row["has_pdf"] == 1
+    assert row["file_count"] == 1
