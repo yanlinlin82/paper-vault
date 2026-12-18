@@ -3,7 +3,7 @@ id: TASK-056
 title: Harden file index sync helpers
 commit_title: Refresh file index flags on every file sync
 item: BUG-008
-status: reviewing
+status: merged
 priority: P1
 paths: backend/paper_vault/db_index.py, backend/paper_vault/file_manager.py, backend/tests/test_db_index.py, backend/tests/test_repository.py
 deps: -
@@ -16,6 +16,7 @@ verified_sha: 463cb63504e8
 verdict: pass
 verdict_sha: 463cb63504e8
 risk: T1
+merged_sha: a81a31862122
 ---
 ## 目标
 - `PaperDbIndex.sync_file_info` 在 `UPDATE papers ... WHERE key=?` 影响 0 行时回退调用 `self.upsert(key, repo)`（仍在 `_ready` 与连接锁保护下），确保缺失的索引行被补建并带上最新 `has_pdf` / `file_count`。
