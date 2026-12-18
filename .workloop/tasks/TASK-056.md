@@ -3,7 +3,7 @@ id: TASK-056
 title: Harden file index sync helpers
 commit_title: Refresh file index flags on every file sync
 item: BUG-008
-status: running
+status: verifying
 priority: P1
 paths: backend/paper_vault/db_index.py, backend/paper_vault/file_manager.py, backend/tests/test_db_index.py, backend/tests/test_repository.py
 deps: -
