@@ -30,7 +30,7 @@ paper-vault/
 ├── electron/                 # Electron desktop shell
 │   ├── main.ts               # Main process (spawns backend)
 │   ├── preload.js            # Context bridge
-│   └── electron-wrapper.sh   # .desktop file launcher
+│   └── electron-wrapper.sh   # development/fallback launcher (desktop entry runs installed app)
 ├── chrome-extension/         # Unpacked Chrome extension (see §5.8)
 │   ├── manifest.json         # MV3: activeTab + scripting + storage
 │   ├── popup.html/.css/.js   # "send this page to the open directory" popup
@@ -43,7 +43,8 @@ paper-vault/
 │   ├── clean.sh
 │   ├── explore-zotero.py     # Zotero sqlite explorer
 │   ├── generate-icon.py      # App icon generation (SVG → PNG)
-│   ├── install-icon.sh       # .desktop launcher entry
+│   ├── install-built.sh      # atomic install to ~/.local/opt/paper-vault
+│   ├── install-icon.sh       # refresh .desktop entry for the installed app
 │   ├── merge-duplicate-labels.py
 │   ├── prepare-pdfjs.sh      # Installs the pinned pdf.js into frontend/public/vendor
 │   └── upgrade-pdfjs.sh      # Bumps the pdf.js pin to the latest stable release
@@ -832,7 +833,7 @@ Manual refresh is the user-triggered way to reconcile the whole UI with the back
 
 ## 5. Electron Desktop App
 
-Source files: `electron/main.ts` (main process, 1430 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (.desktop launcher).
+Source files: `electron/main.ts` (main process, 1430 lines), `electron/preload.js` (context bridge), `electron/electron-wrapper.sh` (development/fallback launcher). The desktop entry runs the installed copy at `~/.local/opt/paper-vault/paper-vault`: `scripts/install-built.sh` performs an atomic swap from `out/Paper Vault-linux-x64/` and keeps the previous install in `~/.local/opt/paper-vault.prev` for rollback.
 
 The app enforces a **single instance** via `app.requestSingleInstanceLock()`; a second launch focuses the existing window and exits, preventing two processes from racing on `labels.json` / `files.json` / `index.db`.
 

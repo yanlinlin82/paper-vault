@@ -29,6 +29,7 @@
     "test:e2e": "sh tests/e2e/scripts/test-electron.sh",
     "verify": "npm run lint && npm run check:docs && npm run typecheck && npm run test",
     "install:icon": "bash scripts/install-icon.sh",
+    "install:built": "bash scripts/install-built.sh",
     "clean": "bash scripts/clean.sh"
   },
   "devDependencies": {

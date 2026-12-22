@@ -184,16 +184,25 @@ uv run scripts/generate-icon.py
 
 Requires `cairosvg`, `librsvg` (`rsvg-convert`), or `inkscape`.
 
-For the icon to appear in the GNOME dock and Alt+Tab switcher:
+To build and install the packaged app for the desktop:
 
 ```bash
-npm run install:icon   # runs scripts/install-icon.sh
+npm run verify
+npm run make
+npm run install:built
 ```
 
-This writes `~/.local/share/applications/paper-vault.desktop` with `Exec`
-pointing at `electron/electron-wrapper.sh` (which prefers the latest AppImage
-in `release/`, falling back to `npx electron .`). The
-`StartupWMClass=paper-vault` field must match `app.setName("paper-vault")`
+`scripts/install-built.sh` atomically installs `out/Paper Vault-linux-x64/`
+into `~/.local/opt/paper-vault/`, keeps the previous version in
+`~/.local/opt/paper-vault.prev/` for rollback, and refreshes
+`~/.local/share/applications/paper-vault.desktop` with `Exec` pointing at
+`~/.local/opt/paper-vault/paper-vault` and the installed icon
+(`resources/assets/icon.svg`). Run `npm run install:icon` (`scripts/install-icon.sh`)
+only to rewrite the same desktop entry without reinstalling the app.
+
+`electron/electron-wrapper.sh` is a development/fallback launcher (out/ build,
+AppImage in `release/`, then `npx electron .`), no longer the desktop entry.
+The `StartupWMClass=paper-vault` field must match `app.setName("paper-vault")`
 in `electron/main.ts`.
 
 ---

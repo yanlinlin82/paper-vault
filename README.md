@@ -52,11 +52,21 @@ paper page). The dialog stages the files under
 `<data dir>/chrome-extension/` and pairs them automatically; see
 [`docs/architecture.md`](docs/architecture.md) §5.8.
 
-To create a distributable package:
+### Build and install locally
 
 ```bash
+npm run verify
 npm run make
+npm run install:built
 ```
+
+`npm run make` writes the packaged app to `out/Paper Vault-linux-x64/` and the
+distributable zip under `out/make/`. `npm run install:built` installs the
+packaged app to `~/.local/opt/paper-vault/paper-vault` with an atomic swap
+(the previous version is kept at `~/.local/opt/paper-vault.prev/` for
+rollback) and refreshes the desktop entry. The desktop entry runs the installed
+copy, so the repository and `out/` are only the build area;
+`electron/electron-wrapper.sh` remains a development/fallback launcher.
 
 ## Configuration
 

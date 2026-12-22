@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Install paper-vault.desktop to ~/.local/share/applications/
-# with absolute paths resolved from the project root.
+# Refresh paper-vault.desktop to launch the installed app in ~/.local/opt/paper-vault.
+# The app itself is installed by scripts/install-built.sh.
 set -euo pipefail
 
-PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+INSTALL_DIR="${HOME}/.local/opt/paper-vault"
 DEST="${HOME}/.local/share/applications/paper-vault.desktop"
 
 mkdir -p "${HOME}/.local/share/applications"
@@ -12,8 +12,8 @@ cat > "${DEST}" << EOF
 [Desktop Entry]
 Name=Paper Vault
 Comment=File-based reference manager for researchers
-Exec="${PROJECT_DIR}/electron/electron-wrapper.sh"
-Icon=${PROJECT_DIR}/assets/icon.svg
+Exec=${INSTALL_DIR}/paper-vault
+Icon=${INSTALL_DIR}/resources/assets/icon.svg
 Terminal=false
 Type=Application
 Categories=Office;Education;Utility;

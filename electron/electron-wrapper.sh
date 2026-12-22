@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Wrapper to launch Paper Vault.
+# Development/fallback launcher for Paper Vault. The desktop entry does not use
+# this script: it runs the installed copy in ~/.local/opt/paper-vault/paper-vault
+# (installed by scripts/install-built.sh).
 #
 #  1. If an unpacked build exists (out/*/paper-vault), run it.
 #  2. Otherwise, if an AppImage exists in release/, run the newest one.
