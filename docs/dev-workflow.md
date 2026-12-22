@@ -355,13 +355,13 @@ desktop environment scale factors and Chromium's internal DPR handling.
 // Storage key (namespaced)
 const LS_KEY_ZOOM = "paper-vault:zoom";
 
-// Restore on mount (default 0.8 when nothing is stored)
+// Restore on mount (default 1.0 when nothing is stored)
 useEffect(() => {
-  const saved = loadNumber(LS_KEY_ZOOM, 0.8);
+  const saved = loadNumber(LS_KEY_ZOOM, 1.0);
   document.body.style.zoom = String(saved);
 }, []);
 
-// Save on change (Ctrl+=, Ctrl+-, Ctrl+0; Ctrl+0 resets to 0.8)
+// Save on change (Ctrl+=, Ctrl+-, Ctrl+0; Ctrl+0 resets to 1.0)
 const saveZoom = useCallback((z: number) => {
   document.body.style.zoom = String(z);
   localStorage.setItem(LS_KEY_ZOOM, String(z));

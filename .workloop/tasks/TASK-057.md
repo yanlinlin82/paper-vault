@@ -2,15 +2,20 @@
 id: TASK-057
 commit_title: Use 12px base font and 1.0 default zoom
 item: REQ-017
-status: queued
+status: merged
 priority: P2
 paths: frontend/src/zoom.ts, frontend/src/App.css, frontend/src/useZoomPersistence.ts, frontend/src/__tests__/zoom.test.ts, frontend/src/__tests__/useZoomPersistence.test.ts, docs/dev-workflow.md
 deps: -
 verify: npm run verify
-attempts: 0
+attempts: 1
 branch: workloop/TASK-057
-base: 
+base: becaa5e34b6814a94ccb9b2c4332cbd49bbc11a6
 created: 2026-12-22
+verified_sha: c6945addb570
+verdict: pass
+verdict_sha: c6945addb570
+risk: T1
+merged_sha: c6945addb570
 ---
 ## 目标
 - 将 `frontend/src/zoom.ts` 的 `DEFAULT_ZOOM` 从 `0.8` 改为 `1.0`，使 `resetZoom()` 与 `Ctrl+0` 返回 `1.0`；`ZOOM_STEP=0.1`、`MIN_ZOOM=0.3`、`MAX_ZOOM=2.0` 保持不变。

@@ -5,7 +5,7 @@ import { DEFAULT_ZOOM } from "./zoom";
 /**
  * CSS page zoom, persisted to localStorage.
  *
- * Applies the saved zoom (default 0.8) on mount and returns a setter that
+ * Applies the saved zoom (default 1.0) on mount and returns a setter that
  * applies and persists a new value.
  */
 export function useZoomPersistence(key: string, fallback = DEFAULT_ZOOM): (z: number) => void {

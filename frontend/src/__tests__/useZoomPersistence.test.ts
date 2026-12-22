@@ -20,10 +20,10 @@ describe("useZoomPersistence", () => {
     expect(document.body.style.zoom).toBe("1.2");
   });
 
-  it("applies the default 0.8 zoom when nothing is stored", () => {
+  it("applies the default 1.0 zoom when nothing is stored", () => {
     renderHook(() => useZoomPersistence("zoom"));
 
-    expect(document.body.style.zoom).toBe("0.8");
+    expect(document.body.style.zoom).toBe("1");
   });
 
   it("applies and persists a new zoom", () => {
