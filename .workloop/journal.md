@@ -497,3 +497,4 @@
 - 2026-12-22T11:39:19+08:00 · TASK-057 verified at c6945add
 - 2026-12-22T11:40:29+08:00 · TASK-057 review passed
 - 2026-12-22T11:40:29+08:00 · TASK-057 merged into main at c6945add (risk T1)
+- 2026-12-22T11:40:58+08:00 · REQ-017 accepted, verify passed (20261222-114029-REQ-017-accept)
