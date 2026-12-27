@@ -718,10 +718,18 @@ export default function AiPanel({ paper }: Props) {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     setPersistedData({});
     fetchAiData(paper.key)
-      .then(setPersistedData)
-      .catch(() => setPersistedData({}));
+      .then((data) => {
+        if (!cancelled) setPersistedData(data);
+      })
+      .catch(() => {
+        if (!cancelled) setPersistedData({});
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [paper.key]);
 
   if (config === null) {

@@ -263,6 +263,29 @@ describe("BatchLabelDialog", () => {
     expect(aiCheckbox).toBePartiallyChecked();
   });
 
+  it("shows an error and does not call onDone when batchLabel fails", async () => {
+    vi.mocked(batchLabel).mockRejectedValue(new Error("network down"));
+    const onDone = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <BatchLabelDialog
+        paperKeys={["key1"]}
+        currentLabels={new Map()}
+        onDone={onDone}
+        onClose={() => {}}
+      />,
+    );
+
+    await screen.findByText("AI");
+    await user.click(screen.getByRole("checkbox", { name: /AI$/ }));
+    await user.click(screen.getByText("Apply"));
+
+    expect(await screen.findByText("network down")).toBeInTheDocument();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByText("Apply")).toBeEnabled();
+  });
+
   it("disables buttons while saving and shows Applying...", async () => {
     vi.mocked(batchLabel).mockImplementation(
       () => new Promise(() => {}), // never resolves

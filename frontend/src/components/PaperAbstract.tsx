@@ -41,6 +41,7 @@ export default function PaperAbstract({ paper }: Props) {
 
   // Load cached translation on mount / paper change
   useEffect(() => {
+    let cancelled = false;
     setTransResult(null);
     setTransLoading(false);
     setTransError("");
@@ -50,6 +51,7 @@ export default function PaperAbstract({ paper }: Props) {
     if (paper) {
       fetchAiData(paper.key)
         .then((data) => {
+          if (cancelled) return;
           const t = data.translate as
             | { result: { title: string; abstract: string } }
             | undefined;
@@ -59,6 +61,9 @@ export default function PaperAbstract({ paper }: Props) {
         })
         .catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
   }, [paper?.key]);
 
   const handleTranslate = useCallback(async () => {

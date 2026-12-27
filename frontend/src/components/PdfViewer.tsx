@@ -32,6 +32,7 @@ import type {
 } from "../types";
 import { fetchAnnotations, saveAnnotations, translateText } from "../api";
 import { useDebouncedSave } from "../useDebouncedSave";
+import { usePdfZoom } from "../usePdfZoom";
 
 /* ================================================================
    pdf.js web viewer URL resolution
@@ -129,7 +130,11 @@ export default function PdfViewer({
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState("1");
-  const [zoom, setZoom] = useState(1.0);
+  const zoomKey = useMemo(
+    () => `pdf-zoom:${paperKey}:${filename}`,
+    [paperKey, filename],
+  );
+  const [zoom, setZoom] = usePdfZoom(zoomKey);
   const [rotation, setRotation] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -195,10 +200,6 @@ export default function PdfViewer({
   const suppressSyncRef = useRef(false);
 
   // Persistence keys
-  const zoomKey = useMemo(
-    () => `pdf-zoom:${paperKey}:${filename}`,
-    [paperKey, filename],
-  );
   const pinnedKey = useMemo(
     () => `pdf-pinned:${paperKey}:${filename}`,
     [paperKey, filename],
@@ -673,15 +674,8 @@ export default function PdfViewer({
     return () => window.removeEventListener("message", handleMessage);
   }, [handleMessage]);
 
-  /* ---- Persist zoom ---- */
-  useEffect(() => {
-    localStorage.setItem(zoomKey, String(zoom));
-  }, [zoom, zoomKey]);
-
   /* ---- Reset when URL changes ---- */
   useEffect(() => {
-    const savedZoom = localStorage.getItem(zoomKey);
-    setZoom(savedZoom ? Number(savedZoom) : 1.0);
     setRotation(0);
     setLoading(true);
     setLoadError(null);

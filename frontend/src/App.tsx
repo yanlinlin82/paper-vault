@@ -83,6 +83,7 @@ import { DEFAULT_ZOOM, zoomForShortcut } from "./zoom";
 import { useFileDrop } from "./useFileDrop";
 import { useTabs } from "./useTabs";
 import { mergeTabPaper, resolveOpenPaper } from "./openTabs";
+import { findPaperByKey } from "./paperLookup";
 import { useTheme } from "./useTheme";
 import {
   clampPaperSidebarWidth,
@@ -1064,9 +1065,7 @@ export default function App() {
       // When exactly 1 paper is checked, preview that paper regardless of selectedKey
       const key = checkedKeys.size === 1 ? [...checkedKeys][0] : selectedKey;
       if (key) {
-        const paper =
-          allPapers.find((p) => p.key === key) ||
-          papers.find((p) => p.key === key);
+        const paper = findPaperByKey(key, allPapers, papers);
         if (paper) {
           setPreviewPaper(paper);
         }
@@ -1888,7 +1887,7 @@ export default function App() {
         selectedKey
       ) {
         e.preventDefault();
-        const paper = allPapers.find((p) => p.key === selectedKey);
+        const paper = findPaperByKey(selectedKey, allPapers, papers);
         if (paper) {
           if (paper.star) {
             removeStar(paper.key)
@@ -1942,6 +1941,7 @@ export default function App() {
     paperTotal,
     selectedKey,
     allPapers,
+    papers,
     handleStarChange,
     handleManualRefresh,
   ]);

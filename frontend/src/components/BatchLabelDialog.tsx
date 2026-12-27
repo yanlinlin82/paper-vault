@@ -160,6 +160,8 @@ export default function BatchLabelDialog({
         await batchLabel(operations);
       }
       onDone();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }

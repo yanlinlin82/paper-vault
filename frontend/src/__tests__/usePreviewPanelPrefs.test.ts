@@ -73,6 +73,52 @@ describe("usePreviewPanelPrefs", () => {
     expect(saveUiState).toHaveBeenCalledWith("preview-visible", true);
   });
 
+  it("swallows rejected load/save IPC calls and keeps working", async () => {
+    const onUnhandled = vi.fn();
+    process.on("unhandledRejection", onUnhandled);
+    const loadUiState = vi.fn(async () => {
+      throw new Error("ipc load failed");
+    });
+    const saveUiState = vi.fn(async () => {
+      throw new Error("ipc save failed");
+    });
+    (window as any).electronAPI = {
+      apiUrl: "/api",
+      scaleFactor: 1,
+      loadUiState,
+      saveUiState,
+    };
+
+    try {
+      const { result } = renderHook(() => usePreviewPanelPrefs());
+      await waitFor(() => {
+        expect(loadUiState).toHaveBeenCalledTimes(3);
+      });
+
+      act(() => result.current.setPos("bottom"));
+      act(() => {
+        result.current.setSize(60);
+        result.current.setVisible(true);
+      });
+      await waitFor(() => {
+        expect(saveUiState).toHaveBeenCalledWith("preview-panel-pos", "bottom");
+        expect(saveUiState).toHaveBeenCalledWith("preview-panel-size", 60);
+        expect(saveUiState).toHaveBeenCalledWith("preview-visible", true);
+      });
+
+      // Let the rejected promises settle before asserting.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(onUnhandled).not.toHaveBeenCalled();
+      expect(result.current.pos).toBe("bottom");
+      expect(result.current.size).toBe(60);
+      expect(result.current.visible).toBe(true);
+      expect(localStorage.getItem("preview-panel-size")).toBe("60");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("restores Electron UI state over the stored values", async () => {
     const saved: Record<string, unknown> = {
       "preview-panel-pos": "bottom",

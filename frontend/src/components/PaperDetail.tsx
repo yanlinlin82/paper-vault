@@ -169,10 +169,12 @@ export default function PaperDetail({
   // Load cached translation from ai-data.json directly, so it works even
   // when allPapers hasn't been refreshed after an inline/batch translation.
   useEffect(() => {
+    let cancelled = false;
     setTransData(null);
     if (paper) {
       fetchAiData(paper.key)
         .then((data) => {
+          if (cancelled) return;
           const t = data.translate as
             { result: { title: string; abstract: string } } | undefined;
           if (t?.result) {
@@ -181,6 +183,9 @@ export default function PaperDetail({
         })
         .catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
   }, [paper?.key]);
 
   // Reset the edit form to the paper's current field values.
@@ -564,10 +569,17 @@ export default function PaperDetail({
   /* ---- Load PDF notes ---- */
   useEffect(() => {
     if (!paper) return;
-    fetchAiData(paper.key).then((data) => {
-      const notes = (data.pdfNotes as PdfNote[]) || [];
-      setPdfNotes(notes);
-    });
+    let cancelled = false;
+    fetchAiData(paper.key)
+      .then((data) => {
+        if (cancelled) return;
+        const notes = (data.pdfNotes as PdfNote[]) || [];
+        setPdfNotes(notes);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [paper?.key]);
 
   const handleSavePdfNote = useCallback(
@@ -735,6 +747,8 @@ export default function PaperDetail({
             if (w.closed) {
               if (pollTimerRef.current) clearInterval(pollTimerRef.current);
               pollTimerRef.current = null;
+              popupRef.current = null;
+              setPolling(false);
               startDownload();
             }
           }, 1000);

@@ -24,21 +24,27 @@ export default function CitationPanel({ paperKey, onOpenPaper }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const load = useCallback(() => {
+  useEffect(() => {
+    let cancelled = false;
+    setData(null);
     setLoading(true);
     setError("");
     fetchCitationRelations(paperKey)
-      .then(setData)
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : String(err)),
-      )
-      .finally(() => setLoading(false));
+      .then((relations) => {
+        if (!cancelled) setData(relations);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [paperKey]);
-
-  useEffect(() => {
-    setData(null);
-    load();
-  }, [load]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);

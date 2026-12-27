@@ -20,6 +20,27 @@ function readVisible(): boolean {
   return localStorage.getItem(VISIBLE_KEY) === "true";
 }
 
+function loadUiState(key: string): Promise<unknown> {
+  try {
+    return Promise.resolve(window.electronAPI?.loadUiState?.(key)).catch(
+      () => null,
+    );
+  } catch {
+    /* ignore IPC failure */
+    return Promise.resolve(null);
+  }
+}
+
+function saveUiState(key: string, value: unknown) {
+  try {
+    void Promise.resolve(window.electronAPI?.saveUiState?.(key, value)).catch(
+      () => {},
+    );
+  } catch {
+    /* ignore IPC failure */
+  }
+}
+
 /**
  * Preview-panel preferences persisted to localStorage and to Electron's UI
  * state file (which survives port changes).
@@ -34,9 +55,7 @@ export function usePreviewPanelPrefs() {
 
   // Restore from Electron's persistent UI state, which wins over localStorage.
   useEffect(() => {
-    const api = window.electronAPI;
-    if (!api?.loadUiState) return;
-    api.loadUiState(POS_KEY).then((saved) => {
+    void loadUiState(POS_KEY).then((saved) => {
       if (saved === "right" || saved === "bottom") {
         setPosState(saved);
         localStorage.setItem(POS_KEY, saved);
@@ -45,9 +64,7 @@ export function usePreviewPanelPrefs() {
   }, []);
 
   useEffect(() => {
-    const api = window.electronAPI;
-    if (!api?.loadUiState) return;
-    api.loadUiState(SIZE_KEY).then((saved) => {
+    void loadUiState(SIZE_KEY).then((saved) => {
       const n = Number(saved);
       if (n >= 20 && n <= 80) {
         setSize(n);
@@ -57,9 +74,7 @@ export function usePreviewPanelPrefs() {
   }, []);
 
   useEffect(() => {
-    const api = window.electronAPI;
-    if (!api?.loadUiState) return;
-    api.loadUiState(VISIBLE_KEY).then((saved) => {
+    void loadUiState(VISIBLE_KEY).then((saved) => {
       // Electron stores the boolean; older state files may hold the string.
       if (saved === true || saved === "true") {
         setVisible(true);
@@ -70,18 +85,18 @@ export function usePreviewPanelPrefs() {
 
   useEffect(() => {
     localStorage.setItem(SIZE_KEY, String(size));
-    window.electronAPI?.saveUiState?.(SIZE_KEY, size);
+    saveUiState(SIZE_KEY, size);
   }, [size]);
 
   useEffect(() => {
     localStorage.setItem(VISIBLE_KEY, String(visible));
-    window.electronAPI?.saveUiState?.(VISIBLE_KEY, visible);
+    saveUiState(VISIBLE_KEY, visible);
   }, [visible]);
 
   const setPos = useCallback((next: PreviewPanelPos) => {
     setPosState(next);
     localStorage.setItem(POS_KEY, next);
-    window.electronAPI?.saveUiState?.(POS_KEY, next);
+    saveUiState(POS_KEY, next);
   }, []);
 
   return { pos, setPos, size, setSize, visible, setVisible };
