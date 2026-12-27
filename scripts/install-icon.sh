@@ -12,8 +12,8 @@ cat > "${DEST}" << EOF
 [Desktop Entry]
 Name=Paper Vault
 Comment=File-based reference manager for researchers
-Exec=${INSTALL_DIR}/paper-vault
-Icon=${INSTALL_DIR}/resources/assets/icon.svg
+Exec="${INSTALL_DIR}/paper-vault"
+Icon="${INSTALL_DIR}/resources/assets/icon.svg"
 Terminal=false
 Type=Application
 Categories=Office;Education;Utility;

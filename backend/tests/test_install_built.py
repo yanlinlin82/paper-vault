@@ -328,6 +328,51 @@ def test_package_json_and_install_icon_desktop_targets_agree(tmp_path: Path) -> 
         assert template_entries.get(key) == EXPECTED_DESKTOP_FIELDS[key]
 
 
+def _raw_desktop_entries(path: Path) -> dict[str, str]:
+    entries: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.strip().partition("=")
+        if separator and key in {"Exec", "Icon"}:
+            entries[key] = value
+    return entries
+
+
+def test_desktop_entry_quotes_paths_when_home_contains_space(tmp_path: Path) -> None:
+    project, _ = _prepare_project(tmp_path)
+    home = tmp_path / "home with space"
+    home.mkdir()
+    _write_source(project, "v1")
+
+    result = _run_install(project, home)
+    assert result.returncode == 0, result.stderr
+
+    desktop = home / ".local" / "share" / "applications" / "paper-vault.desktop"
+    install_dir = home / ".local" / "opt" / "paper-vault"
+    expected_exec = f"{install_dir}/paper-vault"
+    expected_icon = f"{install_dir}/resources/assets/icon.svg"
+
+    raw = _raw_desktop_entries(desktop)
+    assert raw["Exec"] == f'"{expected_exec}"'
+    assert raw["Icon"] == f'"{expected_icon}"'
+    assert shlex.split(raw["Exec"]) == [expected_exec]
+    _assert_desktop_entry(desktop, home)
+
+    icon_env = os.environ.copy()
+    icon_env["HOME"] = str(home)
+    icon = subprocess.run(
+        ["bash", str(project / "scripts" / "install-icon.sh")],
+        env=icon_env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert icon.returncode == 0, icon.stderr
+    raw_icon = _raw_desktop_entries(desktop)
+    assert raw_icon["Exec"] == f'"{expected_exec}"'
+    assert raw_icon["Icon"] == f'"{expected_icon}"'
+    _assert_desktop_entry(desktop, home)
+
+
 def test_install_reports_installed_and_previous_paths(tmp_path: Path) -> None:
     project, home = _prepare_project(tmp_path)
     install_path = home / ".local" / "opt" / "paper-vault"

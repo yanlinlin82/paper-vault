@@ -580,7 +580,7 @@ copy_electron_state() {
   local out="$1"
   [ "$DO_ELECTRON" -eq 1 ] || return 0
 
-  local dir="$HOME/.config/paper-vault"
+  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/paper-vault"
   if [ ! -d "$dir" ]; then
     log "no Electron state directory at $dir; skipping"
     return 0

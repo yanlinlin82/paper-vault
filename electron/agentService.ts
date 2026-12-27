@@ -151,6 +151,7 @@ export class AgentService {
     child.stdout?.on("data", (chunk: Buffer) => this.handleChunk(chunk));
     child.stderr?.on("data", (chunk: Buffer) => this.appendStderr(chunk));
     child.on("error", (error: Error) => {
+      if (this.child !== child) return;
       this.setStatus({
         state: "error",
         error: `cannot start ${piCmd}: ${error.message}`,
@@ -158,6 +159,7 @@ export class AgentService {
       this.child = null;
     });
     child.on("exit", (code, signal) => {
+      if (this.child !== child) return;
       this.child = null;
       if (this.status.state === "error") return;
       this.setStatus({
@@ -171,14 +173,19 @@ export class AgentService {
     // command list that proves the approval-gate extension loaded.
     this.send({ type: "get_state" });
     this.send({ type: "get_commands" });
-    this.setStatus({ state: "idle" });
+    this.setStatus({ state: "idle", error: undefined });
     return this.getStatus();
   }
 
   /** Send a user prompt. Steers the current run when the agent is busy. */
-  prompt(text: string, options: { behavior?: "steer" | "followUp" } = {}): void {
+  prompt(
+    text: string,
+    options: { behavior?: "steer" | "followUp" } = {},
+  ): boolean {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) return false;
+    const child = this.child;
+    if (!child?.stdin || child.stdin.destroyed) return false;
     const streaming = this.status.state === "running";
     const command: AgentCommand = { type: "prompt", message: trimmed };
     if (streaming) {
@@ -186,6 +193,7 @@ export class AgentService {
     }
     this.setStatus({ state: "running" });
     this.send(command);
+    return true;
   }
 
   /** Abort the active run; Pi stays available for the next prompt. */

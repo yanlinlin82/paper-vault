@@ -38,6 +38,11 @@ import {
   captureWindowPayload,
   focusWindow,
 } from "../shared/windowBridge";
+import {
+  loadUiStateKey,
+  saveUiStateKey,
+  writeFileAtomicSync,
+} from "../shared/uiState";
 import { AgentService } from "./agentService";
 import type { AgentConfig } from "./agentService";
 import type { AgentStatus } from "../shared/agentProtocol";
@@ -348,25 +353,6 @@ function loadWindowState(): WindowState | null {
     );
   }
   return null;
-}
-
-/**
- * Write *content* via a unique temp file and rename, so a crash mid-write
- * cannot leave a truncated state file behind.
- */
-function writeFileAtomicSync(filePath: string, content: string): void {
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, content, "utf-8");
-  fs.renameSync(tmp, filePath);
-}
-
-async function writeFileAtomic(
-  filePath: string,
-  content: string,
-): Promise<void> {
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fs.promises.writeFile(tmp, content, "utf-8");
-  await fs.promises.rename(tmp, filePath);
 }
 
 function saveWindowState(state: WindowState): void {
@@ -1319,7 +1305,8 @@ ipcMain.handle("focus-window", async (event) => {
   return focusWindow(mainWindow);
 });
 
-ipcMain.handle("quit-app", async () => {
+ipcMain.handle("quit-app", async (event) => {
+  if (!isMainWindowSender(event)) return;
   app.quit();
 });
 
@@ -1341,9 +1328,9 @@ ipcMain.handle("agent:prompt", async (event, text: unknown) => {
   if (!isMainWindowSender(event)) return false;
   if (typeof text !== "string" || text.trim().length === 0) return false;
   const service = getAgentService();
-  await service.start();
-  service.prompt(text);
-  return true;
+  const status = await service.start();
+  if (status.state === "error") return false;
+  return service.prompt(text);
 });
 
 ipcMain.handle(
@@ -1408,37 +1395,13 @@ ipcMain.handle(
   "save-ui-state",
   async (event, key: string, data: unknown) => {
     if (!isMainWindowSender(event) || !isUiStateKey(key)) return false;
-    try {
-      let state: Record<string, unknown> = {};
-      try {
-        state = JSON.parse(await fs.promises.readFile(UI_STATE_FILE, "utf-8"));
-      } catch (err) {
-        // A missing file is the normal first-run case; any other error
-        // (including corrupt JSON) must not overwrite what is on disk.
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      }
-      state[key] = data;
-      await writeFileAtomic(
-        UI_STATE_FILE,
-        JSON.stringify(state, null, 2) + "\n",
-      );
-      return true;
-    } catch {
-      return false;
-    }
+    return saveUiStateKey(UI_STATE_FILE, key, data);
   },
 );
 
 ipcMain.handle("load-ui-state", async (event, key: string) => {
   if (!isMainWindowSender(event) || !isUiStateKey(key)) return null;
-  try {
-    const state = JSON.parse(
-      await fs.promises.readFile(UI_STATE_FILE, "utf-8"),
-    );
-    return state[key] ?? null;
-  } catch {
-    return null;
-  }
+  return loadUiStateKey(UI_STATE_FILE, key);
 });
 
 /* ------------------------------------------------------------------ */
@@ -1511,6 +1474,8 @@ if (!gotSingleInstanceLock) {
 
 app.on("second-instance", () => {
   if (!mainWindow) {
+    const scaleFactor = detectScaleFactorFromScreen();
+    createWindow(scaleFactor);
     return;
   }
   if (mainWindow.isMinimized()) {
@@ -1572,6 +1537,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  isQuitting = true;
   cleanup();
 });
 
