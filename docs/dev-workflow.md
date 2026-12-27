@@ -37,8 +37,8 @@ and UI-state persistence.
 | npm | 12+ | Frontend package manager (uses `allowScripts`) |
 | Python | 3.12+ | Backend runtime |
 | uv | 0.5+ | Python package manager (by Astral) |
-| `zstd` | system | Data backup compression (`scripts/backup-split.sh`) |
-| `rsync` | system | Hardlink snapshot backups (`scripts/backup-split.sh --mode snapshot`) |
+| `zstd` | system | Archive-mode backup compression (`scripts/backup-split.sh --mode archive`) |
+| `rsync` | system | Snapshot backups (`scripts/backup-split.sh`, default mode) |
 
 ### Installation
 

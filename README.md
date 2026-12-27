@@ -111,7 +111,7 @@ The DeepSeek API key enables AI features: translate title/abstract, summarize pa
 - **AI assistant** — translation, summarization, Q&A chat
 - **Inbox** — scan PubMed XML dumps, auto-import matching papers
 - **Trash** — paper lifecycle with restore and permanent delete
-- **Backup** — `scripts/backup-split.sh` writes core/attachment/aux `.tar.zst` archives that preserve POSIX metadata, or rsync hardlink snapshots on POSIX filesystems; see `--help`
+- **Backup** — `scripts/backup-split.sh` writes hourly rsync hardlink snapshot generations to `/mnt/usb/Backup/paper-vault` (git-repos-style: digest skip, verify before `latest`, read-only generations, hour/day/week/month retention, `--status` / `--deep-check`), or timestamped `.tar.zst` archives with `--mode archive`; see `--help`
 - **Import/Export** — BibTeX import/export
 - **Browser extension** — send the paper you are reading into the open directory from Chrome
 

@@ -39,7 +39,7 @@ paper-vault/
 ├── tests/
 │   └── e2e/                  # Playwright E2E tests (Electron mode)
 ├── scripts/                  # Utility scripts
-│   ├── backup-split.sh       # Split core/attachment backup (archive or snapshot)
+│   ├── backup-split.sh       # Split core/attachment backup (snapshot generations; or tar.zst archives)
 │   ├── clean.sh
 │   ├── explore-zotero.py     # Zotero sqlite explorer
 │   ├── generate-icon.py      # App icon generation (SVG → PNG)
@@ -1031,11 +1031,15 @@ paywalled DOIs lose one of the two open-access sources.
 
 ## 8. Backup System
 
-- `scripts/backup-split.sh` — the supported backup tool. Default root: `/mnt/d/Backup/paper-vault` (`archive/` and `snapshot/` subdirectories); override with `--backup-root` or `PAPER_VAULT_BACKUP_ROOT`.
+- `scripts/backup-split.sh` — the supported backup tool. Default root: `/mnt/usb/Backup/paper-vault`; override with `--backup-root` or `PAPER_VAULT_BACKUP_ROOT`. The default mode is `snapshot`.
+  - `--mode snapshot` follows the `my-scripts/git-repos` snapshot strategy. Each generation lives in `snapshots/<YYYY-MM-DD-HHMM>/` with `core/`, `attachments/`, `aux/`, `manifest.tsv`, `.digest`, `verify.log` and `.verified`; `snapshots/latest` is a symlink to the newest verified generation. `rsync -aHAX --no-perms --link-dest=<latest>` shares unchanged inodes with earlier generations, two passes per run; `inbox.db` is copied through SQLite's online backup API (hardlinked when unchanged), so a snapshot is safe while the app is open.
+  - A digest of the data tree plus the project `config.json` is compared with `latest/.digest`; an unchanged tree only records `SKIPPED-NO-CHANGE` in `logs/last-check` (the Electron ui/window state is copied into each generation's `aux/` but does not trigger one on its own). Before `latest` advances the generation is verified: manifest paths and sizes match the tree, `labels.json`/`citations.json`/`rules.json` md5 match the source, a newly copied `inbox.db` passes `PRAGMA quick_check`, and config is present. A failed verification retries once and then leaves `latest` unchanged (`VERIFY-FAILED`).
+  - Verified generations are set read-only (`chmod -R a-w`). Retention keeps hour 24 / day 7 / week 4 / month 3 and deletes only verified generations; unverified ones are kept and reported. A missing `<backup-root>` (USB not mounted) logs `SKIPPED-NO-DISK` and exits 0. Free space is not judged: `du` and `df` go to `logs/backup-<date>.log`.
+  - `--status` prints the latest generation, verified flag, digest, age, generation count, last run and free space; `--deep-check` (monthly) runs `PRAGMA integrity_check` on the latest `inbox.db` and md5-compares a random sample of files that are unchanged since the snapshot.
+  - Scheduled on the desktop by the user systemd timers `paper-vault-backup.timer` (hourly :15) and `paper-vault-monthly.timer` (1st 04:30), tracked in `my-sys-config`.
   - `--mode archive` writes three independent archives: `core.tar.zst` (paper metadata, `labels.json`, `citations.json`, `inbox.db`, and optionally legacy data), `attachments.tar.zst` (`papers/*/files`, `trash/*/files`), and `aux.tar.zst` (`config.json`/encrypted config and Electron state, mode 600 inside the tar). GNU tar stores POSIX mode/owner/mtime and, when supported, xattrs/ACLs in the archive headers, so metadata survives an NTFS/exFAT/CIFS destination.
-  - `--mode snapshot` creates `rsync -aHAX` hardlink snapshots, so unchanged files share inodes between runs. It requires a POSIX filesystem and is refused on NTFS/exFAT/CIFS, where POSIX attributes cannot be preserved.
-  - `index.db*` is excluded by default because it is a rebuildable cache. `--help` covers config encryption, Electron state, legacy exclusions, space checks and dry-run.
-- **Restore is manual**: extract `core.tar.zst`, `attachments.tar.zst`, and the optional `aux.tar.zst` into the data directory with `tar --xattrs --acls -xf`, or rsync both snapshot trees back; `index.db` is rebuilt on the next start.
+  - `index.db*` is excluded because it is a rebuildable cache. `--help` covers config encryption, Electron state, legacy exclusions, space checks and dry-run.
+- **Restore is manual**: for a snapshot, `rsync -aHAX snapshots/latest/core/ <dest>/` and `rsync -aHAX snapshots/latest/attachments/ <dest>/`; for an archive, extract `core.tar.zst`, `attachments.tar.zst`, and the optional `aux.tar.zst` into the data directory with `tar --xattrs --acls -xf`; `index.db` is rebuilt on the next start.
 - The CLI `backup`/`restore` commands and the automatic pre-import snapshot were removed together with the CLI (commit `78be890`). The API now takes a bounded, metadata-only snapshot before destructive operations (see §2.4); attachments remain covered by this external backup.
 
 ---
