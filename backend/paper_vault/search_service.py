@@ -55,12 +55,7 @@ class SearchService:
         entry_type_l = (entry_type or "").lower().strip()
         label_l = (label or "").strip()
 
-        if label_l:
-            matching_keys = self._repo.labels.search_matching_keys(label_l)
-            if not matching_keys:
-                return []
-            records = [rec for rec in self._repo.iter_records() if rec.key in matching_keys]
-        elif preset == "starred":
+        if preset == "starred":
             records = self._repo.search_by_star()  # uses filesystem
         elif preset == "recent_added":
             records = self.search_recent_added()
@@ -70,6 +65,12 @@ class SearchService:
             records = [rec for rec in self._repo.iter_records() if not rec.labels]
         else:
             records = self._repo.iter_records()
+
+        if label_l:
+            matching_keys = self._repo.labels.search_matching_keys(label_l)
+            if not matching_keys:
+                return []
+            records = [rec for rec in records if rec.key in matching_keys]
 
         if not records:
             return []

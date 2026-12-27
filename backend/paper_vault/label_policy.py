@@ -221,6 +221,8 @@ def validate_label_path(
         errors.append("label name has leading or trailing whitespace")
     if "\n" in name or "\r" in name or "\x00" in name:
         return [*errors, "label name contains control characters"]
+    if "," in name:
+        errors.append("label name must not contain ','")
 
     segments = name.split("/")
     if any(not seg.strip() for seg in segments):

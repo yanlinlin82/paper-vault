@@ -90,3 +90,13 @@ def test_presets_match_index(tmp_path: Path) -> None:
 
     for preset in ("starred", "unlabeled"):
         assert _index_keys(repo, preset=preset) == _fs_keys(repo, preset=preset)
+
+
+def test_label_and_starred_preset_are_intersected(tmp_path: Path) -> None:
+    """A label and a preset are ANDed; the preset must not be dropped."""
+    repo = _make_repo(tmp_path)
+    repo.add_paper_label("b_2023_other", "methods")
+    repo.db_index.rebuild(repo)
+
+    assert _index_keys(repo, label="methods", preset="starred") == {"b_2023_other"}
+    assert _fs_keys(repo, label="methods", preset="starred") == {"b_2023_other"}

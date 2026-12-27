@@ -173,7 +173,21 @@ class FileManager:
             filename = f"{base} ({counter}){ext}"
             target = safe_join(files_dir, filename)
 
-        target.write_bytes(data)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=files_dir, prefix=".upload-", suffix=".tmp"
+        )
+        tmp_path: Path | None = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.replace(tmp_path, target)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         # Update metadata
         if filename not in meta:

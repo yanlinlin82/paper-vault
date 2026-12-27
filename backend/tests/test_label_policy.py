@@ -88,6 +88,13 @@ class TestDefaults:
             for e in validate_label_path(" a/b")
         )
 
+    def test_comma_is_rejected(self) -> None:
+        """Labels are comma-joined in storage; a comma breaks filtering."""
+        assert validate_label_path("a,b") == ["label name must not contain ','"]
+        assert "label name must not contain ','" in validate_label_path(
+            "2-topic/llm,vision"
+        )
+
     def test_structural_errors(self) -> None:
         assert validate_label_path("") == ["label name is empty"]
         assert any(

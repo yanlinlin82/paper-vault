@@ -221,6 +221,24 @@ class TestPermanentDelete:
         tm.delete_paper_permanently("abc")
         tm._repo.db_index.delete.assert_called_once_with("abc")
 
+    def test_delete_trashed_keeps_index_for_reused_live_key(
+        self, tmp_path: Path
+    ) -> None:
+        """A trashed key can be reused by a live paper; its index row must stay."""
+        tm = _make_tm(tmp_path)
+        _create_paper_on_disk(tm._repo, "abc")
+        tm.trash_paper("abc")
+        _create_paper_on_disk(tm._repo, "abc", "Live Paper")
+        tm._repo.db_index.reset_mock()
+        tm._repo.exists.side_effect = (
+            lambda k: (tm._repo.key_dir(k) / "meta.bib").exists()
+        )
+
+        assert tm.delete_paper_permanently("abc")
+
+        tm._repo.db_index.delete.assert_not_called()
+        tm._repo.labels.remove_paper_key.assert_not_called()
+
     def test_empty_trash_cleans_index(self, tmp_path: Path) -> None:
         """Empty trash must remove ALL papers from the search index."""
         tm = _make_tm(tmp_path)

@@ -456,7 +456,15 @@ class TrashManager:
         self._snapshot_before_delete(resolved, key)
 
         shutil.rmtree(resolved)
-        self._repo.db_index.delete(key)
+
+        # The key may have been reused by a live paper since this entry was
+        # trashed; deleting its index row would then hide the live paper.
+        try:
+            live = self._repo.exists(key)
+        except (OSError, ValueError):
+            live = True
+        if not live:
+            self._repo.db_index.delete(key)
 
         # A legacy trash entry can still own associations in labels.json; drop
         # them unless a live paper has since taken the same key.

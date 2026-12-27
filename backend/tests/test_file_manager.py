@@ -39,6 +39,12 @@ def _make_fm(tmp_path: Path) -> FileManager:
     return FileManager(repo)
 
 
+def _tmp_files(directory: Path) -> list[Path]:
+    if not directory.exists():
+        return []
+    return [p for p in directory.iterdir() if p.name.endswith(".tmp")]
+
+
 class TestSaveFile:
     """Save/upload file operations."""
 
@@ -52,6 +58,31 @@ class TestSaveFile:
         assert len(result["md5"]) == 32
         assert target_path.exists()
         assert target_path.read_bytes() == b"%PDF-1.4 content"
+
+    def test_save_file_leaves_no_temp_file(self, tmp_path: Path) -> None:
+        fm = _make_fm(tmp_path)
+        fm.save_file("p1", "doc.pdf", b"%PDF-data")
+        files_dir = tmp_path / "data" / "papers" / "p1" / "files"
+        assert (files_dir / "doc.pdf").read_bytes() == b"%PDF-data"
+        assert _tmp_files(files_dir) == []
+
+    def test_save_file_is_atomic_and_cleans_temp_on_replace_failure(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        fm = _make_fm(tmp_path)
+        files_dir = tmp_path / "data" / "papers" / "p1" / "files"
+
+        def failing_replace(src, dst):
+            raise OSError("simulated replace failure")
+
+        monkeypatch.setattr("paper_vault.file_manager.os.replace", failing_replace)
+
+        with pytest.raises(OSError):
+            fm.save_file("p1", "doc.pdf", b"%PDF-data")
+
+        assert not (files_dir / "doc.pdf").exists()
+        assert _tmp_files(files_dir) == []
+        assert fm.list_files("p1") == []
 
     def test_save_creates_files_dir(self, tmp_path: Path) -> None:
         fm = _make_fm(tmp_path)

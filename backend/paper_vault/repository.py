@@ -20,7 +20,7 @@ from .db_index import PaperDbIndex
 from .dedup_dismiss import DismissedGroups
 from .file_io import atomic_write_text, write_json
 from .file_manager import FileManager
-from .label_manager import LabelManager
+from .label_manager import LabelManager, LabelsDataError
 from .label_policy import remap_policy_labels
 from .models import ImportResult, LabelInfo, PaperRecord
 from .paths import validate_key
@@ -427,7 +427,12 @@ class PaperRepository:
 
         # Rewrite meta.bib with the new key + merged fields; this also upserts
         # the new key into the index (with its labels).
-        if not self.save_fields(final_key, entry_type, fields, overwrite=True):
+        try:
+            saved = self.save_fields(final_key, entry_type, fields, overwrite=True)
+        except OSError:
+            self._rollback_rekey(key, final_key)
+            raise
+        if not saved:
             self._rollback_rekey(key, final_key)
             raise OSError(
                 f"Could not write meta.bib for {final_key}; paper stays at {key}"
@@ -468,13 +473,16 @@ class PaperRepository:
             return
         try:
             conn = sqlite3.connect(str(inbox_db))
+        except sqlite3.Error as exc:  # pragma: no cover - unreadable database
+            logging.warning("rekey: cannot open inbox.db: %s", exc)
+            return
+        try:
             conn.execute("PRAGMA busy_timeout=30000")
             conn.execute(
                 "UPDATE entries SET library_key=? WHERE library_key=?",
                 (new_key, old_key),
             )
             conn.commit()
-            conn.close()
         except sqlite3.Error as exc:
             logging.warning(
                 "rekey: failed to remap inbox.db library_key %s -> %s: %s",
@@ -482,6 +490,8 @@ class PaperRepository:
                 new_key,
                 exc,
             )
+        finally:
+            conn.close()
 
     def _remap_inbox_rule_labels(self, old_name: str, new_name: str) -> None:
         """Follow a label rename into the inbox rules that target it.
@@ -724,8 +734,15 @@ class PaperRepository:
 
     def iter_records(self) -> list[PaperRecord]:
         # Preload labels once: ``load()`` would otherwise parse the whole
-        # labels.json for every paper in the library.
-        labels_map = self.labels.paper_labels_map()
+        # labels.json for every paper in the library.  A corrupt labels.json
+        # must not break the read path: list the papers unlabelled instead.
+        try:
+            labels_map = self.labels.paper_labels_map()
+        except LabelsDataError:
+            logging.warning(
+                "iter_records: labels.json unreadable; listing papers without labels"
+            )
+            labels_map = {}
         result: list[PaperRecord] = []
         for key in self.list_keys():
             item = self.load(key, labels=labels_map.get(key, []))

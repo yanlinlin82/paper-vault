@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -1294,6 +1295,19 @@ def test_iter_records_reads_labels_file_once(tmp_path: Path, monkeypatch) -> Non
     assert calls["count"] == 1
 
 
+def test_iter_records_survives_a_corrupt_labels_json(tmp_path: Path) -> None:
+    """A corrupt labels.json lists papers unlabelled instead of raising."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_entry(_make_entry("k1", "Title", "Smith", "2024"))
+    (repo.root / "labels.json").write_text("{not valid json", encoding="utf-8")
+
+    records = repo.iter_records()
+
+    assert [rec.key for rec in records] == ["k1"]
+    assert records[0].labels == []
+
+
 def test_rename_label_syncs_index_without_rereading_labels(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -1432,6 +1446,65 @@ def test_rekey_rolls_back_when_bib_write_fails(
     assert [path.name for path in repo.papers_dir.iterdir()] == [old]
     assert repo.get_paper_labels(old) == ["review"]
     assert repo.load(old).key == old
+
+
+def test_rekey_rolls_back_when_bib_write_raises(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """``save_fields`` raises on write failure, so the rollback must catch it."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    old = "smith_2024_old_title"
+    repo.save_fields(
+        old, "article", {"title": "Old Title", "author": "Smith", "year": "2024"}
+    )
+    repo.create_label("review")
+    assert repo.add_paper_label(old, "review")
+
+    monkeypatch.setattr(
+        "paper_vault.repository.atomic_write_text", lambda *args, **kwargs: False
+    )
+
+    with pytest.raises(OSError):
+        repo.save_fields_auto_key(
+            old,
+            "article",
+            {"title": "New Title", "author": "Smith", "year": "2024"},
+        )
+
+    assert [path.name for path in repo.papers_dir.iterdir()] == [old]
+    assert repo.get_paper_labels(old) == ["review"]
+    assert repo.load(old).key == old
+
+
+def test_remap_inbox_library_key_closes_connection_on_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A failing inbox.db remap must still close the connection."""
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    (repo.root / "inbox.db").touch()
+
+    class _FailingConn:
+        closed = False
+
+        def execute(self, *args, **kwargs):
+            raise sqlite3.OperationalError("simulated failure")
+
+        def commit(self):
+            raise AssertionError("commit must not be reached")
+
+        def close(self):
+            self.closed = True
+
+    conn = _FailingConn()
+    monkeypatch.setattr(
+        "paper_vault.repository.sqlite3.connect", lambda *args, **kwargs: conn
+    )
+
+    repo._remap_inbox_library_key("old_key", "new_key")
+
+    assert conn.closed
 
 
 def test_save_fields_auto_key_raises_when_in_place_write_fails(
