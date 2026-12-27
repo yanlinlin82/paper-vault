@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.label_manager import LabelsDataError
-from paper_vault.lookup import lookup_id
+from paper_vault.lookup import detect_id_type, lookup_id
 from paper_vault.repository import _validate_key, finalize_key
 from paper_vault.url_utils import (
     ArticleMetadata,
@@ -385,7 +385,7 @@ def lookup_paper(data: dict):
     # Look up the paper via the extracted or direct ID
     try:
         entry = lookup_id(clean_id)
-    except ValueError:
+    except ValueError as exc:
         if clean_id.startswith("10."):
             article_urls = doi_to_article_urls(clean_id)
             for article_url in article_urls:
@@ -402,6 +402,10 @@ def lookup_paper(data: dict):
                     "doi": clean_id,
                     "url_suggestion": "Could not find metadata for this DOI.",
                 }
+        if detect_id_type(clean_id) is not None:
+            # Well-formed ID whose lookup found nothing: report the provider
+            # message as a not-found, not as an unrecognised format.
+            return JSONResponse({"error": str(exc)}, status_code=404)
         return JSONResponse(
             {
                 "error": (
@@ -594,7 +598,7 @@ def update_paper(key: str, data: dict) -> dict:
 
     entry_type = data.get("entry_type")
     fields = api._apply_structured_authors(data, data.get("fields") or {})
-    if fields:
+    if fields or entry_type:
         rec = repo.load(key)
         if rec is None:
             return JSONResponse({"error": "Paper not found"}, status_code=404)

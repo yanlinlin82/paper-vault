@@ -142,6 +142,8 @@ def delete_label(data: dict):
 def add_paper_label(key: str, data: LabelRequest):
     repo = _get_repo()
     logging.info("add_paper_label key=%s label=%s", key, data.label)
+    if not repo.exists(key):
+        return JSONResponse({"error": "Paper not found"}, status_code=404)
     ok = repo.add_paper_label(key, data.label)
     if not ok:
         logging.warning("add_paper_label FAILED key=%s label=%s", key, data.label)

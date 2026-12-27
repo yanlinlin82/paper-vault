@@ -324,6 +324,33 @@ class TestLookupErrors:
         assert "SECRET upstream reason" not in resp.text
         assert "503" in resp.json()["error"]
 
+    @patch("paper_vault.paper_routes.lookup_id")
+    def test_missing_record_for_well_formed_id_is_404(
+        self, mock_lookup: MagicMock
+    ) -> None:
+        """A recognised ID that resolves to nothing is not a 400 format error."""
+        mock_lookup.side_effect = ValueError(
+            "No PubMed record found for PMID 99999999"
+        )
+
+        resp = TestClient(app).post(
+            "/api/papers/lookup", json={"id": "99999999"}
+        )
+
+        assert resp.status_code == 404
+        assert resp.json()["error"] == "No PubMed record found for PMID 99999999"
+
+    @patch("paper_vault.paper_routes.lookup_id")
+    def test_unrecognised_id_stays_400(self, mock_lookup: MagicMock) -> None:
+        mock_lookup.side_effect = ValueError("Unrecognised ID format.")
+
+        resp = TestClient(app).post(
+            "/api/papers/lookup", json={"id": "not-an-id"}
+        )
+
+        assert resp.status_code == 400
+        assert "Unrecognised ID format" in resp.json()["error"]
+
 
 class TestDownloadFile:
     """Tests for the POST /api/papers/{key}/download endpoint."""
@@ -1141,6 +1168,25 @@ class TestLabelsApi:
         repo.add_paper_label.assert_called_once_with("test2024", "review")
 
     @patch("paper_vault.api.get_repo")
+    def test_add_paper_label_unknown_paper_is_404(
+        self, mock_get_repo: MagicMock
+    ) -> None:
+        """Adding a label to a nonexistent key must not orphan labels.json."""
+        repo = MagicMock()
+        repo.exists.return_value = False
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/ghostkey/labels",
+            json={"label": "review"},
+        )
+
+        assert resp.status_code == 404
+        assert resp.json() == {"error": "Paper not found"}
+        repo.add_paper_label.assert_not_called()
+
+    @patch("paper_vault.api.get_repo")
     def test_remove_paper_label(self, mock_get_repo: MagicMock) -> None:
         """
         Removing a label from a paper must work.
@@ -1316,6 +1362,32 @@ class TestBatchLabelApi:
         )
         assert resp.status_code == 200
         assert "error" in resp.json()["results"]["k1/nonexistent"]
+
+    @patch("paper_vault.api.get_repo")
+    def test_batch_add_unknown_paper_does_not_create_orphan(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "data"
+        repo = PaperRepository(root)
+        repo.init_layout()
+        repo.create_label("a")
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(
+            "/api/papers/labels/batch",
+            json={
+                "operations": [
+                    {"key": "ghostkey", "label": "a", "action": "add"},
+                ]
+            },
+        )
+
+        assert resp.status_code == 200
+        assert (
+            resp.json()["results"]["ghostkey/a"] == "error: paper not found"
+        )
+        assert repo.get_paper_labels("ghostkey") == []
 
 
 class TestNotesApi:
@@ -1887,6 +1959,25 @@ class TestUpdatePaperMerge:
         assert body["doi"] == "10.1000/example"
         assert body["key"] == "smith_2024_programming_languages"
 
+    def test_entry_type_only_payload_persists_change(self, tmp_path: Path) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        key = "doe_2024_test_paper"
+        repo.save_fields(
+            key,
+            "article",
+            {"title": "Test Paper", "author": "Doe", "year": "2024"},
+        )
+
+        client = TestClient(app)
+        with patch("paper_vault.api.get_repo", return_value=repo):
+            response = client.put(f"/api/papers/{key}", json={"entry_type": "misc"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["entry_type"] == "misc"
+        assert repo.load(body["key"]).entry_type == "misc"
+
 
 class TestConfigWriteSafety:
     """A corrupt config must not be overwritten (it may hold the API key)."""
@@ -1940,6 +2031,29 @@ class TestPaperPosition:
             response = client.get("/api/papers/position", params={"key": "missing"})
 
         assert response.status_code == 404
+
+
+class TestInboxEntriesLimit:
+    """GET /api/inbox/entries clamps limit into 1..500."""
+
+    @patch("paper_vault.api.get_inbox_store")
+    def test_limit_is_clamped(self, mock_get_store: MagicMock) -> None:
+        store = MagicMock()
+        store.list_entries.return_value = ([], 0)
+        store.get_read_counts.return_value = {
+            "all_total": 0,
+            "unread_total": 0,
+            "read_total": 0,
+        }
+        mock_get_store.return_value = store
+        client = TestClient(app)
+
+        for requested, expected in ((-1, 1), (0, 1), (99999, 500)):
+            store.list_entries.reset_mock()
+            resp = client.get(f"/api/inbox/entries?limit={requested}")
+            assert resp.status_code == 200
+            assert store.list_entries.call_args.kwargs["limit"] == expected
+            assert resp.json()["limit"] == expected
 
 
 class TestInboxRuleLabelReference:

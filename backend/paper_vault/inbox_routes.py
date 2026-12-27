@@ -198,10 +198,11 @@ def list_inbox_entries(
     elif archived == "false":
         archived_filter = False
     q = query.strip() or None
+    limit = max(1, min(limit, 500))
     items, total = store.list_entries(
         is_read=is_read,
         query=q,
-        limit=min(limit, 500),
+        limit=limit,
         offset=offset,
         archived=archived_filter,
         sort_by=sort_by,

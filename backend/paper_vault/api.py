@@ -40,6 +40,7 @@ from paper_vault.extension_routes import extension_router
 from paper_vault.file_routes import file_router
 from paper_vault.inbox_routes import inbox_router
 from paper_vault.inbox_store import InboxStore
+from paper_vault.label_manager import LabelsDataError
 from paper_vault.label_routes import label_router
 from paper_vault.models import PaperRecord
 from paper_vault.paper_routes import paper_router
@@ -418,8 +419,14 @@ def _list_papers_from_filesystem(
         # The association lives in labels.json, not in the per-record cache, and
         # the resolver keeps ``include_sub`` and the comma-separated AND
         # semantics in one place.
-        keys = repo.labels.matching_keys(label, include_sub=label_include_sub)
-        records = [rec for rec in records if rec.key in keys]
+        try:
+            keys = repo.labels.matching_keys(label, include_sub=label_include_sub)
+        except LabelsDataError:
+            logging.exception(
+                "filesystem label filter: labels.json unreadable, skipping filter"
+            )
+        else:
+            records = [rec for rec in records if rec.key in keys]
 
     if date_from or date_to:
         filtered = []

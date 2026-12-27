@@ -526,6 +526,9 @@ class LabelManager:
                 current = paper_labels.get(key, [])
 
                 if op.action == "add":
+                    if not self._repo.exists(key):
+                        results[f"{key}/{label}"] = "error: paper not found"
+                        continue
                     if label not in labels_list:
                         results[f"{key}/{label}"] = "error: label not found"
                         continue

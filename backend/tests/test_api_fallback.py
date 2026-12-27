@@ -42,3 +42,18 @@ def test_fallback_applies_api_filters(tmp_path: Path) -> None:
         assert client.get("/api/papers?query=Alpha").json()["total"] == 1
         assert client.get("/api/papers?label=topic").json()["total"] == 1
         assert client.get("/api/papers?year=2024").json()["total"] == 1
+
+
+def test_fallback_survives_corrupt_labels_json(tmp_path: Path) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    _add(repo, "alpha", "Alpha Study", "2024")
+    (repo.root / "labels.json").write_text("{not valid json", encoding="utf-8")
+    assert not repo.db_index.is_ready()
+
+    with patch("paper_vault.api.get_repo", return_value=repo):
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.get("/api/papers?label=topic")
+
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 1
