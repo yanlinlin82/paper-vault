@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { parseJsonArray } from "./appUtils";
+import { loadUiStateValue, saveUiStateValue } from "./uiStatePrefs";
 
 /** One pinned translation popup, positioned in viewport coordinates. */
 export interface PinnedPopupData {
@@ -43,20 +44,49 @@ export function usePinnedPopups(pinnedKey: string): PinnedPopups {
   const dragStateRef = useRef<Record<string, DragState>>({});
 
   // Replace the list on key change, including with an empty one: switching
-  // files must not leave the previous PDF's pins on screen.
+  // files must not leave the previous PDF's pins on screen. The shared
+  // UI-state value (when present) wins over the localStorage fallback.
   useEffect(() => {
-    const saved = parseJsonArray(localStorage.getItem(pinnedKey)).filter(
+    let cancelled = false;
+    const local = parseJsonArray(localStorage.getItem(pinnedKey)).filter(
       (item): item is PinnedPopupData =>
         typeof item === "object" && item !== null,
     );
-    setPinnedPopups(saved);
+    setPinnedPopups(local);
+
+    void loadUiStateValue(pinnedKey).then((saved) => {
+      if (cancelled) return;
+      if (!Array.isArray(saved)) {
+        // No shared list yet: seed it so dev and packaged runs converge.
+        saveUiStateValue(pinnedKey, local);
+        return;
+      }
+      const pins = saved.filter(
+        (item): item is PinnedPopupData =>
+          typeof item === "object" && item !== null,
+      );
+      setPinnedPopups(pins);
+      try {
+        localStorage.setItem(pinnedKey, JSON.stringify(pins));
+      } catch {
+        /* ignore quota / disabled storage */
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [pinnedKey]);
 
   const update = useCallback(
     (updater: (prev: PinnedPopupData[]) => PinnedPopupData[]) => {
       setPinnedPopups((prev) => {
         const next = updater(prev);
-        localStorage.setItem(pinnedKey, JSON.stringify(next));
+        try {
+          localStorage.setItem(pinnedKey, JSON.stringify(next));
+        } catch {
+          /* ignore quota / disabled storage */
+        }
+        saveUiStateValue(pinnedKey, next);
         return next;
       });
     },
@@ -126,7 +156,12 @@ export function usePinnedPopups(pinnedKey: string): PinnedPopups {
       if (!released) return;
 
       setPinnedPopups((prev) => {
-        localStorage.setItem(pinnedKey, JSON.stringify(prev));
+        try {
+          localStorage.setItem(pinnedKey, JSON.stringify(prev));
+        } catch {
+          /* ignore quota / disabled storage */
+        }
+        saveUiStateValue(pinnedKey, prev);
         return prev;
       });
     };

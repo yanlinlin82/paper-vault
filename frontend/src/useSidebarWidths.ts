@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadNumber } from "./appUtils";
+import { loadUiStateValue, saveUiStateValue } from "./uiStatePrefs";
 
 const KEY_SIDEBAR = "paper-vault:sidebarWidth";
 const KEY_PAPER_SIDEBAR = "paper-vault:paperSidebarWidth";
 const KEY_PAPER_SIDEBAR_OPEN = "paper-vault:paperSidebarOpen";
 const KEY_LAST_PAPER_SIDEBAR = "paper-vault:lastPaperSidebarWidth";
+
+// Shared UI-state keys (ui-state.json is the same for dev and packaged runs).
+const UI_KEY_SIDEBAR = "sidebar-width";
+const UI_KEY_PAPER_SIDEBAR = "paper-sidebar-width";
+const UI_KEY_PAPER_SIDEBAR_OPEN = "paper-sidebar-open";
+const UI_KEY_LAST_PAPER_SIDEBAR = "last-paper-sidebar-width";
 
 const DEFAULT_PAPER_SIDEBAR_WIDTH = 380;
 const MIN_PAPER_SIDEBAR_WIDTH = 300;
@@ -27,6 +34,26 @@ function loadBoolean(key: string, fallback: boolean): boolean {
     /* ignore */
   }
   return fallback;
+}
+
+function toFiniteNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toBoolean(raw: unknown): boolean | null {
+  if (raw === true || raw === "true") return true;
+  if (raw === false || raw === "false") return false;
+  return null;
+}
+
+function saveLocal(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore quota / disabled storage */
+  }
 }
 
 type InitialPaperSidebarState = {
@@ -59,7 +86,8 @@ function loadInitialPaperSidebarState(): InitialPaperSidebarState {
 }
 
 /**
- * Sidebar widths, persisted to localStorage.
+ * Sidebar widths, persisted to Electron's UI state with localStorage as the
+ * fallback.
  *
  * ``paperSidebarOpen`` tracks the paper-detail sidebar explicitly while
  * ``lastPaperSidebarWidth`` remembers the width before closing so that
@@ -77,22 +105,71 @@ export function useSidebarWidths() {
     initialPaperSidebar.open,
   );
   const lastPaperSidebarWidth = useRef(initialPaperSidebar.lastWidth);
+  const [restored, setRestored] = useState(false);
+
+  // Restore from Electron UI state (wins over localStorage). Persist effects
+  // stay quiet until this resolves so stale local values cannot overwrite the
+  // shared ones on mount.
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      loadUiStateValue(UI_KEY_SIDEBAR),
+      loadUiStateValue(UI_KEY_PAPER_SIDEBAR),
+      loadUiStateValue(UI_KEY_PAPER_SIDEBAR_OPEN),
+      loadUiStateValue(UI_KEY_LAST_PAPER_SIDEBAR),
+    ]).then(([uiSidebar, uiPaperSidebar, uiOpen, uiLast]) => {
+      if (cancelled) return;
+
+      const savedSidebar = toFiniteNumber(uiSidebar);
+      if (savedSidebar !== null) setSidebarWidth(savedSidebar);
+
+      const savedLast = toFiniteNumber(uiLast);
+      if (savedLast !== null) lastPaperSidebarWidth.current = savedLast;
+
+      const savedOpen = toBoolean(uiOpen);
+      const savedPaperSidebar = toFiniteNumber(uiPaperSidebar);
+      if (savedPaperSidebar !== null) {
+        if (savedPaperSidebar === 0) {
+          const width = clampPaperSidebarWidth(
+            savedLast ?? DEFAULT_PAPER_SIDEBAR_WIDTH,
+          );
+          lastPaperSidebarWidth.current = width;
+          setPaperSidebarWidth(width);
+          setPaperSidebarOpen(false);
+        } else {
+          setPaperSidebarWidth(clampPaperSidebarWidth(savedPaperSidebar));
+          if (savedOpen !== null) setPaperSidebarOpen(savedOpen);
+        }
+      } else if (savedOpen !== null) {
+        setPaperSidebarOpen(savedOpen);
+      }
+
+      setRestored(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(KEY_SIDEBAR, String(sidebarWidth));
-  }, [sidebarWidth]);
+    saveLocal(KEY_SIDEBAR, String(sidebarWidth));
+    if (restored) saveUiStateValue(UI_KEY_SIDEBAR, sidebarWidth);
+  }, [sidebarWidth, restored]);
 
   useEffect(() => {
-    localStorage.setItem(KEY_PAPER_SIDEBAR, String(paperSidebarWidth));
-  }, [paperSidebarWidth]);
+    saveLocal(KEY_PAPER_SIDEBAR, String(paperSidebarWidth));
+    if (restored) saveUiStateValue(UI_KEY_PAPER_SIDEBAR, paperSidebarWidth);
+  }, [paperSidebarWidth, restored]);
 
   useEffect(() => {
-    localStorage.setItem(KEY_PAPER_SIDEBAR_OPEN, String(paperSidebarOpen));
-  }, [paperSidebarOpen]);
+    saveLocal(KEY_PAPER_SIDEBAR_OPEN, String(paperSidebarOpen));
+    if (restored) saveUiStateValue(UI_KEY_PAPER_SIDEBAR_OPEN, paperSidebarOpen);
+  }, [paperSidebarOpen, restored]);
 
   const rememberPaperSidebarWidth = useCallback((width: number) => {
     lastPaperSidebarWidth.current = width;
-    localStorage.setItem(KEY_LAST_PAPER_SIDEBAR, String(width));
+    saveLocal(KEY_LAST_PAPER_SIDEBAR, String(width));
+    saveUiStateValue(UI_KEY_LAST_PAPER_SIDEBAR, width);
   }, []);
 
   const closePaperSidebar = useCallback(() => {

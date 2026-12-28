@@ -34,7 +34,47 @@ import FetchDialog from "./FetchDialog";
 import SplitDetailLayout from "./SplitDetailLayout";
 import PreviewToggle from "./PreviewToggle";
 import RulesEditor from "./RulesEditor";
+import { useUiStatePref } from "../uiStatePrefs";
 import "./Inbox.css";
+
+const INBOX_STARS_STORAGE_KEY = "inbox-entry-stars";
+const INBOX_COL_WIDTHS_STORAGE_KEY = "inbox-col-widths";
+
+function readStoredRecord(key: string): Record<string, unknown> {
+  try {
+    const saved = localStorage.getItem(key);
+    if (!saved) return {};
+    const parsed = JSON.parse(saved);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredRecord(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* ignore quota / disabled storage */
+  }
+}
+
+function parseRecord(raw: unknown): Record<string, unknown> | null {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : null;
+}
+
+function parseNumberRecord(raw: unknown): Record<string, number> | null {
+  const record = parseRecord(raw);
+  if (!record) return null;
+  for (const value of Object.values(record)) {
+    if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  }
+  return record as Record<string, number>;
+}
 
 type InboxPage = "inbox" | "rules";
 
@@ -147,22 +187,17 @@ export default function Inbox({
   // Entry whose add-to-library confirmation dialog is open
   const [addDialogEntry, setAddDialogEntry] = useState<InboxEntry | null>(null);
 
-  // Star state (client-side only, persisted to localStorage)
-  const STARS_KEY = "inbox-entry-stars";
-  const [entryStars, setEntryStars] = useState<Record<number, string>>(() => {
-    try {
-      const saved = localStorage.getItem(STARS_KEY);
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
+  // Star state (client-side only, persisted to localStorage and UI state)
+  const [entryStars, setEntryStars] = useUiStatePref<
+    Record<number, string>
+  >({
+    key: "inbox-entry-stars",
+    readLocal: () =>
+      readStoredRecord(INBOX_STARS_STORAGE_KEY) as Record<number, string>,
+    writeLocal: (v) => writeStoredRecord(INBOX_STARS_STORAGE_KEY, v),
+    parse: (raw) => parseRecord(raw) as Record<number, string> | null,
   });
   const lastStarClickRef = useRef<Record<number, number>>({});
-
-  // Persist entry stars on change
-  useEffect(() => {
-    localStorage.setItem(STARS_KEY, JSON.stringify(entryStars));
-  }, [entryStars]);
 
   // Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -190,24 +225,18 @@ export default function Inbox({
     entry: InboxEntry;
   } | null>(null);
 
-  // Column resize state (persisted to localStorage)
-  const COL_WIDTHS_KEY = "inbox-col-widths";
-  const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
-    try {
-      const saved = localStorage.getItem(COL_WIDTHS_KEY);
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
+  // Column resize state (persisted to localStorage and UI state)
+  const [colWidths, setColWidths] = useUiStatePref<Record<string, number>>({
+    key: "inbox-col-widths",
+    readLocal: () =>
+      readStoredRecord(INBOX_COL_WIDTHS_STORAGE_KEY) as Record<string, number>,
+    writeLocal: (v) => writeStoredRecord(INBOX_COL_WIDTHS_STORAGE_KEY, v),
+    parse: parseNumberRecord,
   });
   const dragColKey = useRef<string | null>(null);
   const dragStartX = useRef(0);
   const dragStartW = useRef(0);
 
-  // Persist column widths on change
-  useEffect(() => {
-    localStorage.setItem(COL_WIDTHS_KEY, JSON.stringify(colWidths));
-  }, [colWidths]);
 
   const handleResetColumnWidths = () => {
     setColWidths({});

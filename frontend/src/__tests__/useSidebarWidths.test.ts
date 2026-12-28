@@ -1,14 +1,17 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import {
   clampPaperSidebarWidth,
   useSidebarWidths,
 } from "../useSidebarWidths";
 
+const DEFAULT_ELECTRON_API = { apiUrl: "/api", scaleFactor: 1 };
+
 const originalInnerWidth = window.innerWidth;
 
 beforeEach(() => {
   localStorage.clear();
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
   Object.defineProperty(window, "innerWidth", {
     writable: true,
     configurable: true,
@@ -17,6 +20,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
   Object.defineProperty(window, "innerWidth", {
     writable: true,
     configurable: true,
@@ -207,5 +211,33 @@ describe("useSidebarWidths", () => {
     const clampedLast = renderHook(() => useSidebarWidths());
     expect(clampedLast.result.current.paperSidebarOpen).toBe(false);
     expect(clampedLast.result.current.paperSidebarWidth).toBe(600);
+  });
+
+  it("restores sidebar widths from Electron UI state and persists changes", async () => {
+    setViewportWidth(1200);
+    const saved: Record<string, unknown> = {
+      "sidebar-width": 300,
+      "paper-sidebar-width": 460,
+      "paper-sidebar-open": false,
+      "last-paper-sidebar-width": 420,
+    };
+    const saveUiState = vi.fn(async () => undefined);
+    (window as any).electronAPI = {
+      ...DEFAULT_ELECTRON_API,
+      loadUiState: vi.fn(async (key: string) => saved[key] ?? null),
+      saveUiState,
+    };
+
+    const { result } = renderHook(() => useSidebarWidths());
+
+    await waitFor(() => expect(result.current.sidebarWidth).toBe(300));
+    expect(result.current.paperSidebarWidth).toBe(460);
+    expect(result.current.paperSidebarOpen).toBe(false);
+    expect(result.current.lastPaperSidebarWidth.current).toBe(420);
+
+    act(() => result.current.setSidebarWidth(260));
+
+    expect(saveUiState).toHaveBeenCalledWith("sidebar-width", 260);
+    expect(localStorage.getItem("paper-vault:sidebarWidth")).toBe("260");
   });
 });

@@ -119,9 +119,33 @@ describe("isUiStateKey", () => {
       "open-tabs",
       "active-tab-id",
       "pdf-dark-mode",
+      "pdfjs-history",
+      "theme",
+      "zoom",
+      "sidebar-width",
+      "paper-sidebar-width",
+      "paper-sidebar-open",
+      "last-paper-sidebar-width",
+      "page-size",
+      "agent-open",
+      "agent-width",
+      "agent-height",
+      "agent-expanded",
+      "agent-dock",
+      "inbox-entry-stars",
+      "inbox-col-widths",
+      "attach-file-dir",
     ]) {
       expect(isUiStateKey(key)).toBe(true);
     }
+  });
+
+  it("accepts per-document prefixed keys", () => {
+    expect(isUiStateKey("pdf-zoom:paper1:a.pdf")).toBe(true);
+    expect(isUiStateKey("pdf-pinned:paper1:a.pdf")).toBe(true);
+    expect(isUiStateKey("pdf-zoom:")).toBe(false);
+    expect(isUiStateKey("pdf-pinned:")).toBe(false);
+    expect(isUiStateKey("pdf-zoom:a".padEnd(600, "x"))).toBe(false);
   });
 
   it("accepts open-tabs and active-tab-id as UI state keys", () => {

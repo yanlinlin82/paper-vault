@@ -1,12 +1,19 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { usePdfZoom } from "../usePdfZoom";
+
+const DEFAULT_ELECTRON_API = { apiUrl: "/api", scaleFactor: 1 };
 
 const KEY_A = "pdf-zoom:k1:a.pdf";
 const KEY_B = "pdf-zoom:k2:b.pdf";
 
 beforeEach(() => {
   localStorage.clear();
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
+});
+
+afterEach(() => {
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
 });
 
 describe("usePdfZoom", () => {
@@ -61,5 +68,34 @@ describe("usePdfZoom", () => {
 
     expect(result.current[0]).toBe(1.4);
     expect(localStorage.getItem(KEY_A)).toBe("1.4");
+  });
+
+  it("restores the shared zoom from Electron UI state", async () => {
+    localStorage.setItem(KEY_A, "1.2");
+    (window as any).electronAPI = {
+      ...DEFAULT_ELECTRON_API,
+      loadUiState: vi.fn(async (key: string) => (key === KEY_A ? 1.9 : null)),
+      saveUiState: vi.fn(async () => undefined),
+    };
+
+    const { result } = renderHook(() => usePdfZoom(KEY_A));
+
+    await waitFor(() => expect(result.current[0]).toBe(1.9));
+    expect(localStorage.getItem(KEY_A)).toBe("1.9");
+  });
+
+  it("persists zoom changes to Electron UI state", () => {
+    const saveUiState = vi.fn(async () => undefined);
+    (window as any).electronAPI = {
+      ...DEFAULT_ELECTRON_API,
+      loadUiState: vi.fn(async () => null),
+      saveUiState,
+    };
+
+    const { result } = renderHook(() => usePdfZoom(KEY_A));
+
+    act(() => result.current[1](1.4));
+
+    expect(saveUiState).toHaveBeenCalledWith(KEY_A, 1.4);
   });
 });

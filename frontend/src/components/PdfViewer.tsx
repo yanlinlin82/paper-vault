@@ -34,6 +34,10 @@ import { fetchAnnotations, saveAnnotations, translateText } from "../api";
 import { useDebouncedSave } from "../useDebouncedSave";
 import { usePdfZoom } from "../usePdfZoom";
 import { usePdfDarkMode } from "../usePdfDarkMode";
+import { loadUiStateValue, saveUiStateValue } from "../uiStatePrefs";
+
+/** Shared UI-state key holding pdf.js's `pdfjs.history` JSON string. */
+const PDF_HISTORY_UI_STATE_KEY = "pdfjs-history";
 
 /* ================================================================
    pdf.js web viewer URL resolution
@@ -244,6 +248,18 @@ export default function PdfViewer({
       );
     }
   }, [viewerOrigin]);
+
+  // Hydrate the viewer's per-document history (page/zoom/scroll) before pdf.js
+  // reads it while loading the document, so dev and packaged runs restore the
+  // same view. Sent on every iframe load; the enhancer accepts it before
+  // PDF_VIEWER_READY.
+  const handleIframeLoad = useCallback(() => {
+    void loadUiStateValue(PDF_HISTORY_UI_STATE_KEY).then((saved) => {
+      if (typeof saved === "string" && saved.length > 0) {
+        postMessage("HYDRATE_PDF_STATE", { history: saved });
+      }
+    });
+  }, [postMessage]);
 
   /* ---- Right-click menus for content forwarded from the viewer ---- */
   const openLinkMenu = useCallback(
@@ -589,6 +605,13 @@ export default function PdfViewer({
         case "SEARCH_CLEARED":
           setMatchCount(0);
           setCurrentMatchIdx(0);
+          break;
+
+        case "PDF_HISTORY_CHANGED":
+          // pdf.js updated its per-document history; persist the shared copy.
+          if (typeof data?.value === "string" && data.value.length > 0) {
+            saveUiStateValue(PDF_HISTORY_UI_STATE_KEY, data.value);
+          }
           break;
 
         default:
@@ -1245,6 +1268,7 @@ export default function PdfViewer({
           className="pdf-iframe"
           style={{ opacity: loading ? 0 : 1 }}
           title="PDF Viewer"
+          onLoad={handleIframeLoad}
         />
       </div>
 

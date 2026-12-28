@@ -800,7 +800,10 @@ function createWindow(scaleFactor: number): void {
         });
       },
     );
-    mainWindow.loadFile(indexHtml);
+    mainWindow.loadFile(
+      indexHtml,
+      saved?.hash ? { hash: saved.hash.replace(/^#/, "") } : undefined,
+    );
   } else {
     // In dev mode, use the Vite dev server URL.
     // Forge's Vite plugin should set VITE_DEV_SERVER_URL, but as a

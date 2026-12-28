@@ -9,6 +9,7 @@
 import { hideSidebarNotification } from "./sidebar-notification";
 import { installSidebarGuard } from "./sidebar-guard";
 import { applyPdfTheme, installPdfThemeStyles } from "./theme";
+import { installHistorySync } from "./viewer-state";
 import { pdfCore } from "./core";
 import { pdfHighlighter } from "./highlighter";
 import { pdfContextMenu } from "./context-menu";
@@ -20,6 +21,9 @@ function initialize(): void {
     installSidebarGuard();
     installPdfThemeStyles();
     pdfCore.init();
+    installHistorySync((value) =>
+      pdfCore.notifyParent("PDF_HISTORY_CHANGED", { value }),
+    );
     pdfCore.registerMessageHandler("SET_PDF_DARK_MODE", (data) => {
       applyPdfTheme(Boolean(data?.dark));
     });

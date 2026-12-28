@@ -780,7 +780,7 @@ Domain state (tabs, filters, paper list, polling, persisted preferences, URL syn
 - **Papers**: `papers` (filtered + paginated), `allPapers` (unfiltered first-2000 cache), `paperTotal`, `currentPage`, `trashPapers`, `stats`, `trashCount`, `inboxUnreadCount`/`inboxArchivedCount` (top Inbox entry badge and the Inbox toolbar Unread/Archived switch), `checkedKeys` (multi-select)
 - **Manual refresh**: `refreshing` is the busy flag owned by `useManualRefresh` (disables the Refresh buttons while in flight); `labelsRefreshKey` (from `labelsRefreshTick` in `App.tsx`) forces the Sidebar label tree to re-fetch labels; after reloading, only selection/checked items confirmed missing by a backend 404 are cleared and an out-of-range page is clamped back to the last valid page (§4.8)
 - **Sorting**: `sortColumn` (default `added_at`) and `sortDirection` (`asc`/`desc`), sent to the API as `sort`
-- **UI**: `sidebarWidth`/`paperSidebarWidth` (localStorage), `pageSize`, dialog toggles, `theme` (app theme), `pdfDarkMode` (pdf.js viewer, UI-state `pdf-dark-mode`), `libraryShowCalendar`/`inboxShowCalendar` (library pagination-bar toggle vs. Inbox calendar toggle) + shared `calendarYear`
+- **UI**: `sidebarWidth`/`paperSidebarWidth`, `pageSize`, dialog toggles, `theme` (app theme), `pdfDarkMode` (pdf.js viewer), agent-panel prefs, inbox stars/column widths and the attach-file dialog's last directory are persisted to Electron's `ui-state.json` (shared key list in `shared/runtime.ts`) via `useUiStatePref` in `frontend/src/uiStatePrefs.ts`, with localStorage kept as the fallback, so dev and packaged runs restore the same state; plus `libraryShowCalendar`/`inboxShowCalendar` (library pagination-bar toggle vs. Inbox calendar toggle) + shared `calendarYear`
 - **Responsive library layout**: `PaperList` apportions widths from per-column minimum, preferred and weight values (`FLEXIBLE_COLUMN_SPECS` in `paperListLayout.ts`), dropping content columns in `COLUMN_HIDE_ORDER` order (`journal`, `added`, `author`, `year`, `deleted`) when the table narrows. `useAutoHideLibrarySidebar` turns the docked library sidebar into an overlay drawer when the viewport is narrower than `sidebarWidth + 6 px + 856 px` (sidebar + handle + readable table), reopening from the left-edge button and closing via its backdrop, `Escape`, or selecting a sidebar item; the library and calendar branches both render `LibrarySidebar` (`frontend/src/components/LibrarySidebar.tsx`). This is independent of `useNarrowPaperLayout` (≤ 899 px), which still drives the paper-detail sidebar overlay.
 - **Preview panel**: `previewVisible` (persisted, manually toggled — NOT auto-triggered by selection), `previewPaper`, `previewPanelPos` (right/bottom), `previewPanelSize`; detail pane also shows a multi-select summary or an inline edit form
 - **Multi-tab**: `openTabs` (persisted in localStorage with cached `paper` objects) and `activeTabId` (also persisted in localStorage, so the app reopens on the same tab — including the library tab — after a restart)
@@ -795,7 +795,7 @@ Error handling is centralised in `ensureOk(res)`: it throws the server's `error`
 ### 4.5 Theming
 
 - Two CSS themes: `[data-theme="light"]` and `[data-theme="dark"]`
-- Theme helpers live in `appUtils.ts` (`loadTheme`/`applyTheme`); `App.tsx` applies the choice and persists it to `localStorage` under `paper-vault:theme`
+- Theme helpers live in `appUtils.ts` (`loadTheme`/`applyTheme`); `useTheme` applies the choice and persists it to Electron's `ui-state.json` under `theme` (localStorage `paper-vault:theme` fallback)
 - "system" mode listens to `prefers-color-scheme` media query
 - pdf.js viewer dark mode is a separate toggle in the PDF toolbar, independent of the app theme: `usePdfDarkMode` persists `pdf-dark-mode` in `ui-state.json` (localStorage `paper-vault:pdfDarkMode` fallback) and `PdfViewer` posts `SET_PDF_DARK_MODE` to the iframe, where pdf-enhancer's `applyPdfTheme` sets `viewerCssTheme` (1 light / 2 dark), the root `color-scheme`, and the `pv-pdf-dark` class whose injected CSS turns the page background dark and inverts the `.canvasWrapper` bitmap (`invert(0.92) hue-rotate(180deg)`); highlight overlays switch to `screen` blending so they stay visible. Captures and image exports draw from the raw canvas and keep the original colours.
 
@@ -861,13 +861,13 @@ The Vite dev server for the renderer is started by **Electron Forge** (`electron
 
 ### 5.3 Window state persistence
 
-Window bounds and maximized state are saved to `userData/window-state.json` on close. The URL hash is also captured so the last-viewed paper and filter state are restored on next launch.
+Window bounds and maximized state are saved to `userData/window-state.json` on close. The URL hash is also captured so the last-viewed paper and filter state are restored on next launch: the dev branch appends it to the dev-server URL, and the packaged branch passes it to `loadFile(indexHtml, { hash })`.
 
 ### 5.4 IPC
 
 File operations: `showItemInFolder`, `openFile`, `openFileDialog`, `openFolderDialog`. `showItemInFolder`/`openFile` only accept paths that resolve inside the data directory; `openAuthWindow` returns only cookies for the requested host and its parent domains.
 App lifecycle: `quitApp`.
-UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`, survives port changes across restarts).
+UI persistence: `saveUiState`, `loadUiState` (stored in `userData/ui-state.json`, shared by dev and packaged runs). Allowed keys are `UI_STATE_KEYS` plus the `pdf-zoom:` and `pdf-pinned:` per-document prefixes in `shared/runtime.ts`: tabs, sidebar collapse and widths, preview panel, theme, page zoom, page size, agent panel, inbox stars/column widths, attach-file directory, pdf.js dark mode, pdf.js view history and per-PDF zoom/pins. The renderer reads these through `useUiStatePref` (`frontend/src/uiStatePrefs.ts`) and mirrors them to localStorage as a fallback.
 Browser extension: `getExtensionInfo` (token, API base, install directory, whether it is staged) and `installExtension` (see §5.8). Both are main-window-only like every other handler.
 Agent panel: `agent:start`, `agent:status`, `agent:prompt`, `agent:abort`, `agent:extension-response` (answers a destructive-call confirmation), `agent:new-session`, `agent:sessions` / `agent:open-session` (history list and switching), `agent:stop` (all main-window-only); records and status snapshots flow back as `agent:record` / `agent:status` events (§5.9).
 
@@ -878,6 +878,8 @@ In dev, CSP headers are injected via `session.webRequest.onHeadersReceived` (`ma
 pdf.js 6 ships its own CSP `<meta>` in `web/viewer.html` (5.x had none) with `style-src 'self'`, which blocks inline `<style>` elements in the viewer (the toolbar-button hiding added by `scripts/prepare-pdfjs.sh` and the highlight overlays added by `pdf-enhancer`). `scripts/setup-pdfjs.sh` relaxes only `style-src` to `'self' 'unsafe-inline'` right after extraction; the rest of the viewer policy stays strict. The PDF iframe applies the intersection of this meta policy and the session CSP above.
 
 The viewer page loads the enhancer itself: `scripts/prepare-pdfjs.sh` adds a `<script src="../inject/pdf-enhancer.iife.js">` and the annotation-tool hiding `<style>` to `web/viewer.html` (idempotently, on every `npm start` and package run). The parent cannot inject either one. In packaged builds the renderer is a `file://` document and the viewer is served over HTTP by the backend, so `iframe.contentDocument` is `null`; the parent only uses `postMessage`, targeted at the backend origin. A viewer that never sends `PDF_VIEWER_READY` therefore has no other report path, which is why `PdfViewer.tsx` sets a 20-second watchdog that surfaces "Failed to initialize the PDF viewer."
+
+The enhancer also bridges pdf.js's own per-document view history (`pdfjs.history`, page/zoom/scroll keyed by document fingerprint in the iframe origin's localStorage) to the app: `PdfViewer` posts `HYDRATE_PDF_STATE` on iframe load (handled before `PDF_VIEWER_READY`) so pdf.js reads the shared history, and the enhancer patches `localStorage.setItem` to report writes, which the parent persists in `ui-state.json` under `pdfjs-history`. Dev and packaged runs therefore restore the same page and scroll position.
 
 ### 5.6 Packaging (Electron Forge)
 

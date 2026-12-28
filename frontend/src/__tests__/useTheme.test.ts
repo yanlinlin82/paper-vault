@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useTheme } from "../useTheme";
+
+const DEFAULT_ELECTRON_API = { apiUrl: "/api", scaleFactor: 1 };
 
 let mediaListener: ((event: MediaQueryListEvent) => void) | null = null;
 let removeListener: ReturnType<typeof vi.fn>;
@@ -26,10 +28,12 @@ beforeEach(() => {
   mediaListener = null;
   document.documentElement.removeAttribute("data-theme");
   installMatchMedia(false);
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
 });
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
 });
 
 describe("useTheme", () => {
@@ -83,5 +87,36 @@ describe("useTheme", () => {
     unmount();
 
     expect(removeListener).toHaveBeenCalled();
+  });
+
+  it("restores the shared theme from Electron UI state", async () => {
+    localStorage.setItem("paper-vault:theme", "light");
+    (window as any).electronAPI = {
+      ...DEFAULT_ELECTRON_API,
+      loadUiState: vi.fn(async (key: string) =>
+        key === "theme" ? "dark" : null,
+      ),
+      saveUiState: vi.fn(async () => undefined),
+    };
+
+    const { result } = renderHook(() => useTheme());
+
+    await waitFor(() => expect(result.current[0]).toBe("dark"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("saves theme changes to Electron UI state", () => {
+    const saveUiState = vi.fn(async () => undefined);
+    (window as any).electronAPI = {
+      ...DEFAULT_ELECTRON_API,
+      loadUiState: vi.fn(async () => null),
+      saveUiState,
+    };
+
+    const { result } = renderHook(() => useTheme());
+
+    act(() => result.current[1]("dark"));
+
+    expect(saveUiState).toHaveBeenCalledWith("theme", "dark");
   });
 });

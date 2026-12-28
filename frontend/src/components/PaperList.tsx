@@ -5,6 +5,7 @@ import { paperAuthors, formatAuthorsDisplay as formatAuthorDisplay } from "../au
 import PaperListContextMenu from "./PaperListContextMenu";
 import { labelColorClass, paperRowAccentClass } from "../labelColors";
 import { copyText } from "../appUtils";
+import { loadUiStateValue, saveUiStateValue } from "../uiStatePrefs";
 import {
   setStar,
   removeStar,
@@ -482,15 +483,25 @@ export default function PaperList({
     setAttachTargetKey(paperKey);
     const electronAPI = (window as any).electronAPI;
     if (electronAPI?.openFileDialog) {
-      // Electron native dialog with directory persistence
-      const lastDir = localStorage.getItem("attach-file-dir") || undefined;
+      // Electron native dialog with directory persistence (shared UI state
+      // wins over the localStorage fallback)
+      const uiLastDir = await loadUiStateValue("attach-file-dir");
+      const lastDir =
+        (typeof uiLastDir === "string" && uiLastDir) ||
+        localStorage.getItem("attach-file-dir") ||
+        undefined;
       const paths = await electronAPI.openFileDialog(lastDir);
       if (!paths || paths.length === 0) {
         setAttachTargetKey(null);
         return;
       }
       // Save the directory for next time
-      localStorage.setItem("attach-file-dir", paths[0].dir);
+      try {
+        localStorage.setItem("attach-file-dir", paths[0].dir);
+      } catch {
+        /* ignore quota / disabled storage */
+      }
+      saveUiStateValue("attach-file-dir", paths[0].dir);
 
       // Convert base64 data to File objects
       const files: File[] = paths.map(

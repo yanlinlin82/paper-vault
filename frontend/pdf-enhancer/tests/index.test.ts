@@ -8,8 +8,10 @@ const mocks = vi.hoisted(() => ({
   installSidebarGuard: vi.fn(),
   hideSidebarNotification: vi.fn(),
   registerMessageHandler: vi.fn(),
+  notifyParent: vi.fn(),
   applyPdfTheme: vi.fn(),
   installPdfThemeStyles: vi.fn(),
+  installHistorySync: vi.fn(),
 }));
 
 vi.mock("../src/sidebar-guard", () => ({
@@ -25,10 +27,15 @@ vi.mock("../src/theme", () => ({
   installPdfThemeStyles: mocks.installPdfThemeStyles,
 }));
 
+vi.mock("../src/viewer-state", () => ({
+  installHistorySync: mocks.installHistorySync,
+}));
+
 vi.mock("../src/core", () => ({
   pdfCore: {
     init: vi.fn(),
     registerMessageHandler: mocks.registerMessageHandler,
+    notifyParent: mocks.notifyParent,
   },
 }));
 
@@ -107,5 +114,25 @@ describe("PDF Enhancer entry point", () => {
 
     (call![1] as (data: any) => void)({ dark: true });
     expect(mocks.applyPdfTheme).toHaveBeenCalledWith(true);
+  });
+
+  it("bridges pdf.js history writes to the parent", async () => {
+    vi.resetModules();
+
+    await import("../src/index");
+
+    if (document.readyState === "loading") {
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+    }
+
+    expect(mocks.installHistorySync).toHaveBeenCalled();
+    const report = mocks.installHistorySync.mock.calls.at(-1)![0] as (
+      value: string,
+    ) => void;
+    report('{"files":[]}');
+
+    expect(mocks.notifyParent).toHaveBeenCalledWith("PDF_HISTORY_CHANGED", {
+      value: '{"files":[]}',
+    });
   });
 });

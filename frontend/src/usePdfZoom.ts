@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { loadUiStateValue, saveUiStateValue } from "./uiStatePrefs";
 
 const DEFAULT_PDF_ZOOM = 1.0;
 
@@ -14,8 +15,17 @@ function readZoom(key: string): number {
   }
 }
 
+function writeZoom(key: string, zoom: number): void {
+  try {
+    localStorage.setItem(key, String(zoom));
+  } catch {
+    /* ignore quota / disabled storage */
+  }
+}
+
 /**
- * Per-file PDF zoom persisted to localStorage under `zoomKey`.
+ * Per-file PDF zoom persisted to Electron's UI state (key = `zoomKey`) with
+ * localStorage as the fallback.
  *
  * Reads the saved value when the key changes and only persists afterwards, so
  * a previous file's zoom is never written under the new file's key.
@@ -37,13 +47,32 @@ export function usePdfZoom(
     setState({ key: zoomKey, zoom: readZoom(zoomKey) });
   }, [zoomKey, state.key]);
 
+  // Restore from Electron UI state, which wins over localStorage. The restore
+  // does not persist back, so the local fallback is never pushed over a newer
+  // shared value before it resolves.
+  useEffect(() => {
+    let cancelled = false;
+    void loadUiStateValue(zoomKey).then((saved) => {
+      if (cancelled) return;
+      if (saved === null || saved === undefined) {
+        // Seed the shared value from the local fallback on first open.
+        saveUiStateValue(zoomKey, readZoom(zoomKey));
+        return;
+      }
+      const zoom = Number(saved);
+      if (!Number.isFinite(zoom) || zoom <= 0) return;
+      setState({ key: zoomKey, zoom });
+      writeZoom(zoomKey, zoom);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [zoomKey]);
+
+  // Mirror the current value into the localStorage fallback.
   useEffect(() => {
     if (state.key !== zoomKey) return;
-    try {
-      localStorage.setItem(zoomKey, String(state.zoom));
-    } catch {
-      /* ignore quota / disabled storage */
-    }
+    writeZoom(zoomKey, state.zoom);
   }, [state, zoomKey]);
 
   const setZoom = useCallback<Dispatch<SetStateAction<number>>>(
@@ -51,6 +80,8 @@ export function usePdfZoom(
       setState((prev) => {
         const base = prev.key === zoomKey ? prev.zoom : readZoom(zoomKey);
         const next = typeof value === "function" ? value(base) : value;
+        writeZoom(zoomKey, next);
+        saveUiStateValue(zoomKey, next);
         return { key: zoomKey, zoom: next };
       });
     },

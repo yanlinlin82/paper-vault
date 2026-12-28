@@ -361,20 +361,18 @@ desktop environment scale factors and Chromium's internal DPR handling.
 ### 6.3 Zoom persistence (frontend)
 
 ```typescript
-// Storage key (namespaced)
+// Storage key (namespaced localStorage fallback; shared UI-state key "zoom")
 const LS_KEY_ZOOM = "paper-vault:zoom";
 
-// Restore on mount (default 1.0 when nothing is stored)
+// Restore on mount (default 1.0 when nothing is stored); the shared UI-state
+// value (Electron ui-state.json) overrides the local one once it resolves
 useEffect(() => {
   const saved = loadNumber(LS_KEY_ZOOM, 1.0);
   document.body.style.zoom = String(saved);
 }, []);
 
-// Save on change (Ctrl+=, Ctrl+-, Ctrl+0; Ctrl+0 resets to 1.0)
-const saveZoom = useCallback((z: number) => {
-  document.body.style.zoom = String(z);
-  localStorage.setItem(LS_KEY_ZOOM, String(z));
-}, []);
+// Save on change (Ctrl+=, Ctrl+-, Ctrl+0; Ctrl+0 resets to 1.0):
+// useZoomPersistence writes localStorage and Electron UI state ("zoom").
 ```
 
 ### 6.4 Port management

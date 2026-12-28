@@ -122,9 +122,39 @@ export const UI_STATE_KEYS: ReadonlySet<string> = new Set([
   "open-tabs",
   "active-tab-id",
   "pdf-dark-mode",
+  "pdfjs-history",
+  "theme",
+  "zoom",
+  "sidebar-width",
+  "paper-sidebar-width",
+  "paper-sidebar-open",
+  "last-paper-sidebar-width",
+  "page-size",
+  "agent-open",
+  "agent-width",
+  "agent-height",
+  "agent-expanded",
+  "agent-dock",
+  "inbox-entry-stars",
+  "inbox-col-widths",
+  "attach-file-dir",
 ]);
+
+/** Per-document keys; the suffix is the document's local-storage key. */
+export const UI_STATE_KEY_PREFIXES: readonly string[] = [
+  "pdf-zoom:",
+  "pdf-pinned:",
+];
+
+const MAX_UI_STATE_KEY_LENGTH = 512;
 
 /** Only keys the renderer actually persists may reach the UI-state file. */
 export function isUiStateKey(key: unknown): key is string {
-  return typeof key === "string" && UI_STATE_KEYS.has(key);
+  if (typeof key !== "string" || key.length > MAX_UI_STATE_KEY_LENGTH) {
+    return false;
+  }
+  if (UI_STATE_KEYS.has(key)) return true;
+  return UI_STATE_KEY_PREFIXES.some(
+    (prefix) => key.startsWith(prefix) && key.length > prefix.length,
+  );
 }

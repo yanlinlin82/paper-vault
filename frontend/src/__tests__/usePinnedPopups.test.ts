@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { act, fireEvent, renderHook } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { usePinnedPopups } from "../usePinnedPopups";
 import type { PinnedPopupData } from "../usePinnedPopups";
+
+const DEFAULT_ELECTRON_API = { apiUrl: "/api", scaleFactor: 1 };
 
 const KEY = "pdf-pinned:paper:file.pdf";
 
@@ -34,6 +36,11 @@ function mousedown(clientX: number, clientY: number): ReactMouseEvent {
 
 beforeEach(() => {
   localStorage.clear();
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
+});
+
+afterEach(() => {
+  (window as any).electronAPI = DEFAULT_ELECTRON_API;
 });
 
 describe("usePinnedPopups", () => {
@@ -80,6 +87,35 @@ describe("usePinnedPopups", () => {
 
     expect(result.current.pinnedPopups).toEqual([PIN]);
     expect(stored()).toEqual([PIN]);
+  });
+
+  it("restores shared pins from Electron UI state", async () => {
+    (window as any).electronAPI = {
+      ...DEFAULT_ELECTRON_API,
+      loadUiState: vi.fn(async (key: string) =>
+        key === KEY ? [OTHER] : null,
+      ),
+      saveUiState: vi.fn(async () => undefined),
+    };
+
+    const { result } = renderHook(() => usePinnedPopups(KEY));
+
+    await waitFor(() => expect(result.current.pinnedPopups).toEqual([OTHER]));
+    expect(stored()).toEqual([OTHER]);
+  });
+
+  it("persists changes to Electron UI state", () => {
+    const saveUiState = vi.fn(async () => undefined);
+    (window as any).electronAPI = {
+      ...DEFAULT_ELECTRON_API,
+      loadUiState: vi.fn(async () => null),
+      saveUiState,
+    };
+    const { result } = renderHook(() => usePinnedPopups(KEY));
+
+    act(() => result.current.add(PIN));
+
+    expect(saveUiState).toHaveBeenCalledWith(KEY, [PIN]);
   });
 
   it("removes a pin and persists the removal", () => {

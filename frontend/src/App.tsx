@@ -71,9 +71,9 @@ import LabelSearchDialog from "./components/LabelSearchDialog";
 import {
   THEME_LABELS,
   THEME_OPTIONS,
-  loadNumber,
 } from "./appUtils";
 import type { Theme } from "./appUtils";
+import { useAgentPanelPrefs } from "./useAgentPanelPrefs";
 import ActiveFilterBar from "./components/ActiveFilterBar";
 import { usePreviewPanelPrefs } from "./usePreviewPanelPrefs";
 import { useClickOutside } from "./useClickOutside";
@@ -118,11 +118,6 @@ const MAX_SIDEBAR = 400;
 /* Agent panel width bounds (docs/embedded-agent.md). */
 const MIN_AGENT_WIDTH = 340;
 const MAX_AGENT_WIDTH = 860;
-const AGENT_OPEN_KEY = "paper-vault:agentOpen";
-const AGENT_WIDTH_KEY = "paper-vault:agentWidth";
-const AGENT_HEIGHT_KEY = "paper-vault:agentHeight";
-const AGENT_EXPANDED_KEY = "paper-vault:agentExpanded";
-const AGENT_DOCK_KEY = "paper-vault:agentDock";
 const MIN_AGENT_HEIGHT = 160;
 const MAX_AGENT_HEIGHT = 900;
 
@@ -136,36 +131,18 @@ const initialURL = parseHash();
 
 export default function App() {
   const [view, setView] = useState<View>(initialURL.view);
-  const [agentOpen, setAgentOpen] = useState(
-    () => localStorage.getItem(AGENT_OPEN_KEY) === "true",
-  );
-  const [agentWidth, setAgentWidth] = useState(() =>
-    loadNumber(AGENT_WIDTH_KEY, 440),
-  );
-  const [agentExpanded, setAgentExpanded] = useState(
-    () => localStorage.getItem(AGENT_EXPANDED_KEY) === "true",
-  );
-  const [agentDock, setAgentDock] = useState<"right" | "bottom">(() =>
-    localStorage.getItem(AGENT_DOCK_KEY) === "bottom" ? "bottom" : "right",
-  );
-  const [agentHeight, setAgentHeight] = useState(() =>
-    loadNumber(AGENT_HEIGHT_KEY, 340),
-  );
-  useEffect(() => {
-    localStorage.setItem(AGENT_EXPANDED_KEY, String(agentExpanded));
-  }, [agentExpanded]);
-  useEffect(() => {
-    localStorage.setItem(AGENT_DOCK_KEY, agentDock);
-  }, [agentDock]);
-  useEffect(() => {
-    localStorage.setItem(AGENT_HEIGHT_KEY, String(agentHeight));
-  }, [agentHeight]);
-  useEffect(() => {
-    localStorage.setItem(AGENT_OPEN_KEY, String(agentOpen));
-  }, [agentOpen]);
-  useEffect(() => {
-    localStorage.setItem(AGENT_WIDTH_KEY, String(agentWidth));
-  }, [agentWidth]);
+  const {
+    agentOpen,
+    setAgentOpen,
+    agentWidth,
+    setAgentWidth,
+    agentExpanded,
+    setAgentExpanded,
+    agentDock,
+    setAgentDock,
+    agentHeight,
+    setAgentHeight,
+  } = useAgentPanelPrefs();
   const agent = useAgentSession({ open: agentOpen });
   const { allPapers, setAllPapers, allPapersRef, loadAllPapers } =
     useAllPapers();

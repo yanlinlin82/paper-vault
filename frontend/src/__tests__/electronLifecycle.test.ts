@@ -53,4 +53,13 @@ describe("Electron lifecycle and quit handlers", () => {
     expect(nullBranch, "second-instance has no !mainWindow branch").not.toBeNull();
     expect(nullBranch![1]).toMatch(/createWindow\s*\(/);
   });
+
+  it("restores the saved URL hash in packaged builds as well as dev", () => {
+    const packagedLoad = mainSource.match(/mainWindow\.loadFile\(([\s\S]*?)\);/);
+    expect(packagedLoad, "missing packaged loadFile call").not.toBeNull();
+    expect(packagedLoad![1]).toContain("saved?.hash");
+
+    const devLoad = mainSource.match(/mainWindow\.loadURL\(`\$\{devUrl\}\$\{hash\}`\)/);
+    expect(devLoad).not.toBeNull();
+  });
 });

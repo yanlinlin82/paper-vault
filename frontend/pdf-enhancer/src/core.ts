@@ -3,6 +3,8 @@
  * Handles initialization, postMessage communication, and built-in commands.
  */
 
+import { hydratePdfHistory } from "./viewer-state";
+
 interface PDFApplication {
   initialized: boolean;
   pdfDocument: any;
@@ -272,15 +274,20 @@ export class PDFCore {
       // Only the embedding app may drive the viewer; ignore any other frame
       // that obtained a handle to this window.
       if (event.source !== window.parent) return;
-      if (!this._isReady || !this.pdfApp) {
-        if (event.data?.type === "PING") {
-          this.notifyParent("PONG", { ready: this._isReady });
-        }
-        return;
-      }
-
       const { type, data } = event.data || {};
       try {
+        // Hydration must land before the viewer reads pdf.js's own history
+        // while loading the document, i.e. before PDF_VIEWER_READY.
+        if (type === "HYDRATE_PDF_STATE") {
+          hydratePdfHistory(data?.history);
+          return;
+        }
+        if (!this._isReady || !this.pdfApp) {
+          if (type === "PING") {
+            this.notifyParent("PONG", { ready: this._isReady });
+          }
+          return;
+        }
         if (this.messageHandlers.has(type)) {
           this.messageHandlers.get(type)!(data);
         } else {

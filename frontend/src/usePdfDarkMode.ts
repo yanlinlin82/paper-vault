@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useUiStatePref } from "./uiStatePrefs";
 
 export const PDF_DARK_MODE_UI_STATE_KEY = "pdf-dark-mode";
 const LS_KEY = "paper-vault:pdfDarkMode";
@@ -19,25 +19,10 @@ function writeLocal(dark: boolean): void {
   }
 }
 
-function loadUiState(key: string): Promise<unknown> {
-  try {
-    return Promise.resolve(window.electronAPI?.loadUiState?.(key)).catch(
-      () => null,
-    );
-  } catch {
-    /* ignore IPC failure */
-    return Promise.resolve(null);
-  }
-}
-
-function saveUiState(key: string, value: unknown): void {
-  try {
-    void Promise.resolve(window.electronAPI?.saveUiState?.(key, value)).catch(
-      () => {},
-    );
-  } catch {
-    /* ignore IPC failure */
-  }
+function parseDark(raw: unknown): boolean | null {
+  if (raw === true || raw === "true") return true;
+  if (raw === false || raw === "false") return false;
+  return null;
 }
 
 /**
@@ -48,32 +33,12 @@ function saveUiState(key: string, value: unknown): void {
  * postMessage; see pdf-enhancer `applyPdfTheme`.
  */
 export function usePdfDarkMode(): [boolean, (next: boolean) => void] {
-  const [dark, setDarkState] = useState<boolean>(readLocal);
+  const [dark, setDark] = useUiStatePref<boolean>({
+    key: PDF_DARK_MODE_UI_STATE_KEY,
+    readLocal,
+    writeLocal,
+    parse: parseDark,
+  });
 
-  // Electron UI state wins over localStorage: dev (http://localhost) and
-  // packaged (file://) renderers have separate localStorage stores.
-  useEffect(() => {
-    let cancelled = false;
-    void loadUiState(PDF_DARK_MODE_UI_STATE_KEY).then((saved) => {
-      if (cancelled) return;
-      if (saved === true || saved === "true") {
-        setDarkState(true);
-        writeLocal(true);
-      } else if (saved === false || saved === "false") {
-        setDarkState(false);
-        writeLocal(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const setDark = useCallback((next: boolean) => {
-    setDarkState(next);
-    writeLocal(next);
-    saveUiState(PDF_DARK_MODE_UI_STATE_KEY, next);
-  }, []);
-
-  return [dark, setDark];
+  return [dark, setDark as (next: boolean) => void];
 }
