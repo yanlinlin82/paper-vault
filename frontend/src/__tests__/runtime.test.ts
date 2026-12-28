@@ -118,6 +118,7 @@ describe("isUiStateKey", () => {
       "sidebar-collapsed",
       "open-tabs",
       "active-tab-id",
+      "pdf-dark-mode",
     ]) {
       expect(isUiStateKey(key)).toBe(true);
     }

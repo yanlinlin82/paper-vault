@@ -121,6 +121,7 @@ export const UI_STATE_KEYS: ReadonlySet<string> = new Set([
   "sidebar-collapsed",
   "open-tabs",
   "active-tab-id",
+  "pdf-dark-mode",
 ]);
 
 /** Only keys the renderer actually persists may reach the UI-state file. */

@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   installSidebarGuard: vi.fn(),
   hideSidebarNotification: vi.fn(),
+  registerMessageHandler: vi.fn(),
+  applyPdfTheme: vi.fn(),
+  installPdfThemeStyles: vi.fn(),
 }));
 
 vi.mock("../src/sidebar-guard", () => ({
@@ -17,8 +20,16 @@ vi.mock("../src/sidebar-notification", () => ({
   hideSidebarNotification: mocks.hideSidebarNotification,
 }));
 
+vi.mock("../src/theme", () => ({
+  applyPdfTheme: mocks.applyPdfTheme,
+  installPdfThemeStyles: mocks.installPdfThemeStyles,
+}));
+
 vi.mock("../src/core", () => ({
-  pdfCore: { init: vi.fn() },
+  pdfCore: {
+    init: vi.fn(),
+    registerMessageHandler: mocks.registerMessageHandler,
+  },
 }));
 
 vi.mock("../src/highlighter", () => ({
@@ -78,5 +89,23 @@ describe("PDF Enhancer entry point", () => {
     }
 
     expect(mocks.hideSidebarNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("registers the PDF dark mode message handler", async () => {
+    vi.resetModules();
+
+    await import("../src/index");
+
+    if (document.readyState === "loading") {
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+    }
+
+    const call = mocks.registerMessageHandler.mock.calls.find(
+      ([type]) => type === "SET_PDF_DARK_MODE",
+    );
+    expect(call).toBeTruthy();
+
+    (call![1] as (data: any) => void)({ dark: true });
+    expect(mocks.applyPdfTheme).toHaveBeenCalledWith(true);
   });
 });

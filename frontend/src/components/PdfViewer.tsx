@@ -33,6 +33,7 @@ import type {
 import { fetchAnnotations, saveAnnotations, translateText } from "../api";
 import { useDebouncedSave } from "../useDebouncedSave";
 import { usePdfZoom } from "../usePdfZoom";
+import { usePdfDarkMode } from "../usePdfDarkMode";
 
 /* ================================================================
    pdf.js web viewer URL resolution
@@ -139,6 +140,7 @@ export default function PdfViewer({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showAnnotations, setShowAnnotations] = useState(true);
+  const [pdfDark, setPdfDark] = usePdfDarkMode();
 
   // Search state
   const [showSearch, setShowSearch] = useState(false);
@@ -699,6 +701,12 @@ export default function PdfViewer({
     );
   }, [rotation, viewerOrigin]);
 
+  /* ---- Sync pdf.js dark mode to iframe ---- */
+  useEffect(() => {
+    if (!readerReady) return;
+    postMessage("SET_PDF_DARK_MODE", { dark: pdfDark });
+  }, [pdfDark, readerReady, postMessage]);
+
   /* ---- Annotation helpers ---- */
   const addAnnotation = useCallback((ann: Annotation) => {
     setStore((prev) => ({
@@ -1100,6 +1108,32 @@ export default function PdfViewer({
         </div>
 
         <div className="pdf-toolbar-right">
+          <button
+            className={`pdf-toolbar-btn${pdfDark ? " active" : ""}`}
+            onClick={() => setPdfDark(!pdfDark)}
+            title={pdfDark ? "Switch PDF to light mode" : "Switch PDF to dark mode"}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ display: "block" }}
+            >
+              {pdfDark ? (
+                <>
+                  <circle cx="8" cy="8" r="2.8" />
+                  <path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3" />
+                </>
+              ) : (
+                <path d="M13 9.3A5.5 5.5 0 0 1 6.7 3a5.5 5.5 0 1 0 6.3 6.3Z" />
+              )}
+            </svg>
+          </button>
           <button
             className={`pdf-toolbar-btn${capturing ? " active" : ""}`}
             onClick={() =>
