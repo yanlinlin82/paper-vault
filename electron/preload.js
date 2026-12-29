@@ -49,6 +49,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("open-file", filePath);
   },
 
+  /** Open a folder in the native file manager. */
+  openFolder(folderPath) {
+    ipcRenderer.invoke("open-folder", folderPath);
+  },
+
   /** Open a native file selection dialog. Returns array of selected paths. */
   openFileDialog(defaultPath) {
     return ipcRenderer.invoke("open-file-dialog", defaultPath);

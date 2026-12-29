@@ -1424,6 +1424,20 @@ export default function App() {
     [handleViewChange, fullTextQuery],
   );
 
+  // Open the paper's own directory (`data/papers/<key>`) in the file manager.
+  const handleOpenPaperDirectory = useCallback(async (key: string) => {
+    setTabContextMenu(null);
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.openFolder) return;
+    try {
+      const config = await fetchConfig();
+      if (!config.localDataDir) return;
+      electronAPI.openFolder(`${config.localDataDir}/papers/${key}`);
+    } catch (e: unknown) {
+      console.error("Failed to open paper directory:", e);
+    }
+  }, []);
+
   // Open a paper by key (e.g. from the citation panel), reusing the cached
   // allPapers entry; on a cache miss fetch its detail before opening, and
   // fall back to locating it in the library list if it cannot be fetched.
@@ -2516,6 +2530,10 @@ export default function App() {
           }}
           onLocateInLibrary={() => {
             if (tabContextMenu.tabKey) handleLocateInLibrary(tabContextMenu.tabKey);
+            else setTabContextMenu(null);
+          }}
+          onOpenDirectory={() => {
+            if (tabContextMenu.tabKey) handleOpenPaperDirectory(tabContextMenu.tabKey);
             else setTabContextMenu(null);
           }}
         />

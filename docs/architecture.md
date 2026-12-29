@@ -694,7 +694,7 @@ App (App.tsx — the app shell: domain state in `use*` hooks, UI state held here
 │   ├── Inbox workspace entry (InboxNavButton: unread badge, active state)
 │   ├── Paper tabs (openTabs, draggable, Ctrl+1..8; right-click menu:
 │   │   Close Tab / Close Others / Close to the Right / Close All /
-│   │   Locate in Library) → TabContextMenu
+│   │   Locate in Library / Open Directory) → TabContextMenu
 │   ├── Trailing Refresh button → RefreshButton (manual refresh; busy state)
 │   └── Gear menu: labelIncludeSub, preview split, theme, rules, about, locate, reindex, refresh citations
 ├── Sidebar                            # Navigation tree

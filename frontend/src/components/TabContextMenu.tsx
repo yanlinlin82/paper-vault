@@ -10,6 +10,7 @@ interface Props {
   onCloseToRight: () => void;
   onCloseAll: () => void;
   onLocateInLibrary: () => void;
+  onOpenDirectory: () => void;
 }
 
 export default function TabContextMenu({
@@ -22,10 +23,11 @@ export default function TabContextMenu({
   onCloseToRight,
   onCloseAll,
   onLocateInLibrary,
+  onOpenDirectory,
 }: Props) {
   // Adjust position to avoid going off-screen
   const menuX = Math.min(x, Math.max(0, window.innerWidth - 220));
-  const menuY = Math.min(y, Math.max(0, window.innerHeight - 260));
+  const menuY = Math.min(y, Math.max(0, window.innerHeight - 300));
 
   return (
     <div
@@ -67,6 +69,10 @@ export default function TabContextMenu({
           <div className="context-menu-item" onClick={onLocateInLibrary}>
             <span className="context-menu-icon">{"\uD83D\uDD0D"}</span>
             Locate in Library
+          </div>
+          <div className="context-menu-item" onClick={onOpenDirectory}>
+            <span className="context-menu-icon">{"\uD83D\uDCC1"}</span>
+            Open Directory
           </div>
         </>
       )}

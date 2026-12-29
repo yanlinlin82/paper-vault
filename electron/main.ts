@@ -920,6 +920,22 @@ ipcMain.handle("open-file", async (event, filePath: string) => {
   }
 });
 
+ipcMain.handle("open-folder", async (event, folderPath: string) => {
+  if (!isMainWindowSender(event)) return;
+  if (!isAllowedDataPath(folderPath)) {
+    console.warn(`[electron] Refusing to open folder outside data dir: ${folderPath}`);
+    return;
+  }
+  try {
+    // Same rule as open-file: resolve symlinks and open only a directory.
+    const real = fs.realpathSync(folderPath);
+    if (!fs.lstatSync(real).isDirectory()) return;
+    await shell.openPath(real);
+  } catch {
+    console.warn(`[electron] Refusing to open unreadable folder: ${folderPath}`);
+  }
+});
+
 ipcMain.handle("open-folder-dialog", async (event, defaultPath?: string) => {
   if (!isMainWindowSender(event)) return null;
   const result = await dialog.showOpenDialog({

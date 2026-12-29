@@ -37,6 +37,7 @@ declare global {
       agent?: AgentBridge;
       showItemInFolder: (filePath: string) => void;
       openFile: (filePath: string) => void;
+      openFolder: (folderPath: string) => void;
       openFileDialog: (
         defaultPath?: string,
       ) => Promise<{ name: string; dir: string; data: string }[]>;

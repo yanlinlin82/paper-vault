@@ -14,6 +14,7 @@ function makeProps(overrides: Partial<Parameters<typeof TabContextMenu>[0]> = {}
     onCloseToRight: vi.fn(),
     onCloseAll: vi.fn(),
     onLocateInLibrary: vi.fn(),
+    onOpenDirectory: vi.fn(),
     ...overrides,
   };
 }
@@ -26,12 +27,14 @@ describe("TabContextMenu", () => {
     expect(screen.getByText("Close to the Right")).toBeInTheDocument();
     expect(screen.getByText("Close All")).toBeInTheDocument();
     expect(screen.getByText("Locate in Library")).toBeInTheDocument();
+    expect(screen.getByText("Open Directory")).toBeInTheDocument();
   });
 
-  it("omits Close Tab and Locate in Library for the home tab", () => {
+  it("omits Close Tab, Locate in Library and Open Directory for the home tab", () => {
     render(<TabContextMenu {...makeProps({ isHome: true })} />);
     expect(screen.queryByText("Close Tab")).not.toBeInTheDocument();
     expect(screen.queryByText("Locate in Library")).not.toBeInTheDocument();
+    expect(screen.queryByText("Open Directory")).not.toBeInTheDocument();
     expect(screen.getByText("Close All")).toBeInTheDocument();
   });
 
@@ -87,5 +90,13 @@ describe("TabContextMenu", () => {
     render(<TabContextMenu {...props} />);
     await user.click(screen.getByText("Locate in Library"));
     expect(props.onLocateInLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onOpenDirectory when Open Directory is clicked", async () => {
+    const user = userEvent.setup();
+    const props = makeProps();
+    render(<TabContextMenu {...props} />);
+    await user.click(screen.getByText("Open Directory"));
+    expect(props.onOpenDirectory).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,9 +9,9 @@
 
 | Layer | Test framework | Test files | Test cases | Last measured |
 |---|---|---|---|---|
-| Python backend | pytest | 54 | 1212 | 2026-12-16 |
-| Frontend unit (src) | vitest | 89 | 843 | 2026-12-16 |
-| Frontend enhancer | vitest | 12 | 56 | 2026-12-16 |
+| Python backend | pytest | 55 | 1279 | 2026-12-30 |
+| Frontend unit (src) | vitest | 103 | 931 | 2026-12-30 |
+| Frontend enhancer | vitest | 15 | 69 | 2026-12-30 |
 | E2E (electron) | Playwright | 1 | 5 | 2026-12-05 |
 
 Refresh the counts after a test run with `npm run test:backend -- --collect-only -q | tail -1`
@@ -79,7 +79,7 @@ numbers between runs.
 | PaperList styles (CSS regression) | 5 | Fixed layout/border-box with ellipsis clipping, single-line title/translation/labels with muted separator, inline ellipsis truncation without table growth, sticky headers and essential icon column sizing, Inbox resize rules preserved | `src/__tests__/paperListStyles.test.ts` |
 | `RefreshButton` | 2 | Accessible Refresh button click, busy disabled state | `src/__tests__/RefreshButton.test.tsx` |
 | `ResizableHandle` | 2 | Horizontal delta callback, iframe pointer events during drag | `src/__tests__/ResizableHandle.test.tsx` |
-| `TabContextMenu` | 9 | Action set per tab type, disabled Close to Right, all close/locate callbacks | `src/__tests__/TabContextMenu.test.tsx` |
+| `TabContextMenu` | 10 | Action set per tab type, disabled Close to Right, all close/locate/open-directory callbacks | `src/__tests__/TabContextMenu.test.tsx` |
 | `BrowserExtensionDialog` | 8 | Target directory display, install + path copy, install failure, pairing token copy, stale-preload and browser-mode hints, unreachable backend | `src/__tests__/BrowserExtensionDialog.test.tsx` |
 
 The hooks listed above are covered with their modules; other hooks in `src/use*.ts` each have a matching `src/__tests__/use*.test.ts(x)` and are not repeated in the table.
