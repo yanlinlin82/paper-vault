@@ -48,3 +48,10 @@ These rules are derived from the 2026 Q2 code review and must be followed for al
 
 - Avoid bare `except Exception` — catch specific exceptions or at minimum exclude `KeyboardInterrupt` and `SystemExit`.
 - When an operation has multiple steps (write file → update metadata → sync index), consider atomicity: if a later step fails, is the earlier step rolled back? Document the trade-off if full atomicity is impractical.
+
+## Releases
+
+- Every confirmed merge gets a release: run `npm run verify`, then `npm run make`, then `npm run install:built` in this repository.
+- The desktop entry `~/.local/share/applications/paper-vault.desktop` launches the installed copy `~/.local/opt/paper-vault/paper-vault` (previous install kept in `~/.local/opt/paper-vault.prev`); `electron/electron-wrapper.sh` is only the development/fallback launcher.
+- The merge's build must match `out/Paper Vault-linux-x64/` and `out/make/zip/linux/x64/Paper Vault-linux-x64-<version>.zip`.
+- Report the merged commit, the artifact paths, the installed path and whether verify passed. Reviewed 2026-12-29.
