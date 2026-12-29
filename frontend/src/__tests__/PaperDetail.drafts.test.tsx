@@ -38,7 +38,7 @@ vi.mock("../components/TextViewer", () => ({ TextViewer: () => null }));
 vi.mock("../components/AiPanel", () => ({ default: () => null }));
 vi.mock("../components/CitationPanel", () => ({ default: () => null }));
 
-import { fetchNotes } from "../api";
+import { fetchNotes, updatePaper } from "../api";
 
 function makePaper(overrides: Partial<Paper> = {}): Paper {
   return {
@@ -148,4 +148,37 @@ describe("PaperDetail drafts", () => {
     ).toHaveValue("draft");
     expect(vi.mocked(fetchNotes)).toHaveBeenCalledTimes(1);
   });
+  it("saves a URL added through the URL editor", async () => {
+    const { container } = render(
+      <PaperDetail
+        paper={makePaper({ url: "https://example.org/a" })}
+        view="library"
+        onRefresh={vi.fn()}
+        active
+      />,
+    );
+
+    const editTab = Array.from(container.querySelectorAll(".tabs-tab")).find(
+      (el) => el.textContent === "Edit",
+    ) as HTMLElement | undefined;
+    expect(editTab).toBeDefined();
+    fireEvent.click(editTab!);
+
+    fireEvent.click(screen.getByText("+ Add URL"));
+    const inputs = screen.getAllByPlaceholderText("https://...");
+    fireEvent.change(inputs[1], {
+      target: { value: "https://example.org/b" },
+    });
+    fireEvent.click(screen.getAllByText("Save")[0]);
+
+    await waitFor(() => {
+      expect(vi.mocked(updatePaper)).toHaveBeenCalledWith(
+        "k1",
+        expect.objectContaining({
+          urls: ["https://example.org/a", "https://example.org/b"],
+        }),
+      );
+    });
+  });
+
 });

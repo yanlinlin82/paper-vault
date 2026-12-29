@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from paper_vault.bibtex import BibEntry, build_entry_text, parse_entries
 from paper_vault.label_manager import LabelsDataError
 from paper_vault.lookup import detect_id_type, lookup_id
+from paper_vault.paper_urls import normalize_urls, urls_from_fields_and_meta
 from paper_vault.repository import _validate_key, finalize_key
 from paper_vault.url_utils import (
     ArticleMetadata,
@@ -550,6 +551,13 @@ def create_paper(data: dict) -> dict:
     fields = api._apply_structured_authors(data, data.get("fields", {}))
     raw_bib = data.get("raw_bib", "")
     download = data.get("download_pdf", False)
+    raw_urls = data.get("urls")
+    requested_urls = normalize_urls(raw_urls) if isinstance(raw_urls, list) else None
+    if requested_urls is not None:
+        if requested_urls:
+            fields["url"] = requested_urls[0]
+        else:
+            fields.pop("url", None)
 
     # Automatically resolve key conflicts via letter-suffix disambiguation
     key = repo.resolve_unique_paper_key(key)
@@ -567,6 +575,9 @@ def create_paper(data: dict) -> dict:
             return JSONResponse({"error": "Invalid BibTeX"}, status_code=400)
     else:
         repo.save_fields(key, entry_type, fields, overwrite=True)
+
+    if requested_urls is not None:
+        repo.set_urls(key, requested_urls)
 
     rec = repo.load(key)
     if download and rec:
@@ -598,7 +609,11 @@ def update_paper(key: str, data: dict) -> dict:
 
     entry_type = data.get("entry_type")
     fields = api._apply_structured_authors(data, data.get("fields") or {})
-    if fields or entry_type:
+    raw_urls = data.get("urls")
+    has_urls = isinstance(raw_urls, list)
+    requested_urls = normalize_urls(raw_urls) if has_urls else None
+    urls_to_store: list[str] | None = None
+    if fields or entry_type or has_urls:
         rec = repo.load(key)
         if rec is None:
             return JSONResponse({"error": "Paper not found"}, status_code=404)
@@ -606,9 +621,24 @@ def update_paper(key: str, data: dict) -> dict:
         # only ``title``) must not erase authors, year, or identifiers.
         merged = dict(rec.fields)
         merged.update(fields)
+        if requested_urls is not None:
+            urls_to_store = requested_urls
+        elif "url" in fields:
+            # Legacy single-URL payload: keep the stored extra URLs beside the
+            # new primary value.
+            stored_urls = rec.urls or urls_from_fields_and_meta(rec.fields, {})
+            urls_to_store = normalize_urls([fields.get("url") or "", *stored_urls[1:]])
+        if urls_to_store is not None:
+            if urls_to_store:
+                merged["url"] = urls_to_store[0]
+            else:
+                merged.pop("url", None)
         final_key = repo.save_fields_auto_key(key, entry_type or rec.entry_type, merged)
     else:
         final_key = key
+
+    if urls_to_store is not None:
+        repo.set_urls(final_key, urls_to_store)
 
     rec = repo.load(final_key)
     if rec is None:

@@ -47,6 +47,7 @@ from paper_vault.authors import first_author_family
 from paper_vault.bibtex import BibEntry
 from paper_vault.citations import normalize_doi
 from paper_vault.lookup import lookup_id
+from paper_vault.paper_urls import normalize_urls
 from paper_vault.pdf_util import find_pdf_file
 from paper_vault.repository import build_key
 from paper_vault.url_utils import ArticleMetadata, fetch_page_metadata, match_url
@@ -166,7 +167,12 @@ def add_paper_from_page(req: AddFromPageRequest):
             fields.get("title") or "",
         )
     )
+    urls = normalize_urls([fields.get("url"), url])
+    if urls:
+        fields["url"] = urls[0]
     repo.save_fields(key, entry_type, fields, overwrite=True)
+    if len(urls) > 1:
+        repo.set_urls(key, urls)
     label_result = _apply_label(repo, key, target_label)
     pdf_saved, _ = _download_pdf(repo, key) if req.download_pdf else (False, "")
     repo.db_index.upsert(key, repo)
@@ -233,9 +239,24 @@ def _update_existing_paper(
     of pending changes and answers with ``merge: true``/``false``.
     """
     title = (rec.fields.get("title") or fields.get("title") or url).strip()
+    stored_urls = list(rec.urls or [])
+    incoming_urls = normalize_urls([fields.get("url"), url])
+    added_urls = [value for value in incoming_urls if value not in stored_urls]
     updates = _metadata_changes(rec.fields, fields)
+    updates.pop("url", None)
+    pending = set(updates)
+    if added_urls:
+        pending.add("url")
 
-    if req.merge is None and updates:
+    if req.merge is None and pending:
+        changes = []
+        for name in sorted(pending):
+            if name == "url":
+                changes.append(
+                    {**_field_entry("url"), "stored": ", ".join(stored_urls)}
+                )
+            else:
+                changes.append(_describe_change(name, rec.fields))
         return {
             "status": "exists",
             "needs_merge": True,
@@ -243,12 +264,16 @@ def _update_existing_paper(
             "title": title,
             "source": source,
             "target_label": target_label,
-            "changes": [
-                _describe_change(name, rec.fields) for name in sorted(updates)
-            ],
+            "changes": changes,
         }
 
     merged = _merge_fields(repo, rec, updates) if req.merge else {}
+    merged_names = set(merged)
+    if req.merge and added_urls:
+        if repo.set_urls(rec.key, [*stored_urls, *added_urls]):
+            merged_names.add("url")
+        else:
+            logging.warning("extension: failed to add URL(s) for %s", rec.key)
     label_result = _apply_label(repo, rec.key, target_label)
     if req.download_pdf:
         pdf_saved, pdf_skipped = _download_pdf(repo, rec.key)
@@ -266,7 +291,7 @@ def _update_existing_paper(
         "source": source,
         "target_label": target_label,
         **label_result,
-        "merged": [_field_entry(name) for name in sorted(merged)],
+        "merged": [_field_entry(name) for name in sorted(merged_names)],
         "pdf": pdf_saved,
     }
     if pdf_skipped and pdf_skipped != "not-requested":

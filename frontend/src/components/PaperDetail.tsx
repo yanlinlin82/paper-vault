@@ -43,6 +43,7 @@ import { TextViewer } from "./TextViewer";
 import Tabs from "./Tabs";
 import PaperSidebar from "./PaperSidebar";
 import MetaFieldList from "./MetaFieldList";
+import UrlsEditor from "./UrlsEditor";
 import FileList from "./FileList";
 import type { FileMetaPatch } from "./FileList";
 import {
@@ -52,6 +53,7 @@ import {
   getFileType,
   isPlaceholderFileList,
   md,
+  paperUrls,
 } from "../paperDetailUtils";
 
 interface Props {
@@ -148,6 +150,7 @@ export default function PaperDetail({
   const [activeLeftFile, setActiveLeftFile] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState("info");
   const [editFields, setEditFields] = useState<Record<string, string>>({});
+  const [editUrls, setEditUrls] = useState<string[]>([]);
   const [editAuthors, setEditAuthors] = useState<AuthorName[]>([]);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
@@ -197,7 +200,6 @@ export default function PaperDetail({
         "year",
         "journal",
         "doi",
-        "url",
         "volume",
         "number",
         "pages",
@@ -209,6 +211,7 @@ export default function PaperDetail({
         if (v) fields[k] = String(v);
       }
       setEditFields(fields);
+      setEditUrls(paperUrls(rec));
       setEditAuthors(paperAuthors(rec));
       setEditError("");
     },
@@ -633,10 +636,13 @@ export default function PaperDetail({
     try {
       // The author field is edited as a structured list; drop any stale
       // string form so the backend uses the structured `authors` payload.
-      const { author: _ignored, ...restFields } = editFields;
+      // URLs travel as a list (the old single `url` field is the first entry).
+      const { author: _ignored, url: _ignoredUrl, ...restFields } = editFields;
+      const urls = editUrls.map((u) => u.trim()).filter(Boolean);
       const updated = await updatePaper(paper.key, {
         fields: restFields,
         authors: editAuthors,
+        urls,
       });
       // The backend re-keys the paper when author/year/title change; re-point
       // the open tab (and its cached paper) so it keeps tracking the same
@@ -651,7 +657,7 @@ export default function PaperDetail({
     } finally {
       setEditSaving(false);
     }
-  }, [paper, editFields, editAuthors, onRefresh, onPaperKeyChange]);
+  }, [paper, editFields, editUrls, editAuthors, onRefresh, onPaperKeyChange]);
 
   const handleCancelEdit = useCallback(() => {
     setInfoEditing(false);
@@ -1136,7 +1142,6 @@ export default function PaperDetail({
               ["year", "Year"],
               ["journal", "Journal"],
               ["doi", "DOI"],
-              ["url", "URL"],
               ["volume", "Volume"],
               ["number", "Number"],
               ["pages", "Pages"],
@@ -1159,6 +1164,14 @@ export default function PaperDetail({
                 />
               </div>
             ))}
+            <div className="detail-field">
+              <span className="field-label">URLs</span>
+              <UrlsEditor
+                urls={editUrls}
+                onChange={setEditUrls}
+                disabled={editSaving}
+              />
+            </div>
             <div className="detail-field">
               <span className="field-label">Authors</span>
               <AuthorEditor
@@ -1525,7 +1538,6 @@ export default function PaperDetail({
           ["year", "Year"],
           ["journal", "Journal"],
           ["doi", "DOI"],
-          ["url", "URL"],
           ["volume", "Volume"],
           ["number", "Number"],
           ["pages", "Pages"],
@@ -1545,6 +1557,14 @@ export default function PaperDetail({
             />
           </div>
         ))}
+        <div className="detail-field">
+          <span className="field-label">URLs</span>
+          <UrlsEditor
+            urls={editUrls}
+            onChange={setEditUrls}
+            disabled={editSaving}
+          />
+        </div>
         <div className="detail-field">
           <span className="field-label">Authors</span>
           <AuthorEditor

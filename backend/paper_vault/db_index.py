@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .bibtex import arxiv_from_fields, parse_entries
 from .label_manager import LabelsDataError
+from .paper_urls import urls_from_fields_and_meta
 from .sql_like import (
     ESCAPE_CLAUSE,
     contains_pattern,
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS papers (
     year TEXT NOT NULL DEFAULT '',
     raw_bib TEXT NOT NULL DEFAULT '',
     fields_json TEXT NOT NULL DEFAULT '{}',
+    urls TEXT NOT NULL DEFAULT '[]',
     star TEXT,
     added_at TEXT,
     last_read_at TEXT,
@@ -210,7 +212,7 @@ def _locked(method):
 class PaperDbIndex:
     """SQLite index built on top of a PaperRepository."""
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     # Sort columns that can be used in ORDER BY
     #: Qualified with ``papers.`` because a full-text search joins
@@ -513,6 +515,9 @@ class PaperDbIndex:
             "year": fields.get("year", ""),
             "raw_bib": raw,
             "fields_json": json.dumps(fields, ensure_ascii=False),
+            "urls_json": json.dumps(
+                urls_from_fields_and_meta(fields, meta), ensure_ascii=False
+            ),
             "star": meta.get("star"),
             "added_at": added_at,
             "last_read_at": meta.get("last_read_at"),
@@ -528,10 +533,10 @@ class PaperDbIndex:
         """Insert (or replace) one index row from a ``_load_for_index()`` result."""
         cur.execute(
             """INSERT OR REPLACE INTO papers
-            (key, entry_type, title, author, year, raw_bib, fields_json,
+            (key, entry_type, title, author, year, raw_bib, fields_json, urls,
              star, added_at, last_read_at, labels,
              has_pdf, file_count, has_notes, has_ai_data, translated_title)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 rec["key"],
                 rec["entry_type"],
@@ -540,6 +545,7 @@ class PaperDbIndex:
                 rec["year"],
                 rec["raw_bib"],
                 rec["fields_json"],
+                rec["urls_json"],
                 rec["star"],
                 rec["added_at"],
                 rec["last_read_at"],
@@ -803,10 +809,10 @@ class PaperDbIndex:
 
             conn.execute(
                 """INSERT OR REPLACE INTO papers
-                (key, entry_type, title, author, year, raw_bib, fields_json,
+                (key, entry_type, title, author, year, raw_bib, fields_json, urls,
                  star, added_at, last_read_at, labels,
                  has_pdf, file_count, has_notes, has_ai_data, translated_title)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     rec.key,
                     rec.entry_type,
@@ -815,6 +821,7 @@ class PaperDbIndex:
                     rec.fields.get("year", ""),
                     rec.raw_bib,
                     json.dumps(rec.fields, ensure_ascii=False),
+                    json.dumps(rec.urls, ensure_ascii=False),
                     rec.star,
                     rec.added_at,
                     rec.last_read_at,
@@ -1284,7 +1291,7 @@ class PaperDbIndex:
         """
         out: list[dict] = []
         try:
-            rows = self._exec("SELECT key, fields_json FROM papers").fetchall()
+            rows = self._exec("SELECT key, fields_json, urls FROM papers").fetchall()
         except sqlite3.OperationalError:
             return out
         for row in rows:
@@ -1292,6 +1299,12 @@ class PaperDbIndex:
                 fields = json.loads(row["fields_json"] or "{}")
             except (json.JSONDecodeError, TypeError):
                 continue
+            try:
+                urls = json.loads(row["urls"] or "[]")
+            except (json.JSONDecodeError, TypeError):
+                urls = []
+            if not isinstance(urls, list):
+                urls = []
             out.append(
                 {
                     "key": row["key"],
@@ -1299,6 +1312,7 @@ class PaperDbIndex:
                     "doi": (fields.get("doi") or "").strip().lower().rstrip("."),
                     "arxiv": arxiv_from_fields(fields),
                     "url": (fields.get("url") or "").strip(),
+                    "urls": urls,
                 }
             )
         return out

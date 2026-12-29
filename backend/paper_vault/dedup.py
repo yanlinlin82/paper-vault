@@ -38,6 +38,7 @@ from .authors import format_authors, from_payload, parse_authors
 from .citations import normalize_doi
 from .dedup_dismiss import group_signature
 from .file_manager import FileConflictError
+from .paper_urls import normalize_urls
 from .repository import build_key, finalize_key, surname_of, year_of
 
 logger = logging.getLogger(__name__)
@@ -594,6 +595,17 @@ def merge_papers(
     available, chosen = _resolve_file_selection(repo, key_list, files)
     if not repo.save_fields(new_key, entry_type, clean, overwrite=False):
         raise DuplicateMergeError(f"Could not create merged paper: {new_key}")
+
+    # Carry every source's associated URLs onto the merged record, keeping the
+    # URL chosen in the editor as the primary one.
+    source_urls: list[str] = [clean.get("url") or ""]
+    for key in key_list:
+        rec = repo.load(key)
+        if rec is not None:
+            source_urls.extend(rec.urls)
+    merged_urls = normalize_urls(source_urls)
+    if merged_urls:
+        repo.set_urls(new_key, merged_urls)
 
     errors: list[str] = []
     file_stats, file_map = _copy_files(repo, new_key, chosen, available, errors)

@@ -3,6 +3,8 @@ import type { Paper, Stats, UiCommand, UiSnapshot } from "./types";
 import type { AuthorName } from "./types";
 import { paperAuthors } from "./authorNames";
 import AuthorEditor from "./components/AuthorEditor";
+import UrlsEditor from "./components/UrlsEditor";
+import { paperUrls } from "./paperDetailUtils";
 import {
   fetchLabels,
   fetchPapers,
@@ -290,6 +292,7 @@ export default function App() {
   const [previewEditFields, setPreviewEditFields] = useState<
     Record<string, string>
   >({});
+  const [previewEditUrls, setPreviewEditUrls] = useState<string[]>([]);
   const [previewEditAuthors, setPreviewEditAuthors] = useState<AuthorName[]>([]);
   const [previewEditSaving, setPreviewEditSaving] = useState(false);
   const [previewEditError, setPreviewEditError] = useState("");
@@ -3313,7 +3316,6 @@ export default function App() {
                                         "year",
                                         "journal",
                                         "doi",
-                                        "url",
                                         "volume",
                                         "number",
                                         "pages",
@@ -3325,6 +3327,7 @@ export default function App() {
                                         if (v) fields[k] = String(v);
                                       }
                                       setPreviewEditFields(fields);
+                                      setPreviewEditUrls(paperUrls(p));
                                       setPreviewEditAuthors(paperAuthors(p));
                                       setPreviewEditError("");
                                       setPreviewEditKey(p.key);
@@ -3351,7 +3354,6 @@ export default function App() {
                                     ["year", "Year"],
                                     ["journal", "Journal"],
                                     ["doi", "DOI"],
-                                    ["url", "URL"],
                                     ["volume", "Volume"],
                                     ["number", "Number"],
                                     ["pages", "Pages"],
@@ -3376,6 +3378,14 @@ export default function App() {
                                       />
                                     </div>
                                   ))}
+                                  <div className="detail-field">
+                                    <span className="field-label">URLs</span>
+                                    <UrlsEditor
+                                      urls={previewEditUrls}
+                                      onChange={setPreviewEditUrls}
+                                      disabled={previewEditSaving}
+                                    />
+                                  </div>
                                   <div className="detail-field">
                                     <span className="field-label">
                                       Authors
@@ -3433,6 +3443,9 @@ export default function App() {
                                             {
                                               fields: previewEditFields,
                                               authors: previewEditAuthors,
+                                              urls: previewEditUrls
+                                                .map((u) => u.trim())
+                                                .filter(Boolean),
                                             },
                                           );
                                           setPreviewPaper(updated);

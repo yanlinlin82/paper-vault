@@ -2414,3 +2414,88 @@ def test_import_pdf_indexes_new_paper_with_pdf_flag(
     row = next(r for r in rows if r["key"] == key)
     assert row["has_pdf"] == 1
     assert row["file_count"] == 1
+
+
+class TestPaperUrlsApi:
+    """PUT /api/papers/{key} stores a URL list; the response exposes it."""
+
+    @patch("paper_vault.api.get_repo")
+    def test_update_stores_multiple_urls(
+        self, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        repo = PaperRepository(tmp_path / "data")
+        repo.init_layout()
+        key = "smith_2024_programming"
+        repo.save_fields(
+            key,
+            "article",
+            {"title": "Programming", "author": "Smith", "year": "2024"},
+        )
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.put(
+            f"/api/papers/{key}",
+            json={
+                "fields": {"journal": "Nature"},
+                "urls": [
+                    "https://example.org/a",
+                    "https://example.org/b",
+                    "https://example.org/a",
+                ],
+            },
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["urls"] == [
+            "https://example.org/a",
+            "https://example.org/b",
+        ]
+        assert data["url"] == "https://example.org/a"
+        assert repo.load(key).urls == [
+            "https://example.org/a",
+            "https://example.org/b",
+        ]
+
+        # A single-url legacy update keeps the stored extra URLs.
+        resp = client.put(
+            f"/api/papers/{key}",
+            json={"fields": {"url": "https://example.org/c"}},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["urls"] == [
+            "https://example.org/c",
+            "https://example.org/b",
+        ]
+
+    @patch("paper_vault.api.get_repo")
+    @patch("paper_vault.api.get_inbox_store")
+    def test_inbox_add_carries_multiple_urls(
+        self, mock_get_store: MagicMock, mock_get_repo: MagicMock, tmp_path: Path
+    ) -> None:
+        store = InboxStore(tmp_path / "inbox")
+        entry_id = store.upsert_entry(
+            {
+                "pmid": "888",
+                "title": "URL Paper",
+                "pub_year": 2024,
+                "urls": "https://doi.org/10.1/a\nhttps://pubmed.ncbi.nlm.nih.gov/888/",
+            }
+        )
+        mock_get_store.return_value = store
+
+        repo = PaperRepository(tmp_path / "lib")
+        repo.init_layout()
+        mock_get_repo.return_value = repo
+
+        client = TestClient(app)
+        resp = client.post(f"/api/inbox/entries/{entry_id}/add-to-library")
+        assert resp.status_code == 200
+        paper = resp.json()["paper"]
+        assert paper["urls"] == [
+            "https://doi.org/10.1/a",
+            "https://pubmed.ncbi.nlm.nih.gov/888/",
+        ]
+        key = resp.json()["key"]
+        assert repo.load(key).fields["url"] == "https://doi.org/10.1/a"

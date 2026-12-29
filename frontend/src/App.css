@@ -4136,6 +4136,45 @@ body,
     flex-shrink: 0;
 }
 
+.url-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+}
+
+.url-editor-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.url-editor-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.url-editor-row .dialog-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.url-editor-toolbar {
+    display: flex;
+    gap: 6px;
+}
+
+.meta-field-urls {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .dialog-error {
     margin-top: 10px;
     padding: 8px 12px;

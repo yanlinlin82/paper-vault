@@ -62,7 +62,21 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export type MetaField = [string, string | undefined];
+export type MetaField = [string, string | string[] | undefined];
+
+/** Associated URLs for a paper, primary first, deduplicated. */
+export function paperUrls(paper: {
+  url?: string;
+  urls?: string[];
+}): string[] {
+  const out: string[] = [];
+  const candidates = [...(paper.urls ?? []), paper.url ?? ""];
+  for (const value of candidates) {
+    const url = value.trim();
+    if (url && !out.includes(url)) out.push(url);
+  }
+  return out;
+}
 
 const STANDARD_PAPER_KEYS = new Set([
   "key",
@@ -75,6 +89,7 @@ const STANDARD_PAPER_KEYS = new Set([
   "journaltitle",
   "doi",
   "url",
+  "urls",
   "volume",
   "number",
   "pages",
@@ -130,12 +145,13 @@ export function buildMetaFields(paper: Paper): MetaField[] {
     }
   }
 
+  const urls = paperUrls(paper);
   return [
     ["Key", paper.key],
     ["Type", paper.entry_type],
     ["Venue", paperVenue(paper)],
     ["DOI", paper.doi],
-    ["URL", paper.url],
+    ["URL", urls.length ? urls : undefined],
     ["Volume", paper.volume],
     ["Issue", paper.number],
     ["Pages", paper.pages],

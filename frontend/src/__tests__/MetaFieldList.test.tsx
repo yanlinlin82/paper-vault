@@ -36,3 +36,30 @@ describe("MetaFieldList", () => {
     expect(screen.queryByText("Pages")).not.toBeInTheDocument();
   });
 });
+
+describe("MetaFieldList with multiple URLs", () => {
+  it("renders every URL as its own link and skips unsafe schemes", () => {
+    render(
+      <MetaFieldList
+        fields={[
+          [
+            "URL",
+            [
+              "https://example.org/a",
+              "https://example.org/b",
+              "javascript:alert(1)",
+            ],
+          ],
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "https://example.org/a" }),
+    ).toHaveAttribute("href", "https://example.org/a");
+    expect(
+      screen.getByRole("link", { name: "https://example.org/b" }),
+    ).toHaveAttribute("href", "https://example.org/b");
+    expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument();
+  });
+});

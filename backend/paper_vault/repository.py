@@ -23,6 +23,11 @@ from .file_manager import FileManager
 from .label_manager import LabelManager, LabelsDataError
 from .label_policy import remap_policy_labels
 from .models import ImportResult, LabelInfo, PaperRecord
+from .paper_urls import (
+    normalize_urls,
+    split_urls,
+    urls_from_fields_and_meta,
+)
 from .paths import validate_key
 from .search_service import SearchService
 from .trash_manager import EmptyTrashResult, TrashManager
@@ -632,7 +637,57 @@ class PaperRepository:
             star=star,
             added_at=added_at,
             last_read_at=meta.get("last_read_at"),
+            urls=urls_from_fields_and_meta(entry.fields, meta),
         )
+
+    def get_urls(self, key: str) -> list[str]:
+        """Return the paper's associated URLs (primary first)."""
+        fields = self._read_fields(key)
+        if fields is None:
+            return []
+        return urls_from_fields_and_meta(fields, self._load_meta(key))
+
+    def set_urls(self, key: str, urls: list[str] | object) -> bool:
+        """Replace a paper's URL list, keeping the BibTeX ``url`` primary.
+
+        The first URL is written to ``meta.bib`` so existing single-URL
+        readers keep working; the rest go to ``meta.json`` as ``urls``.
+        Empty input clears both.
+        """
+        normalized = normalize_urls(urls)
+        rec = self.load(key)
+        if rec is None:
+            return False
+        primary, extras = split_urls(normalized)
+        fields = dict(rec.fields)
+        if primary:
+            fields["url"] = primary
+        else:
+            fields.pop("url", None)
+        if not self.save_fields(key, rec.entry_type, fields, overwrite=True):
+            return False
+        with self._meta_lock:
+            meta = self._load_meta(key)
+            if extras:
+                meta["urls"] = extras
+            else:
+                meta.pop("urls", None)
+            saved = self._save_meta(key, meta)
+            if not saved:
+                logging.warning("set_urls: failed to write meta.json for %s", key)
+        if saved:
+            self.db_index.upsert(key, self)
+        return saved
+
+    def add_url(self, key: str, url: str) -> bool:
+        """Associate *url* with the paper unless it is already present."""
+        url = (url or "").strip()
+        if not url:
+            return False
+        current = self.get_urls(key)
+        if url in current:
+            return True
+        return self.set_urls(key, [*current, url])
 
     def find_key_by_identifier(
         self, pmid: str | None = None, doi: str | None = None
@@ -685,13 +740,15 @@ class PaperRepository:
 
         if self.db_index.is_ready():
             for row in self.db_index.identifier_rows():
-                if row["url"] == url_clean:
+                if url_clean in row.get("urls", []) or row["url"] == url_clean:
                     return row["key"]
             return None
 
         for key in self.list_keys():
             fields = self._read_fields(key)
-            if fields is not None and (fields.get("url") or "").strip() == url_clean:
+            if fields is None:
+                continue
+            if url_clean in urls_from_fields_and_meta(fields, self._load_meta(key)):
                 return key
         return None
 

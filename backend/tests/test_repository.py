@@ -1549,3 +1549,44 @@ def test_find_key_by_url(tmp_path: Path) -> None:
     assert repo.db_index.is_ready()
     assert repo.find_key_by_url("https://example.org/blog/post") == "doe_2024_post"
     assert repo.find_key_by_url("https://example.org/missing") is None
+
+
+def test_multiple_urls_roundtrip_and_lookup(tmp_path: Path) -> None:
+    repo = PaperRepository(tmp_path / "data")
+    repo.init_layout()
+    repo.save_fields(
+        "smith2024",
+        "article",
+        {"title": "Transformers", "url": "https://example.org/a"},
+    )
+
+    assert repo.set_urls(
+        "smith2024",
+        ["https://example.org/a", "https://example.org/b", "https://example.org/a"],
+    )
+
+    rec = repo.load("smith2024")
+    assert rec is not None
+    assert rec.urls == ["https://example.org/a", "https://example.org/b"]
+    assert rec.fields["url"] == "https://example.org/a"
+    meta = json.loads(
+        (repo.key_dir("smith2024") / "meta.json").read_text(encoding="utf-8")
+    )
+    assert meta["urls"] == ["https://example.org/b"]
+
+    repo.db_index.rebuild(repo)
+    assert repo.find_key_by_url("https://example.org/b") == "smith2024"
+    assert repo.find_key_by_url("https://example.org/a") == "smith2024"
+
+    assert repo.add_url("smith2024", "https://example.org/b")
+    assert repo.load("smith2024").urls == [
+        "https://example.org/a",
+        "https://example.org/b",
+    ]
+    assert repo.add_url("smith2024", "https://example.org/c")
+    assert repo.load("smith2024").urls[-1] == "https://example.org/c"
+
+    assert repo.set_urls("smith2024", [])
+    rec = repo.load("smith2024")
+    assert rec.urls == []
+    assert "url" not in rec.fields

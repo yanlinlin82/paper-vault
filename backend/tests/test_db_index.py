@@ -1213,3 +1213,20 @@ def test_text_filters_treat_wildcards_literally(tmp_path: Path) -> None:
 
     rows, _total = repo.db_index.search(title="a_b", limit=10)
     assert [row["key"] for row in rows] == ["k_underscore"]
+
+
+def test_rebuild_indexes_all_associated_urls(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    _add_paper(repo, _make_entry("k1", "Paper", "Smith", "2024"))
+    assert repo.set_urls(
+        "k1", ["https://example.org/a", "https://example.org/b"]
+    )
+    db = PaperDbIndex(repo.root)
+    db.rebuild(repo)
+
+    rows = db.identifier_rows()
+    by_key = {row["key"]: row for row in rows}
+    assert by_key["k1"]["urls"] == [
+        "https://example.org/a",
+        "https://example.org/b",
+    ]

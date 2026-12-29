@@ -80,7 +80,7 @@ paper-vault/
 ```
 data/papers/<citekey>/
 ├── meta.bib                  # BibTeX entry (single entry per file)
-├── meta.json                 # Runtime metadata (timestamps, star)
+├── meta.json                 # Runtime metadata (timestamps, star, extra URLs)
 ├── files.json                # File metadata (display_name, sort_order, description)
 ├── ai-data.json              # Persisted AI results + PDF annotations
 ├── notes.md                  # Markdown notes
@@ -94,7 +94,7 @@ data/papers/<citekey>/
 | File | Purpose | Format |
 |---|---|---|
 | `meta.bib` | Primary BibTeX entry. Authoritative source of bibliographic data. | BibTeX text |
-| `meta.json` | Runtime metadata: `added_at`, `last_read_at`, `star` (color). Not the canonical source. | JSON |
+| `meta.json` | Runtime metadata: `added_at`, `last_read_at`, `star` (color) and `urls` (extra URLs beyond the primary `meta.bib` `url`). Not the canonical source. | JSON |
 | `files.json` | Per-file display names, descriptions, sort_order. | JSON |
 | `ai-data.json` | Cached AI results: `translate.result`, `summary.result`, `chat.messages`; PDF annotations under `annotations`; PDF translation notes under `pdfNotes`. | JSON |
 | `labels.json` | Global label store: label registry, live paper-key-to-labels mapping (a trashed paper's labels move into its trash `meta.json`), badge colours (`label_colors`) and row-text colours (`label_text_colors`). | JSON |
@@ -115,7 +115,10 @@ class PaperRecord:
     added_at: str | None
     last_read_at: str | None
     deleted_at: str | None  # ISO-8601 timestamp when moved to trash
+    urls: list[str]       # associated URLs, primary (meta.bib `url`) first
 ```
+
+A record can carry several associated URLs. The first is stored in the BibTeX `url` field so existing single-URL readers keep working, and the remaining ones live in `meta.json` under `urls`; the API returns the combined, deduplicated list as `urls`, and `create_paper` / `update_paper` accept `urls` to replace it.
 
 The `fields["author"]` value is a BibTeX `and`-separated string (e.g.
 `"Hu, Huiqian and Zhao, Huanbin"`). Authors are **structured at the API
@@ -345,7 +348,7 @@ Initialized with a root path, expects `papers/` and `trash/` subdirectories.
 
 - **File system as source of truth**: The SQLite index (`index.db`) is a cache for fast reads. Every write path simultaneously updates the index via `upsert()`.
 - **Labels**: Stored in `data/labels.json`, containing both the label registry and the live paper→labels mapping. A trashed paper's associations live in its trash `meta.json` until it is restored or permanently deleted.
-- **Metadata**: `meta.json` stores runtime-only data (timestamps, star). The canonical bib data is always `meta.bib`.
+- **Metadata**: `meta.json` stores runtime-only data (timestamps, star, extra URLs). The canonical bib data is always `meta.bib`.
 - **Files metadata**: Stored in `files.json` per paper, tracking `display_name`, `sort_order`, and `description`.
 - **Permissions**: metadata writes use `file_io.DEFAULT_FILE_MODE` (`0o644`, group-readable, not group-writable); a failed `chmod` is non-fatal.
 - **Key deduplication**: existing `papers/<key>/` first wins and the next free numeric suffix `_1`, `_2`, … is taken (per `docs/key-conventions.md` §4); legacy letter-suffixed keys already in a library are tolerated but never generated.
@@ -942,9 +945,11 @@ never creating a label, and the app gets a toast plus a library reload.
 
 **Already in the library.** The tab is matched against the library by PMID
 (exact), DOI (normalised: prefix and trailing dot stripped, lower-cased) and,
-as a fallback for pages without either, by an exactly equal `url`
-(`repository.find_key_by_identifier` / `find_key_by_url`; title and year take no
-part in it — that is the duplicate finder's wider `dedup.py` rule, §3.10).
+as a fallback for pages without either, by an exactly equal entry in the
+record's associated URL list (`repository.find_key_by_identifier` /
+`find_key_by_url`; title and year take no part in it — that is the duplicate
+finder's wider `dedup.py` rule, §3.10). A page whose URL is new to a matched
+record is appended to that list on merge instead of replacing it.
 A match does not replace the stored entry: the fields the record is *missing*
 are filled from the page, an identifier the page states replaces a stale one
 (`doi`, `pmid`, `pmcid`, `eprint`, `archiveprefix`), and everything already
@@ -1117,7 +1122,7 @@ Detailed tracking: [`docs/test-coverage.md`](test-coverage.md)
 
 1. **File-first core, SQLite for auxiliaries**: The library itself is plain files — zero database setup, easy manual inspection, git-friendly diffs, and trivial backup. SQLite is used only where it pays off: `index.db` as a rebuildable FTS5 search cache (with filesystem scan as fallback) and `inbox.db` for the inbox, where the legacy JSON store proved impractical to load on startup.
 
-2. **Two metadata files**: `meta.bib` is the authoritative source; `meta.json` stores runtime-only data (timestamps, star). This ensures bib data remains portable to other tools.
+2. **Two metadata files**: `meta.bib` is the authoritative source; `meta.json` stores runtime-only data (timestamps, star, extra URLs beyond the primary `url`). This ensures bib data remains portable to other tools.
 
 3. **Labels as JSON, not files**: Labels are stored in a single `labels.json` rather than as filesystem tags or directories, enabling efficient label rename/delete operations.
 

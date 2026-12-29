@@ -324,10 +324,15 @@ def add_inbox_entry_to_library(entry_id: int, data: AddToLibraryRequest | None =
         fields["journal"] = entry["journal"]
     if entry["abstract"]:
         fields["abstract"] = entry["abstract"]
-    if entry["urls"]:
-        fields["url"] = entry["urls"].split("\n")[0]
+    inbox_urls = [
+        line.strip() for line in (entry["urls"] or "").splitlines() if line.strip()
+    ]
+    if inbox_urls:
+        fields["url"] = inbox_urls[0]
 
     repo.save_fields(key, "article", fields, overwrite=True)
+    if len(inbox_urls) > 1:
+        repo.set_urls(key, inbox_urls)
     repo.db_index.upsert(key, repo)
 
     # Write the reason as the paper's Notes (notes.md)

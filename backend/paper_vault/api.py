@@ -44,6 +44,7 @@ from paper_vault.label_manager import LabelsDataError
 from paper_vault.label_routes import label_router
 from paper_vault.models import PaperRecord
 from paper_vault.paper_routes import paper_router
+from paper_vault.paper_urls import urls_from_fields_and_meta
 from paper_vault.paths import InvalidPathError
 from paper_vault.pdf_util import find_pdf_file  # noqa: F401
 from paper_vault.repository import PaperRepository, build_key
@@ -326,10 +327,12 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
             logging.debug(
                 "to_api_dict: could not read AI data for %s", source.key, exc_info=True
             )
+        urls = source.urls or urls_from_fields_and_meta(fields, {})
         return {
             "key": source.key,
             "entry_type": source.entry_type,
             **fields,
+            "urls": urls,
             "authors": _authors_from_fields(fields),
             "raw_bib": source.raw_bib,
             "files": repo.list_files(source.key),
@@ -350,10 +353,18 @@ def to_api_dict(source, repo: PaperRepository) -> dict:
     if source["has_pdf"]:
         pdf_name = _find_pdf_filename(repo, source["key"])
         files_cache.append({"name": pdf_name or "fulltext.pdf", "size": 0, "sort_order": 0})
+    raw_urls = source["urls"] if "urls" in source.keys() else "[]"
+    try:
+        urls = json.loads(raw_urls or "[]")
+    except (json.JSONDecodeError, TypeError):
+        urls = []
+    if not isinstance(urls, list):
+        urls = []
     return {
         "key": source["key"],
         "entry_type": source["entry_type"],
         **fields,
+        "urls": urls,
         "authors": _authors_from_fields(fields),
         "raw_bib": source["raw_bib"],
         "files": files_cache,

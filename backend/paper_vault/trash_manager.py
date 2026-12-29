@@ -26,6 +26,7 @@ from pathlib import Path
 from .bibtex import build_entry_text, parse_entries
 from .file_io import atomic_write_text, write_json
 from .models import PaperRecord
+from .paper_urls import urls_from_fields_and_meta
 from .paths import InvalidPathError, validate_key
 
 logger = logging.getLogger(__name__)
@@ -326,6 +327,7 @@ class TrashManager:
 
         star = None
         deleted_at = None
+        trash_meta: dict = {}
         trash_meta_file = base / "meta.json"
         if trash_meta_file.exists():
             try:
@@ -345,6 +347,7 @@ class TrashManager:
             directory=base,
             star=star,
             deleted_at=deleted_at,
+            urls=urls_from_fields_and_meta(entry.fields, trash_meta),
         )
 
     def iter_trashed_records(self) -> list[PaperRecord]:

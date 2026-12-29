@@ -143,6 +143,7 @@ class PaperVaultClient:
         raw_bib: str | None = None,
         download_pdf: bool = False,
         authors: list | None = None,
+        urls: list[str] | None = None,
     ) -> dict:
         fields = dict(fields or {})
         if not key and fields:
@@ -160,6 +161,8 @@ class PaperVaultClient:
         }
         if authors is not None:
             payload["authors"] = authors
+        if urls is not None:
+            payload["urls"] = urls
         return self.post("/api/papers", payload)
 
     def update_paper(
@@ -169,6 +172,7 @@ class PaperVaultClient:
         fields: dict | None = None,
         entry_type: str | None = None,
         authors: list | None = None,
+        urls: list[str] | None = None,
     ) -> dict:
         payload: dict[str, Any] = {}
         if fields is not None:
@@ -177,6 +181,8 @@ class PaperVaultClient:
             payload["entry_type"] = entry_type
         if authors is not None:
             payload["authors"] = authors
+        if urls is not None:
+            payload["urls"] = urls
         return self.put(f"/api/papers/{_key(key)}", payload)
 
     def import_pdf(self, path: str | Path) -> dict:

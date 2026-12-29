@@ -558,3 +558,47 @@ def test_add_notifies_the_desktop_window(ctx) -> None:
     types = [command["type"] for command in snapshot["commands"]]
     assert "toast" in types
     assert "reload" in types
+
+
+def test_add_associates_additional_url_with_existing_paper(ctx) -> None:
+    ctx.repo.save_fields(
+        "doe_2024_graph",
+        "article",
+        {
+            "title": "Graph Networks",
+            "doi": "10.1000/xyz",
+            "url": "https://example.org/a",
+        },
+    )
+    entry = _entry(
+        "doe_2024_graph", title="Graph Networks", doi="10.1000/xyz"
+    )
+
+    with patch("paper_vault.extension_routes.lookup_id", return_value=entry):
+        response = _add(
+            ctx,
+            url="https://example.org/b",
+            doi="10.1000/xyz",
+            merge=None,
+        )
+
+    assert response.json()["needs_merge"] is True
+    assert [change["field"] for change in response.json()["changes"]] == ["url"]
+
+    with patch("paper_vault.extension_routes.lookup_id", return_value=entry):
+        response = _add(
+            ctx,
+            url="https://example.org/b",
+            doi="10.1000/xyz",
+            merge=True,
+        )
+
+    body = response.json()
+    assert body["status"] == "exists"
+    assert [change["field"] for change in body["merged"]] == ["url"]
+    record = ctx.repo.load("doe_2024_graph")
+    assert record is not None
+    assert record.urls == ["https://example.org/a", "https://example.org/b"]
+    assert record.fields["url"] == "https://example.org/a"
+    assert ctx.repo.find_key_by_url("https://example.org/b") == "doe_2024_graph"
+    assert ctx.repo.find_key_by_url("https://example.org/a") == "doe_2024_graph"

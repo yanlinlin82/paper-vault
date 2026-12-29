@@ -28,6 +28,8 @@ export interface Paper {
   /** Archive prefix for the eprint field (e.g. "arXiv"). */
   archiveprefix?: string;
   url?: string;
+  /** Associated URLs, primary first (falls back to `url`). */
+  urls?: string[];
   volume?: string;
   number?: string;
   pages?: string;

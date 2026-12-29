@@ -396,6 +396,7 @@ export async function createPaper(data: {
   entry_type: string;
   fields: Record<string, string>;
   authors?: AuthorName[];
+  urls?: string[];
   raw_bib: string;
   download_pdf?: boolean;
 }): Promise<Paper> {
@@ -426,6 +427,7 @@ export async function updatePaper(
     entry_type?: string;
     fields: Record<string, string>;
     authors?: AuthorName[];
+    urls?: string[];
   },
 ): Promise<Paper> {
   const res = await fetch(`${BASE}/papers/${encodeURIComponent(key)}`, {

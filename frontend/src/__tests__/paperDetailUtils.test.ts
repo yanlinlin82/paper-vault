@@ -8,6 +8,7 @@ import {
   getFileType,
   isPlaceholderFileList,
   md,
+  paperUrls,
 } from "../paperDetailUtils";
 import type { FileInfo, Paper } from "../types";
 
@@ -131,5 +132,37 @@ describe("buildMetaFields", () => {
     } as unknown as Paper);
 
     expect(derived).toContainEqual(["Venue", "arXiv:2401.12345"]);
+  });
+});
+
+
+describe("paperUrls", () => {
+  it("combines urls and the legacy url field without duplicates", () => {
+    expect(
+      paperUrls({
+        url: "https://example.org/a",
+        urls: ["https://example.org/a", "https://example.org/b"],
+      }),
+    ).toEqual(["https://example.org/a", "https://example.org/b"]);
+    expect(paperUrls({ url: "https://example.org/a" })).toEqual([
+      "https://example.org/a",
+    ]);
+    expect(paperUrls({})).toEqual([]);
+  });
+
+  it("lists every associated URL in the Info tab fields", () => {
+    const fields = buildMetaFields({
+      key: "k",
+      entry_type: "article",
+      raw_bib: "",
+      files: [],
+      labels: [],
+      url: "https://example.org/a",
+      urls: ["https://example.org/a", "https://example.org/b"],
+    } as unknown as Paper);
+    expect(fields).toContainEqual([
+      "URL",
+      ["https://example.org/a", "https://example.org/b"],
+    ]);
   });
 });

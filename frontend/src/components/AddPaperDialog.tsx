@@ -309,6 +309,7 @@ export default function AddPaperDialog({ onClose, onAdded }: Props) {
           publisher: paper.publisher || "",
           abstract: paper.abstract || "",
         },
+        urls: paper.urls ?? (paper.url ? [paper.url] : undefined),
         raw_bib: paper.raw_bib,
         download_pdf: false,
       });

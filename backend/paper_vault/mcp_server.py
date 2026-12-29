@@ -263,6 +263,7 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         fields: dict[str, str] | None = None,
         bib_path: str | None = None,
         download_pdf: bool = False,
+        urls: list[str] | None = None,
     ) -> dict:
         """Add a paper from an identifier, a BibTeX file, or metadata fields.
 
@@ -297,7 +298,9 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
             return client.create_paper(fields=fields, download_pdf=download_pdf)
 
         if fields:
-            return client.create_paper(fields=fields, download_pdf=download_pdf)
+            return client.create_paper(
+                fields=fields, download_pdf=download_pdf, urls=urls
+            )
 
         raise ValueError("Provide identifier, fields, or bib_path")
 
@@ -305,9 +308,15 @@ def register_tools(mcp: Any, client: PaperVaultClient) -> None:
         key: str,
         fields: dict[str, str],
         entry_type: str | None = None,
+        urls: list[str] | None = None,
     ) -> dict:
-        """Merge `fields` into a paper.  Empty strings clear a field."""
-        return client.update_paper(key, fields=fields, entry_type=entry_type)
+        """Merge `fields` into a paper.  Empty strings clear a field.
+
+        `urls` replaces the paper's associated URL list (first = primary).
+        """
+        return client.update_paper(
+            key, fields=fields, entry_type=entry_type, urls=urls
+        )
 
     def trash_papers(keys: list[str]) -> list:
         """Move papers to the trash.  Reversible."""
