@@ -285,6 +285,55 @@ def test_refuses_install_when_installed_app_is_running(tmp_path: Path) -> None:
             running.wait(timeout=5)
 
 
+def test_refuses_install_when_exe_link_is_unreadable(tmp_path: Path) -> None:
+    """Restricted ptrace hides /proc/<pid>/exe (GitHub's Ubuntu 26.04 runners)."""
+    project, home = _prepare_project(tmp_path)
+    sleep_binary = shutil.which("sleep")
+    real_readlink = shutil.which("readlink")
+    assert sleep_binary is not None
+    assert real_readlink is not None
+    _write_source(project, "v1", binary=Path(sleep_binary))
+    first = _run_install(project, home)
+    assert first.returncode == 0, first.stderr
+
+    install_dir = home / ".local" / "opt" / "paper-vault"
+    installed_executable = install_dir / "paper-vault"
+    shim_dir = tmp_path / "bin"
+    shim_dir.mkdir()
+    shim = shim_dir / "readlink"
+    shim.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        "case \"${@: -1}\" in\n"
+        "  /proc/*) exit 1 ;;\n"
+        "esac\n"
+        f"exec {shlex.quote(real_readlink)} \"$@\"\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+
+    running = subprocess.Popen(
+        [str(installed_executable), "30"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert running.poll() is None
+        _write_source(project, "v2")
+        result = _run_install(project, home, path_prefix=shim_dir)
+
+        assert result.returncode != 0
+        assert (install_dir / "version.txt").read_text(encoding="utf-8") == "v1"
+        assert _leftover_temp_dirs(home) == []
+    finally:
+        running.terminate()
+        try:
+            running.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            running.kill()
+            running.wait(timeout=5)
+
+
 def test_package_json_and_install_icon_desktop_targets_agree(tmp_path: Path) -> None:
     package = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))
     assert package["scripts"].get("install:built") == "bash scripts/install-built.sh"

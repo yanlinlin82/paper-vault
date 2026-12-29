@@ -27,11 +27,25 @@ fail() {
 
 # Refuse to swap while the installed copy is running: Electron lazily reads
 # resources, so replacing the tree under a live process can mix old and new files.
+# The executable path is read from /proc/<pid>/exe, which is denied where
+# unprivileged ptrace is restricted (GitHub's Ubuntu 26.04 runners); /proc/<pid>/cmdline
+# is world-readable, so match argv[0] there when the exe link cannot be resolved.
 if [ -d "$INSTALL_DIR" ]; then
+    install_bin="$(readlink -f "${INSTALL_DIR}/paper-vault" 2>/dev/null || printf '%s' "${INSTALL_DIR}/paper-vault")"
     for proc in /proc/[0-9]*; do
-        [ -r "${proc}/exe" ] || continue
-        exe="$(readlink -f "${proc}/exe" 2>/dev/null || true)"
-        if [ "$exe" = "${INSTALL_DIR}/paper-vault" ]; then
+        comm=""
+        IFS= read -r comm 2>/dev/null < "${proc}/comm" || true
+        [ "$comm" = "paper-vault" ] || continue
+        running_bin="$(readlink -f "${proc}/exe" 2>/dev/null || true)"
+        if [ -z "$running_bin" ]; then
+            argv0=""
+            { IFS= read -r -d '' argv0 2>/dev/null < "${proc}/cmdline" || true; }
+            case "$argv0" in
+                /*) running_bin="$(readlink -f "$argv0" 2>/dev/null || true)" ;;
+                *) continue ;;
+            esac
+        fi
+        if [ "$running_bin" = "$install_bin" ]; then
             fail "installed Paper Vault is running (pid ${proc##*/}); quit it before installing"
         fi
     done
