@@ -149,13 +149,13 @@ npm run start
         └── Launches Electron with compiled main
               │
               └── [main.ts] app.whenReady()
-                    ├── Backend port: fixed 8000 in dev (packaged: findFreePort())
+                    ├── Backend port: findFreePort() over [47821, 47825] (both modes)
                     ├── startPythonBackend()
                     │     └── Spawn Python backend (uvicorn) with --reload
                     │
                     └── createWindow()
                           └── Dev: load VITE_DEV_SERVER_URL
-                                └── Frontend proxies /api + /static to http://localhost:8000
+                                └── Renderer calls the absolute --api-port URL
 ```
 
 #### Hot-reload behavior
@@ -292,8 +292,9 @@ export default defineConfig({
 Key details:
 - This config is used for **standalone frontend development** (`cd frontend`);
   the Electron flow instead uses the root `vite.renderer.config.ts`, which
-  hard-codes the renderer proxy to `http://localhost:8000` (matching the fixed
-  dev backend port) and builds to `.vite/renderer` with `base: "./"`.
+  builds to `.vite/renderer` with `base: "./"`; its proxy resolves the backend
+  URL per request from the instance file, so it follows the port the shell
+  picked (the pdf.js viewer iframe loads the PDF through it).
 - **Dynamic port**: Read from `VITE_PORT` or `DEV_PORT` env var, defaulting to
   `5173` (standalone mode only).
 - **Proxy**: Both `/api` and `/static` requests are forwarded to the Python
@@ -314,7 +315,7 @@ app.whenReady()
   ├── Resolve Python command:
   │     ├── .venv/bin/python3 -m uvicorn  (preferred)
   │     └── uv run --extra server python -m uvicorn  (fallback)
-  ├── Determine port: 8000 in dev / findFreePort() when packaged
+  ├── Determine port: findFreePort() over the extension's candidate range
   ├── Add --reload --reload-dir <backend> in dev mode
   ├── Spawn subprocess (cwd = project root, env + PAPER_VAULT_DATA_DIR etc.)
   ├── Forward stdout/stderr to console
@@ -330,9 +331,11 @@ app.on("before-quit") / "window-all-closed"
 
 Key practices:
 
-1. **Backend port** — dev uses the fixed port 8000 so the Vite proxy target
-   (`http://localhost:8000`) always matches; packaged builds pick a random
-   free port at runtime via `findFreePort()`.
+1. **Backend port** — both modes pick the first free port of
+   `[47821, 47825]`, else any free port via `findFreePort()`. Dev used to fix
+   8000 to match the Vite proxy; nothing needs that any more: preload passes
+   the renderer the absolute `http://127.0.0.1:<port>` URL and the dev proxy
+   reads the port from the instance file.
 2. **Health check** — after spawning the backend, wait for the "Uvicorn running
    on" log line or poll `http://127.0.0.1:{port}/api/config` until it responds.
    This prevents the window from loading before the API is ready.
@@ -377,12 +380,18 @@ useEffect(() => {
 
 ### 6.4 Port management
 
-In dev, the Python backend always uses the **fixed port 8000** so the Vite
-renderer proxy (`vite.renderer.config.ts`) can hard-code its target. In
-packaged builds, `findFreePort()` (Node `net.createServer` on port 0)
-allocates a random free port for the backend at startup, guaranteeing no
-conflict with other processes; the port is handed to the renderer via the
-`--api-port` argument.
+Both dev and packaged builds call `findFreePort()` (Node `net.createServer`
+on port 0) at startup: it takes the first free port of the extension's
+candidate range `[47821, 47825]` and falls back to any free port, so a busy
+port never fails the launch and the browser extension can still find the
+backend. The port is handed to the renderer via `--api-port` and to the
+extension through `pairing.json` and `instance.json`. The Vite dev server
+keeps its own default (5173) and moves to the next port when it is taken;
+Electron follows it through `VITE_DEV_SERVER_URL`. The dev proxy in
+`vite.renderer.config.ts` is a small middleware plugin (`dev-api-proxy`, since
+Vite 8's `server.proxy` resolves `target` once) that reads the backend URL from
+`instance.json` on each request (the shell writes the file before the window is
+created), so a proxy request cannot reach a stale fixed port.
 
 ---
 

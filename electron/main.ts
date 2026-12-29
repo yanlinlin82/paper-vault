@@ -480,11 +480,12 @@ function resolvePythonCmd(): PythonCmd {
 }
 
 async function startPythonBackend(): Promise<void> {
-  // In dev mode use the conventional port 8000 so the Vite proxy
-  // target (default: http://localhost:8000) matches the backend.
-  // In production (packaged) prefer the extension's known port range and
-  // fall back to an arbitrary free port.
-  apiPort = isPackaged ? await findFreePort(EXTENSION_PORT_CANDIDATES) : 8000;
+  // Both modes prefer the extension's known port range so the browser
+  // extension finds the backend without a scan, and fall back to an arbitrary
+  // free port when the range is taken.  The renderer reaches the backend
+  // through the absolute --api-port URL injected by preload, so nothing needs
+  // a fixed port here — and a fixed one collided with other local services.
+  apiPort = await findFreePort(EXTENSION_PORT_CANDIDATES);
   console.log(`[electron] Using port ${apiPort} for Python backend`);
 
   return new Promise<void>((resolve, reject) => {
@@ -589,7 +590,9 @@ async function startPythonBackend(): Promise<void> {
 }
 
 async function startBackendWithRetry(): Promise<void> {
-  const attempts = isPackaged ? 3 : 1;
+  // Both modes pick a fresh free port per attempt, so an early exit (e.g. the
+  // port was grabbed between the probe and uvicorn's bind) is worth retrying.
+  const attempts = 3;
   let lastError: unknown;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
@@ -650,8 +653,8 @@ function createWindow(scaleFactor: number): void {
   function isInternalURL(url: string): boolean {
     try {
       const parsed = new URL(url);
-      // The app's own backend (a random free port in packaged builds, 8000
-      // in dev). Only that exact port counts as internal, not every local.
+      // The app's own backend port (picked at startup in both modes). Only
+      // that exact port counts as internal, not every local port.
       if (
         parsed.protocol === "http:" &&
         (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") &&
@@ -1511,9 +1514,12 @@ app
       );
     }
 
+    // Written before the window loads: the Vite dev proxy resolves the backend
+    // port from this file (the packaged renderer does not need it).
+    writeInstanceFile();
+
     console.log("[electron] Creating window...");
     createWindow(scaleFactor);
-    writeInstanceFile();
   })
   .catch((err) => {
     console.error("[electron] Fatal error during startup:", err);

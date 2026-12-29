@@ -199,7 +199,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 
 ### 3.2 REST API
 
-FastAPI server bound to `127.0.0.1` on a fixed port 8000 in dev; the Electron shell picks a free port in packaged builds, preferring the range [47821, 47825] so the browser extension finds it without a full scan. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. The one exception is the browser-extension channel: `/api/extension/*` also accepts the shell's stable `PAPER_VAULT_EXTENSION_TOKEN` (see §5.8) and its `chrome-extension://<id>` origin, `/api/extension/ping` needs no token at all, and no other route accepts either. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
+FastAPI server bound to `127.0.0.1` on a port the Electron shell picks at startup in both dev and packaged builds, preferring the range [47821, 47825] so the browser extension finds it without a full scan and falling back to any free port. CORS allows only local dev origins and the `file://` null origin, and requests with an untrusted `Host` or `Origin` are rejected. When `PAPER_VAULT_API_TOKEN` is set (the Electron shell always sets it), every `/api` request must carry `X-Paper-Vault-Token`. The one exception is the browser-extension channel: `/api/extension/*` also accepts the shell's stable `PAPER_VAULT_EXTENSION_TOKEN` (see §5.8) and its `chrome-extension://<id>` origin, `/api/extension/ping` needs no token at all, and no other route accepts either. Direct file URLs (`/api/files/*`) cannot attach a header; the renderer mints a short-lived (one-hour), path-scoped signature for each one through `POST /api/files/{key}/{filename}/url`, which requires the header token. Such a URL authorizes only that file and cannot call the rest of the API. Without a token (standalone dev backend), `/api` only accepts direct loopback clients, because the `Host` header is client-controlled and cannot identify a remote caller.
 
 **Endpoints (112 operations across 98 paths, distributed across the route modules listed in §3.1; `api.py` only assembles the app):**
 
@@ -847,7 +847,7 @@ The app enforces a **single instance** via `app.requestSingleInstanceLock()`; a 
 electron/main.ts
   1. Resolve project root (dev: walk up to package.json; packaged: process.resourcesPath)
   2. Resolve app icon and scale factor (GDK_SCALE / QT_SCALE_FACTOR / ELM_SCALE, then screen)
-  3. Resolve the Python command and backend port (dev: fixed 8000; packaged: the first free port of [47821, 47825], else any free port)
+  3. Resolve the Python command and backend port (the first free port of [47821, 47825], else any free port, in both dev and packaged builds)
   4. Start Python backend: uvicorn on 127.0.0.1:<port> (dev adds --reload)
   5. Wait for backend: poll GET /api/config until → 200 (the "Uvicorn running on" log line is NOT used — in dev, uvicorn's --reload parent prints it before the serving child is up)
   6. Restore saved window state (position, size, maximized) + URL hash
@@ -1000,7 +1000,7 @@ cards. Writes the agent performs are appended to `<data>/agent/audit.jsonl`.
 | `VITE_API_URL` | Backend API URL for the standalone Vite proxy | `http://localhost:8000` |
 | `VITE_API_TOKEN` | Optional token for a standalone frontend talking to a token-protected backend | (unset) |
 
-In the Electron dev flow, Electron Forge sets `VITE_DEV_SERVER_URL`; the renderer proxy (`vite.renderer.config.ts`) always targets `http://localhost:8000` because dev mode uses the fixed backend port 8000.
+In the Electron dev flow, Electron Forge sets `VITE_DEV_SERVER_URL`; ordinary API calls go through the absolute URL preload derives from `--api-port`, while the pdf.js viewer iframe requests the PDF by a path relative to the Vite origin, so the proxy in `vite.renderer.config.ts` resolves its target per request from the instance file (falling back to `VITE_API_URL`, default `http://localhost:8000`).
 
 ### 7.2 Config file (`config.json`)
 
