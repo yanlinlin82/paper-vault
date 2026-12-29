@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from paper_vault import providers
+from paper_vault.abstract_sources import fetch_abstract
 from paper_vault.ai_data_routes import ai_data_router
 from paper_vault.ai_routes import ai_router
 from paper_vault.authors import (
@@ -505,6 +506,13 @@ def _article_metadata_to_paper_dict(
 
     if meta.description:
         fields["abstract"] = meta.description
+    else:
+        # The article page often carries no description; ask the free abstract
+        # sources (Europe PMC, PubMed) instead of leaving the field empty.
+        identifier = meta.doi or doi
+        abstract = fetch_abstract(doi=identifier) if identifier else ""
+        if abstract:
+            fields["abstract"] = abstract
 
     if meta.keywords:
         fields["keywords"] = ", ".join(meta.keywords)

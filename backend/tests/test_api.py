@@ -78,6 +78,41 @@ class TestArticleMetadataKey:
         assert result["key"] == "kudelka_2016_cellular_glycome"
 
 
+class TestArticleMetadataAbstract:
+    """The article-page fallback backfills a missing abstract."""
+
+    def test_missing_description_is_backfilled(self) -> None:
+        meta = _meta(
+            authors=["Smith, John"],
+            title="A Study of the Deep Ocean",
+            date_published="2024-01-01",
+        )
+        with patch(
+            "paper_vault.api.fetch_abstract", return_value="Fetched abstract."
+        ) as mock_abstract:
+            result = _article_metadata_to_paper_dict(
+                meta, "10.1016/j.molcel.2026.12.005", "https://example.com"
+            )
+        mock_abstract.assert_called_once_with(doi="10.1016/j.molcel.2026.12.005")
+        assert result["abstract"] == "Fetched abstract."
+
+    def test_page_description_wins_over_backfill(self) -> None:
+        meta = _meta(description="Page description.")
+        with patch("paper_vault.api.fetch_abstract") as mock_abstract:
+            result = _article_metadata_to_paper_dict(
+                meta, "10.1016/j.molcel.2026.12.005", "https://example.com"
+            )
+        mock_abstract.assert_not_called()
+        assert result["abstract"] == "Page description."
+
+    def test_no_identifier_leaves_the_abstract_empty(self) -> None:
+        meta = _meta(description=None)
+        with patch("paper_vault.api.fetch_abstract") as mock_abstract:
+            result = _article_metadata_to_paper_dict(meta, "", "https://example.com")
+        mock_abstract.assert_not_called()
+        assert "abstract" not in result
+
+
 class TestBatchDownload:
     """Tests for the POST /api/papers/batch-download endpoint."""
 

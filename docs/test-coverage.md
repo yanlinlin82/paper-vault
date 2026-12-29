@@ -91,6 +91,7 @@ The hooks listed above are covered with their modules; other hooks in `src/use*.
 | Focus | Tests | Key scenarios | File |
 |---|---|---|---|
 | Calendar counts with combined filters | 4 | Combined label/type/preset/query filters, multi-label + sub-label matching, filesystem fallback applies filters, inbox/archived sources ignore paper filters | `backend/tests/test_calendar_filters.py` |
+| Abstract backfill | 11 | Europe PMC then PubMed efetch chain, labelled section joining, markup cleanup, failure tolerance; `lookup_id` fills a missing abstract and rebuilds the BibTeX text, article-page fallback uses the same call | `backend/tests/test_abstract_sources.py`, `backend/tests/test_lookup.py`, `backend/tests/test_api.py` |
 
 ---
 

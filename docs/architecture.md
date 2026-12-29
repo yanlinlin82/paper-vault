@@ -161,6 +161,7 @@ Before a permanent delete (single or `empty_trash`), `TrashManager` copies the s
 | `config.py` | Configuration loading, DeepSeek API key resolution |
 | `constants.py` | Shared HTTP user agent and default DeepSeek model name |
 | `lookup.py` | Unified metadata lookup: DOI, arXiv, PMID, PMCID |
+| `abstract_sources.py` | Abstract backfill for a missing abstract (Europe PMC, PubMed efetch) |
 | `downloader.py` | Multi-source PDF downloader with auth detection |
 | `oa_sources.py` | Open-access copy discovery (Unpaywall, Europe PMC) for paywalled DOIs |
 | `ai.py` | DeepSeek API client (translate, summarize, chat) |
@@ -367,6 +368,16 @@ Supports four ID types via `lookup_id(raw)`:
 | arXiv | `NNNN.NNNNN` or `arXiv:NNNN.NNNNN` | arXiv API (Atom XML) |
 | PMID | `12345678` (6+ digits) | NCBI E-utilities summary → CrossRef |
 | PMCID | `PMC123456` | NCBI E-utilities summary → CrossRef |
+
+Elsevier does not deposit abstracts with Crossref, so the entry built from a
+DOI lookup for one of its journals has no `abstract` field. After a lookup,
+`lookup_id` calls `abstract_sources.fetch_abstract()`, which tries Europe PMC
+REST search (`resultType=core`) and then PubMed `efetch` XML (resolving a PMID
+by DOI through `esearch`), one source at a time, and keeps the first abstract
+found. A source that fails is logged and skipped, so the backfill can never
+break the metadata lookup. The article-page fallback in
+`api._article_metadata_to_paper_dict` uses the same call when the page carries
+no description.
 
 ### 3.5 PDF downloader (`downloader.py`)
 

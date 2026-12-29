@@ -502,3 +502,101 @@ class TestIdentifierRetention:
             result = lookup_pmcid("PMC1234567")
 
         assert result.fields["pmcid"] == "PMC1234567"
+
+
+class TestAbstractBackfill:
+    """lookup_id backfills an abstract the primary lookup lacks."""
+
+    def test_missing_abstract_is_filled_and_bib_rebuilt(self) -> None:
+        entry = BibEntry(
+            entry_type="article",
+            key="k",
+            fields={"title": "T", "doi": "10.1016/x"},
+            raw="@article{k, title = {T}}",
+        )
+        with (
+            patch("paper_vault.lookup.lookup_doi", return_value=entry),
+            patch(
+                "paper_vault.lookup.fetch_abstract", return_value="An abstract."
+            ) as mock_abstract,
+        ):
+            result = lookup_id("10.1016/x")
+
+        mock_abstract.assert_called_once_with(doi="10.1016/x", pmid="")
+        assert result.fields["abstract"] == "An abstract."
+        assert "abstract = {An abstract.}" in result.raw
+
+    def test_existing_abstract_skips_the_backfill(self) -> None:
+        entry = BibEntry(
+            entry_type="article",
+            key="k",
+            fields={"title": "T", "doi": "10.1016/x", "abstract": "Already there."},
+            raw="",
+        )
+        with (
+            patch("paper_vault.lookup.lookup_doi", return_value=entry),
+            patch("paper_vault.lookup.fetch_abstract") as mock_abstract,
+        ):
+            result = lookup_id("10.1016/x")
+
+        mock_abstract.assert_not_called()
+        assert result.fields["abstract"] == "Already there."
+
+    def test_entry_without_identifier_skips_the_backfill(self) -> None:
+        entry = BibEntry(entry_type="article", key="k", fields={"title": "T"}, raw="")
+        with (
+            patch("paper_vault.lookup.lookup_doi", return_value=entry),
+            patch("paper_vault.lookup.fetch_abstract") as mock_abstract,
+        ):
+            result = lookup_id("10.1016/x")
+
+        mock_abstract.assert_not_called()
+        assert "abstract" not in result.fields
+
+    def test_empty_backfill_leaves_the_entry_untouched(self) -> None:
+        entry = BibEntry(
+            entry_type="article", key="k", fields={"doi": "10.1016/x"}, raw="raw"
+        )
+        with (
+            patch("paper_vault.lookup.lookup_doi", return_value=entry),
+            patch("paper_vault.lookup.fetch_abstract", return_value=""),
+        ):
+            result = lookup_id("10.1016/x")
+
+        assert "abstract" not in result.fields
+        assert result.raw == "raw"
+
+    def test_pmid_lookup_passes_the_pmid_to_the_backfill(self) -> None:
+        entry = BibEntry(
+            entry_type="article",
+            key="k",
+            fields={"title": "T", "doi": "10.1016/x"},
+            raw="",
+        )
+        summary = {"articleids": [{"idtype": "doi", "value": "10.1016/x"}]}
+        with (
+            patch("paper_vault.lookup._ncbi_fetch_summary", return_value=summary),
+            patch("paper_vault.lookup.lookup_doi", return_value=entry),
+            patch(
+                "paper_vault.lookup.fetch_abstract", return_value="A."
+            ) as mock_abstract,
+        ):
+            result = lookup_id("43240561")
+
+        mock_abstract.assert_called_once_with(doi="10.1016/x", pmid="43240561")
+        assert result.fields["abstract"] == "A."
+
+    def test_arxiv_lookup_does_not_use_the_backfill(self) -> None:
+        entry = BibEntry(
+            entry_type="article",
+            key="a",
+            fields={"title": "T", "eprint": "2105.12345"},
+            raw="",
+        )
+        with (
+            patch("paper_vault.lookup.lookup_arxiv", return_value=entry),
+            patch("paper_vault.lookup.fetch_abstract") as mock_abstract,
+        ):
+            lookup_id("2105.12345")
+
+        mock_abstract.assert_not_called()

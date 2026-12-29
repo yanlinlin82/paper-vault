@@ -7,6 +7,7 @@ import urllib.request
 from typing import Any
 from xml.etree import ElementTree
 
+from paper_vault.abstract_sources import fetch_abstract
 from paper_vault.bibtex import BibEntry, build_entry_text
 from paper_vault.constants import USER_AGENT
 from paper_vault.http_client import fetch_json, fetch_xml
@@ -518,13 +519,36 @@ def lookup_pmcid(pmcid: str) -> BibEntry:
     return _summary_to_entry(summary, pmcid=pmcid)
 
 
+def _backfill_abstract(entry: BibEntry) -> BibEntry:
+    """Fill a missing abstract from the free abstract sources.
+
+    Crossref (for Elsevier journals) and the PubMed summary carry no
+    abstract, so the entry built from them has no ``abstract`` field.  The
+    BibTeX text is rebuilt when an abstract is found because ``raw`` is what
+    gets written to ``meta.bib``.
+    """
+    if entry.fields.get("abstract"):
+        return entry
+    doi = entry.fields.get("doi", "")
+    pmid = entry.fields.get("pmid", "")
+    if not doi and not pmid:
+        return entry
+    abstract = fetch_abstract(doi=doi, pmid=pmid)
+    if abstract:
+        entry.fields["abstract"] = abstract
+        entry.raw = build_entry_text(entry.entry_type, entry.key, entry.fields)
+    return entry
+
+
 # ── Public API ────────────────────────────────────────────────────
 
 
 def lookup_id(raw: str) -> BibEntry:
     """Detect the ID type, fetch metadata, and return a BibEntry.
 
-    Raises ``ValueError`` if the ID is unrecognised or the lookup fails.
+    A missing abstract is backfilled from Europe PMC or PubMed before the
+    entry is returned (see :mod:`paper_vault.abstract_sources`).  Raises
+    ``ValueError`` if the ID is unrecognised or the lookup fails.
     """
     detected = detect_id_type(raw)
     if detected is None:
@@ -532,13 +556,14 @@ def lookup_id(raw: str) -> BibEntry:
 
     id_type, clean_id = detected
 
-    if id_type == "doi":
-        return lookup_doi(clean_id)
-    elif id_type == "arxiv":
+    if id_type == "arxiv":
         return lookup_arxiv(clean_id)
+    elif id_type == "doi":
+        entry = lookup_doi(clean_id)
     elif id_type == "pmid":
-        return lookup_pmid(clean_id)
+        entry = lookup_pmid(clean_id)
     elif id_type == "pmcid":
-        return lookup_pmcid(clean_id)
+        entry = lookup_pmcid(clean_id)
     else:
         raise ValueError(f"Unsupported ID type: {id_type}")
+    return _backfill_abstract(entry)
